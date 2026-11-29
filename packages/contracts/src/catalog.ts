@@ -67,7 +67,7 @@ export type AuditLog = z.infer<typeof AuditLogSchema>;
 export const AdminUserListItemSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  name: z.string().trim().min(1).max(180),
+  name: z.string(),
   roles: z.array(z.string()),
   createdAt: z.string().datetime(),
 });

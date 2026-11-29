@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -105,6 +106,7 @@ export function ServiceTreeCard({
 
 /** Bento-style rhythm: featured pairs + standard tiles. */
 export function ServiceTreeGrid({ trees }: { trees: ServiceTree[] }) {
+  useCatalogSnapshot();
   const rows: Array<{
     left: ServiceTree;
     right?: ServiceTree;

@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
@@ -27,6 +28,7 @@ import { RootStackParamList } from '@/shared/navigation/types';
 import { softFill } from '@/shared/theme/colors';
 
 export function HomeScreen() {
+  useCatalogSnapshot();
   const theme = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();

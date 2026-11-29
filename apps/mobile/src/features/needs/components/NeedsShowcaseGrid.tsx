@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+import { getNeedsShowcaseCards } from '@/shared/data/services';
+import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
-  needsShowcaseCards,
   type NeedsShowcaseCard,
   type NeedsShowcaseItem,
 } from '@/shared/data/services';
@@ -127,11 +128,13 @@ function NeedsShowcaseCardView({ card }: { card: NeedsShowcaseCard }) {
 
 /** 3-column Needs showcase: title + two circular subcategory icons. */
 export function NeedsShowcaseGrid({
-  cards = needsShowcaseCards,
+  cards,
 }: {
   cards?: NeedsShowcaseCard[];
 }) {
-  const rows = useMemo(() => chunk(cards, COLS), [cards]);
+  useCatalogSnapshot();
+  const configuredCards = cards ?? getNeedsShowcaseCards();
+  const rows = chunk(configuredCards, COLS);
 
   return (
     <View style={styles.grid}>

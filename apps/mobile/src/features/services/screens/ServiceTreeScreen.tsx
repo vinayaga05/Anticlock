@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useLayoutEffect } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
@@ -20,6 +21,7 @@ import { ServiceTreeSearchResults } from '@/features/services/components/Service
 import { RootStackParamList } from '@/shared/navigation/types';
 
 export function ServiceTreeScreen() {
+  useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RootStackParamList, 'ServiceTree'>>();

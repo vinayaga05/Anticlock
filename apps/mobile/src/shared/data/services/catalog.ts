@@ -1,5 +1,6 @@
+import { getCatalogSnapshot } from './catalogState';
 import { serviceCategories } from './serviceCategories';
-import { needsServiceTrees, serviceTrees } from './serviceTrees';
+import { serviceTrees } from './serviceTrees';
 import {
   marketplaceCourses,
   marketplaceEvents,
@@ -20,38 +21,64 @@ import {
   ServiceTreeId,
 } from './serviceTypes';
 
+let categorySource: ReturnType<typeof getCatalogSnapshot> | undefined;
+let categoryCache: ServiceCategory[] = [];
+let treeSource: ReturnType<typeof getCatalogSnapshot> | undefined;
+let treeCache: ServiceTree[] = [];
+function currentCategories(): ServiceCategory[] {
+  const snapshot = getCatalogSnapshot();
+  if (categorySource === snapshot) return categoryCache;
+  categorySource = snapshot;
+  categoryCache = snapshot.categories.map(c => {
+    const local = serviceCategories.find(existing => existing.id === c.id);
+    return { ...local, id: c.id, treeId: c.treeId as ServiceTreeId,
+      parentId: c.parentId ?? undefined, hiddenFromBrowse: c.status !== 'published',
+      name: c.name, order: c.sortOrder, description: c.description ?? local?.description ?? '',
+      icon: c.icon || local?.icon || 'home', actionType: (c.actionType ?? local?.actionType ?? 'service_request') as ServiceActionType,
+      features: local?.features ?? ['provider_search', 'enquiry'],
+    };
+  });
+  return categoryCache;
+}
 export function getTrees(): ServiceTree[] {
-  return needsServiceTrees;
+  const snapshot = getCatalogSnapshot();
+  if (treeSource === snapshot) return treeCache;
+  treeSource = snapshot;
+  treeCache = snapshot.trees.filter(t => t.status === 'published')
+    .sort((a,b) => a.sortOrder - b.sortOrder).map(t => ({
+      id: t.id as ServiceTreeId, name: t.name, description: t.description ?? '',
+      icon: t.icon ?? serviceTrees.find(local => local.id === t.id)?.icon ?? 'home',
+      accent: t.accentColor ?? '#0054AD', serviceCount: getCategoriesByTree(t.id as ServiceTreeId).length,
+    }));
+  return treeCache;
 }
-
 export function getTree(treeId: ServiceTreeId): ServiceTree | undefined {
-  return serviceTrees.find(t => t.id === treeId);
+  return getTrees().find(t => t.id === treeId);
 }
-
 export function getCategoriesByTree(treeId: ServiceTreeId): ServiceCategory[] {
-  return serviceCategories
-    .filter(c => c.treeId === treeId && !c.parentId && !c.hiddenFromBrowse)
-    .sort((a, b) => a.order - b.order);
+  if (!getCatalogSnapshot().trees.some(t => t.id === treeId && t.status === 'published')) return [];
+  return currentCategories().filter(c => c.treeId === treeId && !c.parentId && !c.hiddenFromBrowse)
+    .sort((a,b) => a.order - b.order);
 }
-
 export function getChildCategories(parentId: string): ServiceCategory[] {
-  return serviceCategories
-    .filter(category => category.parentId === parentId)
-    .sort((a, b) => a.order - b.order);
+  return currentCategories().filter(c => c.parentId === parentId && !c.hiddenFromBrowse)
+    .sort((a,b) => a.order - b.order);
 }
-
 export function getCategory(categoryId: string): ServiceCategory | undefined {
-  return serviceCategories.find(c => c.id === categoryId);
+  return currentCategories().find(c => c.id === categoryId) ?? serviceCategories.find(c => c.id === categoryId);
 }
-
 export function getAllCategories(): ServiceCategory[] {
-  return serviceCategories;
+  const enabledTrees = new Set(getTrees().map(t => t.id));
+  const categories = currentCategories();
+  return categories.filter(c => !c.hiddenFromBrowse && enabledTrees.has(c.treeId)
+    && (!c.parentId || categories.some(p => p.id === c.parentId && !p.hiddenFromBrowse)));
 }
 
 export function matchesCategoryOffering(categoryId: string, offeringId: string): boolean {
   return offeringId === categoryId ||
     offeringId.startsWith(`${categoryId}.`) ||
-    getCategory(offeringId)?.parentId === categoryId;
+    getCategory(offeringId)?.parentId === categoryId ||
+    getCatalogSnapshot().aliases?.[offeringId] === categoryId;
 }
 
 export function getProvidersForCategory(
@@ -162,7 +189,7 @@ export function searchCatalog(query: string) {
   const q = query.trim().toLowerCase();
   if (!q) {
     return {
-      categories: serviceCategories.slice(0, 8),
+      categories: getAllCategories().slice(0, 8),
       providers: marketplaceProviders.slice(0, 6),
       products: marketplaceProducts.slice(0, 6),
       events: marketplaceEvents.slice(0, 4),
@@ -179,7 +206,7 @@ export function searchCatalog(query: string) {
   };
 
   return {
-    categories: serviceCategories.filter(category =>
+    categories: getAllCategories().filter(category =>
       matches(
         category.name,
         category.description,

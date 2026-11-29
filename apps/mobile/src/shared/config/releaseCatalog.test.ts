@@ -1,30 +1,10 @@
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
-import {
-  serviceTrees,
-  serviceCategories,
-  marketplaceProviders,
-  marketplaceCourses,
-  marketplaceProducts,
-  searchCatalog,
-  getCategoriesByTree,
-} from '@/shared/data/services';
-import { isHealthRecord } from './releaseFeatures';
-
-test('the actual Android catalogue and all search entry points exclude health offerings', () => {
-  for (const rows of [
-    serviceTrees,
-    serviceCategories,
-    marketplaceProviders,
-    marketplaceCourses,
-    marketplaceProducts,
-  ]) {
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.some(isHealthRecord)).toBe(false);
-  }
-  expect(getCategoriesByTree('health')).toEqual([]);
-  for (const query of ['doctor', 'fitness', 'nutrition', 'pharmacy', '']) {
-    for (const rows of Object.values(searchCatalog(query)))
-      expect(rows.some(isHealthRecord)).toBe(false);
-  }
-  expect(searchCatalog('plumb').categories.length).toBeGreaterThan(0);
+import { getTrees, getAllCategories, getCategoriesByTree, searchCatalog } from '@/shared/data/services';
+test('Android uses the selected admin catalog including Health and combined beauty services', () => {
+  expect(getTrees()).toHaveLength(9);
+  expect(getAllCategories()).toHaveLength(81);
+  expect(getCategoriesByTree('beauty_spa')).toEqual([]);
+  expect(getCategoriesByTree('fitness').map(c => c.id)).toContain('beauty.massage');
+  for (const query of ['doctor','yoga','nutrition','plumb','carpenter']) expect(searchCatalog(query).categories.length).toBeGreaterThan(0);
+  expect(searchCatalog('AI Courses').categories).toEqual([]);
 });

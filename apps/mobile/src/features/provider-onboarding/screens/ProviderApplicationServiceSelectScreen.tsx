@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
@@ -5,7 +6,7 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
-import { getCategoriesByTree, serviceTrees } from '@/shared/data/services';
+import { getCategoriesByTree, getTrees } from '@/shared/data/services';
 import { useServiceCategoriesQuery, type ApiServiceCategory } from '@/shared/api/hooks';
 import {
   useProviderApplicationQuery,
@@ -38,6 +39,8 @@ function localCategoryFallback(treeId: string): ApiServiceCategory[] {
 }
 
 export function ProviderApplicationServiceSelectScreen() {
+  useCatalogSnapshot();
+  const serviceTrees = getTrees();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ProviderApplicationServices'>>();
@@ -45,7 +48,7 @@ export function ProviderApplicationServiceSelectScreen() {
   const application = applicationQuery.data;
   const setServices = useSetProviderServicesMutation(route.params.applicationId);
   const [selectedTree, setSelectedTree] = useState<string | null>(
-    serviceTrees[0]?.id ?? null,
+    getTrees()[0]?.id ?? null,
   );
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     application?.categoryIds[0] ?? null,

@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -41,6 +42,7 @@ function matchesQuery(query: string, ...values: Array<string | undefined>) {
 }
 
 export function ServiceCategoryScreen() {
+  const catalogSnapshot = useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ServiceCategory'>>();
@@ -82,19 +84,19 @@ export function ServiceCategoryScreen() {
     () => providersQuery.data ?? [],
     [providersQuery.data],
   );
-  const events = useMemo(() => getEventsForCategory(categoryId), [categoryId]);
+  const events = useMemo(() => getEventsForCategory(categoryId), [categoryId, catalogSnapshot]);
   const courses = useMemo(
     () => getCoursesForCategory(categoryId),
-    [categoryId],
+    [categoryId, catalogSnapshot],
   );
   const products = useMemo(
     () => getProductsForCategory(categoryId),
-    [categoryId],
+    [categoryId, catalogSnapshot],
   );
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const childCategories = useMemo(
     () => getChildCategories(categoryId),
-    [categoryId],
+    [categoryId, catalogSnapshot],
   );
   const filteredChildCategories = useMemo(
     () =>

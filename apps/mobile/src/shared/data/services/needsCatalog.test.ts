@@ -17,7 +17,7 @@ test('enables exactly the requested nine groups and nine services in each', () =
   expect(getCategoriesByTree('ecommerce')).toEqual([]);
 });
 test('retains historical IDs for saved providers, bookings and grouped service matches', () => {
-  for (const [id] of original.categories) expect(getCategory(id)).toBeDefined();
+  for (const [id] of original.categories) expect(getCategory(String(id))).toBeDefined();
   expect(matchesCategoryOffering('home.plumber','home.carpenter')).toBe(true);
   expect(matchesCategoryOffering('health.doctors','health.hospitals')).toBe(true);
   expect(matchesCategoryOffering('home.electrician','home.ac')).toBe(true);

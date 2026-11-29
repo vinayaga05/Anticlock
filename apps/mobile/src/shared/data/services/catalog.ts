@@ -47,7 +47,7 @@ export function getTrees(): ServiceTree[] {
   treeCache = snapshot.trees.filter(t => t.status === 'published')
     .sort((a,b) => a.sortOrder - b.sortOrder).map(t => ({
       id: t.id as ServiceTreeId, name: t.name, description: t.description ?? '',
-      icon: t.icon ?? serviceTrees.find(local => local.id === t.id)?.icon ?? 'home',
+      icon: t.icon || serviceTrees.find(local => local.id === t.id)?.icon || 'home',
       accent: t.accentColor ?? '#0054AD', serviceCount: getCategoriesByTree(t.id as ServiceTreeId).length,
     }));
   return treeCache;

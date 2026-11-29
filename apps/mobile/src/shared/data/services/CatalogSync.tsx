@@ -5,7 +5,7 @@ import { apiRequest } from '@/shared/api/client';
 import { isApiEnabled } from '@/shared/api/config';
 import { setCatalogSnapshot, type CatalogSnapshot } from './catalogState';
 
-const CACHE_KEY = 'needs-admin-catalog-v2';
+const CACHE_KEY = 'needs-admin-catalog-v3';
 export function CatalogSync() {
   useEffect(() => {
     if (!isApiEnabled) return;
@@ -21,8 +21,8 @@ export function CatalogSync() {
         } }>('/v1/catalog/snapshot');
         if (!active || !Array.isArray(data.trees) || !Array.isArray(data.categories)) return;
         const value = {
-          trees: data.trees.map(t => ({ ...t, sortOrder: t.sort_order, accentColor: t.accent_color })),
-          categories: data.categories.map(c => ({ ...c, treeId: c.tree_id, parentId: c.parent_id,
+          trees: data.trees.map(t => ({ ...t, imageUrl: t.image_url, sortOrder: t.sort_order, accentColor: t.accent_color })),
+          categories: data.categories.map(c => ({ ...c, imageUrl: c.image_url, treeId: c.tree_id, parentId: c.parent_id,
             sortOrder: c.sort_order, actionType: c.action_type })),
           aliases: data.aliases,
         } as CatalogSnapshot;

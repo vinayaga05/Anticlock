@@ -32,7 +32,7 @@ export function CatalogEditor({ groups = false }: { groups?: boolean }) {
     save.reset(); setNotice(''); setCreating(!value);
     setEditing(value ? { ...value } as Entry : {
       id: '', name: '', treeId: trees.data?.data[0]?.id ?? 'health', slug: '',
-      description: '', icon: '', sortOrder: rows.length, status: 'draft', actionType: 'service_request',
+      description: '', icon: '', imageUrl: null, sortOrder: rows.length, status: 'draft', actionType: 'service_request',
     });
   };
   const update = (field: string, value: string | number | null) => setEditing(current => current ? { ...current, [field]: value } : null);
@@ -45,8 +45,8 @@ export function CatalogEditor({ groups = false }: { groups?: boolean }) {
     <p><a href={groups ? '/catalog/categories' : '/catalog/trees'}>{groups ? 'Manage services' : 'Manage groups'}</a></p>
     <div className="card" style={{ marginBottom: 16 }}>
       <div className="form-grid">
-        <label>Search<input value={query} onChange={e => setQuery(e.target.value)} /></label>
-        {!groups && <label>Group<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All groups</option>{trees.data?.data.map(t => <option key={t.id} value={t.id}>{t.name}{t.status !== 'published' ? ' (disabled)' : ''}</option>)}</select></label>}
+        <label className="field">Search<input value={query} onChange={e => setQuery(e.target.value)} /></label>
+        {!groups && <label className="field">Group<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All groups</option>{trees.data?.data.map(t => <option key={t.id} value={t.id}>{t.name}{t.status !== 'published' ? ' (disabled)' : ''}</option>)}</select></label>}
         <button className="btn primary" onClick={() => begin()}>Add {groups ? 'group' : 'service'}</button>
       </div>
       <p>{rows.filter(r => r.status === 'published').length} enabled / {rows.length} total</p>
@@ -56,16 +56,17 @@ export function CatalogEditor({ groups = false }: { groups?: boolean }) {
     }}>
       <h2 className="section-title">{creating ? 'Add' : 'Edit'} {groups ? 'group' : 'service'}</h2>
       <div className="form-grid">
-        <label>ID<input required pattern="[a-z0-9_.-]+" disabled={!creating} value={editing.id} onChange={e => update('id', e.target.value)} /></label>
-        <label>Name<input required maxLength={180} value={editing.name} onChange={e => update('name',e.target.value)} /></label>
-        {!groups && <label>Group<select value={editing.treeId} onChange={e => { update('treeId',e.target.value); update('parentId',null); }}>{trees.data?.data.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-        <label>Description<textarea value={editing.description ?? ''} onChange={e => update('description',e.target.value)} /></label>
-        <label>Order<input required type="number" step="1" value={editing.sortOrder} onChange={e => update('sortOrder',Number(e.target.value))} /></label>
-        <label>Visibility<select value={editing.status === 'published' ? 'published' : 'draft'} onChange={e => update('status',e.target.value)}><option value="published">Enabled</option><option value="draft">Disabled</option></select></label>
-        <label>Icon<input value={editing.icon ?? ''} onChange={e => update('icon',e.target.value)} /></label>
-        {groups ? <label>Accent colour<input type="color" value={editing.accentColor ?? '#0054ad'} onChange={e => update('accentColor',e.target.value)} /></label> : <>
-          <label>Parent service<select value={editing.parentId ?? ''} onChange={e => update('parentId',e.target.value || null)}><option value="">Top level</option>{categories.data?.data.filter(c => c.treeId === editing.treeId && !c.parentId && c.id !== editing.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Service action<select value={editing.actionType ?? 'service_request'} onChange={e => update('actionType',e.target.value)}>{['service_request','appointment','class_booking','membership','event_booking','home_service','course_enrollment','product_purchase','property_enquiry','transport_booking'].map(action => <option key={action}>{action}</option>)}</select></label>
+        <label className="field">ID<input required pattern="[a-z0-9_.-]+" disabled={!creating} value={editing.id} onChange={e => update('id', e.target.value)} /></label>
+        <label className="field">Name<input required maxLength={180} value={editing.name} onChange={e => update('name',e.target.value)} /></label>
+        {!groups && <label className="field">Group<select value={editing.treeId} onChange={e => { update('treeId',e.target.value); update('parentId',null); }}>{trees.data?.data.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+        <label className="field">Description<textarea value={editing.description ?? ''} onChange={e => update('description',e.target.value)} /></label>
+        <label className="field">Order<input required type="number" step="1" value={editing.sortOrder} onChange={e => update('sortOrder',Number(e.target.value))} /></label>
+        <label className="field">Visibility<select value={editing.status === 'published' ? 'published' : 'draft'} onChange={e => update('status',e.target.value)}><option value="published">Enabled</option><option value="draft">Disabled</option></select></label>
+        <label className="field">Image URL<input type="url" placeholder="https://…" value={editing.imageUrl ?? ''} onChange={e => update('imageUrl',e.target.value || null)} />{editing.imageUrl && <img src={editing.imageUrl} alt="Service image preview" width={80} height={80} style={{objectFit:'cover',borderRadius:8}} />}</label>
+        <label className="field">Icon<input value={editing.icon ?? ''} onChange={e => update('icon',e.target.value)} /></label>
+        {groups ? <label className="field">Accent colour<input type="color" value={editing.accentColor ?? '#0054ad'} onChange={e => update('accentColor',e.target.value)} /></label> : <>
+          <label className="field">Parent service<select value={editing.parentId ?? ''} onChange={e => update('parentId',e.target.value || null)}><option value="">Top level</option>{categories.data?.data.filter(c => c.treeId === editing.treeId && !c.parentId && c.id !== editing.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="field">Service action<select value={editing.actionType ?? 'service_request'} onChange={e => update('actionType',e.target.value)}>{['service_request','appointment','class_booking','membership','event_booking','home_service','course_enrollment','product_purchase','property_enquiry','transport_booking'].map(action => <option key={action}>{action}</option>)}</select></label>
         </>}
       </div>
       {save.error && <p className="error" role="alert">{(save.error as Error).message}</p>}

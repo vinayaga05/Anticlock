@@ -6,9 +6,9 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { palette } from '@/shared/theme/colors';
 
 const ART = [
-  require('@/shared/assets/categories/health-doctor-consultation.png'),
-  require('@/shared/assets/categories/fitness-personal-trainer.png'),
-  require('@/shared/assets/categories/beauty-salon-male.png'),
+  { uri: "https://api.anticlock.online/v1/catalog/images/health-doctor-consultation-60235ee8b5.webp" },
+  { uri: "https://api.anticlock.online/v1/catalog/images/fitness-personal-trainer-e8b59466f1.webp" },
+  { uri: "https://api.anticlock.online/v1/catalog/images/beauty-salon-male-7be75e7590.webp" },
 ];
 
 /** Personal profile CTA: real service artwork, short title, one action. */

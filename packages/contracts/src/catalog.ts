@@ -13,6 +13,7 @@ export const ServiceTreeIdSchema = z.enum([
   "ecommerce",
   "rooms_restaurant",
   "local_services",
+  "entertainment",
 ]);
 export type ServiceTreeId = z.infer<typeof ServiceTreeIdSchema>;
 
@@ -22,6 +23,7 @@ export const ServiceTreeSchema = z.object({
   name: z.string().trim().min(1).max(180),
   description: z.string().optional(),
   icon: z.string().optional(),
+  imageUrl: z.preprocess(value => value === "" ? null : value, z.string().url().startsWith("https://").max(2048).nullable().optional()),
   accentColor: z.string().optional(),
   sortOrder: z.number().int().default(0),
   status: ContentStatusSchema,
@@ -36,6 +38,7 @@ export const ServiceCategorySchema = z.object({
   name: z.string().trim().min(1).max(180),
   description: z.string().optional(),
   icon: z.string().optional(),
+  imageUrl: z.preprocess(value => value === "" ? null : value, z.string().url().startsWith("https://").max(2048).nullable().optional()),
   actionType: z.string().optional(),
   sortOrder: z.number().int().default(0),
   status: ContentStatusSchema,

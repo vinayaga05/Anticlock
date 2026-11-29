@@ -12,3 +12,9 @@ The initial catalog contains 9 enabled groups and 81 enabled top-level services,
 Validation: isolated PostgreSQL migration test, mobile catalog/search/navigation tests, admin production build and Android APK build. Full mobile typecheck currently reports pre-existing errors outside the changed catalog files. Android emulator confirms the nine groups and Health services; iOS device validation remains outstanding.
 
 Production deployment: use a backup of the catalog data and existing checkout changes. Deploy only the catalog commit; unrelated pending local migrations must not be included. Run `syncServiceCatalog` once with the versioned migration ID, then recreate API/admin containers. Verify 9 groups and 81 categories from the public endpoints and verify admin visibility changes propagate to the snapshot.
+
+## Entertainment and remote artwork
+
+Entertainment adds Food, Love, Devotional, Motivation, Story, Cinema & Shows, Dance & Singing, Comedy and AI Video: 10 enabled groups and 90 services total. The additive `needs-entertainment-server-images-v3` upgrade preserves existing admin settings and custom image URLs.
+
+Category, group, login/provider artwork and Shop category illustrations now use HTTPS URLs. Image files live only in `apps/api/assets/catalog`; the mobile source contains URL metadata and lightweight icon fallbacks. Admin image URLs can be changed or cleared. The public image route validates filenames and serves content-hashed WebP files with immutable caching. The former category artwork directory is not bundled in either mobile platform. Native brand/app icons remain platform assets.

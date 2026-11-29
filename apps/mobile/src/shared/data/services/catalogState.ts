@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react';
 import defaults from './catalogDefaults.json';
 
 export type CatalogSnapshot = {
-  trees: Array<{ id: string; name: string; description?: string | null; icon?: string | null;
+  trees: Array<{ id: string; name: string; description?: string | null; icon?: string | null; imageUrl?: string | null;
     accentColor?: string | null; sortOrder: number; status: string }>;
   categories: Array<{ id: string; treeId: string; parentId?: string | null; name: string;
-    description?: string | null; icon?: string | null; actionType?: string | null;
+    description?: string | null; icon?: string | null; imageUrl?: string | null; actionType?: string | null;
     sortOrder: number; status: string }>;
   aliases?: Record<string, string>;
 };

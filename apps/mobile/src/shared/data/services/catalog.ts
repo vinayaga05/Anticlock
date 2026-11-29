@@ -33,7 +33,7 @@ function currentCategories(): ServiceCategory[] {
     const local = serviceCategories.find(existing => existing.id === c.id);
     return { ...local, id: c.id, treeId: c.treeId as ServiceTreeId,
       parentId: c.parentId ?? undefined, hiddenFromBrowse: c.status !== 'published',
-      name: c.name, order: c.sortOrder, description: c.description ?? local?.description ?? '',
+      imageUrl: c.imageUrl, name: c.name, order: c.sortOrder, description: c.description ?? local?.description ?? '',
       icon: c.icon || local?.icon || 'home', actionType: (c.actionType ?? local?.actionType ?? 'service_request') as ServiceActionType,
       features: local?.features ?? ['provider_search', 'enquiry'],
     };
@@ -46,7 +46,7 @@ export function getTrees(): ServiceTree[] {
   treeSource = snapshot;
   treeCache = snapshot.trees.filter(t => t.status === 'published')
     .sort((a,b) => a.sortOrder - b.sortOrder).map(t => ({
-      id: t.id as ServiceTreeId, name: t.name, description: t.description ?? '',
+      imageUrl: t.imageUrl, id: t.id as ServiceTreeId, name: t.name, description: t.description ?? '',
       icon: t.icon || serviceTrees.find(local => local.id === t.id)?.icon || 'home',
       accent: t.accentColor ?? '#0054AD', serviceCount: getCategoriesByTree(t.id as ServiceTreeId).length,
     }));

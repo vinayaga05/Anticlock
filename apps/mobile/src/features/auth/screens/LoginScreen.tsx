@@ -268,15 +268,15 @@ export function LoginScreen() {
                 />
               </Svg>
               <Image
-                source={require('@/shared/assets/categories/tours-marathon.png')}
+                source={{ uri: "https://api.anticlock.online/v1/catalog/images/tours-marathon-c5a1c10c95.webp" }}
                 style={[styles.portrait, styles.portraitLeft]}
               />
               <Image
-                source={require('@/shared/assets/categories/fitness-personal-trainer.png')}
+                source={{ uri: "https://api.anticlock.online/v1/catalog/images/fitness-personal-trainer-e8b59466f1.webp" }}
                 style={[styles.portrait, styles.portraitRight]}
               />
               <Image
-                source={require('@/shared/assets/categories/wellness-life-coach.png')}
+                source={{ uri: "https://api.anticlock.online/v1/catalog/images/wellness-life-coach-c01d944764.webp" }}
                 style={[styles.portrait, styles.portraitBottom]}
               />
               <Text style={[styles.sparkle, styles.sparkleLeft]}>✦</Text>

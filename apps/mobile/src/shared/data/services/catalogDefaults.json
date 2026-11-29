@@ -7,7 +7,8 @@
       "icon": "utensils",
       "accentColor": "#B96728",
       "sortOrder": 7,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-restaurant-6f317ea672.webp"
     },
     {
       "id": "health",
@@ -16,7 +17,8 @@
       "accentColor": "#14B8A6",
       "sortOrder": 0,
       "description": "Care for your health, all in one place.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-doctor-consultation-60235ee8b5.webp"
     },
     {
       "id": "fitness",
@@ -25,7 +27,8 @@
       "accentColor": "#F97316",
       "sortOrder": 2,
       "description": "Gyms, trainers, and classes near you.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-gym-d5d6c4d5e3.webp"
     },
     {
       "id": "sports",
@@ -34,7 +37,8 @@
       "accentColor": "#3B82F6",
       "sortOrder": 4,
       "description": "Play, train, and compete across sports.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-outdoor-f0080b3f2c.webp"
     },
     {
       "id": "wellness",
@@ -43,7 +47,8 @@
       "accentColor": "#22C55E",
       "sortOrder": 6,
       "description": "Mind, body, and holistic care.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-psychologist-b67fce5e66.webp"
     },
     {
       "id": "tours_events",
@@ -52,7 +57,8 @@
       "accentColor": "#A855F7",
       "sortOrder": 5,
       "description": "Trips, adventures, and celebrations.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-adventure-8f9b547e6f.webp"
     },
     {
       "id": "beauty_spa",
@@ -61,7 +67,8 @@
       "accentColor": "#EC4899",
       "sortOrder": 6,
       "description": "Salons, spa, and beauty professionals.",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-parlour-female-dda7bf8548.webp"
     },
     {
       "id": "course_training",
@@ -70,7 +77,8 @@
       "accentColor": "#6366F1",
       "sortOrder": 3,
       "description": "Learn skills from trusted instructors.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-music-adac3b164a.webp"
     },
     {
       "id": "home_services",
@@ -79,7 +87,8 @@
       "accentColor": "#0EA5E9",
       "sortOrder": 1,
       "description": "On-demand help for your home.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-electrician-8020864ff0.webp"
     },
     {
       "id": "ecommerce",
@@ -88,7 +97,8 @@
       "accentColor": "#F59E0B",
       "sortOrder": 9,
       "description": "Shop products from local sellers.",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-sports-cd1b5623d5.webp"
     },
     {
       "id": "local_services",
@@ -97,7 +107,18 @@
       "name": "Services",
       "sortOrder": 8,
       "description": "Find nearby document, printing, payment, and technology services.",
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-e-sevai-1cde7cf653.webp"
+    },
+    {
+      "id": "entertainment",
+      "name": "Entertainment",
+      "description": "Food, stories, cinema, performances and creative entertainment.",
+      "icon": "clapperboard",
+      "accentColor": "#E11D48",
+      "sortOrder": 9,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-party-669b3978ee.webp"
     }
   ],
   "categories": [
@@ -108,7 +129,8 @@
       "sortOrder": 0,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-hotel-0350a8a4ef.webp"
     },
     {
       "id": "rooms.lodge",
@@ -117,7 +139,8 @@
       "sortOrder": 1,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-lodge-380ddd90b4.webp"
     },
     {
       "id": "rooms.veg_restaurant",
@@ -126,7 +149,8 @@
       "sortOrder": 2,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-veg-restaurant-cb34aa3ef7.webp"
     },
     {
       "id": "rooms.non_veg_restaurant",
@@ -135,7 +159,8 @@
       "sortOrder": 3,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-non-veg-restaurant-8e0e35396f.webp"
     },
     {
       "id": "rooms.fast_food",
@@ -144,7 +169,8 @@
       "sortOrder": 4,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-fast-food-86c97aa786.webp"
     },
     {
       "id": "rooms.cloud_kitchen",
@@ -153,7 +179,8 @@
       "sortOrder": 6,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-cloud-kitchen-af52e4ac24.webp"
     },
     {
       "id": "rooms.food_truck",
@@ -162,7 +189,8 @@
       "sortOrder": 5,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-food-truck-7a6f9886d1.webp"
     },
     {
       "id": "rooms.cafe_juice_bar",
@@ -171,7 +199,8 @@
       "sortOrder": 7,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-cafe-juice-bar-174dc3bd79.webp"
     },
     {
       "id": "rooms.cake_sweet_stall",
@@ -180,7 +209,8 @@
       "sortOrder": 8,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-cake-sweet-stall-63d6c13d08.webp"
     },
     {
       "id": "health.doctors",
@@ -189,7 +219,8 @@
       "name": "Hospital & Doctors",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-doctor-consultation-60235ee8b5.webp"
     },
     {
       "id": "health.special_educator",
@@ -198,7 +229,8 @@
       "sortOrder": 6,
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-therapy-mental-f08e05f843.webp"
     },
     {
       "id": "health.physiotherapist",
@@ -207,7 +239,8 @@
       "name": "Physiotherapy",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-physiotherapist-5bde5c5ce4.webp"
     },
     {
       "id": "health.nursing",
@@ -216,7 +249,8 @@
       "name": "Nursing Service",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-nursing-0b9a39ccf1.webp"
     },
     {
       "id": "health.pharmacy",
@@ -225,7 +259,8 @@
       "name": "Pharmacy",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-order-medicines-8c339bc0b0.webp"
     },
     {
       "id": "health.laboratory",
@@ -234,7 +269,8 @@
       "name": "Lab Tests & Diagnostics",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-laboratory-6f123e206a.webp"
     },
     {
       "id": "health.scan",
@@ -243,7 +279,8 @@
       "name": "Scan / CT / MRI",
       "actionType": "appointment",
       "parentId": "health.laboratory",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-scan-6e7146043c.webp"
     },
     {
       "id": "health.medical_transport",
@@ -252,7 +289,8 @@
       "name": "Medical Transport",
       "actionType": "transport_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-medical-transport-fca6cf5cb5.webp"
     },
     {
       "id": "health.hospitals",
@@ -261,7 +299,8 @@
       "name": "Hospitals",
       "actionType": "appointment",
       "parentId": "health.doctors",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-hospitals-230849a623.webp"
     },
     {
       "id": "health.doctors.general_physician",
@@ -270,7 +309,8 @@
       "actionType": "appointment",
       "sortOrder": 1,
       "parentId": "health.doctors",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-general-physician-00bf26e872.webp"
     },
     {
       "id": "health.doctors.dentist",
@@ -279,7 +319,8 @@
       "sortOrder": 5,
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-dentist-bddfe1c589.webp"
     },
     {
       "id": "health.doctors.dermatologist",
@@ -288,7 +329,8 @@
       "actionType": "appointment",
       "sortOrder": 3,
       "parentId": "health.doctors",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-dermatologist-4d956254d2.webp"
     },
     {
       "id": "health.doctors.pediatrician",
@@ -297,7 +339,8 @@
       "actionType": "appointment",
       "sortOrder": 4,
       "parentId": "health.doctors",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-pediatrician-b7bcfc5dc4.webp"
     },
     {
       "id": "fitness.gym",
@@ -306,7 +349,8 @@
       "name": "Gym & Personal Training",
       "actionType": "membership",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-gym-d5d6c4d5e3.webp"
     },
     {
       "id": "fitness.personal_trainer",
@@ -315,7 +359,8 @@
       "name": "Personal Trainer / Online",
       "actionType": "class_booking",
       "parentId": "fitness.gym",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-personal-trainer-e8b59466f1.webp"
     },
     {
       "id": "fitness.aerobics_zumba",
@@ -324,7 +369,8 @@
       "name": "Aerobics & Dance Fitness",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-aerobics-zumba-b54cdd8a6d.webp"
     },
     {
       "id": "fitness.yoga",
@@ -333,7 +379,8 @@
       "name": "Yoga & Meditation",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-yoga-34cab8390b.webp"
     },
     {
       "id": "fitness.womens",
@@ -342,7 +389,8 @@
       "actionType": "class_booking",
       "sortOrder": 14,
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-womens-a6455e4cf4.webp"
     },
     {
       "id": "fitness.sports_fitness",
@@ -351,7 +399,8 @@
       "name": "Fitness Sports",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-sports-fitness-4cf94861a6.webp"
     },
     {
       "id": "fitness.bodybuilding",
@@ -360,7 +409,8 @@
       "name": "Bodybuilding",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-bodybuilding-1bb90f7731.webp"
     },
     {
       "id": "fitness.crossfit",
@@ -369,7 +419,8 @@
       "name": "CrossFit / Functional Exercise",
       "actionType": "membership",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-crossfit-9484b3f387.webp"
     },
     {
       "id": "fitness.geriatric",
@@ -378,7 +429,8 @@
       "name": "Geriatric / Old Age Fitness",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-geriatric-9a8c6b0aca.webp"
     },
     {
       "id": "sports.athletics",
@@ -387,7 +439,8 @@
       "name": "Athletics",
       "actionType": "class_booking",
       "parentId": "sports.outdoor",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-athletics-60736de297.webp"
     },
     {
       "id": "sports.outdoor",
@@ -396,7 +449,8 @@
       "name": "Outdoor Sports",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-outdoor-f0080b3f2c.webp"
     },
     {
       "id": "sports.traditional",
@@ -405,7 +459,8 @@
       "name": "Traditional Sports",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-traditional-b08be1e527.webp"
     },
     {
       "id": "sports.water",
@@ -414,7 +469,8 @@
       "name": "Water Sports",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-water-31d595f662.webp"
     },
     {
       "id": "sports.indoor",
@@ -423,7 +479,8 @@
       "name": "Indoor Sports",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-indoor-38e6a9ba16.webp"
     },
     {
       "id": "sports.table",
@@ -432,7 +489,8 @@
       "name": "Table Sports",
       "actionType": "class_booking",
       "parentId": "sports.indoor",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-table-5794e0ab0c.webp"
     },
     {
       "id": "sports.mma",
@@ -441,7 +499,8 @@
       "name": "Karate & Martial Arts",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-mma-6fe56c6327.webp"
     },
     {
       "id": "sports.archery",
@@ -450,7 +509,8 @@
       "name": "Archery / Shooting",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-archery-99e922f0d8.webp"
     },
     {
       "id": "sports.kids",
@@ -459,7 +519,8 @@
       "name": "Kids Sports",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-kids-f6bee58d6b.webp"
     },
     {
       "id": "wellness.alternate_medicine",
@@ -468,7 +529,8 @@
       "name": "Siddha, Ayurveda & Traditional Medicine",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-alternate-medicine-e8ea082ec7.webp"
     },
     {
       "id": "wellness.nutrition_clinical",
@@ -477,7 +539,8 @@
       "name": "Nutrition & Diet",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-nutrition-clinical-95fc78a39a.webp"
     },
     {
       "id": "wellness.nutrition_sports",
@@ -486,7 +549,8 @@
       "name": "Sports Nutrition & Diet Planning",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-nutrition-sports-47d889fcb3.webp"
     },
     {
       "id": "wellness.psychologist",
@@ -495,7 +559,8 @@
       "name": "Psychological Counselling",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-psychologist-b67fce5e66.webp"
     },
     {
       "id": "wellness.reiki",
@@ -504,7 +569,8 @@
       "name": "Holistic & Energy Healing",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-reiki-5c8079d5ab.webp"
     },
     {
       "id": "wellness.spiritual",
@@ -513,7 +579,8 @@
       "name": "Spiritual Advice & Meditation",
       "actionType": "class_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-spiritual-b50773461e.webp"
     },
     {
       "id": "wellness.life_coach",
@@ -522,7 +589,8 @@
       "name": "Life Coach",
       "actionType": "appointment",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-life-coach-c01d944764.webp"
     },
     {
       "id": "wellness.motivation",
@@ -531,7 +599,8 @@
       "name": "Motivation Coach",
       "actionType": "appointment",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-motivation-d674e443f9.webp"
     },
     {
       "id": "wellness.acupuncture",
@@ -540,7 +609,8 @@
       "name": "Acupuncture & Reflexology",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-acupuncture-95c5a8a3a2.webp"
     },
     {
       "id": "tours.trekking",
@@ -549,7 +619,8 @@
       "name": "Trekking",
       "actionType": "event_booking",
       "parentId": "tours.adventure",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-trekking-4aff13bd34.webp"
     },
     {
       "id": "tours.cycling",
@@ -558,7 +629,8 @@
       "name": "Cycling",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-cycling-90d0cc9ad7.webp"
     },
     {
       "id": "tours.marathon",
@@ -567,7 +639,8 @@
       "name": "Marathon",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-marathon-c5a1c10c95.webp"
     },
     {
       "id": "tours.devotional",
@@ -576,7 +649,8 @@
       "name": "Devotional Festivals & Celebrations",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-devotional-344ec12296.webp"
     },
     {
       "id": "tours.adventure",
@@ -585,7 +659,8 @@
       "name": "Adventure Trips",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-adventure-8f9b547e6f.webp"
     },
     {
       "id": "tours.india",
@@ -594,7 +669,8 @@
       "name": "Tour Packages & Travel Planning",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-india-78b78200af.webp"
     },
     {
       "id": "tours.abroad",
@@ -603,7 +679,8 @@
       "name": "Tours Outside India",
       "actionType": "event_booking",
       "parentId": "tours.india",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-abroad-239020588e.webp"
     },
     {
       "id": "tours.party",
@@ -612,7 +689,8 @@
       "name": "Party & Festivals",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-party-669b3978ee.webp"
     },
     {
       "id": "tours.transport",
@@ -621,7 +699,8 @@
       "name": "Group Travel & Vehicle Rentals",
       "actionType": "transport_booking",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-transport-d312d6cc7c.webp"
     },
     {
       "id": "beauty.parlour_female",
@@ -630,7 +709,8 @@
       "name": "Beauty & Skin Care",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-parlour-female-dda7bf8548.webp"
     },
     {
       "id": "beauty.salon_male",
@@ -639,7 +719,8 @@
       "name": "Hair Care & Styling",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-salon-male-7be75e7590.webp"
     },
     {
       "id": "beauty.cosmetology",
@@ -648,7 +729,8 @@
       "name": "Cosmetology",
       "actionType": "appointment",
       "parentId": "beauty.parlour_female",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-cosmetology-eedbba0062.webp"
     },
     {
       "id": "beauty.fashion_show",
@@ -657,7 +739,8 @@
       "name": "Fashion Show",
       "actionType": "event_booking",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-fashion-show-1ad88e3d55.webp"
     },
     {
       "id": "beauty.makeup",
@@ -666,7 +749,8 @@
       "name": "Makeup & Bridal Services",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-makeup-3b0a978699.webp"
     },
     {
       "id": "beauty.massage",
@@ -675,7 +759,8 @@
       "name": "Spa & Body Massage",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-massage-7669f352a4.webp"
     },
     {
       "id": "beauty.reflexology",
@@ -684,7 +769,8 @@
       "name": "Reflexology",
       "actionType": "appointment",
       "parentId": "wellness.acupuncture",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-reflexology-a392c6e40c.webp"
     },
     {
       "id": "beauty.tattoo",
@@ -693,7 +779,8 @@
       "name": "Tattoo & Grooming",
       "actionType": "appointment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-tattoo-f6dd00f67f.webp"
     },
     {
       "id": "beauty.piercing",
@@ -702,7 +789,8 @@
       "name": "Piercing",
       "actionType": "appointment",
       "parentId": "beauty.tattoo",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/beauty-piercing-50894caa7b.webp"
     },
     {
       "id": "course.health_fitness",
@@ -711,7 +799,8 @@
       "name": "Health & Fitness",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-health-fitness-7a30699d84.webp"
     },
     {
       "id": "course.school_tuition",
@@ -720,7 +809,8 @@
       "name": "School Tuition & Home Tuition",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-school-tuition-1d58be659c.webp"
     },
     {
       "id": "course.music",
@@ -729,7 +819,8 @@
       "name": "Music & Dance Classes",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-music-adac3b164a.webp"
     },
     {
       "id": "course.homemade",
@@ -738,7 +829,8 @@
       "name": "Home Made Products",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-homemade-2f44d4aa07.webp"
     },
     {
       "id": "course.ai",
@@ -747,7 +839,8 @@
       "name": "AI Courses",
       "actionType": "course_enrollment",
       "parentId": "course.app_dev",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-ai-16171a95f9.webp"
     },
     {
       "id": "course.language",
@@ -756,7 +849,8 @@
       "name": "Spoken English & Language Training",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-language-3e54374d21.webp"
     },
     {
       "id": "course.design",
@@ -765,7 +859,8 @@
       "name": "Professional Skill Development",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-design-e384ac9488.webp"
     },
     {
       "id": "course.social",
@@ -774,7 +869,8 @@
       "name": "Social Media",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-social-66e41c8d0a.webp"
     },
     {
       "id": "course.app_dev",
@@ -783,7 +879,8 @@
       "name": "Computer & IT Training",
       "actionType": "course_enrollment",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-app-dev-4faf03706b.webp"
     },
     {
       "id": "home.electrician",
@@ -792,7 +889,8 @@
       "name": "Electrician, AC & Appliance Repair",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-electrician-8020864ff0.webp"
     },
     {
       "id": "home.plumber",
@@ -801,7 +899,8 @@
       "name": "Plumbing & Carpenter",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-plumber-0830ed6fb8.webp"
     },
     {
       "id": "home.carpenter",
@@ -810,7 +909,8 @@
       "name": "Carpenter",
       "actionType": "home_service",
       "parentId": "home.plumber",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-carpenter-26cd11f186.webp"
     },
     {
       "id": "home.cleaning",
@@ -819,7 +919,8 @@
       "name": "Home Cleaning & Cooking",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-cleaning-5205c34bc6.webp"
     },
     {
       "id": "home.ac",
@@ -828,7 +929,8 @@
       "name": "AC Mechanic",
       "actionType": "home_service",
       "parentId": "home.electrician",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-ac-4b379d9b53.webp"
     },
     {
       "id": "home.driver",
@@ -837,7 +939,8 @@
       "name": "Security & Call Driver",
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-driver-c120f86867.webp"
     },
     {
       "id": "home.interior",
@@ -846,7 +949,8 @@
       "name": "Painting & Renovation",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-interior-90f6857da0.webp"
     },
     {
       "id": "home.civil",
@@ -855,7 +959,8 @@
       "name": "Civil Work",
       "actionType": "home_service",
       "parentId": "home.interior",
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-civil-8f0fa12355.webp"
     },
     {
       "id": "home.agriculture",
@@ -864,7 +969,8 @@
       "name": "Agriculture Work",
       "actionType": "home_service",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-agriculture-c186eebc0a.webp"
     },
     {
       "id": "ecom.sports",
@@ -873,7 +979,8 @@
       "name": "Sports",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-sports-cd1b5623d5.webp"
     },
     {
       "id": "ecom.health",
@@ -882,7 +989,8 @@
       "name": "Health",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-health-5c040976b5.webp"
     },
     {
       "id": "ecom.fitness",
@@ -891,7 +999,8 @@
       "name": "Fitness",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-fitness-63b9d45467.webp"
     },
     {
       "id": "ecom.beauty",
@@ -900,7 +1009,8 @@
       "name": "Beauty & Spa",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-beauty-28aa84dfa9.webp"
     },
     {
       "id": "ecom.garments",
@@ -909,7 +1019,8 @@
       "name": "Garments",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-garments-e4bdb1dc64.webp"
     },
     {
       "id": "ecom.property",
@@ -918,7 +1029,8 @@
       "name": "Rent & Properties",
       "actionType": "property_enquiry",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-property-08b074d281.webp"
     },
     {
       "id": "ecom.kitchen",
@@ -927,7 +1039,8 @@
       "name": "Kitchen Appliances",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-kitchen-e0c2f044d0.webp"
     },
     {
       "id": "ecom.games",
@@ -936,7 +1049,8 @@
       "name": "Games & Toys",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-games-c7b07c1477.webp"
     },
     {
       "id": "ecom.electronics",
@@ -945,7 +1059,8 @@
       "name": "Electronics and Gadgets",
       "actionType": "product_purchase",
       "parentId": null,
-      "status": "draft"
+      "status": "draft",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/ecom-electronics-31601e349a.webp"
     },
     {
       "id": "home.jobs",
@@ -954,7 +1069,8 @@
       "sortOrder": 1,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-jobs-71f7827ccc.webp"
     },
     {
       "id": "home.automotive",
@@ -963,7 +1079,8 @@
       "sortOrder": 2,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/home-automotive-301d089201.webp"
     },
     {
       "id": "fitness.body_wellness",
@@ -972,7 +1089,8 @@
       "sortOrder": 8,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/fitness-body-wellness-c2557fb9b0.webp"
     },
     {
       "id": "course.competitive_exams",
@@ -981,7 +1099,8 @@
       "sortOrder": 1,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-competitive-exams-21605031c2.webp"
     },
     {
       "id": "course.sports_coaching",
@@ -990,7 +1109,8 @@
       "sortOrder": 5,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-sports-coaching-e5e130b437.webp"
     },
     {
       "id": "course.online_certifications",
@@ -999,7 +1119,8 @@
       "sortOrder": 7,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-online-certifications-356037fd3c.webp"
     },
     {
       "id": "course.career_guidance",
@@ -1008,7 +1129,8 @@
       "sortOrder": 8,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-career-guidance-b0fb919f35.webp"
     },
     {
       "id": "sports.facility_booking",
@@ -1017,7 +1139,8 @@
       "sortOrder": 4,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-facility-booking-a9fcedc71b.webp"
     },
     {
       "id": "sports.professionals",
@@ -1026,7 +1149,8 @@
       "sortOrder": 6,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/sports-professionals-e19bfed766.webp"
     },
     {
       "id": "tours.photography",
@@ -1035,7 +1159,8 @@
       "sortOrder": 4,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-photography-ef2e5e2b2d.webp"
     },
     {
       "id": "tours.venues",
@@ -1044,7 +1169,8 @@
       "sortOrder": 5,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-venues-3de67ff08a.webp"
     },
     {
       "id": "tours.event_management",
@@ -1053,7 +1179,8 @@
       "sortOrder": 6,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-event-management-3232338645.webp"
     },
     {
       "id": "tours.entertainment",
@@ -1062,7 +1189,8 @@
       "sortOrder": 8,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-entertainment-e577f96684.webp"
     },
     {
       "id": "wellness.homeopathy_unani",
@@ -1071,7 +1199,8 @@
       "sortOrder": 1,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-homeopathy-unani-54340c894e.webp"
     },
     {
       "id": "wellness.naturopathy",
@@ -1080,7 +1209,8 @@
       "sortOrder": 2,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-naturopathy-7b3d0edc49.webp"
     },
     {
       "id": "wellness.varma_cupping",
@@ -1089,7 +1219,8 @@
       "sortOrder": 3,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-varma-cupping-0e93765e25.webp"
     },
     {
       "id": "wellness.mental_wellness",
@@ -1098,7 +1229,8 @@
       "sortOrder": 6,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-mental-wellness-fd9bdc9ef9.webp"
     },
     {
       "id": "services.e_sevai",
@@ -1107,7 +1239,8 @@
       "sortOrder": 0,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-e-sevai-1cde7cf653.webp"
     },
     {
       "id": "services.documents",
@@ -1116,7 +1249,8 @@
       "sortOrder": 1,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-documents-8da8c036aa.webp"
     },
     {
       "id": "services.payments",
@@ -1125,7 +1259,8 @@
       "sortOrder": 2,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-payments-30c5dad5a9.webp"
     },
     {
       "id": "services.finance",
@@ -1134,7 +1269,8 @@
       "sortOrder": 3,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-finance-a69ce8d432.webp"
     },
     {
       "id": "services.insurance",
@@ -1143,7 +1279,8 @@
       "sortOrder": 4,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-insurance-c5af64b591.webp"
     },
     {
       "id": "services.banner_printing",
@@ -1152,7 +1289,8 @@
       "sortOrder": 5,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-banner-printing-8ceb73338a.webp"
     },
     {
       "id": "services.signage",
@@ -1161,7 +1299,8 @@
       "sortOrder": 6,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-signage-c03e05563a.webp"
     },
     {
       "id": "services.devices",
@@ -1170,7 +1309,8 @@
       "sortOrder": 7,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-devices-e95729c6ee.webp"
     },
     {
       "id": "services.solar_cctv",
@@ -1179,7 +1319,8 @@
       "sortOrder": 8,
       "actionType": "service_request",
       "parentId": null,
-      "status": "published"
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/services-solar-cctv-fcfd1ec215.webp"
     },
     {
       "id": "health.clinic",
@@ -1187,7 +1328,98 @@
       "sortOrder": 101,
       "name": "Clinic",
       "status": "draft",
-      "parentId": "health.doctors"
+      "parentId": "health.doctors",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/health-doctor-consultation-60235ee8b5.webp"
+    },
+    {
+      "id": "entertainment.food",
+      "treeId": "entertainment",
+      "name": "Food",
+      "sortOrder": 0,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/rooms-fast-food-86c97aa786.webp"
+    },
+    {
+      "id": "entertainment.love",
+      "treeId": "entertainment",
+      "name": "Love",
+      "sortOrder": 1,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-party-669b3978ee.webp"
+    },
+    {
+      "id": "entertainment.devotional",
+      "treeId": "entertainment",
+      "name": "Devotional",
+      "sortOrder": 2,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-devotional-344ec12296.webp"
+    },
+    {
+      "id": "entertainment.motivation",
+      "treeId": "entertainment",
+      "name": "Motivation",
+      "sortOrder": 3,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/wellness-motivation-d674e443f9.webp"
+    },
+    {
+      "id": "entertainment.story",
+      "treeId": "entertainment",
+      "name": "Story",
+      "sortOrder": 4,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-language-3e54374d21.webp"
+    },
+    {
+      "id": "entertainment.cinema_shows",
+      "treeId": "entertainment",
+      "name": "Cinema & Shows",
+      "sortOrder": 5,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-entertainment-e577f96684.webp"
+    },
+    {
+      "id": "entertainment.dance_singing",
+      "treeId": "entertainment",
+      "name": "Dance & Singing",
+      "sortOrder": 6,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-music-adac3b164a.webp"
+    },
+    {
+      "id": "entertainment.comedy",
+      "treeId": "entertainment",
+      "name": "Comedy",
+      "sortOrder": 7,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/tours-party-669b3978ee.webp"
+    },
+    {
+      "id": "entertainment.ai_video",
+      "treeId": "entertainment",
+      "name": "AI Video",
+      "sortOrder": 8,
+      "actionType": "service_request",
+      "parentId": null,
+      "status": "published",
+      "imageUrl": "https://api.anticlock.online/v1/catalog/images/course-ai-16171a95f9.webp"
     }
   ]
 }

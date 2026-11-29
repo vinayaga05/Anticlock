@@ -6,9 +6,9 @@ import original from './__fixtures__/needs-original.json';
 import api from '../../../../../api/src/seed/catalog.json';
 
 afterEach(() => setCatalogSnapshot(defaults));
-test('enables exactly the requested nine groups and nine services in each', () => {
-  expect(getTrees().map(t => t.name)).toEqual(['Health','Needs','Fitness & Beauty Spa','Coaching & Training','Sports','Travel & Event','Indian Medicine & Wellness','Hotels & Restaurants','Services']);
-  expect(getAllCategories()).toHaveLength(81);
+test('enables exactly the requested ten groups and nine services in each', () => {
+  expect(getTrees().map(t => t.name)).toEqual(['Health','Needs','Fitness & Beauty Spa','Coaching & Training','Sports','Travel & Event','Indian Medicine & Wellness','Hotels & Restaurants','Services','Entertainment']);
+  expect(getAllCategories()).toHaveLength(90);
   for (const tree of getTrees()) {
     expect(getCategoriesByTree(tree.id)).toHaveLength(9);
     expect(tree.serviceCount).toBe(9);
@@ -45,4 +45,10 @@ test('an intentionally empty server catalog never restores disabled bundled serv
 test('derived catalog objects stay stable between renders until configuration changes', () => {
   expect(getTrees()).toBe(getTrees());
   expect(getCategory('home.plumber')).toBe(getCategory('home.plumber'));
+});
+
+test('Entertainment contains exactly the newly requested categories in order', () => {
+  expect(getCategoriesByTree('entertainment').map(c => c.name)).toEqual([
+    'Food','Love','Devotional','Motivation','Story','Cinema & Shows','Dance & Singing','Comedy','AI Video',
+  ]);
 });

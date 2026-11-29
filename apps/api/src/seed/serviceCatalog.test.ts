@@ -28,7 +28,7 @@ it('restores the catalog once, retaining existing IDs and later admin edits', { 
       ('home.plumber','home_services','Plumbing & Carpentry',NULL),
       ('home.carpenter','home_services','Carpenter','home.plumber'),
       ('custom.existing','home_services','Custom existing service',NULL)`;
-    const { syncServiceCatalog } = await import('./serviceCatalog.js');
+    const { syncServiceCatalog, syncCatalogServerImages } = await import('./serviceCatalog.js');
     const database = drizzle(connection, { schema });
     const options = { migrationId: 'needs-admin-selected-services-v2' };
     await syncServiceCatalog(options, database);
@@ -39,8 +39,8 @@ it('restores the catalog once, retaining existing IDs and later admin edits', { 
     assert.ok(rows.some(row => row.id === 'services.e_sevai'));
     assert.ok(rows.some(row => row.id === 'course.ai'));
     assert.equal(rows.find(row => row.id === 'custom.existing')?.status, 'draft');
-    assert.equal(rows.filter(row => row.status === 'published').length,81);
-    assert.equal((await connection`SELECT * FROM service_trees WHERE status='published'`).length,9);
+    assert.equal(rows.filter(row => row.status === 'published').length,90);
+    assert.equal((await connection`SELECT * FROM service_trees WHERE status='published'`).length,10);
     assert.equal(rows.find(row => row.id === 'beauty.massage')?.tree_id,'fitness');
     await connection`UPDATE service_trees SET name='Admin edited tree' WHERE id='home_services'`;
     await connection`UPDATE service_categories SET name='Admin edited service', status='draft' WHERE id='home.plumber'`;
@@ -50,7 +50,19 @@ it('restores the catalog once, retaining existing IDs and later admin edits', { 
     assert.equal(tree.name, 'Admin edited tree');
     assert.equal(category.name, 'Admin edited service');
     assert.equal((await connection`SELECT status FROM service_categories WHERE id='home.plumber'`)[0]?.status,'draft');
-    assert.equal((await connection`SELECT * FROM service_catalog_migrations`).length, 1);
+    // Simulate an already deployed v2 catalog with later admin customizations.
+    await connection`DELETE FROM service_categories WHERE tree_id='entertainment'`;
+    await connection`DELETE FROM service_trees WHERE id='entertainment'`;
+    await connection`UPDATE service_categories SET image_url='https://example.com/custom.webp' WHERE id='health.pharmacy'`;
+    await syncCatalogServerImages(database);
+    assert.equal((await connection`SELECT name,status FROM service_categories WHERE id='home.plumber'`)[0]?.status,'draft');
+    assert.equal((await connection`SELECT name FROM service_trees WHERE id='home_services'`)[0]?.name,'Admin edited tree');
+    assert.equal((await connection`SELECT image_url FROM service_categories WHERE id='health.pharmacy'`)[0]?.image_url,'https://example.com/custom.webp');
+    assert.equal((await connection`SELECT id FROM service_categories WHERE tree_id='entertainment' AND status='published'`).length,9);
+    await connection`UPDATE service_categories SET image_url=NULL WHERE id='entertainment.food'`;
+    await syncCatalogServerImages(database);
+    assert.equal((await connection`SELECT image_url FROM service_categories WHERE id='entertainment.food'`)[0]?.image_url,null);
+    assert.equal((await connection`SELECT * FROM service_catalog_migrations`).length, 2);
   } finally {
     await connection.end({ timeout: 5 });
     await root`DROP SCHEMA ${root(namespace)} CASCADE`;

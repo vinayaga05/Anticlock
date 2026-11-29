@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { z } from "zod";
 import { httpError } from "../lib/httpError.js";
 import { Hono } from "hono";
@@ -31,6 +32,21 @@ import {
 
 export const catalogRoutes = new Hono<AppEnv>();
 
+catalogRoutes.get("/images/:filename", async c => {
+  const filename = c.req.param('filename');
+  if (!/^[a-z0-9-]+-[a-f0-9]{10}\.webp$/.test(filename)) return c.notFound();
+  try {
+    const bytes = await readFile(new URL(`../../assets/catalog/${filename}`, import.meta.url));
+    c.header('Content-Type', 'image/webp');
+    c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    c.header('X-Content-Type-Options', 'nosniff');
+    return c.body(new Uint8Array(bytes));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return c.notFound();
+    throw error;
+  }
+});
+
 catalogRoutes.get("/trees", async (c) => {
   const rows = await db
     .select()
@@ -45,6 +61,7 @@ catalogRoutes.get("/trees", async (c) => {
       name: r.name,
       description: r.description ?? undefined,
       icon: r.icon ?? undefined,
+      imageUrl: r.imageUrl ?? undefined,
       accentColor: r.accentColor ?? undefined,
       sortOrder: r.sortOrder,
       status: r.status,
@@ -83,6 +100,7 @@ catalogRoutes.get("/categories", async (c) => {
         name: r.name,
         description: r.description ?? undefined,
         icon: r.icon ?? undefined,
+        imageUrl: r.imageUrl ?? undefined,
         actionType: r.actionType ?? undefined,
         sortOrder: r.sortOrder,
         status: r.status,
@@ -270,6 +288,7 @@ adminRoutes.post(
       name: category.name,
       description: category.description ?? null,
       icon: category.icon ?? null,
+      imageUrl: category.imageUrl ?? null,
       actionType: category.actionType ?? null,
       sortOrder: category.sortOrder,
       status: category.status ?? "published",
@@ -304,6 +323,7 @@ adminRoutes.put(
         name: category.name,
         description: category.description ?? null,
         icon: category.icon ?? null,
+        imageUrl: category.imageUrl ?? null,
         actionType: category.actionType ?? null,
         sortOrder: category.sortOrder,
         status: category.status ?? "published",
@@ -419,6 +439,7 @@ adminRoutes.get(
         name: r.name,
         description: r.description ?? undefined,
         icon: r.icon ?? undefined,
+        imageUrl: r.imageUrl ?? undefined,
         accentColor: r.accentColor ?? undefined,
         sortOrder: r.sortOrder,
         status: r.status,
@@ -452,6 +473,7 @@ adminRoutes.get(
         name: r.name,
         description: r.description ?? undefined,
         icon: r.icon ?? undefined,
+        imageUrl: r.imageUrl ?? undefined,
         actionType: r.actionType ?? undefined,
         sortOrder: r.sortOrder,
         status: r.status,

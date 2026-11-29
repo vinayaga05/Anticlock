@@ -1,0 +1,186 @@
+{
+  "generator": "OpenAI built-in imagegen",
+  "purpose": "Natural service category photographs, generated November 28, 2026",
+  "images": [
+    {
+      "categoryId": "course.career_guidance",
+      "asset": "apps/api/assets/catalog/course-career-guidance-b0fb919f35.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian career mentor discussing a student's professional portfolio at a bright office desk, adult young graduate listening thoughtfully, plain papers.",
+      "url": "https://api.anticlock.online/v1/catalog/images/course-career-guidance-b0fb919f35.webp"
+    },
+    {
+      "categoryId": "course.competitive_exams",
+      "asset": "apps/api/assets/catalog/course-competitive-exams-21605031c2.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian teacher guiding adult students studying exam preparation at desks in a bright classroom, books open with no readable writing.",
+      "url": "https://api.anticlock.online/v1/catalog/images/course-competitive-exams-21605031c2.webp"
+    },
+    {
+      "categoryId": "course.online_certifications",
+      "asset": "apps/api/assets/catalog/course-online-certifications-356037fd3c.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: An adult South Indian woman studying an online course at home using a laptop and notebook, headphones, soft window light, no readable screen text.",
+      "url": "https://api.anticlock.online/v1/catalog/images/course-online-certifications-356037fd3c.webp"
+    },
+    {
+      "categoryId": "course.sports_coaching",
+      "asset": "apps/api/assets/catalog/course-sports-coaching-e5e130b437.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian sports coach teaching cricket batting technique to a teen wearing appropriate sports equipment on a green practice ground, safe coaching scene.",
+      "url": "https://api.anticlock.online/v1/catalog/images/course-sports-coaching-e5e130b437.webp"
+    },
+    {
+      "categoryId": "fitness.body_wellness",
+      "asset": "apps/api/assets/catalog/fitness-body-wellness-c2557fb9b0.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A qualified female South Indian fitness instructor guiding an adult woman through a gentle standing stretch in a bright studio, both fully dressed in athletic clothes.",
+      "url": "https://api.anticlock.online/v1/catalog/images/fitness-body-wellness-c2557fb9b0.webp"
+    },
+    {
+      "categoryId": "health.doctors.dentist",
+      "asset": "apps/api/assets/catalog/health-dentist-bddfe1c589.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian dentist in a clean dental clinic beside a dental chair and examination light, holding a dental mirror, reassuring professional portrait, no procedure or graphic detail.",
+      "url": "https://api.anticlock.online/v1/catalog/images/health-dentist-bddfe1c589.webp"
+    },
+    {
+      "categoryId": "health.doctors.dermatologist",
+      "asset": "apps/api/assets/catalog/health-dermatologist-4d956254d2.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian dermatologist in a white coat examining the healthy forearm of a fully dressed adult patient with a handheld magnifier in a bright clinic, no lesions or graphic detail.",
+      "url": "https://api.anticlock.online/v1/catalog/images/health-dermatologist-4d956254d2.webp"
+    },
+    {
+      "categoryId": "health.doctors.general_physician",
+      "asset": "apps/api/assets/catalog/health-general-physician-00bf26e872.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian general physician wearing a white coat and stethoscope speaking with an adult patient in a clean sunlit clinic.",
+      "url": "https://api.anticlock.online/v1/catalog/images/health-general-physician-00bf26e872.webp"
+    },
+    {
+      "categoryId": "health.doctors.pediatrician",
+      "asset": "apps/api/assets/catalog/health-pediatrician-b7bcfc5dc4.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A friendly South Indian pediatrician checking a small child's heartbeat with a stethoscope while the parent sits beside them, fully clothed, bright reassuring clinic.",
+      "url": "https://api.anticlock.online/v1/catalog/images/health-pediatrician-b7bcfc5dc4.webp"
+    },
+    {
+      "categoryId": "home.automotive",
+      "asset": "apps/api/assets/catalog/home-automotive-301d089201.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian mechanic in a clean workshop checking the open hood of a silver car with a diagnostic tool; close view of mechanic and car.",
+      "url": "https://api.anticlock.online/v1/catalog/images/home-automotive-301d089201.webp"
+    },
+    {
+      "categoryId": "home.jobs",
+      "asset": "apps/api/assets/catalog/home-jobs-71f7827ccc.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A friendly South Indian recruiter speaking with an adult job applicant across a tidy office desk, plain resume folder and laptop, professional interview.",
+      "url": "https://api.anticlock.online/v1/catalog/images/home-jobs-71f7827ccc.webp"
+    },
+    {
+      "categoryId": "services.banner_printing",
+      "asset": "apps/api/assets/catalog/services-banner-printing-8ceb73338a.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian print technician beside a wide-format printer producing a colorful abstract banner with no words.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-banner-printing-8ceb73338a.webp"
+    },
+    {
+      "categoryId": "services.devices",
+      "asset": "apps/api/assets/catalog/services-devices-e95729c6ee.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian repair technician carefully repairing an open laptop with a smartphone and precision tools on a tidy workbench.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-devices-e95729c6ee.webp"
+    },
+    {
+      "categoryId": "services.documents",
+      "asset": "apps/api/assets/catalog/services-documents-8da8c036aa.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian print-shop worker copying a plain paper folder on a modern photocopier, paper trays visible.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-documents-8da8c036aa.webp"
+    },
+    {
+      "categoryId": "services.e_sevai",
+      "asset": "apps/api/assets/catalog/services-e-sevai-1cde7cf653.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service category thumbnail, natural documentary photograph. A friendly South Indian e-Sevai government-document service clerk helping an adult customer at a tidy small local computer service counter. Desktop computer, printer and a plain paper folder as visual cues, no readable documents or personal information. Centered close composition, soft daylight, realistic skin and hands, uncluttered background, recognizable at tiny circular crop size. Real-life photography, no illustration, no 3D icon, no montage, no text, no lettering, no logos, no watermark. Square 1024x1024.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-e-sevai-1cde7cf653.webp"
+    },
+    {
+      "categoryId": "services.finance",
+      "asset": "apps/api/assets/catalog/services-finance-a69ce8d432.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian loan adviser and adult customer at a small finance desk with a calculator and simple gold bangles in a jewelry tray; discreet professional service.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-finance-a69ce8d432.webp"
+    },
+    {
+      "categoryId": "services.insurance",
+      "asset": "apps/api/assets/catalog/services-insurance-c5af64b591.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian financial adviser explaining an unmarked paper folder to an adult couple at a bright office desk, relaxed candid consultation.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-insurance-c5af64b591.webp"
+    },
+    {
+      "categoryId": "services.payments",
+      "asset": "apps/api/assets/catalog/services-payments-30c5dad5a9.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian shopkeeper helping an adult customer pay at a counter with a handheld payment terminal and a phone, blank screens.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-payments-30c5dad5a9.webp"
+    },
+    {
+      "categoryId": "services.signage",
+      "asset": "apps/api/assets/catalog/services-signage-c03e05563a.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A print-shop craftsman holding blank plastic ID badges with colored lanyards beside a tabletop badge printer and plain signboard materials.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-signage-c03e05563a.webp"
+    },
+    {
+      "categoryId": "services.solar_cctv",
+      "asset": "apps/api/assets/catalog/services-solar-cctv-fcfd1ec215.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian technician installing a white outdoor security camera on a small building with rooftop solar panels clearly visible behind him in daylight.",
+      "url": "https://api.anticlock.online/v1/catalog/images/services-solar-cctv-fcfd1ec215.webp"
+    },
+    {
+      "categoryId": "sports.facility_booking",
+      "asset": "apps/api/assets/catalog/sports-facility-booking-a9fcedc71b.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A well-maintained outdoor football and cricket practice facility in South India, vivid green field, goal and pavilion, no prominent people.",
+      "url": "https://api.anticlock.online/v1/catalog/images/sports-facility-booking-a9fcedc71b.webp"
+    },
+    {
+      "categoryId": "sports.professionals",
+      "asset": "apps/api/assets/catalog/sports-professionals-e19bfed766.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: Two South Indian adult sports professionals, a coach with a whistle and assistant with equipment, discussing training on the edge of a green sports ground.",
+      "url": "https://api.anticlock.online/v1/catalog/images/sports-professionals-e19bfed766.webp"
+    },
+    {
+      "categoryId": "tours.entertainment",
+      "asset": "apps/api/assets/catalog/tours-entertainment-e577f96684.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian DJ wearing headphones using a professional mixing console at a small celebration, warm colorful bokeh lighting and natural realistic hands.",
+      "url": "https://api.anticlock.online/v1/catalog/images/tours-entertainment-e577f96684.webp"
+    },
+    {
+      "categoryId": "tours.event_management",
+      "asset": "apps/api/assets/catalog/tours-event-management-3232338645.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian female event planner with a plain clipboard supervising a tasteful celebration setup with tables and flowers in the background.",
+      "url": "https://api.anticlock.online/v1/catalog/images/tours-event-management-3232338645.webp"
+    },
+    {
+      "categoryId": "tours.photography",
+      "asset": "apps/api/assets/catalog/tours-photography-ef2e5e2b2d.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian event photographer holding a professional camera at an elegant indoor celebration with soft out-of-focus lights, natural candid portrait.",
+      "url": "https://api.anticlock.online/v1/catalog/images/tours-photography-ef2e5e2b2d.webp"
+    },
+    {
+      "categoryId": "tours.venues",
+      "asset": "apps/api/assets/catalog/tours-venues-3de67ff08a.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A bright elegant South Indian event hall prepared with neatly arranged chairs, tables and a modest flower-decorated stage, no text or banners.",
+      "url": "https://api.anticlock.online/v1/catalog/images/tours-venues-3de67ff08a.webp"
+    },
+    {
+      "categoryId": "wellness.homeopathy_unani",
+      "asset": "apps/api/assets/catalog/wellness-homeopathy-unani-54340c894e.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A professional South Indian traditional medicine practitioner at a clean consultation desk with small unmarked amber medicine bottles and dried herbs, calm neutral documentary photo, no claims of efficacy.",
+      "url": "https://api.anticlock.online/v1/catalog/images/wellness-homeopathy-unani-54340c894e.webp"
+    },
+    {
+      "categoryId": "wellness.mental_wellness",
+      "asset": "apps/api/assets/catalog/wellness-mental-wellness-fd9bdc9ef9.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian female counselor listening empathetically to an adult client in a quiet sunlit consultation room, both fully dressed, warm reassuring natural expressions.",
+      "url": "https://api.anticlock.online/v1/catalog/images/wellness-mental-wellness-fd9bdc9ef9.webp"
+    },
+    {
+      "categoryId": "wellness.naturopathy",
+      "asset": "apps/api/assets/catalog/wellness-naturopathy-7b3d0edc49.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A calm South Indian wellness practitioner arranging herbal leaves and warm compress towels in a clean naturally lit treatment room, realistic objects and person.",
+      "url": "https://api.anticlock.online/v1/catalog/images/wellness-naturopathy-7b3d0edc49.webp"
+    },
+    {
+      "categoryId": "wellness.varma_cupping",
+      "asset": "apps/api/assets/catalog/wellness-varma-cupping-0e93765e25.webp",
+      "prompt": "Use case: photorealistic-natural. Asset: square mobile service-category thumbnail. Natural, believable editorial photography in a South Indian local service setting. Centered medium-close composition with the main people and service equipment within the center 75% so a circular crop remains clear at small size. Soft natural lighting, realistic skin, hands, materials and proportions, uncluttered environment. No illustration, 3D render, collage, icon, labels, readable text, brand names, government symbols, logos or watermark. Square 1024x1024. Scene: A South Indian manual therapy practitioner gently massaging the forearm of a fully dressed adult client in a clean treatment room; a few unused cupping therapy cups on a tray nearby, no bruises or injury.",
+      "url": "https://api.anticlock.online/v1/catalog/images/wellness-varma-cupping-0e93765e25.webp"
+    }
+  ]
+}

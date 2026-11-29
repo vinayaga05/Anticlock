@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
@@ -8,6 +8,9 @@ import { EmptyState } from '@/shared/components/EmptyState';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useCartStore } from '@/shared/store/cartStore';
 import { useCreateOrderMutation, isApiEnabled } from '@/shared/api';
+import { useAuth } from '@/shared/context/AuthProvider';
+import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
+import { checkoutReferralTokens } from '@/features/influencers/referrals';
 
 const FLAT_SHIPPING_RATE = 5;
 const FREE_SHIPPING_THRESHOLD = 500;
@@ -18,6 +21,9 @@ export function CheckoutScreen() {
   const navigation = useNavigation<any>();
   const { count, items, clear, getTotal } = useCartStore();
   const createOrderMutation = useCreateOrderMutation();
+  const { user } = useAuth();
+  const checkoutInProgress = useRef(false);
+  const attemptedCheckout = useRef<{ request: string; key: string; tokens: string[] } | undefined>(undefined);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -41,12 +47,13 @@ export function CheckoutScreen() {
     );
   }
 
-  const subtotal = isApiEnabled ? getTotal() : count * 499;
+  const subtotal = isApiEnabled ? Math.round(getTotal() * 100) / 100 : count * 499;
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
-  const tax = Math.round(subtotal * TAX_RATE);
-  const total = subtotal + shipping + tax;
+  const tax = Math.round(subtotal * 100 * TAX_RATE) / 100;
+  const total = Math.round((subtotal + shipping + tax) * 100) / 100;
 
   const handlePlaceOrder = async () => {
+    if (checkoutInProgress.current) return;
     if (!isApiEnabled) {
       clear();
       Alert.alert('Order placed', 'Track it under My Orders.', [
@@ -67,8 +74,9 @@ export function CheckoutScreen() {
       return;
     }
 
+    checkoutInProgress.current = true;
     try {
-      await createOrderMutation.mutateAsync({
+      const request = {
         items: items.map(item => ({
           productId: item.productId,
           quantity: item.quantity,
@@ -83,14 +91,33 @@ export function CheckoutScreen() {
           postalCode,
           country: 'India',
         },
+      };
+      const requestKey = JSON.stringify({ userId: user?.id, request });
+      if (attemptedCheckout.current?.request !== requestKey) {
+        attemptedCheckout.current = {
+          request: requestKey,
+          key: createAnalyticsEventId(),
+          tokens: checkoutReferralTokens(user?.id, items.map(item => item.productId)),
+        };
+      }
+      const checkout = attemptedCheckout.current;
+      const order = await createOrderMutation.mutateAsync({
+        ...request,
+        idempotencyKey: checkout.key,
+        ...(checkout.tokens.length ? { referralTokens: checkout.tokens } : {}),
       });
 
       clear();
-      Alert.alert('Order placed', 'Track it under My Orders.', [
+      const message = order.paymentStatus === 'pending'
+        ? `Order ${order.orderNumber} is awaiting payment confirmation. You can track it in My Orders.`
+        : `Track order ${order.orderNumber} under My Orders.`;
+      Alert.alert('Order created', message, [
         { text: 'My orders', onPress: () => navigation.replace('MyOrders') },
       ]);
     } catch (error) {
-      Alert.alert('Order failed', (error as Error).message);
+      Alert.alert('Could not create order', (error as Error).message);
+    } finally {
+      checkoutInProgress.current = false;
     }
   };
 
@@ -117,7 +144,7 @@ export function CheckoutScreen() {
                   { color: theme.colors.textPrimary },
                 ]}
               >
-                ₹{item.price * item.quantity}
+                ₹{Math.round(item.price * item.quantity * 100) / 100}
               </Text>
             </View>
           ))
@@ -289,9 +316,14 @@ export function CheckoutScreen() {
       )}
 
       <View style={{ gap: 10, marginTop: 8 }}>
+        {isApiEnabled ? (
+          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+            Knock Shop saves an unpaid order. Track payment confirmation in My Orders.
+          </Text>
+        ) : null}
         <Button
-          title={createOrderMutation.isPending ? 'Placing order...' : 'Place order'}
-          icon="credit-card"
+          title={createOrderMutation.isPending ? 'Creating order…' : 'Create order'}
+          icon="shopping-bag"
           disabled={createOrderMutation.isPending}
           onPress={handlePlaceOrder}
         />
@@ -307,5 +339,3 @@ export function CheckoutScreen() {
     </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({});

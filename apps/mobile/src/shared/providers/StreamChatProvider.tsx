@@ -1,3 +1,4 @@
+import { needsUsernameSetup } from '@/shared/services/auth/types';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { StreamChat } from 'stream-chat';
 import { Chat, OverlayProvider } from 'stream-chat-react-native';
@@ -82,7 +83,7 @@ export function StreamChatProvider({ children }: { children: React.ReactNode }) 
   const [error, setError] = useState<string | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
   const { user } = useAuth();
-  const userId = user?.id === 'temporary-guest' || !user?.handle || user.needsUsername === true ? null : user.id;
+  const userId = !user || user.id === 'temporary-guest' || needsUsernameSetup(user) ? null : user.id;
   const streamTheme = useMemo(() => createStreamChatTheme(theme), [theme]);
 
   useEffect(() => {

@@ -11,6 +11,7 @@ import type {
 } from '@anticlock/contracts';
 import { CreateUserProductRequestSchema } from '@anticlock/contracts';
 import { db } from '../db/client.js';
+import { influencerOffers } from '../db/influencerSchema.js';
 import { exploreSaves, mediaAssets, productCategories, productImages, products } from '../db/schema.js';
 import { mediaService } from '../media/MediaService.js';
 import {
@@ -433,19 +434,7 @@ export class ProductService {
   }
 
   async deleteUserProduct(ownerUserId: string, productId: string) {
-    const [existing] = await db.select().from(products).where(and(
-      eq(products.id, productId), eq(products.ownerMobileUserId, ownerUserId),
-    ));
-    if (!existing) throw appError('Product not found', 'not_found', 404);
-    if (existing.reviewStatus === 'approved' || existing.reviewStatus === 'suspended') {
-      throw appError('Archive this product instead of deleting it', 'invalid_status', 409);
-    }
-    await db.transaction(async tx => {
-      await tx.delete(exploreSaves).where(and(
-        eq(exploreSaves.entityType, 'product'), eq(exploreSaves.entityId, productId),
-      ));
-      await tx.delete(products).where(eq(products.id, productId));
-    });
+    return this.deleteOrArchiveProduct(productId, ownerUserId);
   }
 
   async setSaved(userId: string, viewer: PublisherRef, productId: string, saved: boolean) {
@@ -550,16 +539,37 @@ export class ProductService {
     return this.getProductById(productId);
   }
 
-  async deleteProduct(productId: string): Promise<void> {
-    await db.transaction(async tx => {
+  async deleteProduct(productId: string) {
+    return this.deleteOrArchiveProduct(productId);
+  }
+
+  private async deleteOrArchiveProduct(productId: string, ownerUserId?: string) {
+    return db.transaction(async tx => {
+      const [existing] = await tx.select({ reviewStatus: products.reviewStatus }).from(products)
+        .where(and(eq(products.id, productId), ownerUserId ? eq(products.ownerMobileUserId, ownerUserId) : undefined))
+        .for('update').limit(1);
+      if (ownerUserId && !existing) throw appError('Product not found', 'not_found', 404);
+      if (ownerUserId && ['approved', 'suspended'].includes(existing.reviewStatus)) {
+        throw appError('Archive this product instead of deleting it', 'invalid_status', 409);
+      }
+      const [campaign] = await tx.select({ id: influencerOffers.id }).from(influencerOffers)
+        .where(eq(influencerOffers.productId, productId)).limit(1);
+      if (campaign) {
+        await tx.update(products).set({
+          status: 'archived', reviewStatus: 'archived', updatedAt: new Date(),
+        }).where(eq(products.id, productId));
+        return { archived: true as const };
+      }
+
       await tx.delete(exploreSaves).where(and(
         eq(exploreSaves.entityType, 'product'), eq(exploreSaves.entityId, productId),
       ));
       await tx.delete(products).where(eq(products.id, productId));
+      return { archived: false as const };
     });
   }
 
-  async decrementInventory(productId: string, quantity: number, tx?: typeof db): Promise<void> {
+  async decrementInventory(productId: string, quantity: number, tx?: Pick<typeof db, 'select' | 'update'>): Promise<void> {
     const dbInstance = tx ?? db;
     const rows = await dbInstance.update(products).set({
       inventory: sql`${products.inventory} - ${quantity}`,

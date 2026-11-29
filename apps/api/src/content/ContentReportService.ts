@@ -56,6 +56,7 @@ async function requireReportablePublicClip(
       createdByMobileUserId: contentPosts.createdByMobileUserId,
       authorMobileUserId: contentPosts.authorMobileUserId,
       authorProviderId: contentPosts.authorProviderId,
+      authorInfluencerProfileId: contentPosts.authorInfluencerProfileId,
       mediaIds: contentPosts.mediaIds,
     })
     .from(contentPosts)
@@ -74,8 +75,8 @@ async function requireReportablePublicClip(
 
   const author = post.authorProviderId
     ? { type: "provider" as const, id: post.authorProviderId }
-    : post.authorMobileUserId
-    ? { type: "user" as const, id: post.authorMobileUserId }
+    : post.authorMobileUserId || post.authorInfluencerProfileId
+    ? { type: "user" as const, id: post.authorMobileUserId ?? post.createdByMobileUserId }
     : null;
   if (!author) throw videoNotFound();
 

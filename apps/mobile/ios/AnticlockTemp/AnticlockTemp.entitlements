@@ -6,6 +6,7 @@
 	<array>
 		<string>applinks:anticlock.online</string>
 		<string>applinks:www.anticlock.online</string>
+		<string>applinks:site.anticlock.online</string>
 	</array>
 </dict>
 </plist>

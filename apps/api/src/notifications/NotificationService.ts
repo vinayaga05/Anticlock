@@ -1,59 +1,43 @@
-import { eq, desc, and, isNull, sql } from "drizzle-orm";
-import { db } from "../db/client.js";
-import { notifications, deviceTokens } from "../db/schema.js";
-import type { NotificationType } from "@anticlock/contracts";
-import type { Message } from "firebase-admin/messaging";
-import { parseCursorIso } from '../lib/cursor.js';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { cert, initializeApp, type App } from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
+import { db } from '../db/client.js';
+import { notifications, deviceTokens, mobileAuthSessions, mobileUsers } from '../db/schema.js';
+import type { NotificationType } from '@anticlock/contracts';
+import { ApiError } from '../lib/httpError.js';
+import { parseCursorIso } from '../lib/cursor.js';
 
-const require = createRequire(import.meta.url);
+let firebaseApp: App | null | undefined;
 
-interface FirebaseAdmin {
-  messaging: () => {
-    send: (message: Message) => Promise<string>;
-    sendEach: (messages: Message[]) => Promise<{ successCount: number; failureCount: number; responses: Array<{ success: boolean; error?: Error }> }>;
-  };
-}
-
-let firebaseAdmin: FirebaseAdmin | null = null;
-let firebaseInitError: string | null = null;
-
-function initializeFirebase(): FirebaseAdmin | null {
-  if (firebaseAdmin !== null || firebaseInitError !== null) {
-    return firebaseAdmin;
-  }
-
-  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!serviceAccountJson || !serviceAccountJson.trim()) {
-    firebaseInitError = "FIREBASE_SERVICE_ACCOUNT_JSON environment variable not set";
-    console.warn(
-      `[NotificationService] ${firebaseInitError}. Push notifications will be logged only.`
-    );
-    return null;
-  }
-
-  try {
-    // Dynamic import to avoid hard dependency on firebase-admin
-    const admin = require("firebase-admin");
-    const serviceAccount = JSON.parse(serviceAccountJson);
-
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-      });
+function messaging() {
+  if (firebaseApp === undefined) {
+    firebaseApp = null;
+    const credentials = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    if (credentials?.trim()) {
+      try {
+        firebaseApp = initializeApp({ credential: cert(JSON.parse(credentials)) }, 'anticlock-push');
+      } catch {
+        console.error('[Notifications] Invalid Firebase service account configuration');
+      }
     }
-
-    firebaseAdmin = admin as FirebaseAdmin;
-    console.log("[NotificationService] Firebase Admin SDK initialized successfully");
-    return firebaseAdmin;
-  } catch {
-    // A malformed service-account JSON error can echo credential contents.
-    firebaseInitError = 'Failed to initialize Firebase. Check server configuration.';
-    console.error(`[NotificationService] ${firebaseInitError}`);
-    return null;
   }
+  return firebaseApp ? getMessaging(firebaseApp) : null;
 }
+
+function channelFor(type: NotificationType, data?: Record<string, unknown>) {
+  if (type === 'new_message') return 'messages';
+  if (type.startsWith('booking_') || type === 'provider_assigned' || data?.kind === 'booking') return 'bookings';
+  return 'activity';
+}
+
+function errorCode(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : 'unknown';
+}
+
+const invalidTokens = new Set(['messaging/invalid-registration-token', 'messaging/registration-token-not-registered']);
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface NotifyUserPayload {
   type: NotificationType;
@@ -86,6 +70,7 @@ class NotificationService {
         title: payload.title,
         body: payload.body,
         data: payload.data ?? null,
+        pushDelivery: { status: 'pending' },
       })
       .onConflictDoNothing({ target: notifications.id })
       .returning({ id: notifications.id });
@@ -95,117 +80,97 @@ class NotificationService {
       throw new Error("Failed to create notification record");
     }
 
-    // Get user's device tokens
-    const tokens = await db
-      .select()
-      .from(deviceTokens)
-      .where(eq(deviceTokens.mobileUserId, userId));
-
-    if (tokens.length === 0) {
-      console.log(
-        `[NotificationService] No device tokens for user ${userId}, notification ${notification.id} created but not sent`
-      );
-      return { notificationId: notification.id, pushSent: false };
-    }
-
-    // Initialize Firebase if not already done
-    const admin = initializeFirebase();
-    if (!admin) {
-      console.warn(
-        `[NotificationService] Firebase not configured. Would send to ${tokens.length} device(s) for user ${userId}:`,
-        { title: payload.title, body: payload.body, type: payload.type }
-      );
-      return { notificationId: notification.id, pushSent: false };
-    }
-
-    // Prepare FCM messages
-    const messages: Message[] = tokens.map((token) => ({
-      token: token.token,
-      notification: {
-        title: payload.title,
-        body: payload.body,
-      },
-      data: {
-        notificationId: notification.id,
-        type: payload.type,
-        ...(payload.data
-          ? Object.fromEntries(
-              Object.entries(payload.data).map(([k, v]) => [
-                k,
-                typeof v === "string" ? v : JSON.stringify(v),
-              ])
-            )
-          : {}),
-      },
-      android: {
-        priority: "high",
-        notification: {
-          sound: "default",
-          channelId: "default",
-        },
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: "default",
-            badge: 1,
-          },
-        },
-      },
-    }));
-
+    let accepted = 0;
     try {
-      const batchResponse = await admin.messaging().sendEach(messages);
-
-      // Remove invalid tokens
-      const invalidTokenIds: string[] = [];
-      batchResponse.responses.forEach((response, idx) => {
-        if (!response.success && response.error) {
-          const errorCode = (response.error as any).code;
-          if (
-            errorCode === "messaging/invalid-registration-token" ||
-            errorCode === "messaging/registration-token-not-registered"
-          ) {
-            invalidTokenIds.push(tokens[idx].id);
-          }
-        }
-      });
-
-      if (invalidTokenIds.length > 0) {
-        await db
-          .delete(deviceTokens)
-          .where(sql`${deviceTokens.id} = ANY(${invalidTokenIds})`);
-        console.log(
-          `[NotificationService] Removed ${invalidTokenIds.length} invalid token(s) for user ${userId}`
-        );
+      const tokens = await this.getUserDeviceTokens(userId);
+      const fcm = tokens.length ? messaging() : null;
+      let failed = 0;
+      const errors = new Set<string>();
+      const attemptedAt = new Date().toISOString();
+      const channel = channelFor(payload.type, payload.data);
+      const relatedId = channel === 'bookings' ? payload.data?.bookingId
+        : channel === 'messages' ? payload.data?.channelId : undefined;
+      const pushData = { notificationId: notification.id, type: payload.type } as Record<string, string>;
+      if (typeof relatedId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(relatedId)) {
+        pushData.entityId = relatedId;
       }
 
-      console.log(
-        `[NotificationService] Sent notification ${notification.id} to user ${userId}: ${batchResponse.successCount}/${tokens.length} devices`
-      );
 
-      return {
-        notificationId: notification.id,
-        pushSent: batchResponse.successCount > 0,
-      };
-    } catch (err) {
-      console.error(
-        `[NotificationService] Failed to send push for notification ${notification.id}:`,
-        err
-      );
-      return { notificationId: notification.id, pushSent: false };
+      if (fcm) {
+        for (let offset = 0; offset < tokens.length; offset += 500) {
+          const batch = tokens.slice(offset, offset + 500);
+          try {
+            const result = await fcm.sendEach(batch.map(device => ({
+              token: device.token,
+              notification: {
+                title: 'Anticlock',
+                body: channel === 'messages' ? 'You have a new message.'
+                  : channel === 'bookings' ? 'You have a booking update.' : 'You have a new notification.',
+              },
+              data: pushData,
+              android: { priority: 'high', notification: { channelId: channel, tag: notification.id } },
+              apns: { payload: { aps: { sound: 'default' } } },
+            })));
+            accepted += result.successCount;
+            failed += result.failureCount;
+            await Promise.allSettled(result.responses.map(async (response, index) => {
+              if (response.success) return;
+              const code = errorCode(response.error);
+              errors.add(code);
+              const device = batch[index];
+              // A token may have been reassigned while this request was in flight.
+              if (invalidTokens.has(code)) {
+                await db.delete(deviceTokens).where(and(
+                  eq(deviceTokens.id, device.id),
+                  eq(deviceTokens.sessionId, device.sessionId!),
+                  eq(deviceTokens.lastSeenAt, device.lastSeenAt),
+                ));
+              }
+            }));
+          } catch (error) {
+            failed += batch.length;
+            errors.add(errorCode(error));
+          }
+        }
+      }
+
+      const status = !tokens.length ? 'no_devices' : !fcm ? 'not_configured'
+        : !failed ? 'accepted' : accepted ? 'partial' : 'failed';
+      const delivery = { status, accepted, failed, errors: [...errors], attemptedAt };
+      await db.update(notifications).set({ pushDelivery: delivery }).where(eq(notifications.id, notification.id));
+      if (status !== 'no_devices' && status !== 'accepted') {
+        console.warn('[Notifications] Push delivery', notification.id, delivery);
+      }
+      return { notificationId: notification.id, pushSent: accepted > 0 };
+    } catch (error) {
+      console.error('[Notifications] Delivery could not be recorded', notification.id, errorCode(error));
+      return { notificationId: notification.id, pushSent: accepted > 0 };
     }
+  }
+
+  async getNotification(notificationId: string, userId: string) {
+    if (!uuidPattern.test(notificationId)) return undefined;
+    const [record] = await db.select({
+      id: notifications.id, type: notifications.type, data: notifications.data,
+    }).from(notifications).where(and(eq(notifications.id, notificationId), eq(notifications.mobileUserId, userId)));
+    return record;
   }
 
   async listNotifications(
     userId: string,
-    options: { limit?: number; cursor?: string; unreadOnly?: boolean } = {}
+    options: { limit?: number; cursor?: string; unreadOnly?: boolean; includeDelivery?: boolean } = {}
   ) {
-    const limit = Math.min(options.limit ?? 20, 100);
+    const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const conditions = [eq(notifications.mobileUserId, userId)];
 
     if (options.cursor) {
-      conditions.push(sql`${notifications.createdAt} < ${parseCursorIso(options.cursor)}`);
+      const [timestamp, id] = options.cursor.split('|');
+      if (id && uuidPattern.test(id) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(timestamp)) {
+        parseCursorIso(timestamp);
+        conditions.push(sql`(${notifications.createdAt}, ${notifications.id}) < (${timestamp}::timestamptz, ${id}::uuid)`);
+      } else {
+        conditions.push(sql`${notifications.createdAt} < ${parseCursorIso(timestamp)}`);
+      }
     }
 
     if (options.unreadOnly) {
@@ -213,15 +178,16 @@ class NotificationService {
     }
 
     const items = await db
-      .select()
+      .select({ row: notifications, cursorTime: sql<string>`to_char(${notifications.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')` })
       .from(notifications)
       .where(and(...conditions))
-      .orderBy(desc(notifications.createdAt))
+      .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(limit + 1);
 
     const hasMore = items.length > limit;
     const results = hasMore ? items.slice(0, limit) : items;
-    const nextCursor = hasMore ? results[results.length - 1].createdAt.toISOString() : null;
+    const last = results.at(-1);
+    const nextCursor = hasMore && last ? `${last.cursorTime}|${last.row.id}` : null;
 
     // Get unread count
     const [{ count }] = await db
@@ -235,13 +201,14 @@ class NotificationService {
       );
 
     return {
-      notifications: results.map((n) => ({
+      notifications: results.map(({ row: n }) => ({
         id: n.id,
         mobileUserId: n.mobileUserId,
         type: n.type,
         title: n.title,
         body: n.body,
         data: n.data,
+        ...(options.includeDelivery ? { pushDelivery: n.pushDelivery } : {}),
         readAt: n.readAt?.toISOString() ?? null,
         createdAt: n.createdAt.toISOString(),
       })),
@@ -264,14 +231,14 @@ class NotificationService {
   }
 
   async markRead(notificationId: string, userId: string): Promise<boolean> {
+    if (!uuidPattern.test(notificationId)) return false;
     const result = await db
       .update(notifications)
-      .set({ readAt: new Date() })
+      .set({ readAt: sql`coalesce(${notifications.readAt}, now())` })
       .where(
         and(
           eq(notifications.id, notificationId),
-          eq(notifications.mobileUserId, userId),
-          isNull(notifications.readAt)
+          eq(notifications.mobileUserId, userId)
         )
       )
       .returning({ id: notifications.id });
@@ -295,6 +262,7 @@ class NotificationService {
   }
 
   async deleteNotification(notificationId: string, userId: string): Promise<boolean> {
+    if (!uuidPattern.test(notificationId)) return false;
     const result = await db
       .delete(notifications)
       .where(
@@ -311,24 +279,30 @@ class NotificationService {
   async registerDeviceToken(
     userId: string,
     token: string,
-    platform: "android" | "ios"
+    platform: "android" | "ios",
+    sessionId: string,
+    previousToken?: string,
   ): Promise<void> {
-    await db
-      .insert(deviceTokens)
-      .values({
-        mobileUserId: userId,
-        token,
-        platform,
-        lastSeenAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: deviceTokens.token,
-        set: {
-          mobileUserId: userId,
-          platform,
-          lastSeenAt: new Date(),
-        },
-      });
+    const lastSeenAt = new Date();
+    await db.transaction(async tx => {
+      const [session] = await tx.select({ id: mobileAuthSessions.id }).from(mobileAuthSessions)
+        .where(and(
+          eq(mobileAuthSessions.id, sessionId), eq(mobileAuthSessions.userId, userId),
+          isNull(mobileAuthSessions.revokedAt), sql`${mobileAuthSessions.expiresAt} > now()`,
+        )).for('update');
+      if (!session) throw new ApiError(401, 'invalid_session', 'Sign in again to register for push');
+      if (previousToken && previousToken !== token) {
+        await tx.delete(deviceTokens).where(and(
+          eq(deviceTokens.token, previousToken), eq(deviceTokens.sessionId, sessionId),
+        ));
+      }
+      await tx.insert(deviceTokens)
+        .values({ mobileUserId: userId, token, platform, sessionId, lastSeenAt })
+        .onConflictDoUpdate({
+          target: deviceTokens.token,
+          set: { mobileUserId: userId, platform, sessionId, lastSeenAt },
+        });
+    });
   }
 
   async unregisterDeviceToken(userId: string, token: string): Promise<boolean> {
@@ -346,10 +320,16 @@ class NotificationService {
   }
 
   async getUserDeviceTokens(userId: string) {
-    return db
-      .select()
-      .from(deviceTokens)
-      .where(eq(deviceTokens.mobileUserId, userId));
+    const rows = await db.select({ device: deviceTokens }).from(deviceTokens)
+      .innerJoin(mobileAuthSessions, and(
+        eq(deviceTokens.sessionId, mobileAuthSessions.id),
+        eq(deviceTokens.mobileUserId, mobileAuthSessions.userId),
+        isNull(mobileAuthSessions.revokedAt),
+        sql`${mobileAuthSessions.expiresAt} > now()`,
+      ))
+      .innerJoin(mobileUsers, eq(deviceTokens.mobileUserId, mobileUsers.id))
+      .where(and(eq(deviceTokens.mobileUserId, userId), eq(mobileUsers.isActive, true)));
+    return rows.map(({ device }) => device);
   }
 }
 

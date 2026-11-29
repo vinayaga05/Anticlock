@@ -17,6 +17,26 @@ export function routeForNotification(
   data: Record<string, unknown> | null | undefined,
 ): NotificationRoute | null {
   if (!data) return null;
+  if (data.type === 'new_message' && typeof data.channelId === 'string') {
+    return { screen: 'Thread', params: { conversationId: data.channelId, channelId: data.channelId } };
+  }
+  if (data.type === 'follow_request' || data.type === 'new_follower' || data.type === 'follow_accepted') {
+    const profile = (data.type === 'new_follower' ? data.followerProfile : data.followedProfile) as
+      { id?: unknown; type?: unknown } | undefined;
+    if (typeof profile?.id === 'string' && (profile.type === 'personal' || profile.type === 'business')) {
+      return data.type === 'follow_request'
+        ? { screen: 'ProfileConnections', params: { profileId: profile.id, profileType: profile.type, direction: 'followers' } }
+        : { screen: 'Profile', params: { profileId: profile.id, profileType: profile.type } };
+    }
+  }
+  if (data.feature === 'influencer') {
+    const collaborationId = typeof data.collaborationId === 'string' ? data.collaborationId : undefined;
+    const businessId = typeof data.businessId === 'string' ? data.businessId : undefined;
+    if (collaborationId && (data.role !== 'seller' || businessId)) {
+      return { screen: 'InfluencerCollaboration', params: { collaborationId, ...(businessId ? { businessId } : {}) } };
+    }
+    return { screen: 'InfluencerWorkspace' };
+  }
   if (data.kind === 'fitness') return healthFeaturesEnabled ? routeForFitnessNotification(data) : null;
   const applicationId =
     typeof data.applicationId === 'string' ? data.applicationId : null;
@@ -73,8 +93,11 @@ function routeForFitnessNotification(data: Record<string, unknown>): Notificatio
 
 export function navigateFromNotification(
   data: Record<string, unknown> | null | undefined,
+  openInbox = false,
 ) {
-  const route = routeForNotification(data);
+  const route = routeForNotification(data) ?? (openInbox
+    ? { screen: 'Inbox', params: { initialTab: 'notifications' } }
+    : null);
   if (!route || !rootNavigationRef.isReady()) return false;
   rootNavigationRef.navigate(route.screen, route.params);
   return true;

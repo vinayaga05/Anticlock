@@ -35,6 +35,8 @@ describe('username signup, search and rename (PostgreSQL)', { skip: !database },
     const { usernameSetupGate } = await import('../middleware/usernameSetupGate.js');
     ({ db, sql } = await import('../db/client.js'));
     schema = await import('../db/schema.js');
+    const { applyUsernameSchema } = await import('../db/usernameSchema.js');
+    await applyUsernameSchema(sql);
     app = new Hono();
     app.use('*', usernameSetupGate);
     app.route('/auth', createAuthRoutes({ otpProvider: { verifyOtp: async () => true } as any }));
@@ -56,6 +58,36 @@ describe('username signup, search and rename (PostgreSQL)', { skip: !database },
     await db.delete(schema.profileBlocks).where(inArray(schema.profileBlocks.blockerProfileId, ids));
     await db.delete(schema.mobileUsers).where(inArray(schema.mobileUsers.id, ids));
     await sql.end({ timeout: 5 });
+  });
+  it('exempts existing accounts across login, profile refresh and ordinary API access', async () => {
+    const phone = `+9197${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+    const [legacy] = await db.insert(schema.mobileUsers).values({ phone, displayName: 'Existing user', usernameSetupRequired: false }).returning();
+    ids.push(legacy.id);
+    const res = await app.request('/auth/mobile/otp/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, code: '123456', requestId: randomUUID() }) });
+    assert.equal(res.status, 200);
+    const session = await res.json() as any;
+    tokens.push(session.token);
+    const index = tokens.length - 1;
+    assert.equal(session.user.handle, null);
+    assert.equal(session.user.needsUsername, false);
+    assert.equal((await call(index, '/auth/mobile/me')).body.user.needsUsername, false);
+    assert.equal((await call(index, '/main')).status, 200);
+    assert.equal((await call(index, '/auth/mobile/logout', 'POST')).status, 200);
+    assert.equal((await call(index, '/main')).status, 401);
+    assert.equal((await app.request('/main')).status, 401);
+  });
+  it('migration exempts old rows once and keeps future signups required on rerun', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const ddl = await readFile(new URL('../db/migrations/username.sql', import.meta.url), 'utf8');
+    await sql.begin(async (tx: any) => {
+      await tx`CREATE TEMP TABLE mobile_users (id integer, handle text) ON COMMIT DROP`;
+      await tx`INSERT INTO mobile_users(id) VALUES (1)`;
+      await tx.unsafe(ddl);
+      await tx`INSERT INTO mobile_users(id) VALUES (2)`;
+      await tx.unsafe(ddl);
+      const rows = await tx`SELECT id, username_setup_required FROM mobile_users ORDER BY id`;
+      assert.deepEqual(rows.map((row: any) => [row.id, row.username_setup_required]), [[1, false], [2, true]]);
+    });
   });
   it('resumes incomplete signup and denies a protected deep-link/API target', async () => {
     assert.equal((await call(0, '/auth/mobile/me')).body.user.needsUsername, true);

@@ -96,9 +96,11 @@ export const ContentVisibilityInputSchema = z
  * Public author of a piece of content. Always derived on the server from
  * `publisherProfileId`; clients never supply display fields.
  */
+export const ContentAuthorProfileTypeSchema = z.enum(["personal", "business", "influencer"]);
+
 export const ContentPublisherSchema = z.object({
   id: z.string().uuid(),
-  type: PublisherProfileTypeSchema,
+  type: ContentAuthorProfileTypeSchema,
   displayName: z.string(),
   handle: z.string().nullable(),
   avatarUrl: z.string().nullable(),
@@ -433,7 +435,17 @@ export type SetContentClipLikeRequest = z.infer<
   typeof SetContentClipLikeRequestSchema
 >;
 
+export const ClipPromotionSchema = z.object({
+  id: z.string().uuid(),
+  username: z.string(),
+  productId: z.string().uuid(),
+  active: z.boolean(),
+  disclosure: z.string(),
+  shareUrl: z.string().url(),
+});
+
 export const ContentFeedItemSchema = ContentPostSchema.extend({
+  promotion: ClipPromotionSchema.nullable().optional(),
   /** Feed rows are only emitted after the post is published. */
   status: z.literal("published"),
   publishedAt: z.string().datetime(),
@@ -551,6 +563,7 @@ export type ContentMediaItem = z.infer<typeof ContentMediaItemSchema>;
 
 /** A viewer-safe post returned by feed and profile endpoints. */
 export const ContentPostViewSchema = z.object({
+  promotion: ClipPromotionSchema.nullable().optional(),
   id: z.string().uuid(),
   format: ContentFormatSchema,
   mediaType: ContentMediaTypeSchema,
@@ -564,7 +577,7 @@ export const ContentPostViewSchema = z.object({
   location: ContentLocationSchema.nullable(),
   visibility: ContentVisibilitySchema,
   publisherProfileId: z.string().uuid(),
-  publisherProfileType: PublisherProfileTypeSchema,
+  publisherProfileType: ContentAuthorProfileTypeSchema,
   publisher: ContentPublisherSchema,
   /** Legacy author shape kept for older mobile builds. */
   author: PublishingIdentitySchema,

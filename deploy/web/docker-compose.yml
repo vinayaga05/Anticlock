@@ -6,6 +6,9 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - PROMOTIONS_API_URL=${PROMOTIONS_API_URL:-https://api.anticlock.online}
+      - ANDROID_SHA256_CERT_FINGERPRINTS=${ANDROID_SHA256_CERT_FINGERPRINTS:-}
+      - APPLE_TEAM_ID=${APPLE_TEAM_ID:-}
     networks:
       - ${TRAEFIK_NETWORK:-anticlock_edge}
     labels:

@@ -11,10 +11,11 @@ import {
   requirePermission,
   type AppEnv,
 } from "../middleware/auth.js";
+import type { AuthClaims } from "../lib/auth.js";
 import { httpError } from '../lib/httpError.js';
 
 function requireMobileAuth(c: {
-  get: (k: "auth") => { kind: string; sub: string };
+  get: (k: "auth") => AuthClaims;
 }) {
   const auth = c.get("auth");
   if (auth.kind !== "mobile") {
@@ -60,6 +61,18 @@ notificationsMobileRoutes.get("/unread-count", async (c) => {
   }
 });
 
+notificationsMobileRoutes.get('/:id', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const notification = await notificationService.getNotification(c.req.param('id'), auth.sub);
+    if (!notification) return c.json({ error: { code: 'not_found', message: 'Notification not found' } }, 404);
+    return c.json(notification);
+  } catch (error) {
+    const { status, body } = httpError(error, 'notifications');
+    return c.json(body, status);
+  }
+});
+
 notificationsMobileRoutes.post("/:id/read", async (c) => {
   try {
     const auth = requireMobileAuth(c);
@@ -72,7 +85,7 @@ notificationsMobileRoutes.post("/:id/read", async (c) => {
         {
           error: {
             code: "not_found",
-            message: "Notification not found or already read",
+            message: "Notification not found",
           },
         },
         404
@@ -127,11 +140,14 @@ devicesMobileRoutes.use("*", requireAuth);
 devicesMobileRoutes.post("/", async (c) => {
   try {
     const auth = requireMobileAuth(c);
+    if (!auth.sid) return c.json({ error: { code: 'verified_session_required', message: 'Sign in again to register for push notifications' } }, 403);
     const body = RegisterDeviceRequestSchema.parse(await c.req.json());
     await notificationService.registerDeviceToken(
       auth.sub,
       body.token,
-      body.platform
+      body.platform,
+      auth.sid,
+      body.previousToken,
     );
     return c.json({ success: true });
   } catch (err) {
@@ -180,7 +196,7 @@ notificationsAdminRoutes.use("*", requireAuth);
 
 notificationsAdminRoutes.post(
   "/send-test",
-  requirePermission("catalog.read"),
+  requirePermission("catalog.write"),
   async (c) => {
     try {
       const body = SendTestNotificationRequestSchema.parse(await c.req.json());
@@ -218,6 +234,7 @@ notificationsAdminRoutes.get(
 
       const result = await notificationService.listNotifications(userId, {
         limit: 50,
+        includeDelivery: true,
       });
       return c.json(result);
     } catch (err) {

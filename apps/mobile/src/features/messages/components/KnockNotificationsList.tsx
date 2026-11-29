@@ -6,6 +6,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import {
   useNotifications,
   useMarkNotificationRead,
+  useMarkAllNotificationsRead,
 } from '@/shared/api/notificationHooks';
 import { isApiEnabled } from '@/shared/api/config';
 import type { Notification } from '@/shared/api/notificationHooks';
@@ -85,6 +86,7 @@ export function KnockNotificationsList() {
     isFetchingNextPage,
   } = useNotifications();
   const markRead = useMarkNotificationRead();
+  const markAll = useMarkAllNotificationsRead();
   const navigation = useNavigation<any>();
 
   const handleNotificationPress = (notification: Notification) => {
@@ -92,7 +94,7 @@ export function KnockNotificationsList() {
       markRead.mutate(notification.id);
     }
     const route = routeForNotification(
-      notification.data as Record<string, unknown> | undefined,
+      { ...notification.data, type: notification.type },
     );
     if (route) navigation.navigate(route.screen, route.params);
   };
@@ -118,7 +120,7 @@ export function KnockNotificationsList() {
     );
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <View style={[styles.wrap, styles.centerContent]}>
         <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
@@ -153,6 +155,19 @@ export function KnockNotificationsList() {
 
   return (
     <View style={styles.wrap}>
+      {(data?.pages[0]?.unreadCount ?? 0) > 0 ? (
+        <PressableScale
+          disabled={markAll.isPending}
+          onPress={() => markAll.mutate()}
+          style={[styles.retry, { borderColor: theme.colors.borderSoft }]}>
+          <Text style={{ color: theme.colors.primary, fontWeight: '800' }}>
+            {markAll.isPending ? 'Marking as read…' : 'Mark all as read'}
+          </Text>
+        </PressableScale>
+      ) : null}
+      {markAll.isError ? (
+        <Text style={{ color: theme.colors.textSecondary }}>Could not mark notifications as read. Try again.</Text>
+      ) : null}
       {notifications.map(notification => (
         <PressableScale
           key={notification.id}

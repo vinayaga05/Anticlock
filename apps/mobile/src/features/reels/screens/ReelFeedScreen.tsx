@@ -921,7 +921,7 @@ export function ReelFeedScreen() {
   }, [refetch, updateVisibleEntryKey]);
 
   const shareClip = useCallback(async (item: ReelItem) => {
-    const url = clipShareUrl(item.id);
+    const url = item.promotion?.shareUrl || clipShareUrl(item.id);
     setShareOpen(true);
     try {
       await Share.share(
@@ -1277,10 +1277,15 @@ export function ReelFeedScreen() {
           />
         </View>
         <View style={[styles.meta, { bottom: bottomSafe }, action && styles.metaWithCommerce]}>
+          {item.promotion ? (
+            <Text style={styles.affiliate} accessibilityLabel={`Affiliate. ${item.promotion.disclosure}`}>Affiliate</Text>
+          ) : null}
           <PressableScale
             accessibilityLabel={`Open ${item.author} profile`}
             onPress={() =>
-              item.authorProfile
+              item.promotion
+                ? navigation.navigate('InfluencerPublic', { username: item.promotion.username })
+                : item.authorProfile
                 ? navigateToProfile(navigation, item.authorProfile)
                 : navigation.navigate('Profile')
             }
@@ -1306,7 +1311,7 @@ export function ReelFeedScreen() {
         {action ? (
           <PressableScale
             onPress={() => navigation.navigate(action.destination.screen, action.destination.params)}
-            accessibilityLabel={action.label === 'Buy' ? 'Buy product' : 'Book with business'}
+            accessibilityLabel={action.label === 'Shop' ? 'Shop promoted product' : action.label === 'Buy' ? 'Buy product' : 'Book with business'}
             style={[
               styles.cta,
               styles.ctaCorner,
@@ -1525,6 +1530,17 @@ export function ReelFeedScreen() {
 }
 
 const styles = StyleSheet.create({
+  affiliate: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#111111',
+    borderRadius: 8,
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
   root: { flex: 1, backgroundColor: '#000' },
   list: { flex: 1 },
   empty: {

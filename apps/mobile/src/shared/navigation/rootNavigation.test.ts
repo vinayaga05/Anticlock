@@ -4,6 +4,16 @@ jest.mock('@react-navigation/native', () => ({
 
 import { routeForNotification } from './rootNavigation';
 
+test('opens an influencer approval or invitation for the correct campaign identity', () => {
+  expect(routeForNotification({ feature: 'influencer', role: 'seller', collaborationId: 'campaign-1', businessId: 'business-1' })).toEqual({
+    screen: 'InfluencerCollaboration', params: { collaborationId: 'campaign-1', businessId: 'business-1' },
+  });
+  expect(routeForNotification({ feature: 'influencer', role: 'influencer', collaborationId: 'campaign-1' })).toEqual({
+    screen: 'InfluencerCollaboration', params: { collaborationId: 'campaign-1' },
+  });
+  expect(routeForNotification({ feature: 'influencer', payoutId: 'payout-1' })).toEqual({ screen: 'InfluencerWorkspace' });
+});
+
 describe('Explore notification routing', () => {
   it('opens the creator event submission from a review notification', () => {
     expect(routeForNotification({ entityType: 'event', entityId: 'event-1' })).toEqual({
@@ -30,5 +40,21 @@ describe('booking notification routing', () => {
       screen: 'BookingDetail',
       params: { bookingId: 'booking-1' },
     });
+  });
+});
+
+it('opens the Stream conversation from a message', () => {
+  expect(routeForNotification({ type: 'new_message', channelId: 'profile-chat' })).toEqual({
+    screen: 'Thread',
+    params: { conversationId: 'profile-chat', channelId: 'profile-chat' },
+  });
+});
+
+it('opens follow requests for the receiving profile', () => {
+  expect(routeForNotification({
+    type: 'follow_request', followedProfile: { type: 'business', id: 'business-id' },
+  })).toEqual({
+    screen: 'ProfileConnections',
+    params: { profileId: 'business-id', profileType: 'business', direction: 'followers' },
   });
 });

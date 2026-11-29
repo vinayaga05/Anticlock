@@ -23,6 +23,15 @@ import {
   marketplaceRoutes,
 } from './routes/provider.js';
 import { shopAdminRoutes, shopMobileRoutes } from './routes/shop.js';
+import { influencerAdminRoutes, influencerMobileRoutes, influencerPublicRoutes } from './routes/influencers.js';
+import { startInfluencerCampaignJob } from './influencers/InfluencerService.js';
+import {
+  influencerCommerceAdminRoutes,
+  influencerCommerceEventRoutes,
+  influencerCommerceMobileRoutes,
+} from './routes/influencer-commerce.js';
+import { startInfluencerPayoutJob } from './influencer/commerce-payouts.js';
+import { assertPayoutProviderConfiguration } from './influencer/payout-provider.js';
 import { tripsAdminRoutes, tripsMobileRoutes } from './routes/trips.js';
 import { bookingAdminRoutes, bookingMobileRoutes } from './routes/bookings.js';
 import { startBookingReminderJob } from './booking/BookingService.js';
@@ -39,6 +48,7 @@ import {
   notificationsAdminRoutes,
 } from './routes/notifications.js';
 import { messagesRoutes } from './routes/messages.js';
+import { streamChatNotificationRoutes } from './routes/stream-chat-notifications.js';
 import { communitiesMobileRoutes, communitiesAdminRoutes } from './routes/communities.js';
 import { exploreMobileRoutes, exploreAdminRoutes } from './routes/explore.js';
 import { coursesMobileRoutes, coursesAdminRoutes } from './routes/courses.js';
@@ -109,6 +119,7 @@ function corsOrigins() {
 
 assertProductionConfiguration();
 assertProductionOtpConfiguration();
+assertPayoutProviderConfiguration();
 assertFitnessPrivacyConfigured();
 fitnessService.setMediaPurger((userId, tx) => fitnessMediaService.purge(userId, tx));
 
@@ -185,6 +196,9 @@ app.route('/v1/reels', reelsPublicRoutes);
 app.route('/v1/provider', providerMobileRoutes);
 app.route('/v1/marketplace', marketplaceRoutes);
 app.route('/v1/shop', shopMobileRoutes);
+app.route('/v1/influencers', influencerPublicRoutes);
+app.route('/v1/influencers', influencerMobileRoutes);
+app.route('/v1/influencers', influencerCommerceMobileRoutes);
 app.route('/v1/trips', tripsMobileRoutes);
 app.route('/v1/bookings', bookingMobileRoutes);
 app.route('/v1/assistant', assistantRoutes);
@@ -210,6 +224,8 @@ app.route('/admin', adminRoutes);
 app.route('/admin/courses', coursesAdminRoutes);
 app.route('/admin/provider', providerAdminRoutes);
 app.route('/admin/shop', shopAdminRoutes);
+app.route('/admin/influencers', influencerAdminRoutes);
+app.route('/admin/influencers', influencerCommerceAdminRoutes);
 app.route('/admin/trips', tripsAdminRoutes);
 app.route('/admin/bookings', bookingAdminRoutes);
 app.route('/admin/media', mediaAdminRoutes);
@@ -220,6 +236,8 @@ app.route('/admin/notifications', notificationsAdminRoutes);
 app.route('/admin/communities', communitiesAdminRoutes);
 app.route('/admin/explore', exploreAdminRoutes);
 app.route('/webhooks/cloudflare/stream', streamWebhookRoutes);
+app.route('/webhooks/stream/chat', streamChatNotificationRoutes);
+app.route('/webhooks/shop', influencerCommerceEventRoutes);
 
 app.onError((err, c) => {
   const { status, body } = httpError(err, 'unhandled');
@@ -234,6 +252,8 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startBookingReminderJob();
   startFitnessReminderJob();
   startFitnessMediaCleanupJob();
+  startInfluencerCampaignJob();
+  startInfluencerPayoutJob();
   void mediaService.ensureStorageReady();
 });
 injectWebSocket(server);

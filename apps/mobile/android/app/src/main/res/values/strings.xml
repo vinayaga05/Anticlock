@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">Knock</string>
-    <string name="google_maps_api_key">AIzaSyClXh2xoeYlmwmndbVUTwqtzyWfcZB24GY</string>
+    <string name="notification_channel_bookings">Bookings</string>
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_channel_activity">Activity</string>
+    <string name="notification_channel_default" translatable="false">activity</string>
+    <string name="google_maps_api_key" translatable="false">AIzaSyAQsPaaGGwwWYwllKe1xoqfSdxqPnDfHYo</string>
 </resources>

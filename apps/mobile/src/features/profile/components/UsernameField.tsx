@@ -34,21 +34,22 @@ export function useUsernameAvailability(value: string, current?: string | null) 
   return { ...result, retry: () => setRetry(previous => previous + 1) };
 }
 
-export function UsernameField({ value, onChangeText, check, disabled = false }: {
+export function UsernameField({ value, onChangeText, check, disabled = false, optional = false }: {
   value: string; onChangeText: (value: string) => void;
-  check: ReturnType<typeof useUsernameAvailability>; disabled?: boolean;
+  check: ReturnType<typeof useUsernameAvailability>; disabled?: boolean; optional?: boolean;
 }) {
   const { colors } = useTheme();
-  const message = check.status === 'checking' ? 'Checking…' : check.status === 'available' ? 'Available'
+  const skipped = optional && !value.trim();
+  const message = skipped ? 'You can add a username whenever you like.' : check.status === 'checking' ? 'Checking…' : check.status === 'available' ? 'Available'
     : check.status === 'taken' ? 'Taken. Try another username.' : check.status === 'error' ? 'Couldn’t check. Try again.' : check.message;
   return <View style={{ gap: 10 }}>
-    <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Username</Text>
+    <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>{optional ? 'Username (Optional)' : 'Username'}</Text>
     <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 16, backgroundColor: colors.surface }}>
       <Text style={{ color: colors.textSecondary, fontSize: 18 }}>@</Text>
       <TextInput accessibilityLabel="Username" value={value} editable={!disabled} onChangeText={next => onChangeText(next.trim().startsWith('@@') ? next : normalizeUsername(next))} autoCapitalize="none" autoCorrect={false} maxLength={64} placeholder="your_username" placeholderTextColor={colors.textTertiary} style={{ flex: 1, color: colors.textPrimary, fontSize: 17, padding: 12 }} />
     </View>
     <Text style={{ color: colors.textSecondary, fontSize: 13 }}>3–30 letters, numbers, periods or underscores. Your display name stays separate.</Text>
-    <Text accessibilityLiveRegion="polite" style={{ color: ['invalid', 'taken', 'error'].includes(check.status) ? colors.error : colors.textSecondary }}>{message}</Text>
+    <Text accessibilityLiveRegion="polite" style={{ color: !skipped && ['invalid', 'taken', 'error'].includes(check.status) ? colors.error : colors.textSecondary }}>{message}</Text>
     {check.status === 'error' ? <PressableScale accessibilityLabel="Retry username check" disabled={disabled} onPress={check.retry}><Text style={{ color: colors.primary, paddingVertical: 10 }}>Try again</Text></PressableScale> : null}
     {check.suggestions.map(suggestion => <PressableScale key={suggestion} accessibilityLabel={`Use @${suggestion}`} disabled={disabled} onPress={() => onChangeText(suggestion)}><Text style={{ color: colors.primary, paddingVertical: 8 }}>@{suggestion}</Text></PressableScale>)}
   </View>;

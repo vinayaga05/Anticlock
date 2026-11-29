@@ -42,15 +42,8 @@ test("preserves all nine fitness service categories and images", () => {
   const categories = getCategoriesByTree("fitness");
   expect(categories).toHaveLength(9);
   expect(categories.map((c: any) => c.id)).toEqual([
-    "fitness.gym",
-    "fitness.personal_trainer",
-    "fitness.aerobics_zumba",
-    "fitness.yoga",
-    "fitness.womens",
-    "fitness.sports_fitness",
-    "fitness.bodybuilding",
-    "fitness.crossfit",
-    "fitness.geriatric",
+    'fitness.gym','fitness.yoga','fitness.aerobics_zumba','beauty.massage',
+    'beauty.parlour_female','beauty.salon_male','beauty.tattoo','beauty.makeup','fitness.body_wellness',
   ]);
   for (const category of categories)
     expect(categoryImages[category.id]).toBeDefined();

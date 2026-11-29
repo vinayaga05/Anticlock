@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { OrderAdminListItem } from '@anticlock/contracts';
+import Link from 'next/link';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
 import { apiFetch } from '@/lib/api';
@@ -154,6 +155,11 @@ export default function OrdersPage() {
                   </td>
                   <td>{formatDate(order.createdAt)}</td>
                   <td>
+                    {hasPermission('orders.manage') && (
+                      <Link className="btn secondary small" href={`/influencers?${new URLSearchParams({ orderNumber: order.orderNumber })}`}>
+                        View attribution
+                      </Link>
+                    )}{' '}
                     {hasPermission('catalog.write') ? (
                       <button
                         type="button"

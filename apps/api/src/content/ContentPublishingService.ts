@@ -28,6 +28,8 @@ import {
   type UpdateContentDraftRequest,
 } from "@anticlock/contracts";
 import { db } from "../db/client.js";
+import { influencerPromotions } from "../db/influencerSchema.js";
+import { notifyInfluencerClipModeration, promotionCardsForClips } from "../influencers/InfluencerService.js";
 import {
   contentContainers,
   contentPostComments,
@@ -130,10 +132,17 @@ export function contentStatusOf(
 function refOf(row: {
   authorMobileUserId: string | null;
   authorProviderId: string | null;
+  authorInfluencerProfileId?: string | null;
 }): PublisherRef {
   const ref = publisherRefFromAuthor(row);
   if (!ref) throw appError("Content has no publisher", "invalid_content", 409);
   return ref;
+}
+
+function publisherIsBlocked(blocked: Set<string>, post: Post) {
+  return blocked.has(publisherKey(refOf(post))) || Boolean(
+    post.authorInfluencerProfileId && blocked.has(publisherKey({ type: "personal", id: post.createdByMobileUserId }))
+  );
 }
 
 /** Applies profile privacy and post audience after lifecycle/owner checks. */
@@ -770,7 +779,7 @@ export async function serializePosts(
   const businessClips = rows.filter(row => row.format === "clip" && row.mediaType === "video" && row.authorProviderId);
   const providerIds = [...new Set(businessClips.map(row => row.authorProviderId!))];
   const clipMediaIds = [...new Set(businessClips.flatMap(row => row.mediaIds))];
-  const [publishers, likedRows, relationshipEntries, productLinks] = await Promise.all([
+  const [publishers, likedRows, relationshipEntries, productLinks, promotions] = await Promise.all([
     loadPublishers(publisherRefs),
     db
       .select({ contentPostId: contentPostLikes.contentPostId })
@@ -804,6 +813,7 @@ export async function serializePosts(
             inArray(mediaAssets.moderationStatus, ["approved", "not_required"]),
           ))
       : Promise.resolve([] as EligibleClipProductLink[]),
+    promotionCardsForClips(rows.filter(row => row.authorInfluencerProfileId).map(row => row.id)),
   ]);
   const clipCtas = resolveBusinessClipCtas(rows, productLinks);
   const relationships = new Map(relationshipEntries);
@@ -812,7 +822,7 @@ export async function serializePosts(
     rows.map(async (row) => {
       const ref = refOf(row);
       const publisher = publishers.get(publisherKey(ref));
-      if (!publisher) return null;
+      if (!publisher || (row.authorInfluencerProfileId && !promotions.has(row.id))) return null;
       const [media, poster] = await Promise.all([
         Promise.all(
           row.mediaIds.map((id) => mediaService.getContentMediaForAuthorizedViewer(id))
@@ -855,6 +865,7 @@ export async function serializePosts(
         relationship: relationships.get(publisherKey(ref)),
         author: legacyAuthor(publisher),
         cta: clipCtas.get(row.id) ?? null,
+        promotion: promotions.get(row.id) ?? null,
         viewCount: row.viewCount,
         likeCount: row.likeCount,
         commentCount: row.commentCount,
@@ -921,7 +932,7 @@ export async function listPosts(
   const visible = (
     await Promise.all(
       page.map(async (row) =>
-        !blocked.has(publisherKey(refOf(row))) && (await viewerCanSeePublishedPost(viewer, row, query.viewerProfile))
+        !publisherIsBlocked(blocked, row) && (await viewerCanSeePublishedPost(viewer, row, query.viewerProfile))
           ? row
           : null,
       ),
@@ -1242,7 +1253,7 @@ export async function requireVisiblePost(
     throw appError("Content not found", "not_found", 404);
   }
   const ref = refOf(post);
-  if (blocked.has(publisherKey(ref))) {
+  if (publisherIsBlocked(blocked, post)) {
     throw appError("Content not found", "not_found", 404);
   }
   const publisher = await loadPublisher(ref);
@@ -1268,7 +1279,7 @@ export async function viewerCouldSeePost(
     db.select().from(contentPosts).where(eq(contentPosts.id, postId)).limit(1),
   ]);
   const post = rows[0];
-  if (!post || blocked.has(publisherKey(refOf(post)))) return false;
+  if (!post || publisherIsBlocked(blocked, post)) return false;
   return viewerCanSeePublishedPost(viewer, post, viewerProfile);
 }
 
@@ -1304,10 +1315,14 @@ export async function deletePost(viewerUserId: string, postId: string) {
     throw appError("Content not found", "not_found", 404);
   }
   if (post.status !== "removed") {
-    await db
-      .update(contentPosts)
-      .set({ status: "removed" })
-      .where(eq(contentPosts.id, post.id));
+    await db.transaction(async tx => {
+      if (post.authorInfluencerProfileId) {
+        await tx.update(influencerPromotions)
+          .set({ status: "removed", removedAt: new Date(), removedByOwner: true, reason: "Removed by the influencer", updatedAt: new Date() })
+          .where(and(eq(influencerPromotions.clipId, post.id), eq(influencerPromotions.status, "published")));
+      }
+      await tx.update(contentPosts).set({ status: "removed" }).where(eq(contentPosts.id, post.id));
+    });
     void publishContentEvent(postEvent("post.removed", post));
   }
   return { id: post.id, contentStatus: "removed" as const };
@@ -1444,6 +1459,10 @@ export async function reviewPost(
       .where(and(eq(contentPosts.id, postId), eq(contentPosts.status, "pending_review")))
       .limit(1);
     if (!current) throw appError("Pending content not found", "not_found", 404);
+    if (current.authorInfluencerProfileId) {
+      await tx.select({ id: influencerPromotions.id }).from(influencerPromotions)
+        .where(eq(influencerPromotions.clipId, current.id)).for("update").limit(1);
+    }
     const status = decision === "approve" ? "published" : "rejected";
     const [updated] = await tx
       .update(contentPosts)
@@ -1464,6 +1483,12 @@ export async function reviewPost(
       .where(and(eq(contentPosts.id, postId), eq(contentPosts.status, "pending_review")))
       .returning();
     if (!updated) throw appError("Pending content not found", "not_found", 404);
+    if (updated.authorInfluencerProfileId) {
+      await tx.update(influencerPromotions).set(decision === "approve"
+        ? { publishedAt: now, updatedAt: now }
+        : { status: "changes_requested", reason: note ?? "Knock moderation requested changes.", updatedAt: now })
+        .where(eq(influencerPromotions.clipId, updated.id));
+    }
     if (updated.containerId) {
       await tx
         .update(contentContainers)
@@ -1482,6 +1507,9 @@ export async function reviewPost(
   });
   if (result.row.status === "published") {
     void publishContentEvent(postEvent("post.published", result.row));
+  }
+  if (result.row.authorInfluencerProfileId) {
+    await notifyInfluencerClipModeration(result.row.id, decision, note);
   }
   return { id: result.id, contentStatus: result.contentStatus };
 }

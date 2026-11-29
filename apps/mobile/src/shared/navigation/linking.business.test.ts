@@ -23,3 +23,22 @@ test('keeps booking and owner management links on their dedicated guarded screen
   expect(parse(`business/${providerId}/book?categoryId=service-1`)).toMatchObject({ name: 'BusinessBooking', params: { providerId, categoryId: 'service-1' } });
   expect(parse(`business/${providerId}/manage/services`)).toMatchObject({ name: 'BusinessManage', params: { providerId, section: 'services' } });
 });
+
+test('opens a universal or custom-scheme promotion path and retains its referral token', () => {
+  expect(linking.prefixes).toEqual(expect.arrayContaining(['anticlock://', 'https://site.anticlock.online']));
+  expect(parse(`promotions/${providerId}?referralToken=browser-token`)).toMatchObject({
+    name: 'InfluencerPromotion', params: { promotionId: providerId, referralToken: 'browser-token' },
+  });
+});
+
+test('opens each warm shared link as a fresh promotion visit', () => {
+  const state = linking.getStateFromPath!(`promotions/${providerId}?source=shop_button&browseVideo=true`, linking.config)!;
+  const action = linking.getActionFromState!(state, linking.config);
+  expect(action).toMatchObject({
+    type: 'NAVIGATE',
+    payload: { name: 'InfluencerPromotion', params: {
+      promotionId: providerId, source: 'shared_link', browseVideo: undefined, visitId: expect.any(String),
+    } },
+  });
+  expect(linking.getActionFromState!(state, linking.config)).not.toEqual(action);
+});

@@ -23,8 +23,9 @@ jest.mock('@stream-io/video-react-native-sdk', () => ({
   useCalls: () => [],
 }));
 let mockHandle: string | null = 'test.user';
+let mockNeedsUsername: boolean | undefined;
 jest.mock('@/shared/context/AuthProvider', () => ({
-  useAuth: () => ({ user: { id: 'user', displayName: 'Test', handle: mockHandle } }),
+  useAuth: () => ({ user: { id: 'user', displayName: 'Test', handle: mockHandle, needsUsername: mockNeedsUsername } }),
 }));
 jest.mock('@/shared/api/config', () => ({ isApiEnabled: true }));
 jest.mock('@/shared/api/client', () => ({
@@ -69,4 +70,14 @@ it('does not connect chat before username setup completes', async () => {
   expect(mockVideo.connectUser).not.toHaveBeenCalled();
   Renderer.act(() => tree.unmount());
   mockHandle = 'test.user';
+});
+
+ it('connects exempt existing accounts even without a handle', async () => {
+  mockChat.connectUser.mockClear();
+  mockHandle = null; mockNeedsUsername = false;
+  let tree!: Renderer.ReactTestRenderer;
+  await Renderer.act(async () => { tree = Renderer.create(<StreamChatProvider><React.Fragment /></StreamChatProvider>); });
+  expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
+  Renderer.act(() => tree.unmount());
+  mockHandle = 'test.user'; mockNeedsUsername = undefined;
 });

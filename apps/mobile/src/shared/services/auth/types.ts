@@ -82,3 +82,8 @@ export function displayNameFromPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   return `User ${digits.slice(-4)}`;
 }
+
+/** Honor the server exemption for existing accounts; retain the older-server fallback. */
+export function needsUsernameSetup(user: Pick<MobileUser, "handle" | "needsUsername">): boolean {
+  return user.needsUsername ?? !user.handle;
+}

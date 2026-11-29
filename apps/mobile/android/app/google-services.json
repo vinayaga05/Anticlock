@@ -1,26 +1,36 @@
 {
   "project_info": {
-    "project_number": "919939645074",
-    "project_id": "anticlock-ba9db",
-    "storage_bucket": "anticlock-ba9db.firebasestorage.app"
+    "project_number": "1011594021565",
+    "project_id": "gen-lang-client-0632349067",
+    "storage_bucket": "gen-lang-client-0632349067.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:919939645074:android:37bbf5f4a4b6793beb704b",
+        "mobilesdk_app_id": "1:1011594021565:android:6f4cca8e93f4eb424705d4",
         "android_client_info": {
           "package_name": "com.anticlock.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1011594021565-pk8j0mc8rdbrhqmeag5nk3dugbcger0t.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyD_7zs3gEpTgOrtA2B_cT1LrWak4WKRFxY"
+          "current_key": "AIzaSyBsVuUwSW8ixvU1WkUMfx764nWiCjcd_1I"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1011594021565-pk8j0mc8rdbrhqmeag5nk3dugbcger0t.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

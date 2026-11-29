@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type {
   Order,
   OrderAdminListItem,
@@ -11,53 +11,85 @@ import { db } from '../db/client.js';
 import { orders, mobileUsers, products } from '../db/schema.js';
 import { productService } from './ProductService.js';
 import { parseCursorDate } from '../lib/cursor.js';
+import { ApiError } from '../lib/httpError.js';
+import { digest } from '../influencer/commerce-policy.js';
+import { snapshotOrderAttribution, type CommerceTransaction } from '../influencer/commerce-referrals.js';
+import { hasOrderAttribution, publishCommerceNotices, reverseCancelledOrder } from '../influencer/commerce-ledger.js';
 
 const FREE_SHIPPING_THRESHOLD = 50000;
 const FLAT_SHIPPING_RATE = 500;
 const TAX_RATE = 0.18;
 
+async function existingCheckout(
+  executor: typeof db | CommerceTransaction,
+  mobileUserId: string,
+  idempotencyKey: string,
+  requestHash: string,
+) {
+  const [existing] = await executor.execute<{ orderId: string; requestHash: string }>(sql`
+    SELECT order_id AS "orderId", request_hash AS "requestHash"
+    FROM shop_checkout_requests WHERE buyer_id = ${mobileUserId} AND idempotency_key = ${idempotencyKey}
+  `);
+  if (!existing) return undefined;
+  if (existing.requestHash !== requestHash) {
+    throw new ApiError(409, 'checkout_conflict', 'This checkout key was used for a different purchase');
+  }
+  const [existingOrder] = await executor.select().from(orders).where(eq(orders.id, existing.orderId));
+  return existingOrder;
+}
+
 export class OrderService {
   async createOrder(
     mobileUserId: string,
     request: CreateOrderRequest,
+    idempotencyKey?: string,
   ): Promise<Order> {
-    let orderItems: OrderItem[] = [];
-    let subtotal = 0;
-    let shipping = 0;
-    let tax = 0;
-    let total = 0;
-    let orderNumber = '';
-    let orderId = '';
+    const { referralTokens = [], items, ...checkout } = request;
+    const cart = items.map(item => ({ ...item, productId: item.productId.toLowerCase() }));
+    const requestHash = digest(JSON.stringify({ ...checkout, items: cart }, (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)));
+    }));
+    if (idempotencyKey) {
+      const existing = await existingCheckout(db, mobileUserId, idempotencyKey, requestHash);
+      if (existing) return this.mapOrderRow(existing);
+    }
+    const productIds = [...new Set(cart.map(item => item.productId))];
+    const imageResults = await Promise.allSettled(productIds.map(async productId => {
+      const product = await productService.getProduct(productId);
+      return [productId, product?.images[0]?.url] as const;
+    }));
+    const images = new Map(imageResults.flatMap(result => result.status === 'fulfilled' ? [result.value] : []));
 
-    await db.transaction(async (tx) => {
-      for (const cartItem of request.items) {
-        const product = await productService.getProduct(cartItem.productId);
+    const row = await db.transaction(async (tx) => {
+      if (idempotencyKey) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shop-checkout:${mobileUserId}:${idempotencyKey}`}, 0))`);
+        const existing = await existingCheckout(tx, mobileUserId, idempotencyKey, requestHash);
+        if (existing) return existing;
+      }
+      // Lock the current catalog rows in a consistent order while preserving the cart line order.
+      const catalog = await tx.select().from(products).where(inArray(products.id, productIds))
+        .orderBy(asc(products.id)).for('update');
+      const catalogById = new Map(catalog.map(product => [product.id, product]));
+      const orderItems: OrderItem[] = [];
+      let subtotal = 0;
+      for (const cartItem of cart) {
+        const product = catalogById.get(cartItem.productId);
 
         if (!product) {
-          throw Object.assign(new Error(`Product ${cartItem.productId} not found`), {
-            code: 'product_not_found',
-            status: 404,
-          });
+          throw new ApiError(404, 'product_not_found', `Product ${cartItem.productId} not found`);
         }
 
         if (product.status !== 'published') {
-          throw Object.assign(new Error(`Product ${product.name} is not available`), {
-            code: 'product_unavailable',
-            status: 400,
-          });
+          throw new ApiError(400, 'product_unavailable', `Product ${product.name} is not available`);
         }
 
         if (product.inventory < cartItem.quantity) {
-          throw Object.assign(
-            new Error(`Insufficient inventory for ${product.name}`),
-            {
-              code: 'insufficient_inventory',
-              status: 409,
-            },
-          );
+          throw new ApiError(409, 'insufficient_inventory', `Insufficient inventory for ${product.name}`);
         }
 
-        await productService.decrementInventory(cartItem.productId, cartItem.quantity, tx as any);
+        await productService.decrementInventory(cartItem.productId, cartItem.quantity, tx);
+        product.inventory -= cartItem.quantity;
 
         const itemTotal = product.price * cartItem.quantity;
         subtotal += itemTotal;
@@ -68,15 +100,16 @@ export class OrderService {
           productSlug: product.slug,
           quantity: cartItem.quantity,
           price: product.price,
-          imageUrl: product.images[0]?.url,
+          imageUrl: images.get(product.id),
         });
       }
 
-      shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
-      tax = Math.round(subtotal * TAX_RATE);
-      total = subtotal + shipping + tax;
-
-      orderNumber = this.generateOrderNumber();
+      const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
+      const tax = Math.round(subtotal * TAX_RATE);
+      const total = subtotal + shipping + tax;
+      if (total > 2_147_483_647) throw new ApiError(400, 'order_total_limit', 'Order total exceeds the supported amount');
+      const createdAt = new Date();
+      const orderNumber = this.generateOrderNumber();
 
       const [row] = await tx
         .insert(orders)
@@ -92,18 +125,20 @@ export class OrderService {
           status: 'pending',
           paymentStatus: 'pending',
           metadata: request.metadata ?? null,
+          createdAt,
+          updatedAt: createdAt,
         })
         .returning();
-
-      orderId = row!.id;
+      await snapshotOrderAttribution(tx, row!, orderItems, referralTokens);
+      if (idempotencyKey) {
+        await tx.execute(sql`
+          INSERT INTO shop_checkout_requests (buyer_id, idempotency_key, request_hash, order_id)
+          VALUES (${mobileUserId}, ${idempotencyKey}, ${requestHash}, ${row!.id})
+        `);
+      }
+      return row!;
     });
-
-    const [order] = await db
-      .select()
-      .from(orders)
-      .where(eq(orders.id, orderId));
-
-    return this.mapOrderRow(order!);
+    return this.mapOrderRow(row);
   }
 
   async getOrder(orderId: string, mobileUserId: string): Promise<Order | null> {
@@ -156,39 +191,27 @@ export class OrderService {
     mobileUserId: string,
     reason?: string,
   ): Promise<Order> {
-    const [row] = await db
-      .select()
-      .from(orders)
-      .where(and(eq(orders.id, orderId), eq(orders.mobileUserId, mobileUserId)));
+    const { updated, notices } = await db.transaction(async tx => {
+      const [row] = await tx.select().from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.mobileUserId, mobileUserId))).for('update');
+      if (!row) throw new ApiError(404, 'not_found', 'Order not found');
+      if (!['pending', 'confirmed'].includes(row.status)) {
+        throw new ApiError(400, 'cannot_cancel', 'Order cannot be cancelled');
+      }
 
-    if (!row) {
-      throw Object.assign(new Error('Order not found'), {
-        code: 'not_found',
-        status: 404,
-      });
-    }
-
-    if (!['pending', 'confirmed'].includes(row.status)) {
-      throw Object.assign(new Error('Order cannot be cancelled'), {
-        code: 'cannot_cancel',
-        status: 400,
-      });
-    }
-
-    const [updated] = await db
-      .update(orders)
-      .set({
-        status: 'cancelled',
-        cancelledAt: new Date(),
-        metadata: {
-          ...(row.metadata as Record<string, unknown>),
-          cancelReason: reason,
-        },
-      })
-      .where(eq(orders.id, orderId))
-      .returning();
-
-    return this.mapOrderRow(updated!);
+      const now = new Date();
+      const [updated] = await tx.update(orders)
+        .set({
+          status: 'cancelled',
+          cancelledAt: now,
+          updatedAt: now,
+          metadata: { ...row.metadata, cancelReason: reason },
+        }).where(eq(orders.id, orderId)).returning();
+      const notices = await reverseCancelledOrder(tx, orderId, 'The buyer cancelled the order.', mobileUserId, now);
+      return { updated: updated!, notices };
+    });
+    publishCommerceNotices(notices);
+    return this.mapOrderRow(updated);
   }
 
   async listAdminOrders(options: {
@@ -274,36 +297,26 @@ export class OrderService {
     orderId: string,
     request: UpdateOrderRequest,
   ): Promise<Order> {
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
-
-    if (request.status !== undefined) {
-      updateData.status = request.status;
-      if (request.status === 'delivered') {
-        updateData.completedAt = new Date();
+    const row = await db.transaction(async tx => {
+      const [existing] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
+      if (!existing) throw new ApiError(404, 'not_found', 'Order not found');
+      const statusChanged = request.status !== undefined && request.status !== existing.status;
+      const paymentChanged = request.paymentStatus !== undefined && request.paymentStatus !== existing.paymentStatus;
+      const affectsCommission = paymentChanged || (statusChanged && (
+        request.status === 'delivered' || request.status === 'cancelled' ||
+        existing.status === 'delivered' || existing.status === 'cancelled'
+      ));
+      if (affectsCommission && await hasOrderAttribution(tx, orderId)) {
+        throw new ApiError(409, 'trusted_event_required', 'Reconcile payment, delivery or reversal in Influencer commerce');
       }
-    }
-
-    if (request.paymentStatus !== undefined) {
-      updateData.paymentStatus = request.paymentStatus;
-    }
-
-    if (request.metadata !== undefined) {
-      updateData.metadata = request.metadata;
-    }
-
-    const [row] = await db
-      .update(orders)
-      .set(updateData)
-      .where(eq(orders.id, orderId))
-      .returning();
-
-    if (!row) {
-      throw Object.assign(new Error('Order not found'), {
-        code: 'not_found',
-        status: 404,
-      });
-    }
-
+      const now = new Date();
+      const [updated] = await tx.update(orders).set({
+        ...request,
+        ...(request.status === 'delivered' ? { completedAt: existing.completedAt ?? now } : {}),
+        updatedAt: now,
+      }).where(eq(orders.id, orderId)).returning();
+      return updated!;
+    });
     return this.mapOrderRow(row);
   }
 

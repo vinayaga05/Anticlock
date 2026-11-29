@@ -5,6 +5,8 @@ import type {
   PublisherProfileType,
 } from "@anticlock/contracts";
 import { db } from "../db/client.js";
+import { influencerProfiles } from "../db/influencerSchema.js";
+import { mediaService } from "../media/MediaService.js";
 import {
   contentPosts,
   mobileUserBlocks,
@@ -30,7 +32,7 @@ import {
  * the publisher profile id and never accepted from clients.
  */
 
-export type PublisherRef = { type: PublisherProfileType; id: string };
+export type PublisherRef = { type: ContentPublisher["type"]; id: string };
 
 export type AuthorColumns = {
   authorMobileUserId: string | null;
@@ -61,7 +63,11 @@ export function publisherKey(ref: PublisherRef) {
   return `${ref.type}:${ref.id}`;
 }
 
-export function publisherRefFromAuthor(row: AuthorColumns): PublisherRef | null {
+export function publisherRefFromAuthor(row: AuthorColumns & { authorInfluencerProfileId: string | null }): PublisherRef | null;
+export function publisherRefFromAuthor(row: AuthorColumns & { authorInfluencerProfileId?: undefined }): OwnedPublisher["ref"] | null;
+export function publisherRefFromAuthor(row: AuthorColumns & { authorInfluencerProfileId?: string | null }): PublisherRef | null;
+export function publisherRefFromAuthor(row: AuthorColumns & { authorInfluencerProfileId?: string | null }): PublisherRef | null {
+  if (row.authorInfluencerProfileId) return { type: "influencer", id: row.authorInfluencerProfileId };
   if (row.authorProviderId) return { type: "business", id: row.authorProviderId };
   if (row.authorMobileUserId)
     return { type: "personal", id: row.authorMobileUserId };
@@ -69,6 +75,7 @@ export function publisherRefFromAuthor(row: AuthorColumns): PublisherRef | null 
 }
 
 export function authorColumnsFor(ref: PublisherRef): AuthorColumns {
+  if (ref.type === "influencer") throw appError("Use an approved campaign to publish as an influencer", "forbidden", 403);
   return ref.type === "business"
     ? { authorMobileUserId: null, authorProviderId: ref.id }
     : { authorMobileUserId: ref.id, authorProviderId: null };
@@ -140,7 +147,11 @@ export async function loadPublishers(
     ...new Set(refs.filter((r) => r.type === "business").map((r) => r.id)),
   ];
 
-  const [users, businesses, categories] = await Promise.all([
+  const influencerIds = [
+    ...new Set(refs.filter((r) => r.type === "influencer").map((r) => r.id)),
+  ];
+
+  const [users, businesses, categories, influencers] = await Promise.all([
     userIds.length
       ? db
           .select({
@@ -180,6 +191,11 @@ export async function loadPublishers(
           .where(inArray(providerServiceOfferings.providerId, providerIds))
           .orderBy(providerServiceOfferings.createdAt)
       : Promise.resolve([]),
+    influencerIds.length
+      ? db.select({ profile: influencerProfiles }).from(influencerProfiles)
+          .innerJoin(mobileUsers, and(eq(mobileUsers.id, influencerProfiles.mobileUserId), eq(mobileUsers.isActive, true)))
+          .where(inArray(influencerProfiles.id, influencerIds))
+      : Promise.resolve([]),
   ]);
 
   const categoryByProvider = new Map<string, string>();
@@ -213,6 +229,20 @@ export async function loadPublishers(
       businessCategory: categoryByProvider.get(business.id) ?? null,
     });
   }
+  await Promise.all(influencers.map(async ({ profile }) => {
+    const avatarUrl = profile.photoMediaId
+      ? await mediaService.getPublicContentDeliveryUrl(profile.photoMediaId, "image")
+      : null;
+    result.set(publisherKey({ type: "influencer", id: profile.id }), {
+      id: profile.id,
+      type: "influencer",
+      displayName: profile.displayName,
+      handle: profile.username,
+      avatarUrl,
+      verified: false,
+      businessCategory: null,
+    });
+  }));
   return result;
 }
 
@@ -221,7 +251,7 @@ export async function loadPublisher(ref: PublisherRef) {
 }
 
 export type OwnedPublisher = {
-  ref: PublisherRef;
+  ref: { type: PublisherProfileType; id: string };
   publisher: ContentPublisher;
   role?: ProviderMembershipRole;
 };
@@ -236,6 +266,9 @@ export async function resolveOwnedPublisher(
   ownerUserId: string,
   input: { id?: string | null; type?: string | null } = {}
 ): Promise<OwnedPublisher> {
+  if (input.type === "influencer") {
+    throw appError("Use an approved campaign to publish as an influencer", "forbidden", 403);
+  }
   const id = input.id ?? ownerUserId;
   const type =
     normalizePublisherType(input.type) ??

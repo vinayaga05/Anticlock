@@ -28,6 +28,7 @@ import {
   providerServiceOfferings,
   providers,
   serviceCategories,
+  serviceTrees,
 } from '../db/schema.js';
 import type { AuthClaims } from '../lib/auth.js';
 import { writeAudit } from '../lib/audit.js';
@@ -464,7 +465,8 @@ export class ProviderApplicationService {
     }
 
     const available = await db.select({ id: serviceCategories.id }).from(serviceCategories)
-      .where(and(inArray(serviceCategories.id, body.categoryIds), eq(serviceCategories.status, 'published')));
+      .innerJoin(serviceTrees, eq(serviceTrees.id, serviceCategories.treeId))
+      .where(and(inArray(serviceCategories.id, body.categoryIds), eq(serviceCategories.status, 'published'), eq(serviceTrees.status, 'published')));
     if (available.length !== new Set(body.categoryIds).size) throw appError('Choose a published service category', 'invalid_category', 400);
 
     for (const categoryId of body.categoryIds) {

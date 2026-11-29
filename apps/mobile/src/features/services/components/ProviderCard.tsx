@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MarketplaceProvider } from '@/shared/data/services';
 import { Card } from '@/shared/components/Card';
@@ -7,6 +7,7 @@ import { Glass } from '@/shared/components/Glass';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { ProviderCardMedia } from './ProviderCardMedia';
+import { BusinessMediaViewer } from '@/features/business-profile/components/BusinessMediaViewer';
 import { healthTheme } from '@/shared/theme/healthTheme';
 
 export function ProviderCard({
@@ -25,6 +26,7 @@ export function ProviderCard({
   onPreviewFailed?: (id: string, url: string) => void;
 }) {
   const theme = useTheme();
+  const [videoOpen, setVideoOpen] = useState(false);
   const handlePreviewReady = useCallback(
     () => onPreviewReady?.(provider.id),
     [onPreviewReady, provider.id],
@@ -34,19 +36,36 @@ export function ProviderCard({
     [onPreviewFailed, provider.id],
   );
 
+  const media = (
+    <ProviderCardMedia
+      key={`${provider.id}:${provider.introVideoUrl}:${provider.imageUrl}:${provider.fallbackImageUrl}`}
+      imageUrl={provider.imageUrl}
+      fallbackImageUrl={provider.fallbackImageUrl}
+      videoUrl={provider.introVideoUrl}
+      active={previewActive && !videoOpen}
+      name={provider.name}
+      onPreviewReady={handlePreviewReady}
+      onPreviewFailed={handlePreviewFailed}
+    />
+  );
+
   const content = (
     <>
       <View style={styles.row}>
-        <ProviderCardMedia
-          key={`${provider.id}:${provider.introVideoUrl}:${provider.imageUrl}:${provider.fallbackImageUrl}`}
-          imageUrl={provider.imageUrl}
-          fallbackImageUrl={provider.fallbackImageUrl}
-          videoUrl={provider.introVideoUrl}
-          active={previewActive}
-          name={provider.name}
-          onPreviewReady={handlePreviewReady}
-          onPreviewFailed={handlePreviewFailed}
-        />
+        {provider.introVideoUrl ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Play ${provider.name} video`}
+            onPress={event => {
+              event.stopPropagation();
+              setVideoOpen(true);
+            }}
+          >
+            {media}
+          </Pressable>
+        ) : (
+          media
+        )}
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.nameRow}>
             <Text
@@ -118,6 +137,7 @@ export function ProviderCard({
     </>
   );
 
+  let card;
   if (health) {
     const surface = (
       <Glass
@@ -130,7 +150,7 @@ export function ProviderCard({
         {content}
       </Glass>
     );
-    return onPress ? (
+    card = onPress ? (
       <PressableScale
         onPress={onPress}
         accessibilityLabel={`Open ${provider.name} profile`}
@@ -140,12 +160,27 @@ export function ProviderCard({
     ) : (
       surface
     );
+  } else {
+    card = (
+      <Card onPress={onPress} elevated style={{ gap: 12 }}>
+        {content}
+      </Card>
+    );
   }
 
   return (
-    <Card onPress={onPress} elevated style={{ gap: 12 }}>
-      {content}
-    </Card>
+    <>
+      {card}
+      <BusinessMediaViewer
+        items={
+          provider.introVideoUrl
+            ? [{ id: provider.id, kind: 'video', url: provider.introVideoUrl }]
+            : []
+        }
+        initialIndex={videoOpen ? 0 : null}
+        onClose={() => setVideoOpen(false)}
+      />
+    </>
   );
 }
 

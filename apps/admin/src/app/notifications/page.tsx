@@ -15,6 +15,7 @@ type Notification = {
   data: Record<string, unknown> | null;
   readAt: string | null;
   createdAt: string;
+  pushDelivery?: { status: string; accepted?: number; failed?: number; errors?: string[] } | null;
 };
 
 type MobileUser = {
@@ -72,15 +73,20 @@ export default function NotificationsPage() {
       body: string;
       type: string;
     }) =>
-      apiFetch('/admin/notifications/send-test', {
+      apiFetch<{ pushSent: boolean }>('/admin/notifications/send-test', {
         method: 'POST',
         body: JSON.stringify(input),
       }),
-    onSuccess: () => {
+    onSuccess: ({ pushSent }) => {
       qc.invalidateQueries({ queryKey: ['admin', 'notifications'] });
       setNotificationTitle('');
       setNotificationBody('');
-      alert('Test notification sent successfully');
+      alert(pushSent
+        ? 'Saved to Knock and accepted by Firebase for push delivery.'
+        : 'Saved to Knock. Firebase accepted no push deliveries. Check Recent Notifications for details.');
+    },
+    onError: () => {
+      alert('Could not save the test notification.');
     },
   });
 
@@ -194,6 +200,7 @@ export default function NotificationsPage() {
             type="button"
             className="btn"
             disabled={
+              !hasPermission('catalog.write') ||
               !selectedUserId ||
               !notificationTitle ||
               !notificationBody ||
@@ -256,6 +263,8 @@ export default function NotificationsPage() {
                     <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
                       {new Date(notif.createdAt).toLocaleString()}
                       {notif.readAt && ' • Read'}
+                      {notif.pushDelivery ? ` • Push ${notif.pushDelivery.status.replaceAll('_', ' ')} (${notif.pushDelivery.accepted ?? 0} accepted, ${notif.pushDelivery.failed ?? 0} failed)` : ''}
+                      {notif.pushDelivery?.errors?.length ? ` • ${notif.pushDelivery.errors.join(', ')}` : ''}
                     </div>
                   </div>
                 ))}

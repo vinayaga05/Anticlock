@@ -53,7 +53,7 @@ function appError(
   return Object.assign(new Error(message), { code, status });
 }
 
-function eventRef(row: EventRow): PublisherRef {
+function eventRef(row: EventRow) {
   const ref = publisherRefFromAuthor(row);
   if (!ref) throw appError('Event has no publisher', 'invalid_event', 409);
   return ref;

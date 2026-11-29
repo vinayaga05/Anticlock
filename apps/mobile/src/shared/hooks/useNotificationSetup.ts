@@ -1,149 +1,165 @@
 import { useEffect, useRef } from 'react';
+import { AppState, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { navigateFromNotification } from '@/shared/navigation/rootNavigation';
-import { Platform, AppState } from 'react-native';
+import { navigateFromNotification, rootNavigationRef } from '@/shared/navigation/rootNavigation';
+import { apiRequest, ApiError } from '../api/client';
+import { isApiEnabled } from '../api/config';
+import { readStoredSession } from '../services/auth/authService';
+import { storage } from '../services/storage';
 import {
-  requestNotificationPermission,
+  addNotificationPermissionListener,
+  checkNotificationPermission,
   getDeviceToken,
-  setForegroundNotificationHandler,
+  requestNotificationPermission,
   setBackgroundNotificationHandler,
+  setForegroundNotificationHandler,
   setTokenRefreshHandler,
-  deleteDeviceToken,
 } from '../services/notificationService';
-import {
-  useRegisterDeviceToken,
-  useUnregisterDeviceToken,
-} from '../api/notificationHooks';
+import type { Notification } from '@anticlock/contracts';
 
-/**
- * Hook to set up push notifications for authenticated users.
- * Call this from your app root after user is logged in.
- */
-export function useNotificationSetup(isAuthenticated: boolean) {
+const lastTokenKey = 'push.lastRegisteredToken';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function useNotificationSetup(userId: string | undefined, navigationReady: boolean) {
   const queryClient = useQueryClient();
-  // Mutation result objects change on every render; their mutate functions are stable.
-  const { mutate: registerToken } = useRegisterDeviceToken();
-  const { mutate: unregisterToken } = useUnregisterDeviceToken();
-  const currentTokenRef = useRef<string | null>(null);
-  const hasRequestedPermissionRef = useRef(false);
+  const pending = useRef<string | null>(null);
+  const handling = useRef(false);
+  const current = useRef({ userId, navigationReady });
+  current.current = { userId, navigationReady };
+  const openPending = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      // Clean up when user logs out
-      if (currentTokenRef.current) {
-        unregisterToken(currentTokenRef.current);
-        deleteDeviceToken();
-        currentTokenRef.current = null;
+    if (!isApiEnabled) return;
+    let active = true;
+    let handled: string | null = null;
+
+    async function open() {
+      const id = pending.current;
+      const account = current.current;
+      if (!id || handling.current || !account.userId || !account.navigationReady || !rootNavigationRef.isReady()) return;
+      const session = readStoredSession();
+      if (session?.user.id !== account.userId) return;
+      handling.current = true;
+      try {
+        const record = await apiRequest<Pick<Notification, 'type' | 'data'>>(`/v1/notifications/${id}`);
+        if (!active || readStoredSession()?.token !== session.token || !current.current.navigationReady) return;
+        if (!navigateFromNotification({ ...record.data, type: record.type }, true)) return;
+        handled = id;
+        void apiRequest(`/v1/notifications/${id}/read`, { method: 'POST' }).then(
+          () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+          () => undefined,
+        );
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) handled = id;
+      } finally {
+        handling.current = false;
+        if (pending.current === handled) pending.current = null;
+        if (active && pending.current && pending.current !== id) void open();
       }
-      hasRequestedPermissionRef.current = false;
-      return;
     }
 
-    // User is authenticated, set up notifications
-    let cancelled = false;
-    let unsubscribeForeground: (() => void) | undefined;
-    let unsubscribeBackground: (() => void) | undefined;
-    let unsubscribeTokenRefresh: (() => void) | undefined;
-    let navigationRetry: ReturnType<typeof setTimeout> | undefined;
-    const appStateSubscription = AppState.addEventListener('change', state => {
-      if (!cancelled && state === 'active') {
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    openPending.current = () => void open();
+    const removeReady = rootNavigationRef.addListener('ready', openPending.current);
+    const removeState = rootNavigationRef.addListener('state', openPending.current);
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        openPending.current();
+        if (current.current.userId) void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       }
     });
+    const removeTap = setBackgroundNotificationHandler(({ notificationId }) => {
+      if (typeof notificationId !== 'string' || !uuid.test(notificationId) || handled === notificationId) return;
+      pending.current = notificationId;
+      openPending.current();
+    });
+    const removeForeground = setForegroundNotificationHandler(({ notificationId, type }) => {
+      if (!current.current.userId || !notificationId) return;
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (typeof type === 'string' && type.startsWith('provider_application_')) {
+        void queryClient.invalidateQueries({ queryKey: ['provider'] });
+      }
+      if (typeof type === 'string' && (type.startsWith('booking_') || type === 'provider_assigned' || type === 'status_update')) {
+        void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+        void queryClient.invalidateQueries({ queryKey: ['provider', 'business'] });
+      }
+    });
+    return () => {
+      active = false;
+      removeReady();
+      removeState();
+      removeTap();
+      removeForeground();
+      appState.remove();
+    };
+  }, [queryClient]);
 
-    const setupNotifications = async () => {
-      // Request permission if not already requested
-      if (!hasRequestedPermissionRef.current) {
-        const granted = await requestNotificationPermission();
-        if (cancelled) return;
-        hasRequestedPermissionRef.current = true;
+  useEffect(() => openPending.current(), [userId, navigationReady]);
 
+  useEffect(() => {
+    if (!userId || !isApiEnabled) return;
+    const session = readStoredSession();
+    if (session?.user.id !== userId) return;
+    const platform = Platform.OS;
+    if (platform !== 'android' && platform !== 'ios') return;
+
+    let active = true;
+    let running = false;
+    let syncAgain = false;
+    let refreshedToken: string | undefined;
+    const stillSignedIn = () => active && readStoredSession()?.token === session.token;
+
+    async function sync() {
+      if (running) {
+        syncAgain = true;
+        return;
+      }
+      running = true;
+      try {
+        const previousToken = storage.getString(lastTokenKey);
+        const granted = await checkNotificationPermission();
+        if (!stillSignedIn()) return;
         if (!granted) {
-          console.log('[Notifications] Permission denied, skipping setup');
+          if (previousToken) {
+            await apiRequest('/v1/devices', { method: 'DELETE', body: JSON.stringify({ token: previousToken }) });
+          }
           return;
         }
-      }
-
-      // Get and register device token
-      const token = await getDeviceToken();
-      if (cancelled) return;
-      if (token) {
-        currentTokenRef.current = token;
-        registerToken({
-          token,
-          platform: Platform.OS as 'android' | 'ios',
+        const token = refreshedToken ?? (await getDeviceToken());
+        if (!token || !stillSignedIn()) return;
+        await apiRequest('/v1/devices', {
+          method: 'POST',
+          body: JSON.stringify({ token, platform, previousToken }),
         });
+        if (stillSignedIn()) {
+          storage.set(lastTokenKey, token);
+          if (refreshedToken === token) refreshedToken = undefined;
+        }
+      } catch (error) {
+        if (active) console.warn('[Notifications] Device registration could not be synchronized', error instanceof ApiError ? error.code : '');
+      } finally {
+        running = false;
+        if (syncAgain && stillSignedIn()) {
+          syncAgain = false;
+          void sync();
+        }
       }
+    }
 
-      // Set up foreground handler
-      unsubscribeForeground = setForegroundNotificationHandler(
-        (data, notification) => {
-          if (cancelled) return;
-          console.log('[Notifications] Foreground:', notification?.title, data);
-          // Keep the in-app list and any open application status fresh.
-          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-          if (
-            (data as Record<string, unknown>)?.kind === 'provider_application'
-          ) {
-            void queryClient.invalidateQueries({ queryKey: ['provider'] });
-          }
-          if ((data as Record<string, unknown>)?.kind === 'booking') {
-            void queryClient.invalidateQueries({ queryKey: ['bookings'] });
-            void queryClient.invalidateQueries({
-              queryKey: ['provider', 'business'],
-            });
-          }
-          // TODO: Show in-app notification banner or update badge
-        },
-      );
-
-      // Set up background/quit handler
-      unsubscribeBackground = setBackgroundNotificationHandler(
-        (data, notification) => {
-          if (cancelled) return;
-          console.log(
-            '[Notifications] Background/quit tap:',
-            notification?.title,
-            data,
-          );
-          // Cold start: the navigator may not be mounted yet, so retry briefly.
-          let attempts = 0;
-          const tryNavigate = () => {
-            if (cancelled) return;
-            if (
-              navigateFromNotification(data as Record<string, unknown>) ||
-              attempts >= 10
-            )
-              return;
-            attempts += 1;
-            navigationRetry = setTimeout(tryNavigate, 300);
-          };
-          tryNavigate();
-        },
-      );
-
-      // Set up token refresh handler
-      unsubscribeTokenRefresh = setTokenRefreshHandler(newToken => {
-        if (cancelled) return;
-        currentTokenRef.current = newToken;
-        registerToken({
-          token: newToken,
-          platform: Platform.OS as 'android' | 'ios',
-        });
-      });
-    };
-
-    setupNotifications();
-
+    const removeRefresh = setTokenRefreshHandler(token => {
+      refreshedToken = token;
+      void sync();
+    });
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') void sync();
+    });
+    const removePermission = addNotificationPermissionListener(() => void sync());
+    if (platform === 'ios') void requestNotificationPermission().then(() => sync());
+    else void sync();
     return () => {
-      cancelled = true;
-      unsubscribeForeground?.();
-      unsubscribeBackground?.();
-      unsubscribeTokenRefresh?.();
-      if (navigationRetry) clearTimeout(navigationRetry);
-      appStateSubscription.remove();
+      active = false;
+      removeRefresh();
+      removePermission();
+      appState.remove();
     };
-  }, [isAuthenticated, queryClient, registerToken, unregisterToken]);
-
-  return null;
+  }, [userId]);
 }

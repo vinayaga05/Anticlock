@@ -77,3 +77,14 @@ test('account change during picker ignores old photo and guests get sign-in gate
 test('dark mode adapts cards while keeping photo controls visible', () => {
   mockMode = 'dark'; const renderer = render(); const card = renderer.root.findAll(node => node.props.testID === 'profile-about-card')[0]; expect(StyleSheet.flatten(card.props.style).backgroundColor).toBe('#1C1C29'); expect(texts(renderer)).toEqual(expect.arrayContaining(['Camera', 'Gallery'])); close(renderer);
 });
+
+test('existing exempt accounts can save profile details without choosing a username', async () => {
+  mockUser = { ...user(), handle: null, needsUsername: false };
+  const renderer = render();
+  edit(renderer, 'Name', 'Updated Name');
+  expect(action(renderer, 'Save profile changes').props.disabled).toBe(false);
+  await press(renderer, 'Save profile changes');
+  expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Updated Name' }));
+  expect(mockUpdateProfile.mock.calls[0][0]).not.toHaveProperty('handle');
+  close(renderer);
+});

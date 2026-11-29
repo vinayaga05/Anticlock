@@ -1,7 +1,9 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
 import { applyUsernameSchema } from "./usernameSchema.js";
+import { applyInfluencerCommerceSchema } from "./influencerCommerceSchema.js";
 import { sql } from "./client.js";
-import { syncServiceCatalog } from "../seed/serviceCatalog.js";
+import { syncServiceCatalog, syncCatalogServerImages } from "../seed/serviceCatalog.js";
 
 async function migrate() {
   await sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`;
@@ -1200,6 +1202,11 @@ async function migrate() {
       ON device_tokens (mobile_user_id)
   `;
 
+  await sql`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS push_delivery jsonb`;
+  await sql`ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS session_id uuid`;
+  await sql`CREATE INDEX IF NOT EXISTS notifications_user_created_id_idx
+    ON notifications (mobile_user_id, created_at DESC, id DESC)`;
+
   /** Communities */
   await sql`
     CREATE TABLE IF NOT EXISTS communities (
@@ -2033,10 +2040,15 @@ async function migrate() {
 
   await sql`UPDATE fitness_plans SET title = 'Fitness plan' WHERE title <> 'Fitness plan'`;
 
-  await syncServiceCatalog({ onlyIfMissingTree: "local_services" });
+  await syncServiceCatalog({ migrationId: "needs-admin-selected-services-v2" });
+  await syncCatalogServerImages();
 
   await sql`ALTER TABLE provider_applications ALTER COLUMN provider_kind SET DEFAULT 'business'`;
   await sql`ALTER TABLE providers ALTER COLUMN provider_kind SET DEFAULT 'business'`;
+
+  const influencerSchema = await readFile(new URL('../../src/db/migrations/influencer.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(influencerSchema); });
+  await applyInfluencerCommerceSchema();
 
   console.log("Migrations applied.");
   await sql.end({ timeout: 5 });

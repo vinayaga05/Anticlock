@@ -27,7 +27,7 @@ import {
   communityMembers,
   trips,
 } from '../db/schema.js';
-import { syncServiceCatalog } from './serviceCatalog.js';
+import { syncServiceCatalog, syncCatalogServerImages } from './serviceCatalog.js';
 import catalog from './catalog.json' with { type: 'json' };
 import {
   ALL_CATEGORY_PROVIDER_FORM_SCHEMAS,
@@ -188,7 +188,8 @@ async function seed() {
       .onConflictDoNothing();
   }
 
-  await syncServiceCatalog();
+  await syncServiceCatalog({ migrationId: "needs-admin-selected-services-v2" });
+  await syncCatalogServerImages();
 
   const [existingGlobalSchema] = await db
     .select()

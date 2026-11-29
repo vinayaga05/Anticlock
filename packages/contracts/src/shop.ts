@@ -231,6 +231,7 @@ export const CreateOrderRequestSchema = z.object({
   items: z.array(CartItemSchema).min(1),
   shippingAddress: ShippingAddressSchema,
   metadata: z.record(z.unknown()).optional(),
+  referralTokens: z.array(z.string().regex(/^[A-Za-z0-9_-]{43}$/)).max(20).optional(),
 });
 export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
 

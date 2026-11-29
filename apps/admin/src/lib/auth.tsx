@@ -132,6 +132,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/explore/events', label: 'Event review', permission: 'catalog.read' },
   { href: '/shop/products', label: 'Products & categories', permission: 'catalog.read' },
   { href: '/commerce', label: 'Commerce', permission: 'orders.manage' },
+  { href: '/influencers', label: 'Influencers', anyOf: ['catalog.read', 'orders.manage'] },
   { href: '/operations', label: 'Operations', permission: 'bookings.manage' },
   { href: '/community', label: 'Community', permission: 'moderation.act' },
   { href: '/moderation', label: 'Moderation', permission: 'moderation.act' },

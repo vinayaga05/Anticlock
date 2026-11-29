@@ -54,15 +54,15 @@ import {
 } from './shopLayout';
 
 const shopCategoryImages: Record<string, ImageSourcePropType> = {
-  'ecom.sports': require('../../../shared/assets/categories/shop-sports-3d.png'),
-  'ecom.health': require('../../../shared/assets/categories/shop-health-3d.png'),
-  'ecom.fitness': require('../../../shared/assets/categories/shop-fitness-3d.png'),
-  'ecom.beauty': require('../../../shared/assets/categories/shop-beauty-3d.png'),
-  'ecom.garments': require('../../../shared/assets/categories/shop-garments-3d.png'),
-  'ecom.property': require('../../../shared/assets/categories/shop-property-3d.png'),
-  'ecom.kitchen': require('../../../shared/assets/categories/shop-kitchen-3d.png'),
-  'ecom.games': require('../../../shared/assets/categories/shop-games-3d.png'),
-  'ecom.electronics': require('../../../shared/assets/categories/shop-electronics-3d.png'),
+  'ecom.sports': { uri: "https://api.anticlock.online/v1/catalog/images/shop-sports-3d-49d0bed580.webp" },
+  'ecom.health': { uri: "https://api.anticlock.online/v1/catalog/images/shop-health-3d-9fe520e8d0.webp" },
+  'ecom.fitness': { uri: "https://api.anticlock.online/v1/catalog/images/shop-fitness-3d-d86eef930f.webp" },
+  'ecom.beauty': { uri: "https://api.anticlock.online/v1/catalog/images/shop-beauty-3d-d6af1d3394.webp" },
+  'ecom.garments': { uri: "https://api.anticlock.online/v1/catalog/images/shop-garments-3d-d414bbddad.webp" },
+  'ecom.property': { uri: "https://api.anticlock.online/v1/catalog/images/shop-property-3d-8b46c935f6.webp" },
+  'ecom.kitchen': { uri: "https://api.anticlock.online/v1/catalog/images/shop-kitchen-3d-dceaf05962.webp" },
+  'ecom.games': { uri: "https://api.anticlock.online/v1/catalog/images/shop-games-3d-b28290b438.webp" },
+  'ecom.electronics': { uri: "https://api.anticlock.online/v1/catalog/images/shop-electronics-3d-a977c75bb4.webp" },
 };
 
 export function ShopScreen() {

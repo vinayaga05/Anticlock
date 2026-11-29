@@ -37,15 +37,15 @@ import {
   useMyProductsQuery,
 } from '@/shared/api/shopHooks';
 
-type HubFilter = 'all' | 'events' | 'products' | 'news';
-type ModeTab = 'feed' | 'teams' | 'challenges' | 'complaints';
+type HubFilter = 'all' | 'events' | 'complaints' | 'news';
+type ModeTab = 'feed' | 'teams' | 'challenges' | 'products';
 type TeamTab = 'mine' | 'discover';
 
 const MODE_TABS: { id: ModeTab; label: string }[] = [
   { id: 'feed', label: 'Explore' },
   { id: 'teams', label: 'Teams' },
   { id: 'challenges', label: 'Challenges' },
-  { id: 'complaints', label: 'Complaints' },
+  { id: 'products', label: 'Used products' },
 ];
 
 const QUICK_FILTERS = [
@@ -114,9 +114,10 @@ export function CommunitiesScreen() {
   const [teamTab, setTeamTab] = useState<TeamTab>('mine');
   const [joining, setJoining] = useState(false);
   const [sportTag, setSportTag] = useState<string | null>(null);
-  const [filter, setFilter] = useState<HubFilter>('all');
+  const [exploreFilter, setFilter] = useState<HubFilter>('all');
+  const filter = mode === 'products' ? 'products' : exploreFilter;
   const showEvents = filter === 'all' || filter === 'events';
-  const showProducts = filter === 'all' || filter === 'products';
+  const showProducts = mode === 'products';
   const exploreHeading = filter === 'news' ? 'News' : filter === 'products' ? 'Used products' : 'Events';
   const [quick, setQuick] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -169,7 +170,7 @@ export function CommunitiesScreen() {
   });
 
   const quickPills = useMemo(
-    () => filter === 'news' ? [] : QUICK_FILTERS.filter(
+    () => filter === 'news' || filter === 'complaints' ? [] : QUICK_FILTERS.filter(
         q => q.appliesTo === 'all' || q.appliesTo === filter,
       ),
     [filter],
@@ -239,7 +240,7 @@ export function CommunitiesScreen() {
               return (
                 <PressableScale
                   key={t.id}
-                  onPress={() => setMode(t.id)}
+                  onPress={() => { setMode(t.id); setQuick(null); setQuery(''); }}
                   accessibilityLabel={t.label}
                   accessibilityState={{ selected: active }}
                   style={[
@@ -273,8 +274,6 @@ export function CommunitiesScreen() {
             })}
           </View>
         </View>
-
-        {mode === 'complaints' ? <ComplaintsPanel /> : null}
 
         {mode === 'teams' ? (
           <View
@@ -473,18 +472,18 @@ export function CommunitiesScreen() {
           </View>
         ) : null}
 
-        {mode === 'feed' ? (
+        {mode === 'feed' || mode === 'products' ? (
           <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
             <View style={[styles.padded, { gap: 12 }]}>
-              <View style={styles.eventsHeading}>
+              {filter !== 'complaints' ? <View style={styles.eventsHeading}>
                 <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>{exploreHeading}</Text>
                 {showEvents ? (
                   <PressableScale accessibilityLabel="Create event" testID="nexus-create-event" onPress={() => navigation.navigate('CreateExploreEvent')} style={[styles.createEvent, { backgroundColor: theme.colors.primary }]}>
                     <AppIcon name="plus" size={24} color="#fff" />
                   </PressableScale>
                 ) : null}
-              </View>
-              {filter !== 'news' ? <View
+              </View> : null}
+              {filter !== 'news' && filter !== 'complaints' ? <View
                 style={[
                   styles.search,
                   {
@@ -502,7 +501,7 @@ export function CommunitiesScreen() {
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
-                  placeholder="Search events, used products..."
+                  placeholder={showProducts ? 'Search used products...' : 'Search events...'}
                   placeholderTextColor={theme.colors.textTertiary}
                   style={[
                     styles.searchInput,
@@ -511,7 +510,7 @@ export function CommunitiesScreen() {
                 />
               </View> : null}
 
-              <FilterPills
+              {mode === 'feed' ? <FilterPills
                 activeId={filter}
                 onChange={id => {
                   setFilter(id as HubFilter);
@@ -520,10 +519,10 @@ export function CommunitiesScreen() {
                 pills={[
                   { id: 'all', label: 'All' },
                   { id: 'events', label: 'Events' },
-                  { id: 'products', label: 'Used products' },
+                  { id: 'complaints', label: 'Complaints' },
                   { id: 'news', label: 'News' },
                 ]}
-              />
+              /> : null}
 
               {showProducts ? <Button title="Create used product" icon="plus" variant="ghost" onPress={() => navigation.navigate('CreateExploreProduct')} /> : null}
 
@@ -565,7 +564,7 @@ export function CommunitiesScreen() {
               ) : null}
             </View>
 
-            {filter === 'news' ? (
+            {filter === 'complaints' ? <ComplaintsPanel /> : filter === 'news' ? (
               <View style={[styles.padded, { gap: 8 }]} testID="nexus-news-empty-state">
                 <SectionHeader title="No news yet" />
                 <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>There are no news updates to show yet.</Text>

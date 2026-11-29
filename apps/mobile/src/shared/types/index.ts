@@ -87,6 +87,14 @@ export interface ReelItem {
   };
   /** Where this feed item originated. Kept separate from its visual shape. */
   feedSource?: 'legacy_reel' | 'content_post';
+  promotion?: {
+    id: string;
+    username: string;
+    productId: string;
+    active: boolean;
+    disclosure: string;
+    shareUrl: string;
+  };
   /** True when the signed-in viewer may delete this Clip (its owner). */
   viewerCanManage?: boolean;
   /**

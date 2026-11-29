@@ -39,6 +39,7 @@ Deep links allow users to navigate directly to specific screens in the Anticlock
 | Course detail | `anticlock://course/:courseId` | `https://anticlock.online/course/:courseId` | |
 | Event detail | `anticlock://event/:eventId` | `https://anticlock.online/event/:eventId` | |
 | Product detail | `anticlock://product/:productId` | `https://anticlock.online/product/:productId` | |
+| Affiliate promotion | `anticlock://promotions/:id` | `https://site.anticlock.online/promotions/:id` | The web page discloses the relationship and passes the click through to the app. |
 | Service tree | `anticlock://services/:treeId` | `https://anticlock.online/services/:treeId` | |
 | Checkout | `anticlock://checkout` | `https://anticlock.online/checkout` | |
 | My learning | `anticlock://learning` | `https://anticlock.online/learning` | |
@@ -62,6 +63,8 @@ When a user clicks a deep link while **not logged in**:
 1. The link is stored locally
 2. User is shown the login screen
 3. After successful login, the user is automatically navigated to the originally requested screen
+
+Affiliate promotion links restore the destination and any web referral token after OTP and username setup. Configure `APPLE_TEAM_ID` and `ANDROID_SHA256_CERT_FINGERPRINTS` on the web service so the promotion host serves both association files. Use `INFLUENCER_PUBLIC_WEB_ORIGIN` on the API to generate links for that host.
 
 ## Testing
 

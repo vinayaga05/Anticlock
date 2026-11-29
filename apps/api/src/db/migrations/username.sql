@@ -12,3 +12,8 @@ DO $$ BEGIN
     );
   END IF;
 END $$;
+
+-- Existing accounts remain usable without a username. New signups still require one.
+-- ADD with false grandfathers rows once; reruns never exempt newer accounts.
+ALTER TABLE mobile_users ADD COLUMN IF NOT EXISTS username_setup_required boolean NOT NULL DEFAULT false;
+ALTER TABLE mobile_users ALTER COLUMN username_setup_required SET DEFAULT true;

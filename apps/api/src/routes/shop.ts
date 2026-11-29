@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import {
   ProductCategorySchema,
   CreateProductCategoryRequestSchema,
@@ -179,8 +180,8 @@ shopMobileRoutes.post('/products/:id/archive', async c => {
 shopMobileRoutes.delete('/products/:id', async c => {
   try {
     const auth = requireMobileAuth(c);
-    await productService.deleteUserProduct(auth.sub, c.req.param('id'));
-    return c.json({ success: true });
+    const { archived } = await productService.deleteUserProduct(auth.sub, c.req.param('id'));
+    return c.json(archived ? { success: true, archived } : { success: true });
   } catch (err) {
     const { status, body } = httpError(err, 'shop');
     return c.json(body, status);
@@ -209,7 +210,9 @@ shopMobileRoutes.post('/orders', async (c) => {
   try {
     const auth = requireMobileAuth(c);
     const body = CreateOrderRequestSchema.parse(await c.req.json());
-    const order = await orderService.createOrder(auth.sub, body);
+    const idempotencyKey = z.string().uuid().transform(key => key.toLowerCase()).optional()
+      .parse(c.req.header('Idempotency-Key'));
+    const order = await orderService.createOrder(auth.sub, body, idempotencyKey);
     return c.json({ order }, 201);
   } catch (err) {
     const { status, body } = httpError(err, 'shop');
@@ -346,8 +349,8 @@ shopAdminRoutes.patch('/products/:id', requirePermission('catalog.write'), async
 
 shopAdminRoutes.delete('/products/:id', requirePermission('catalog.write'), async (c) => {
   try {
-    await productService.deleteProduct(c.req.param('id'));
-    return c.json({ success: true });
+    const { archived } = await productService.deleteProduct(c.req.param('id'));
+    return c.json(archived ? { success: true, archived } : { success: true });
   } catch (err) {
     const { status, body } = httpError(err, 'shop');
     return c.json(body, status);

@@ -1,7 +1,8 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { normalizeUsername, usernameProblem, type UsernameAvailability } from '@anticlock/contracts/username';
 import { db } from '../db/client.js';
-import { mobileUsers } from '../db/schema.js';
+import { mobileUsers, providers } from '../db/schema.js';
+import { influencerProfiles } from '../db/influencerSchema.js';
 import { ApiError } from '../lib/httpError.js';
 
 // Extend through server configuration; never trust a client-side reserved list.
@@ -15,9 +16,15 @@ export function assertUsername(value: string) {
 }
 
 export async function usernameAvailable(name: string, userId: string) {
-  const [owner] = await db.select({ id: mobileUsers.id }).from(mobileUsers)
-    .where(and(eq(mobileUsers.handle, name), ne(mobileUsers.id, userId))).limit(1);
-  return !owner;
+  const [personal, business, influencer] = await Promise.all([
+    db.select({ id: mobileUsers.id }).from(mobileUsers)
+      .where(and(eq(mobileUsers.handle, name), ne(mobileUsers.id, userId))).limit(1),
+    db.select({ id: providers.id }).from(providers)
+      .where(sql`knock_business_username(${providers.publicProfile}) = ${name}`).limit(1),
+    db.select({ id: influencerProfiles.id }).from(influencerProfiles)
+      .where(eq(influencerProfiles.username, name)).limit(1),
+  ]);
+  return !personal.length && !business.length && !influencer.length;
 }
 
 export async function checkUsername(value: string, userId: string): Promise<UsernameAvailability> {

@@ -9,7 +9,6 @@ import { isApiEnabled } from './config';
 import type {
   Notification,
   NotificationListResponse,
-  Platform,
 } from '@anticlock/contracts';
 import { readStoredSession } from '@/shared/services/auth/authService';
 
@@ -117,40 +116,6 @@ export function useDeleteNotification() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
-  });
-}
-
-export function useRegisterDeviceToken() {
-  return useMutation({
-    mutationFn: async (params: { token: string; platform: Platform }) => {
-      if (!isApiEnabled) {
-        console.log('[Notifications] Would register device token (API disabled):', params);
-        return { success: true };
-      }
-
-      await apiRequest('/v1/devices', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      });
-      return { success: true };
-    },
-  });
-}
-
-export function useUnregisterDeviceToken() {
-  return useMutation({
-    mutationFn: async (token: string) => {
-      if (!isApiEnabled) {
-        console.log('[Notifications] Would unregister device token (API disabled):', token);
-        return { success: true };
-      }
-
-      await apiRequest('/v1/devices', {
-        method: 'DELETE',
-        body: JSON.stringify({ token }),
-      });
-      return { success: true };
     },
   });
 }

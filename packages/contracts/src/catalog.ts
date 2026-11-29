@@ -13,28 +13,32 @@ export const ServiceTreeIdSchema = z.enum([
   "ecommerce",
   "rooms_restaurant",
   "local_services",
+  "entertainment",
 ]);
 export type ServiceTreeId = z.infer<typeof ServiceTreeIdSchema>;
 
 export const ServiceTreeSchema = z.object({
-  id: z.string(),
-  slug: ServiceTreeIdSchema,
-  name: z.string(),
+  id: z.string().trim().min(1).max(120).regex(/^[a-z0-9_.-]+$/),
+  slug: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(180),
   description: z.string().optional(),
   icon: z.string().optional(),
+  imageUrl: z.preprocess(value => value === "" ? null : value, z.string().url().startsWith("https://").max(2048).nullable().optional()),
   accentColor: z.string().optional(),
   sortOrder: z.number().int().default(0),
   status: ContentStatusSchema,
 });
+export const ManageServiceTreeSchema = ServiceTreeSchema;
 export type ServiceTree = z.infer<typeof ServiceTreeSchema>;
 
 export const ServiceCategorySchema = z.object({
-  id: z.string(),
-  treeId: z.string(),
+  id: z.string().trim().min(1).max(120).regex(/^[a-z0-9_.-]+$/),
+  treeId: z.string().trim().min(1).max(120),
   parentId: z.string().nullable().optional(),
-  name: z.string(),
+  name: z.string().trim().min(1).max(180),
   description: z.string().optional(),
   icon: z.string().optional(),
+  imageUrl: z.preprocess(value => value === "" ? null : value, z.string().url().startsWith("https://").max(2048).nullable().optional()),
   actionType: z.string().optional(),
   sortOrder: z.number().int().default(0),
   status: ContentStatusSchema,

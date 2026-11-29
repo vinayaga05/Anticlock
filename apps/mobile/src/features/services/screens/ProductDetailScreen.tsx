@@ -13,12 +13,13 @@ import { RootStackParamList } from '@/shared/navigation/types';
 import { useProductQuery, useSaveProductMutation } from '@/shared/api';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { Disclosure } from '@/features/influencers/ui';
 
 export function ProductDetailScreen() {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ProductDetail'>>();
-  const productId = route.params.productId;
+  const { productId, promotionId } = route.params;
   const add = useCartStore(s => s.addProduct);
   const { active } = useActiveProfile();
   const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
@@ -29,6 +30,10 @@ export function ProductDetailScreen() {
     error,
   } = useProductQuery(productId, viewer);
   const save = useSaveProductMutation(productId, viewer);
+  const promotionBackButton = promotionId ? (
+    <Button title="Back to promotion video" variant="secondary"
+      onPress={() => navigation.popTo('InfluencerPromotion', { promotionId, browseVideo: true })} />
+  ) : null;
 
   const product = apiProduct;
 
@@ -50,6 +55,7 @@ export function ProductDetailScreen() {
           title="Error loading product"
           description={(error as Error).message}
         />
+        {promotionBackButton}
       </ScreenContainer>
     );
   }
@@ -58,19 +64,21 @@ export function ProductDetailScreen() {
     return (
       <ScreenContainer tabAware={false}>
         <EmptyState icon="shopping-bag" title="Product not found" />
+        {promotionBackButton}
       </ScreenContainer>
     );
   }
 
   const imageUrl = product.images?.[0]?.url;
   const mediaKind = product.images?.[0]?.kind;
-  const price = Math.round(product.price / 100);
+  const price = product.price / 100;
   const { name, description, inventory } = product;
   const outOfStock = inventory === 0;
   const canPurchase = product.status === 'published' && product.reviewStatus === 'approved';
 
   return (
     <ScreenContainer scrollable tabAware={false}>
+      {promotionId ? <Disclosure /> : null}
       {imageUrl ? mediaKind === 'video' ? (
         <Video source={{ uri: imageUrl }} style={styles.hero} controls repeat resizeMode="cover" />
       ) : <Image source={{ uri: imageUrl }} style={styles.hero} /> : null}
@@ -108,6 +116,7 @@ export function ProductDetailScreen() {
       )}
 
       <View style={{ marginTop: 16, gap: 10 }}>
+        {promotionBackButton}
         <Button
           title={product.viewerHasSaved ? 'Saved' : 'Save product'}
           variant="secondary"
@@ -129,7 +138,7 @@ export function ProductDetailScreen() {
         <Button
           title="Buy now"
           variant="secondary"
-          icon="credit-card"
+          icon="shopping-bag"
           disabled={outOfStock || !canPurchase}
           onPress={() => {
             add(product.id, name, price, imageUrl);

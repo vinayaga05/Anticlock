@@ -27,6 +27,8 @@ import {
 } from "@anticlock/contracts";
 import { ZodError } from "zod";
 import { db } from "../db/client.js";
+import { influencerProfiles } from "../db/influencerSchema.js";
+import { promotionCardsForClips } from "../influencers/InfluencerService.js";
 import {
   contentClusterDeliveries,
   contentClipPlaybackEvents,
@@ -147,6 +149,7 @@ type ClipPost = typeof contentPosts.$inferSelect;
 
 type ClipFeedAuthor = {
   type: "user" | "provider";
+  blockUserId?: string;
   id: string;
   name: string;
   avatarUrl: string | null;
@@ -232,6 +235,13 @@ function clipTrendingScoreOrder(now: Date) {
 async function resolveClipAuthor(
   post: ClipPost
 ): Promise<ClipFeedAuthor | null> {
+  if (post.authorInfluencerProfileId) {
+    const [row] = await db.select({ id: influencerProfiles.id, displayName: influencerProfiles.displayName, mobileUserId: influencerProfiles.mobileUserId })
+      .from(influencerProfiles)
+      .innerJoin(mobileUsers, and(eq(mobileUsers.id, influencerProfiles.mobileUserId), eq(mobileUsers.isActive, true)))
+      .where(eq(influencerProfiles.id, post.authorInfluencerProfileId)).limit(1);
+    return row ? { type: "user", id: row.id, name: row.displayName, avatarUrl: null, blockUserId: row.mobileUserId } : null;
+  }
   if (post.authorProviderId) {
     const [provider] = await db
       .select({ id: providers.id, name: providers.name })
@@ -333,6 +343,12 @@ function clipNotFoundError() {
 }
 
 function blockConditionForAuthor(mobileUserId: string, author: ClipFeedAuthor) {
+  if (author.blockUserId) {
+    return or(
+      and(eq(mobileUserBlocks.blockerMobileUserId, mobileUserId), eq(mobileUserBlocks.blockedMobileUserId, author.blockUserId)),
+      and(eq(mobileUserBlocks.blockerMobileUserId, author.blockUserId), eq(mobileUserBlocks.blockedMobileUserId, mobileUserId)),
+    );
+  }
   return author.type === "provider"
     ? and(
         eq(mobileUserBlocks.blockerMobileUserId, mobileUserId),
@@ -1137,7 +1153,7 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
             ? blockedProviderIds.has(post.authorProviderId)
             : post.authorMobileUserId
             ? blockedMobileUserIds.has(post.authorMobileUserId)
-            : true;
+            : !post.authorInfluencerProfileId || blockedMobileUserIds.has(post.createdByMobileUserId);
           if (
             authorIsBlocked ||
             deliveredPosts.has(post.id) ||
@@ -1224,13 +1240,14 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
     const publisherRefs = selected
       .map((candidate) => publisherRefFromAuthor(candidate.post))
       .filter((ref): ref is NonNullable<typeof ref> => ref !== null);
-    const [publishers, viewer] = await Promise.all([
+    const [publishers, viewer, promotions] = await Promise.all([
       loadPublishers(publisherRefs),
       viewerPromise,
+      promotionCardsForClips(selected.filter(candidate => candidate.post.authorInfluencerProfileId).map(candidate => candidate.post.id)),
     ]);
 
     return c.json({
-      items: selected.map((candidate) => {
+      items: selected.filter(candidate => !candidate.post.authorInfluencerProfileId || promotions.has(candidate.post.id)).map((candidate) => {
         const post = candidate.post;
         const ref = publisherRefFromAuthor(post);
         const publisher = ref ? publishers.get(publisherKey(ref)) ?? null : null;
@@ -1251,7 +1268,8 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
           taggedUserIds: post.taggedMobileUserIds,
           location: post.location,
           visibility: post.visibility,
-          author: publisher ? legacyAuthor(publisher) : candidate.author,
+          author: publisher ? legacyAuthor(publisher) : { type: candidate.author.type, id: candidate.author.id, name: candidate.author.name, avatarUrl: candidate.author.avatarUrl },
+          promotion: promotions.get(post.id) ?? null,
           createdAt: post.createdAt.toISOString(),
           publishedAt: post.publishedAt.toISOString(),
           expiresAt: post.expiresAt?.toISOString() ?? null,

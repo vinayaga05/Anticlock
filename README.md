@@ -17,6 +17,37 @@ packages/
 The Admin ownership boundaries and rollout plan are documented in
 [Admin Control Center](docs/admin-control-center.md).
 
+### Influencer commissions
+
+Knock Shop records an attributed lead when it creates the order. The last eligible click for each product has seven days to generate an order. A verified payment capture adds a pending commission based on the item price after discounts. Delivery and the return window determine clearance, and seller settlement funding is required before payout. The payout defaults are seven days for returns, a weekly cycle, and a ₹500 minimum. Configure them through the `SHOP_COMMISSION_*` environment variables.
+
+The Influencers area in Control Center traces each promotion and referral through Shop orders, seller settlement, commission adjustments, and payouts. Shop creates orders and receives verified payment and refund events. Checkout payment collection is deferred.
+
+#### Seller settlement
+
+For an attributed order, `GET /admin/influencers/commerce/orders/:id/seller-settlements` shows the seller net amount, commission deduction, and any signed adjustment amounts owed after a refund. After the settlement system applies those amounts, it can post a confirmed receipt to `/webhooks/shop/settlement-events`. The body is `{ orderId, event: { eventId, reference, sellerId, currency: 'INR', items: [{ itemIndex, sellerNetAmount, commissionAmount }] } }`. Each row contains the signed deltas from the quote in integer paise. Keep the event ID, receipt reference, and amounts stable on a retry. Finance can also record a confirmed receipt from the same quote in Control Center.
+
+| Event endpoint | Envelope | Signature header and secret |
+|---|---|---|
+| `/webhooks/shop/events` | `{ orderId, event }` | `X-Shop-Event-Signature` using `SHOP_EVENT_WEBHOOK_SECRET` |
+| `/webhooks/shop/settlement-events` | `{ orderId, event }` | `X-Shop-Settlement-Signature` using `SHOP_SETTLEMENT_WEBHOOK_SECRET` |
+| `/webhooks/shop/payout-events` | `{ payoutId, event }` | `X-Shop-Payout-Signature` using `SHOP_PAYOUT_WEBHOOK_SECRET` |
+
+Each signature header contains `sha256=<hex>` for an HMAC-SHA256 over the raw JSON body. A provider's paid event includes the verified transfer amount in paise.
+
+#### Payout provider
+
+`SHOP_PAYOUT_MODE=manual` keeps Finance reconciliation enabled for manual payouts. `provider` enables automatic dispatch through an HTTPS payout bridge configured by `SHOP_PAYOUT_PROVIDER_URL` and `SHOP_PAYOUT_PROVIDER_TOKEN`. `sandbox` uses the same contract with a loopback HTTP bridge in a non-production environment. In managed modes, Finance can retry a confirmed failure. A transfer with an uncertain result stays in processing and the job checks it again. Existing payouts keep their original mode.
+
+- `POST /transfers` receives `{ payoutId, providerAccountReference, amount, currency: 'INR' }` with bearer authentication. The `Idempotency-Key` header is the payout ID. The bridge must reuse the same transfer for that key, including after a timeout, restart, or credential rotation.
+- `GET /transfers/:payoutId` uses the same bearer authentication and returns the current state. Both endpoints return `{ payoutId, providerReference, status, amount, currency: 'INR' }`, with `status` set to `processing`, `paid`, or `failed`. A confirmed failure may include a machine-readable `failureCode`. Amounts are integer paise. Keep the same bridge URL while confirming an in-flight transfer.
+
+The PostgreSQL sandbox suite uses a disposable database and two loopback HTTP services. It covers both purchase paths, simulated payment confirmation, partial and full refunds, signed settlement receipts, a lost provider response, and a successful retry after a confirmed payout failure.
+
+```bash
+TEST_DATABASE_URL=postgres://… NODE_ENV=test node --import tsx --test apps/api/src/routes/influencer-commerce.integration.test.ts
+```
+
 ## Prerequisites
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (recommended for backend stack)

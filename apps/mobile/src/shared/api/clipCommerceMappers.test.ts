@@ -54,4 +54,23 @@ describe('business Clip commerce mapping', () => {
     const item = mapApiProfileClipToItem(profile({ publisher: undefined, cta: null }));
     expect(resolveClipCommerceAction(item!)).toMatchObject({ label: 'Book', destination: { screen: 'BusinessProfile', params: { providerId: publisher.id } } });
   });
+
+  test('keeps the influencer public identity and Shop source separate from the seller', () => {
+    const promotion = {
+      id: 'promotion-1', username: 'creator', productId: 'product-1', active: true,
+      disclosure: 'Affiliate disclosure', shareUrl: 'https://site.anticlock.online/promotions/promotion-1',
+    };
+    const item = mapApiContentClipToItem(feed({
+      promotion, publisherProfileType: 'influencer',
+      publisher: { ...publisher, id: 'influencer-1', type: 'influencer', handle: promotion.username },
+      cta: { entityType: 'product', entityId: promotion.productId },
+    }));
+    expect(item.promotion).toEqual(promotion);
+    expect(item.authorProfile).toBeUndefined();
+    expect(resolveClipCommerceAction(item)).toMatchObject({
+      label: 'Shop',
+      destination: { screen: 'InfluencerPromotion', params: { promotionId: promotion.id, source: 'shop_button' } },
+    });
+    expect(resolveClipCommerceAction({ ...item, promotion: { ...promotion, active: false } })).toBeNull();
+  });
 });

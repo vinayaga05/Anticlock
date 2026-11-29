@@ -42,7 +42,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Knock uses your camera to take profile photos and record Clips.</string>
 	<key>GMSApiKey</key>
-	<string>AIzaSyClXh2xoeYlmwmndbVUTwqtzyWfcZB24GY</string>
+	<string>AIzaSyAQsPaaGGwwWYwllKe1xoqfSdxqPnDfHYo</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Knock uses your location to find nearby services and place your business pin.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

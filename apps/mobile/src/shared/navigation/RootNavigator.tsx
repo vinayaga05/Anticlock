@@ -1,3 +1,5 @@
+import { useNotificationSetup } from '@/shared/hooks/useNotificationSetup';
+import { needsUsernameSetup } from '@/shared/services/auth/types';
 import { UsernameOnboardingScreen } from '@/features/auth/screens/UsernameOnboardingScreen';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReleaseRouteGuard } from './ReleaseRouteGuard';
@@ -15,7 +17,8 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { linking } from '@/shared/navigation/linking';
 import { rootNavigationRef } from '@/shared/navigation/rootNavigation';
 import { 
-  storePendingDeepLink, 
+  openPendingDeepLink,
+  capturePendingDeepLink,
   usePendingDeepLink 
 } from '@/shared/navigation/usePendingDeepLink';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
@@ -97,6 +100,10 @@ import { ProviderApplicationReviewScreen } from '@/features/provider-onboarding/
 import { ProviderApplicationStatusScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStatusScreen';
 import { ProviderBusinessesScreen } from '@/features/provider-onboarding/screens/ProviderBusinessesScreen';
 import { ProviderDashboardScreen } from '@/features/provider-onboarding/screens/ProviderDashboardScreen';
+import { InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace';
+import { PublicInfluencerScreen, PublicPromotionScreen } from '@/features/influencers/PublicInfluencerScreens';
+import { InfluencerCollaborationScreen, InfluencerOfferScreen, InfluencerSellerScreen } from '@/features/influencers/CampaignScreens';
+import { InfluencerPromotionMetricsScreen } from '@/features/influencers/InfluencerDashboard';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -114,7 +121,7 @@ export function RootNavigator() {
     useAssistantStore.getState().clearMessages();
     useAssistantStore.getState().closeAssistant();
   }, [user?.id]);
-  const needsUsername = Boolean(user && user.id !== 'temporary-guest' && (!user.handle || user.needsUsername === true));
+  const needsUsername = Boolean(user && user.id !== 'temporary-guest' && needsUsernameSetup(user));
   useEffect(() => { if (user?.handle) void queryClient.invalidateQueries(); }, [user?.handle, queryClient]);
   const shouldLoadInterests = Boolean(
     user && !needsUsername && user.id !== 'temporary-guest' && isApiEnabled,
@@ -125,27 +132,35 @@ export function RootNavigator() {
   const needsNameOnboarding = needsDisplayName(user);
   const needsInterestOnboarding = interests?.needsOnboarding === true;
   // Hold links until all onboarding steps are complete.
-  const isAuthenticated = Boolean(user && !needsUsername && !needsNameOnboarding && !needsInterestOnboarding);
+  const isAuthenticated = Boolean(user && !loading && !needsUsername && !needsNameOnboarding && !needsInterestOnboarding &&
+    !(shouldLoadInterests && interestsLoading));
   usePendingDeepLink(isAuthenticated);
+  const notificationUserId = !needsUsername && user?.id !== 'temporary-guest' ? user?.id : undefined;
+  useNotificationSetup(notificationUserId, isAuthenticated);
 
   // Store deep links when unauthenticated
   useEffect(() => {
     if (!isAuthenticated) {
+      let active = true;
+      let receivedWarmLink = false;
       const handleUrl = ({ url }: { url: string }) => {
-        // Store the link to navigate after login
-        storePendingDeepLink(url);
+        receivedWarmLink = true;
+        capturePendingDeepLink(url);
       };
 
       // Handle initial URL (cold start)
       Linking.getInitialURL().then(url => {
-        if (url) {
-          storePendingDeepLink(url);
+        if (url && active && !receivedWarmLink) {
+          capturePendingDeepLink(url);
         }
       });
 
       // Handle incoming URLs (warm start)
       const subscription = Linking.addEventListener('url', handleUrl);
-      return () => subscription.remove();
+      return () => {
+        active = false;
+        subscription.remove();
+      };
     }
   }, [isAuthenticated]);
 
@@ -187,7 +202,10 @@ export function RootNavigator() {
       ref={rootNavigationRef}
       theme={navigationTheme}
       linking={isAuthenticated ? linking : undefined}
-      onReady={syncGenieRoute}
+      onReady={() => {
+        syncGenieRoute();
+        if (isAuthenticated) openPendingDeepLink();
+      }}
       onStateChange={syncGenieRoute}
     >
       <Stack.Navigator
@@ -388,6 +406,14 @@ export function RootNavigator() {
               component={ProductDetailScreen}
               options={{ title: 'Product' }}
             />
+            <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
+            <Stack.Screen name="InfluencerPublic" component={PublicInfluencerScreen} options={{ title: 'Influencer profile' }} />
+            <Stack.Screen name="InfluencerPromotion" component={PublicPromotionScreen}
+              getId={({ params }) => params.visitId} options={{ title: 'Promotion video' }} />
+            <Stack.Screen name="InfluencerSeller" component={InfluencerSellerScreen} options={{ title: 'Influencer campaigns' }} />
+            <Stack.Screen name="InfluencerOffer" component={InfluencerOfferScreen} options={{ title: 'Campaign offer' }} />
+            <Stack.Screen name="InfluencerCollaboration" component={InfluencerCollaborationScreen} options={{ title: 'Campaign collaboration' }} />
+            <Stack.Screen name="InfluencerPromotionMetrics" component={InfluencerPromotionMetricsScreen} options={{ title: 'Promotion performance' }} />
             <Stack.Screen
               name="Checkout"
               component={CheckoutScreen}

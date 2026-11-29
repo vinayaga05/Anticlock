@@ -14,18 +14,35 @@ export type ConfirmedBusinessLocation = { latitude: string; longitude: string; p
 
 function EntranceMap({ center, onMove, onLoaded, onFailure }: { center: MapPoint; onMove: (point: MapPoint) => void; onLoaded: () => void; onFailure: () => void }) {
   const map = useRef<MapView>(null);
+  const ready = useRef(false);
+  const displayedCenter = useRef(center);
+  const centerRef = useRef(center); centerRef.current = center;
   const callbacks = useRef({ onLoaded, onFailure }); callbacks.current = { onLoaded, onFailure };
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     timeout.current = setTimeout(() => callbacks.current.onFailure(), 15_000);
     return () => clearTimeout(timeout.current);
   }, []);
-  useEffect(() => { map.current?.animateToRegion(regionFor(center), 250); }, [center.latitude, center.longitude]);
+  useEffect(() => {
+    if (!ready.current || (displayedCenter.current.latitude === center.latitude && displayedCenter.current.longitude === center.longitude)) return;
+    displayedCenter.current = center;
+    map.current?.animateToRegion(regionFor(center), 250);
+  }, [center.latitude, center.longitude]);
   return <View style={{ flex: 1 }}>
     <MapView ref={map} accessibilityLabel="Business entrance map" provider={PROVIDER_GOOGLE} style={StyleSheet.absoluteFill} initialRegion={regionFor(center)} rotateEnabled={false} pitchEnabled={false}
+      onMapReady={() => {
+        ready.current = true;
+        displayedCenter.current = centerRef.current;
+        map.current?.animateToRegion(regionFor(centerRef.current), 0);
+      }}
       onMapLoaded={() => { clearTimeout(timeout.current); callbacks.current.onLoaded(); }}
       onPress={event => onMove(event.nativeEvent.coordinate)}
-      onRegionChangeComplete={(region, details) => { if (details?.isGesture) onMove({ latitude: region.latitude, longitude: region.longitude }); }} />
+      onRegionChangeComplete={(region, details) => {
+        if (!details?.isGesture) return;
+        // The map is already at this point. Do not animate back to the default zoom.
+        displayedCenter.current = { latitude: region.latitude, longitude: region.longitude };
+        onMove(displayedCenter.current);
+      }} />
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Text style={{ fontSize: 34 }}>📍</Text></View>
   </View>;
 }
@@ -54,7 +71,7 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
   useEffect(() => () => { generation.current++; }, []);
   const close = () => { generation.current++; setBusy(false); setOpen(false); };
   const openMap = () => {
-    generation.current++; setDraft(saved ?? FALLBACK); setSelected(Boolean(saved)); setAddress(saved ? addressParts?.address ?? addressQuery : '');
+    generation.current++; setDraft(saved ?? FALLBACK); setSelected(Boolean(saved)); setAddress(saved ? addressParts?.address?.trim() || (value as Partial<ConfirmedBusinessLocation>)?.address?.trim() || addressQuery : '');
     setDetails(saved ? addressParts ?? {} : {}); setQuery(addressQuery); setResults([]); setStatus(null); setRetryAction(null); setBusy(false);
     setMoveVersion(0); setMapLoaded(false); setMapFailed(false); setMapVersion(version => version + 1); setOpen(true);
   };
@@ -63,7 +80,7 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
   };
   const move = (point: MapPoint) => {
     if (!parseLocationValue(point)) return;
-    generation.current++; setDraft(point); setSelected(true); setAddress(''); setDetails({}); setResults([]); setMoveVersion(version => version + 1);
+    generation.current++; setBusy(false); setDraft(point); setSelected(true); setAddress(''); setDetails({}); setResults([]); setMoveVersion(version => version + 1);
   };
   const reverse = async (point: MapPoint) => {
     const id = ++generation.current; setBusy(true); setRetryAction(null);
@@ -78,7 +95,11 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
   };
   useEffect(() => {
     if (!open || !moveVersion) return;
-    const timer = setTimeout(() => { void reverse(draft); }, 400);
+    const id = generation.current;
+    const timer = setTimeout(() => {
+      // A newer search, GPS request or manual edit cancels the pending lookup.
+      if (id === generation.current) void reverse(draft);
+    }, 400);
     return () => clearTimeout(timer);
     // A geocode result moves the map without triggering another reverse lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps

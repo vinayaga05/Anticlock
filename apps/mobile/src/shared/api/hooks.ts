@@ -111,14 +111,15 @@ export type ApiContentClipFeedItem = {
   createdAt: string;
   publishedAt: string;
   publisherProfileId: string;
-  publisherProfileType: PublisherProfileType;
+  publisherProfileType: PublisherProfileType | 'influencer';
   providerId?: string | null;
   businessId?: string | null;
   serviceCategoryId?: string | null;
   cta?: ReelCta | null;
+  promotion?: ReelItem['promotion'] | null;
   publisher: {
     id: string;
-    type: PublisherProfileType;
+    type: PublisherProfileType | 'influencer';
     displayName: string;
     handle: string | null;
     avatarUrl: string | null;
@@ -280,7 +281,8 @@ export function isPublishedContentClipFeedItem(
     Boolean(publisher) &&
     isNonEmptyString(publisher?.id) &&
     isNonEmptyString(publisher?.displayName) &&
-    (publisher?.type === 'personal' || publisher?.type === 'business')
+    (publisher?.type === 'personal' || publisher?.type === 'business' ||
+      (publisher?.type === 'influencer' && isNonEmptyString(item.promotion?.id) && isNonEmptyString(item.promotion?.username)))
   );
 }
 
@@ -309,10 +311,11 @@ export function mapApiContentClipToItem(
     authorAvatarUrl: isRemoteMediaUrl(publisher.avatarUrl)
       ? publisher.avatarUrl
       : undefined,
-    authorProfile: {
+    authorProfile: publisher.type === 'influencer' ? undefined : {
       type: publisher.type === 'personal' ? 'user' : 'business',
       id: publisher.id,
     },
+    promotion: item.promotion ?? undefined,
     reportTarget: { kind: 'content_post', id: item.id },
     feedSource: 'content_post',
     contentMetadata: {

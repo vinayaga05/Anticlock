@@ -1,4 +1,5 @@
 export type ServiceTreeId =
+  | 'entertainment'
   | 'health'
   | 'fitness'
   | 'sports'
@@ -48,6 +49,7 @@ export type ServiceTree = {
   name: string;
   description: string;
   icon: string;
+  imageUrl?: string | null;
   serviceCount: number;
   accent: string;
 };
@@ -62,6 +64,7 @@ export type ServiceCategory = {
   name: string;
   description: string;
   icon: string;
+  imageUrl?: string | null;
   actionType: ServiceActionType;
   features: ServiceFeature[];
   legacyRoute?:
@@ -194,6 +197,7 @@ export type ServiceRequest = {
 export type CtaConfig = {
   label: string;
   icon: string;
+  imageUrl?: string | null;
   action:
     | 'schedule'
     | 'request'

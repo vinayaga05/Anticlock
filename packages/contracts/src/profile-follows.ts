@@ -72,7 +72,7 @@ export const ProfileConnectionsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 export const ProfileConnectionsPageSchema = z.object({
-  items: z.array(z.object({ profile: ContentPublisherSchema, relationship: ProfileRelationshipSchema, canRemove: z.boolean() })),
+  items: z.array(z.object({ profile: ContentPublisherSchema.extend({ type: PublisherProfileTypeSchema }), relationship: ProfileRelationshipSchema, canRemove: z.boolean() })),
   nextCursor: z.string().uuid().nullable(),
   counts: z.object({ followers: z.number(), following: z.number(), pendingRequests: z.number() }),
   isOwner: z.boolean(),

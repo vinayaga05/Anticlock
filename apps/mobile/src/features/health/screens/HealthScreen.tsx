@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -23,6 +24,7 @@ type HealthTab = 'my' | 'services';
 const METRIC_COLORS = ['#F97066', '#818CF8', '#84CC16', '#38BDF8', '#F59E0B', '#F472B6'];
 
 export function HealthScreen() {
+  useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const [tab, setTab] = useState<HealthTab>('my');

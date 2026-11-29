@@ -86,6 +86,7 @@ export const serviceTrees = pgTable("service_trees", {
   name: text("name").notNull(),
   description: text("description"),
   icon: text("icon"),
+  imageUrl: text("image_url"),
   accentColor: text("accent_color"),
   sortOrder: integer("sort_order").notNull().default(0),
   status: text("status").notNull().default("published"),
@@ -106,6 +107,7 @@ export const serviceCategories = pgTable("service_categories", {
   name: text("name").notNull(),
   description: text("description"),
   icon: text("icon"),
+  imageUrl: text("image_url"),
   actionType: text("action_type"),
   sortOrder: integer("sort_order").notNull().default(0),
   status: text("status").notNull().default("published"),
@@ -115,6 +117,11 @@ export const serviceCategories = pgTable("service_categories", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+export const serviceCatalogMigrations = pgTable("service_catalog_migrations", {
+  id: text("id").primaryKey(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const mobileDevices = pgTable("mobile_devices", {
@@ -127,6 +134,7 @@ export const mobileDevices = pgTable("mobile_devices", {
 
 export const mobileUsers = pgTable("mobile_users", {
   handle: text("handle").unique(),
+  usernameSetupRequired: boolean("username_setup_required").notNull().default(true),
   id: uuid("id").defaultRandom().primaryKey(),
   phone: text("phone").notNull().unique(),
   displayName: text("display_name").notNull(),
@@ -729,6 +737,7 @@ export const contentPosts = pgTable(
         onDelete: "cascade",
       }
     ),
+    authorInfluencerProfileId: uuid("author_influencer_profile_id"),
     /** Provider/category discovery metadata fixed when a Clip is published. */
     providerId: uuid("provider_id").references(() => providers.id, {
       onDelete: "cascade",
@@ -773,10 +782,10 @@ export const contentPosts = pgTable(
      * the columns feed/profile queries filter on.
      */
     publisherProfileId: uuid("publisher_profile_id").generatedAlwaysAs(
-      sql`COALESCE(author_provider_id, author_mobile_user_id)`
+      sql`COALESCE(author_influencer_profile_id, author_provider_id, author_mobile_user_id)`
     ),
     publisherProfileType: text("publisher_profile_type").generatedAlwaysAs(
-      sql`CASE WHEN author_provider_id IS NOT NULL THEN 'business' ELSE 'personal' END`
+      sql`CASE WHEN author_influencer_profile_id IS NOT NULL THEN 'influencer' WHEN author_provider_id IS NOT NULL THEN 'business' ELSE 'personal' END`
     ),
     reviewNote: text("review_note"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
@@ -1620,6 +1629,7 @@ export const notifications = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     data: jsonb("data").$type<Record<string, unknown>>(),
+    pushDelivery: jsonb("push_delivery").$type<{ status: string; accepted?: number; failed?: number; errors?: string[]; attemptedAt?: string }>(),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -1645,6 +1655,7 @@ export const deviceTokens = pgTable(
       .notNull()
       .references(() => mobileUsers.id, { onDelete: "cascade" }),
     token: text("token").notNull(),
+    sessionId: uuid("session_id"),
     platform: text("platform").notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
       .notNull()

@@ -3,7 +3,7 @@ import Renderer from 'react-test-renderer';
 import { Platform, TextInput } from 'react-native';
 import { MapLocationField } from './MapLocationField';
 
-const mockSearch = jest.fn(), mockReverse = jest.fn(), mockLocate = jest.fn(), mockSave = jest.fn();
+const mockSearch = jest.fn(), mockReverse = jest.fn(), mockLocate = jest.fn(), mockSave = jest.fn(), mockAnimate = jest.fn();
 jest.mock('../utils/placeSearch', () => ({ formatCoordinates: (point: any) => `${point.latitude}, ${point.longitude}`, searchPlaces: (...args: any[]) => mockSearch(...args), reversePlace: (...args: any[]) => mockReverse(...args) }));
 jest.mock('../utils/deviceLocation', () => ({ readCurrentPosition: () => mockLocate() }));
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
@@ -11,7 +11,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/shared/components/Button', () => ({ Button: ({ title, ...props }: any) => { const { Pressable, Text } = require('react-native'); return <Pressable {...props} accessibilityLabel={title}><Text>{title}</Text></Pressable>; } }));
 jest.mock('react-native-maps', () => {
   const React = require('react'); const { View } = require('react-native');
-  return { __esModule: true, PROVIDER_GOOGLE: 'google', default: React.forwardRef((props: any, ref: any) => { React.useImperativeHandle(ref, () => ({ animateToRegion: jest.fn() })); return <View {...props} testID="business-map" />; }) };
+  return { __esModule: true, PROVIDER_GOOGLE: 'google', default: React.forwardRef((props: any, ref: any) => { React.useImperativeHandle(ref, () => ({ animateToRegion: mockAnimate })); return <View {...props} testID="business-map" />; }) };
 });
 let tree: Renderer.ReactTestRenderer;
 const descriptor = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
@@ -56,4 +56,45 @@ test('map/search failures retain the draft and expose Retry; cancelling never sa
   expect(map().props.initialRegion).toMatchObject({ latitude: place.latitude, longitude: place.longitude });
   expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Suggested business address')!.props.value).toBe(place.address);
   await press('Cancel'); expect(mockSave).not.toHaveBeenCalled();
+});
+
+
+test('a search chosen before native map readiness is centered when the map becomes ready', async () => {
+  await Renderer.act(async () => { tree = Renderer.create(<MapLocationField value={null} addressQuery="Test Road" onChange={mockSave} />); });
+  await press('Choose on map');
+  await press('Find address'); await press(place.address);
+  expect(mockAnimate).not.toHaveBeenCalled();
+  Renderer.act(() => map().props.onMapReady());
+  expect(mockAnimate).toHaveBeenLastCalledWith(expect.objectContaining({ latitude: place.latitude, longitude: place.longitude }), 0);
+  mockAnimate.mockClear();
+  Renderer.act(() => map().props.onRegionChangeComplete({ latitude: 13.02, longitude: 80.24, latitudeDelta: 0.001, longitudeDelta: 0.001 }, { isGesture: true }));
+  expect(mockAnimate).not.toHaveBeenCalled();
+});
+
+test('typing a corrected address cancels a pending reverse lookup and keeps the pin', async () => {
+  await Renderer.act(async () => { tree = Renderer.create(<MapLocationField value={null} addressQuery="" onChange={mockSave} />); });
+  await press('Choose on map');
+  Renderer.act(() => map().props.onMapLoaded());
+  Renderer.act(() => map().props.onPress({ nativeEvent: { coordinate: place } }));
+  Renderer.act(() => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Suggested business address')!.props.onChangeText('Shop 7, exact entrance'));
+  await Renderer.act(async () => jest.advanceTimersByTime(400));
+  expect(mockReverse).not.toHaveBeenCalled();
+  await press('Confirm location');
+  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ address: 'Shop 7, exact entrance', latitude: '13.010000', longitude: '80.230000' }));
+});
+
+test('GPS success releases the busy state while reverse lookup is debounced', async () => {
+  mockLocate.mockResolvedValueOnce(place);
+  await Renderer.act(async () => { tree = Renderer.create(<MapLocationField value={null} addressQuery="" onChange={mockSave} />); });
+  await press('Choose on map'); await press('Use my current location');
+  expect(button('Use my current location').props.disabled).toBe(false);
+  await Renderer.act(async () => jest.advanceTimersByTime(400));
+  expect(mockReverse).toHaveBeenCalledWith(expect.objectContaining({ latitude: place.latitude, longitude: place.longitude }));
+});
+
+test('restores the confirmed address embedded in a saved location when separate fields are blank', async () => {
+  const saved = { ...place, pinConfirmed: true };
+  await Renderer.act(async () => { tree = Renderer.create(<MapLocationField value={saved} addressQuery="" addressParts={{ address: '' }} onChange={mockSave} />); });
+  await press('Adjust on map');
+  expect(tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Suggested business address')!.props.value).toBe(place.address);
 });

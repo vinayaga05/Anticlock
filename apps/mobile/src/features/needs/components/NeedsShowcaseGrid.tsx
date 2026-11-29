@@ -1,9 +1,11 @@
-import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { CatalogImage } from '@/shared/components/CatalogImage';
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+import { getNeedsShowcaseCards } from '@/shared/data/services';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
-  needsShowcaseCards,
   type NeedsShowcaseCard,
   type NeedsShowcaseItem,
 } from '@/shared/data/services';
@@ -32,7 +34,8 @@ function SubIcon({ item }: { item: NeedsShowcaseItem }) {
     <View style={styles.subCol}>
       <View style={styles.iconCircle}>
         {item.image ? (
-          <Image
+          <CatalogImage
+            fallback={<IconBadge name={(getCategory(item.categoryId)?.icon ?? "home") as IconName} color="#B96728" size="lg" />}
             source={item.image}
             style={styles.iconImage}
             resizeMode="cover"
@@ -127,11 +130,13 @@ function NeedsShowcaseCardView({ card }: { card: NeedsShowcaseCard }) {
 
 /** 3-column Needs showcase: title + two circular subcategory icons. */
 export function NeedsShowcaseGrid({
-  cards = needsShowcaseCards,
+  cards,
 }: {
   cards?: NeedsShowcaseCard[];
 }) {
-  const rows = useMemo(() => chunk(cards, COLS), [cards]);
+  useCatalogSnapshot();
+  const configuredCards = cards ?? getNeedsShowcaseCards();
+  const rows = chunk(configuredCards, COLS);
 
   return (
     <View style={styles.grid}>

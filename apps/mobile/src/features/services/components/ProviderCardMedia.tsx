@@ -18,7 +18,7 @@ import Video, { ViewType } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
 
-/** A silent list preview: the entire media area belongs to the row's link. */
+/** Silent list preview; the parent card owns the media tap action. */
 export function ProviderCardMedia({
   imageUrl,
   fallbackImageUrl,

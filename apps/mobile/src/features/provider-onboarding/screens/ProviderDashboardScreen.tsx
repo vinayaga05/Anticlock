@@ -91,6 +91,7 @@ function BusinessDashboard({ providerId }: { providerId: string }) {
   const { identities } = useActiveProfile();
   const publishingIdentity = identities.find(identity => identity.id === providerId && identityProfileType(identity) === 'business');
   const canAddProducts = business?.id === providerId && business.status === 'active' && publishingIdentity && publishingIdentity.role !== 'analyst';
+  const canManageCampaigns = canAddProducts && (publishingIdentity.role === 'owner' || publishingIdentity.role === 'admin');
   const [editing, setEditing] = useState<EditDraft | null>(null);
   const [rescheduling, setRescheduling] = useState<{
     bookingId: string;
@@ -303,6 +304,10 @@ function BusinessDashboard({ providerId }: { providerId: string }) {
                     List products as this business. Public Shop listings appear after review.
                   </Text>
                 </>
+              ) : null}
+              {canManageCampaigns ? (
+                <Button title="Influencer campaigns" variant="secondary" icon="clapperboard"
+                  onPress={() => navigation.navigate('InfluencerSeller', { businessId: business.id })} />
               ) : null}
             </View>
 

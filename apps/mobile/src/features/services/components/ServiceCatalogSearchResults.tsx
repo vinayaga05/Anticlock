@@ -1,3 +1,4 @@
+import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useMemo } from 'react';
@@ -20,13 +21,14 @@ import { ProductCard } from './ProductCard';
 
 /** Live, in-place search across the complete service marketplace catalog. */
 export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: string;onGenieQuery?:(query:string)=>void }) {
+  const catalogSnapshot = useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const normalizedQuery = query.trim();
   const debouncedQuery = useDebouncedValue(normalizedQuery, 250);
   const catalog = useMemo(
     () => searchCatalog(normalizedQuery),
-    [normalizedQuery],
+    [normalizedQuery, catalogSnapshot],
   );
   const providersQuery = useMarketplaceProvidersQuery(
     { q: debouncedQuery, limit: 10 },

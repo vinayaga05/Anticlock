@@ -67,13 +67,14 @@ export const DeviceTokenSchema = z.object({
 export type DeviceToken = z.infer<typeof DeviceTokenSchema>;
 
 export const RegisterDeviceRequestSchema = z.object({
-  token: z.string().min(1),
+  token: z.string().min(1).max(4096),
   platform: PlatformSchema,
+  previousToken: z.string().min(1).max(4096).optional(),
 });
 export type RegisterDeviceRequest = z.infer<typeof RegisterDeviceRequestSchema>;
 
 export const UnregisterDeviceRequestSchema = z.object({
-  token: z.string().min(1),
+  token: z.string().min(1).max(4096),
 });
 export type UnregisterDeviceRequest = z.infer<typeof UnregisterDeviceRequestSchema>;
 

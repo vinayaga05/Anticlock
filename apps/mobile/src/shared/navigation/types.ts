@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type KnockTab = 'notifications' | 'bookings' | 'chat';
 
 export type MainTabParamList = {
@@ -23,7 +25,7 @@ export type RootStackParamList = {
   UsernameOnboarding: undefined;
   InterestOnboarding: undefined;
   InterestPreferences: undefined;
-  Main: undefined | { screen: keyof MainTabParamList };
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
   Profile:
     | {
@@ -80,7 +82,7 @@ export type RootStackParamList = {
   MyBookings: undefined;
   BookingDetail: { bookingId: string };
   Communities: undefined;
-  Inbox: undefined;
+  Inbox: { initialTab?: KnockTab } | undefined;
   Call: {
     mode: 'audio' | 'video';
     name: string;
@@ -120,7 +122,20 @@ export type RootStackParamList = {
   ServiceRequest: { categoryId: string; providerId?: string };
   CourseDetail: { courseId: string };
   EventDetail: { eventId: string };
-  ProductDetail: { productId: string };
+  ProductDetail: { productId: string; promotionId?: string };
+  InfluencerWorkspace: { initialTab?: 'Dashboard' | 'Knock' | 'Profile' | 'Settings' } | undefined;
+  InfluencerPublic: { username: string };
+  InfluencerPromotion: {
+    promotionId: string;
+    referralToken?: string;
+    source?: 'shared_link' | 'shop_button';
+    browseVideo?: boolean;
+    visitId?: string;
+  };
+  InfluencerSeller: { businessId: string };
+  InfluencerOffer: { offerId: string };
+  InfluencerCollaboration: { collaborationId: string; businessId?: string };
+  InfluencerPromotionMetrics: { promotionId: string };
   Checkout: undefined;
   MyLearning: undefined;
   MyTrips: undefined;
@@ -170,6 +185,13 @@ export type RootStackParamList = {
   ProviderApplicationStatus: { applicationId: string };
   ProviderBusinesses: undefined;
   ProviderDashboard: { providerId?: string } | undefined;
+};
+
+export type InfluencerTabParamList = {
+  Dashboard: undefined;
+  Knock: undefined;
+  'Public profile': undefined;
+  Settings: undefined;
 };
 
 declare global {

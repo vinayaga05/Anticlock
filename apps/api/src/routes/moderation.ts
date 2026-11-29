@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { and, count, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
+import { influencerProfiles, influencerPromotions } from '../db/influencerSchema.js';
 import {
   contentPostReports,
   contentPosts,
@@ -333,6 +334,7 @@ moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
         contentFormat: contentPosts.format,
         authorMobileUserId: contentPosts.authorMobileUserId,
         authorProviderId: contentPosts.authorProviderId,
+        authorInfluencerProfileId: contentPosts.authorInfluencerProfileId,
       })
       .from(contentPostReports)
       .innerJoin(contentPosts, eq(contentPostReports.contentPostId, contentPosts.id))
@@ -354,7 +356,11 @@ moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
 
     // Get author name
     let authorName = 'Unknown';
-    if (report.authorMobileUserId) {
+    if (report.authorInfluencerProfileId) {
+      const [author] = await db.select({ displayName: influencerProfiles.displayName }).from(influencerProfiles)
+        .where(eq(influencerProfiles.id, report.authorInfluencerProfileId)).limit(1);
+      authorName = author?.displayName ?? 'Unknown';
+    } else if (report.authorMobileUserId) {
       const [author] = await db
         .select({ displayName: mobileUsers.displayName })
         .from(mobileUsers)
@@ -512,10 +518,15 @@ moderationAdminRoutes.post('/reports/:contentType/:id/action', async c => {
 
       // Apply action to content
       if (body.action === 'remove_content') {
+        const now = new Date();
+        await tx.update(influencerPromotions)
+          .set({ status: 'removed', reason: body.note, removedAt: now, updatedAt: now })
+          .where(and(eq(influencerPromotions.clipId, report.contentPostId), eq(influencerPromotions.status, 'published')));
         await tx
           .update(contentPosts)
           .set({
             status: 'removed',
+            reviewedAt: now,
           })
           .where(eq(contentPosts.id, report.contentPostId));
         removedPostId = report.contentPostId;

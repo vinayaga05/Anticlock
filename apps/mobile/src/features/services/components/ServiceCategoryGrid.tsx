@@ -1,5 +1,6 @@
+import { CatalogImage } from '@/shared/components/CatalogImage';
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
@@ -37,7 +38,8 @@ function CategoryVisual({
             backgroundColor: softFill(accent, 0.14),
           },
         ]}>
-        <Image
+        <CatalogImage
+            fallback={<IconBadge name={category.icon as IconName} color={accent} size={size >= 56 ? "lg" : "md"} />}
           source={image}
           style={styles.image}
           resizeMode="cover"

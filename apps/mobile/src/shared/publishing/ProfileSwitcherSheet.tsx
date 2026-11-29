@@ -40,6 +40,7 @@ type Props = {
   onAddBusiness?: () => void;
   /** Shown only when the account has no personal profile. */
   onAddPersonal?: () => void;
+  onOpenInfluencer?: () => void;
 };
 
 export function identityAvatarUrl(identity: PublishingIdentity) {
@@ -74,6 +75,7 @@ export function ProfileSwitcherSheet({
   onOpenPending,
   onAddBusiness,
   onAddPersonal,
+  onOpenInfluencer,
 }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -202,6 +204,22 @@ export function ProfileSwitcherSheet({
                 ) : null}
               </PressableScale>
             ))}
+
+            {onOpenInfluencer ? (
+              <PressableScale
+                accessibilityLabel="Open Influencer profile"
+                onPress={() => {
+                  onClose();
+                  onOpenInfluencer();
+                }}
+                style={[styles.row, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                <View style={[styles.addIcon, { backgroundColor: theme.colors.primarySoft }]}>
+                  <AppIcon name="clapperboard" size={22} color={theme.colors.primaryMuted} />
+                </View>
+                <Text style={[styles.rowBody, styles.name, { color: theme.colors.textPrimary }]}>Influencer</Text>
+                <AppIcon name="chevron-right" size={20} color={theme.colors.textTertiary} />
+              </PressableScale>
+            ) : null}
 
             {(onAddPersonal && !hasPersonal) || onAddBusiness ? (
               <View style={styles.addRow}>

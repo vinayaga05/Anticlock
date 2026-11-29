@@ -2,7 +2,6 @@ jest.mock('@tanstack/react-query', () => ({ ...jest.requireActual('@tanstack/rea
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, Linking, Text } from 'react-native';
-import * as releaseFeatures from '@/shared/config/releaseFeatures';
 import { byTestId, countTestId } from '@/test/componentMocks';
 import { AccountSettingsScreen } from './AccountSettingsScreen';
 
@@ -190,14 +189,13 @@ describe('AccountSettingsScreen (profile hub)', () => {
   });
 });
 
-it.each(['personal','business'])('opens personal Fitness from Settings with %s publishing active',type=>{mockActive=type==='business'?lotus:personal;const {renderer,texts}=render();expect(texts()).toContain('Fitness Space');expect(texts()).toContain("Today's Focus");expect(texts()).toContain('Key Stats');ReactTestRenderer.act(()=>byTestId(renderer,'settings-open-fitness').props.onPress());expect(mockNavigate).toHaveBeenCalledWith('FitnessHome');});
+it.each(['personal','business'])('opens personal Fitness from Settings with %s publishing active',type=>{mockActive=type==='business'?lotus:personal;const {renderer,texts}=render();expect(texts()).toContain('Fitness Space');expect(texts()).not.toContain("Today's Focus");expect(texts()).not.toContain('Key Stats');ReactTestRenderer.act(()=>byTestId(renderer,'settings-open-fitness').props.onPress());expect(mockNavigate).toHaveBeenCalledWith('FitnessHome');});
 
-it('Android hides Fitness and keeps legal pages and account closure outside health routes', () => {
-  jest.replaceProperty(releaseFeatures, 'healthFeaturesEnabled', false);
+it('restored Fitness keeps legal pages and account closure accessible', () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const { renderer, texts } = render();
-  expect(texts()).not.toContain('Fitness Space');
+  expect(texts()).toContain('Fitness Space');
   ReactTestRenderer.act(() => byTestId(renderer, 'row-privacy-policy').props.onPress());
   expect(open).toHaveBeenCalledWith('https://knock.org.in/privacypolicy/');
   ReactTestRenderer.act(() => byTestId(renderer, 'row-terms').props.onPress());
@@ -205,3 +203,9 @@ it('Android hides Fitness and keeps legal pages and account closure outside heal
   ReactTestRenderer.act(() => byTestId(renderer, 'row-close-account').props.onPress());
   expect(alert).toHaveBeenCalledWith('Close your Knock account?', expect.stringContaining('cannot be undone'), expect.arrayContaining([expect.objectContaining({ text: 'Keep account' })]));
 });
+
+jest.mock('@/shared/services/notificationService', () => ({
+  checkNotificationPermission: jest.fn(),
+  openNotificationSettings: jest.fn(),
+  requestNotificationPermission: jest.fn(),
+}));

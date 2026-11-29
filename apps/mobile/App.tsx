@@ -1,3 +1,5 @@
+import { CatalogSync } from './src/shared/data/services/CatalogSync';
+import { needsUsernameSetup } from './src/shared/services/auth/types';
 import React, { useLayoutEffect, useRef } from 'react';
 import { StatusBar } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -8,7 +10,6 @@ import { RootNavigator } from '@/shared/navigation/RootNavigator';
 import { AuthProvider, useAuth } from '@/shared/context/AuthProvider';
 import { StreamChatProvider } from '@/shared/providers/StreamChatProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { useNotificationSetup } from '@/shared/hooks/useNotificationSetup';
 import { LiveContentSync } from '@/shared/realtime/LiveContentSync';
 import { LiveBookingSync } from '@/shared/realtime/LiveBookingSync';
 
@@ -33,21 +34,19 @@ function AppShell() {
     }
   }, [user?.id]);
 
-  // Set up push notifications when user is authenticated
-  useNotificationSetup(Boolean(user && user.handle && !user.needsUsername && user.id !== 'temporary-guest'));
-
   return (
     <>
       <StatusBar
         barStyle={theme.mode === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.colors.background}
       />
-      {user && user.handle && !user.needsUsername && user.id !== 'temporary-guest' ? (
+      {user && !needsUsernameSetup(user) && user.id !== 'temporary-guest' ? (
         <>
           <LiveContentSync />
           <LiveBookingSync />
         </>
       ) : null}
+      <CatalogSync />
       <RootNavigator />
     </>
   );

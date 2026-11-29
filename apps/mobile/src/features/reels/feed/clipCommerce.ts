@@ -4,7 +4,7 @@ import type { RootStackParamList } from '@/shared/navigation/types';
 type CommerceScreen =
   | 'ProductDetail' | 'EventDetail' | 'CourseDetail' | 'BusinessProfile'
   | 'ServiceCategory' | 'DoctorProfile' | 'LabDetail'
-  | 'ClassDetail' | 'Main';
+  | 'ClassDetail' | 'Main' | 'InfluencerPromotion';
 
 export type ClipCommerceDestination = {
   [Screen in CommerceScreen]: {
@@ -14,7 +14,7 @@ export type ClipCommerceDestination = {
 }[CommerceScreen];
 
 export type ClipCommerceAction = {
-  label: 'Buy' | 'Book';
+  label: 'Buy' | 'Book' | 'Shop';
   icon: 'cart' | 'calendar' | 'globe';
   destination: ClipCommerceDestination;
 };
@@ -28,6 +28,16 @@ const providerDetail = (entityId: string, categoryId: string): ClipCommerceDesti
 
 /** Resolve a complete navigation action from structured Clip metadata only. */
 export function resolveClipCommerceAction(reel: ReelItem): ClipCommerceAction | null {
+  if (reel.promotion) {
+    return reel.promotion.active ? {
+      label: 'Shop',
+      icon: 'cart',
+      destination: {
+        screen: 'InfluencerPromotion',
+        params: { promotionId: reel.promotion.id, source: 'shop_button' },
+      },
+    } : null;
+  }
   const target = reel.bookTarget;
   const providerCategoryId = id(target?.categoryId) || id(reel.contentMetadata?.serviceCategoryId);
   if (target) {

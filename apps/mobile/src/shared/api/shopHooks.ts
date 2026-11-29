@@ -257,10 +257,16 @@ export function useCreateOrderMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (request: CreateOrderRequest) => {
+    mutationFn: async ({ idempotencyKey, ...request }: CreateOrderRequest & {
+      idempotencyKey?: string;
+      referralTokens?: string[];
+    }) => {
       const response = await apiRequest<{ order: Order }>('/v1/shop/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        },
         body: JSON.stringify(request),
       });
       return response.order;

@@ -43,25 +43,34 @@ test.each(['empty', 'loading', 'error', 'search'])('Events heading create action
   expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Events')).toBe(true);
   expect(action(renderer, 'Create event or product')).toBeUndefined();
   ReactTestRenderer.act(() => create.props.onPress()); expect(mockNavigate).toHaveBeenCalledWith('CreateExploreEvent');
-  const product = renderer.root.findAll(node => node.props.title === 'Create used product' && node.props.onPress)[0];
-  ReactTestRenderer.act(() => product.props.onPress()); expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
+  expect(renderer.root.findAll(node => node.props.title === 'Create used product' && node.props.onPress)).toHaveLength(0);
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
-test('Complaints is a fourth Nexus mode that opens the shared list', () => {
+test('Complaints opens inside Explore and remains selected when returning from Used products', () => {
   const renderer = render();
   ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
   expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
   expect(action(renderer, 'Create event')).toBeUndefined();
+  expect(action(renderer, 'Explore').props.accessibilityState.selected).toBe(true);
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(action(renderer, 'Complaints')).toBeUndefined();
+  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(false);
+  ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
+  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
-test('Used products filters the existing product catalog and retains product detail navigation', () => {
+test('Used products is a top tab with its own catalog, creation and product detail navigation', () => {
   mockEventQuery.data.events = [{ id: 'event-1', title: 'Community meetup', startsAt: '2026-12-01T10:00:00Z', media: [], publisher: { displayName: 'Organiser' }, price: 0, reviewStatus: 'approved' }];
   mockProductQuery.data.products = [{ id: 'product-1', name: 'Exercise bike', images: [], price: 12_000, reviewStatus: 'approved' }];
   const renderer = render();
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(action(renderer, 'Products')).toBeUndefined();
+  expect(action(renderer, 'Used products').props.accessibilityState.selected).toBe(true);
+  expect(action(renderer, 'All')).toBeUndefined();
+  const create = renderer.root.findAll(node => node.props.title === 'Create used product' && node.props.onPress)[0];
+  ReactTestRenderer.act(() => create.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
   expect(renderer.root.findAll(node => node.props.testID === 'event-event-1')).toHaveLength(0);
   const product = renderer.root.findAll(node => node.props.testID === 'product-product-1' && node.props.onPress)[0];
   ReactTestRenderer.act(() => product.props.onPress());

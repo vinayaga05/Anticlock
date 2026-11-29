@@ -1,6 +1,8 @@
 package com.anticlock.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -22,6 +24,16 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    val notifications = getSystemService(NotificationManager::class.java)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+      notifications.createNotificationChannels(
+        listOf(
+          NotificationChannel("bookings", getString(R.string.notification_channel_bookings), NotificationManager.IMPORTANCE_DEFAULT),
+          NotificationChannel("messages", getString(R.string.notification_channel_messages), NotificationManager.IMPORTANCE_DEFAULT),
+          NotificationChannel("activity", getString(R.string.notification_channel_activity), NotificationManager.IMPORTANCE_DEFAULT),
+        ),
+      )
+    }
     loadReactNative(this)
   }
 }

@@ -8,6 +8,14 @@ import { EmptyState } from '@/shared/components/EmptyState';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { marketplaceProducts } from '@/shared/data/services';
 import { useOrdersQuery, useCancelOrderMutation, isApiEnabled } from '@/shared/api';
+import type { PaymentStatus } from '@anticlock/contracts';
+
+const paymentStatusLabels: Record<PaymentStatus, string> = {
+  pending: 'Awaiting payment confirmation',
+  paid: 'Paid',
+  failed: 'Payment failed',
+  refunded: 'Refunded',
+};
 
 export function MyOrdersScreen() {
   const theme = useTheme();
@@ -36,7 +44,7 @@ export function MyOrdersScreen() {
     return (
       <ScreenContainer tabAware={false}>
         <EmptyState
-          icon="alert-circle"
+          icon="alert"
           title="Error loading orders"
           description={(error as Error).message}
         />
@@ -60,8 +68,8 @@ export function MyOrdersScreen() {
   const getStatusLabel = (status: string) => {
     const statusMap: Record<string, { label: string; color: string }> = {
       pending: { label: 'PENDING', color: theme.colors.warning },
-      confirmed: { label: 'CONFIRMED', color: theme.colors.info },
-      processing: { label: 'PROCESSING', color: theme.colors.info },
+      confirmed: { label: 'CONFIRMED', color: theme.colors.primaryMuted },
+      processing: { label: 'PROCESSING', color: theme.colors.primaryMuted },
       shipped: { label: 'SHIPPED', color: theme.colors.success },
       delivered: { label: 'DELIVERED', color: theme.colors.success },
       cancelled: { label: 'CANCELLED', color: theme.colors.error },
@@ -72,7 +80,7 @@ export function MyOrdersScreen() {
   return (
     <ScreenContainer scrollable tabAware={false}>
       {isApiEnabled
-        ? orders.map((order: any) => {
+        ? (apiData?.orders ?? []).map(order => {
             const statusInfo = getStatusLabel(order.status);
             const canCancel =
               order.status === 'pending' || order.status === 'confirmed';
@@ -95,7 +103,10 @@ export function MyOrdersScreen() {
                 >
                   Order #{order.orderNumber}
                 </Text>
-                {order.items.map((item: any, idx: number) => (
+                <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+                  {paymentStatusLabels[order.paymentStatus]}
+                </Text>
+                {order.items.map((item, idx) => (
                   <Text
                     key={idx}
                     style={[
@@ -112,13 +123,12 @@ export function MyOrdersScreen() {
                     { color: theme.colors.primary, fontWeight: '700' },
                   ]}
                 >
-                  ₹{order.total}
+                  ₹{order.total / 100}
                 </Text>
                 {canCancel && (
                   <Button
                     title="Cancel Order"
                     variant="secondary"
-                    size="small"
                     disabled={cancelMutation.isPending}
                     onPress={() => {
                       cancelMutation.mutate({ orderId: order.id });

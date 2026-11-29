@@ -7,6 +7,7 @@ import type {
   ProfileRelationship,
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
+import { influencerProfiles } from '../db/influencerSchema.js';
 import { mobileUsers, profileBlocks, profileFollows, providers } from '../db/schema.js';
 import {
   loadPublisher,
@@ -67,6 +68,14 @@ function relationshipFor(
 }
 
 export async function getProfilePrivacy(target: PublisherRef, executor: Pick<typeof db, 'select'> = db): Promise<ProfilePrivacy> {
+  if (target.type === 'influencer') {
+    const [row] = await executor.select({ ownerUserId: influencerProfiles.mobileUserId })
+      .from(influencerProfiles)
+      .innerJoin(mobileUsers, and(eq(mobileUsers.id, influencerProfiles.mobileUserId), eq(mobileUsers.isActive, true)))
+      .where(eq(influencerProfiles.id, target.id)).limit(1);
+    if (!row) throw appError('Profile not found', 'not_found', 404);
+    return { ...row, isPrivate: false, allowFollowRequests: false, showFollowerLists: false, allowMessages: false };
+  }
   if (target.type === 'personal') {
     const [row] = await executor
       .select({
@@ -102,6 +111,8 @@ async function assertExisting(target: PublisherRef) {
 }
 
 export async function profilesAreBlocked(a: PublisherRef, b: PublisherRef, executor: Pick<typeof db, 'select'> = db) {
+  if (a.type === 'influencer') a = { type: 'personal', id: (await getProfilePrivacy(a, executor)).ownerUserId };
+  if (b.type === 'influencer') b = { type: 'personal', id: (await getProfilePrivacy(b, executor)).ownerUserId };
   const [row] = await executor
     .select({ id: profileBlocks.id })
     .from(profileBlocks)
@@ -178,7 +189,7 @@ export async function canProfilesMessage(a: PublisherRef, b: PublisherRef) {
 }
 
 async function syncProfileConversation(a: PublisherRef, b: PublisherRef) {
-  if (!isStreamConfigured()) return;
+  if (!isStreamConfigured() || a.type === 'influencer' || b.type === 'influencer') return;
   const [aPrivacy, bPrivacy, aProfile, bProfile, eligible] = await Promise.all([
     getProfilePrivacy(a),
     getProfilePrivacy(b),
@@ -199,8 +210,8 @@ async function syncProfileConversation(a: PublisherRef, b: PublisherRef) {
     await service.suspendProfileChannel({
       firstUserId: aPrivacy.ownerUserId,
       secondUserId: bPrivacy.ownerUserId,
-      firstProfile: a,
-      secondProfile: b,
+      firstProfile: { id: a.id, type: a.type },
+      secondProfile: { id: b.id, type: b.type },
     });
   }
 }
@@ -251,9 +262,14 @@ export async function syncAcceptedConversationsForUser(userId: string) {
 /** The content gate shared by feeds, direct post reads, comments and lists. */
 export async function canProfileViewContent(viewer: PublisherRef, followed: PublisherRef) {
   if (same(viewer, followed)) return true;
-  if (await profilesAreBlocked(viewer, followed)) return false;
-  const privacy = await getProfilePrivacy(followed);
-  return !privacy.isPrivate || hasAcceptedFollow(viewer, followed);
+  try {
+    if (await profilesAreBlocked(viewer, followed)) return false;
+    const privacy = await getProfilePrivacy(followed);
+    return !privacy.isPrivate || hasAcceptedFollow(viewer, followed);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'not_found') return false;
+    throw error;
+  }
 }
 
 
@@ -301,6 +317,7 @@ export class ProfileFollowService {
     const privacy = await getProfilePrivacy(followed);
     if (same(viewer, followed)) return relationshipFor(privacy, 'not_following', true, false);
     if (await profilesAreBlocked(viewer, followed)) return relationshipFor(privacy, 'blocked', false, false);
+    if (followed.type === 'influencer') return { ...relationshipFor(privacy, 'not_following', false, false), canFollow: false };
     const [row] = await db
       .select({ status: profileFollows.status })
       .from(profileFollows)

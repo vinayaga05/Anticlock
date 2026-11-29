@@ -1,14 +1,15 @@
+import { checkNotificationPermission, openNotificationSettings, requestNotificationPermission } from '@/shared/services/notificationService';
 import { closeFitnessAccount } from '@/features/fitness/api/fitnessAccount';
 import { useQueryClient } from '@tanstack/react-query';
 import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
 import React, { useMemo, useRef, useState } from 'react';
-import { FitnessSettingsCard } from '../components/FitnessSettingsCard';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import {
   Alert,
   Image,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -41,6 +42,7 @@ import {
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { AssistantPrivacySection } from '@/features/assistant/components/AssistantPrivacySection';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
+import { isApiEnabled } from '@/shared/api/config';
 import { ActiveProfileCard, type ActiveProfileCardData } from '../components/ActiveProfileCard';
 import { BecomeProviderCard } from '../components/BecomeProviderCard';
 import {
@@ -237,7 +239,18 @@ export function AccountSettingsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}>
         <ActiveProfileCard profile={card} onPress={() => setSwitcherOpen(true)} />
-        {healthFeaturesEnabled ? <FitnessSettingsCard onPress={() => navigation.navigate(isGuest ? 'Login' : 'FitnessHome')} /> : null}
+        {healthFeaturesEnabled ? (
+          <SettingsSection testID="settings-fitness-card">
+            <SettingsRow
+              testID="settings-open-fitness"
+              icon="fitness"
+              label="Fitness Space"
+              iconTint={tint('#159A69', '#E1F5EB')}
+              divider={false}
+              onPress={() => navigation.navigate(isGuest ? 'Login' : 'FitnessHome')}
+            />
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection label="Profile" testID="section-profile">
           {!isBusiness && !isGuest ? (
@@ -275,6 +288,10 @@ export function AccountSettingsScreen() {
               onPress={() => navigation.navigate('ProviderBusinesses')}
               divider={false}
             />
+          ) : null}
+          {!isGuest && isApiEnabled ? (
+            <SettingsRow label="Influencer" icon="clapperboard"
+              onPress={() => navigation.navigate('InfluencerWorkspace')} />
           ) : null}
         </SettingsSection>
 
@@ -372,6 +389,26 @@ export function AccountSettingsScreen() {
               })
             }
           />
+          {Platform.OS === 'android' && !isGuest && isApiEnabled ? (
+            <SettingsRow
+              testID="row-push-notifications"
+              icon="bell"
+              label="Push notifications"
+              onPress={() => {
+                void checkNotificationPermission().then(granted => {
+                  if (granted) return openNotificationSettings();
+                  Alert.alert(
+                    'Enable push notifications?',
+                    'Get booking updates, new messages, and follow requests when Knock is closed.',
+                    [
+                      { text: 'Not now', style: 'cancel' },
+                      { text: 'Continue', onPress: () => void requestNotificationPermission() },
+                    ],
+                  );
+                }).catch(() => Alert.alert('Could not open notification settings'));
+              }}
+            />
+          ) : null}
           <SettingsRow
             testID="row-privacy"
             icon="lock"
@@ -458,6 +495,7 @@ export function AccountSettingsScreen() {
         }
         onAddBusiness={isGuest ? undefined : addBusiness}
         onAddPersonal={isGuest ? undefined : () => navigation.navigate('EditProfile')}
+        onOpenInfluencer={isGuest || !isApiEnabled ? undefined : () => navigation.navigate('InfluencerWorkspace')}
       />
 
       <Modal

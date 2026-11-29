@@ -1,6 +1,8 @@
-import { getStateFromPath, type LinkingOptions } from '@react-navigation/native';
+import { CommonActions, getActionFromState, getStateFromPath, type LinkingOptions } from '@react-navigation/native';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { normalizeBusinessNavigationState } from './businessNavigation';
+
+let promotionVisit = 0;
 
 /**
  * Deep linking configuration for Knock.
@@ -15,10 +17,18 @@ import { normalizeBusinessNavigationState } from './businessNavigation';
 
 export const linking: LinkingOptions<RootStackParamList> = {
   getStateFromPath: (path, options) => normalizeBusinessNavigationState(getStateFromPath(path, options)),
+  getActionFromState: (state, options) => {
+    const route = state.routes.at(-1);
+    // Each warm shared link is its own visit, including a second tap on the same video.
+    return route?.name === 'InfluencerPromotion'
+      ? CommonActions.navigate(route.name, { ...route.params, visitId: String(++promotionVisit) })
+      : getActionFromState(state, options);
+  },
   prefixes: [
     'anticlock://',
     'https://anticlock.online',
     'https://www.anticlock.online',
+    'https://site.anticlock.online',
   ],
   config: {
     screens: {
@@ -74,6 +84,15 @@ export const linking: LinkingOptions<RootStackParamList> = {
       },
       AccountSettings: 'settings',
       EditProfile: 'edit-profile',
+      InfluencerPublic: 'influencers/:username',
+      InfluencerPromotion: {
+        path: 'promotions/:promotionId',
+        parse: {
+          source: () => 'shared_link',
+          browseVideo: () => undefined,
+          visitId: () => undefined,
+        },
+      },
 
       // Booking & Health
       Doctors: 'doctors',

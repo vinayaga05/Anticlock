@@ -10,13 +10,21 @@ type CatalogCategory = {
   sortOrder: number;
   parentId?: string | null;
   actionType?: string;
+  status?: "published" | "draft";
 };
 
-export async function syncServiceCatalog(options?: { onlyIfMissingTree: string }) {
-  await db.transaction(async tx => {
+export async function syncServiceCatalog(options: { onlyIfMissingTree?: string; migrationId?: string } = { migrationId: "needs-admin-selected-services-v2" }, database = db) {
+  await database.transaction(async tx => {
     // Serialize seed and migration runs so a failed update cannot leave a partial catalog.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('knock-service-catalog'))`);
-    if (options) {
+    if (options?.migrationId) {
+      await tx.execute(sql`CREATE TABLE IF NOT EXISTS service_catalog_migrations (
+        id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      const applied = await tx.execute(sql`SELECT id FROM service_catalog_migrations WHERE id = ${options.migrationId}`);
+      if (applied.length) return;
+    }
+    if (options?.onlyIfMissingTree) {
       const [existing] = await tx
         .select({ id: serviceTrees.id })
         .from(serviceTrees)
@@ -24,8 +32,12 @@ export async function syncServiceCatalog(options?: { onlyIfMissingTree: string }
       if (existing) return;
     }
 
+    // Configure visibility once; retain IDs used by existing providers and bookings.
+    await tx.update(serviceCategories).set({ status: "draft" });
+    await tx.update(serviceTrees).set({ status: "draft" });
     for (const tree of catalog.trees) {
       const fields = {
+        status: tree.status as "published" | "draft",
         name: tree.name,
         description: tree.description ?? null,
         icon: tree.icon ?? null,
@@ -50,6 +62,9 @@ export async function syncServiceCatalog(options?: { onlyIfMissingTree: string }
           target: serviceCategories.id,
           set: { ...fields, updatedAt: new Date() },
         });
+    }
+    if (options?.migrationId) {
+      await tx.execute(sql`INSERT INTO service_catalog_migrations(id) VALUES (${options.migrationId})`);
     }
   });
 }

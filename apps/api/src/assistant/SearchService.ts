@@ -135,6 +135,7 @@ export class SearchService {
       FROM service_categories c
       JOIN service_trees t ON t.id = c.tree_id
       WHERE c.status = 'published' AND t.status = 'published'
+        AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM service_categories p WHERE p.id=c.parent_id AND p.status='published'))
         AND c.search_vector @@ plainto_tsquery('english', ${query})
       ORDER BY ts_rank(c.search_vector, plainto_tsquery('english', ${query})) DESC
       LIMIT ${Math.ceil(safeLimit / 2)}
@@ -205,6 +206,7 @@ export class SearchService {
       FROM service_categories c
       JOIN service_trees t ON t.id = c.tree_id
       WHERE c.status = 'published' AND t.status = 'published'
+        AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM service_categories p WHERE p.id=c.parent_id AND p.status='published'))
         AND (
           lower(c.name) = ${normalized}
           OR lower(c.id) = ${normalized}

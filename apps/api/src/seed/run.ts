@@ -188,7 +188,7 @@ async function seed() {
       .onConflictDoNothing();
   }
 
-  await syncServiceCatalog();
+  await syncServiceCatalog({ migrationId: "needs-admin-selected-services-v2" });
 
   const [existingGlobalSchema] = await db
     .select()

@@ -2033,7 +2033,7 @@ async function migrate() {
 
   await sql`UPDATE fitness_plans SET title = 'Fitness plan' WHERE title <> 'Fitness plan'`;
 
-  await syncServiceCatalog({ onlyIfMissingTree: "local_services" });
+  await syncServiceCatalog({ migrationId: "needs-admin-selected-services-v2" });
 
   await sql`ALTER TABLE provider_applications ALTER COLUMN provider_kind SET DEFAULT 'business'`;
   await sql`ALTER TABLE providers ALTER COLUMN provider_kind SET DEFAULT 'business'`;

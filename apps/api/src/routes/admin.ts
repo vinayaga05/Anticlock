@@ -6,6 +6,7 @@ import {
   AssignRolesRequestSchema,
   CreateInterestOptionSchema,
   ManageServiceCategorySchema,
+  ManageServiceTreeSchema,
   UpdateInterestOptionSchema,
 } from "@anticlock/contracts";
 import { db } from "../db/client.js";
@@ -55,6 +56,7 @@ catalogRoutes.get("/trees", async (c) => {
 catalogRoutes.get("/categories", async (c) => {
   const treeId = c.req.query("treeId");
   const providerKind = c.req.query("providerKind");
+  const enabledTrees = new Set((await db.select().from(serviceTrees).where(eq(serviceTrees.status, "published"))).map(t => t.id));
   const rows = treeId
     ? await db
         .select()
@@ -68,7 +70,7 @@ catalogRoutes.get("/categories", async (c) => {
 
   return c.json({
     data: rows
-      .filter((r) => r.status === "published")
+      .filter((r) => r.status === "published" && enabledTrees.has(r.treeId) && (!r.parentId || rows.some(p => p.id === r.parentId && p.status === "published")))
       .filter((r) =>
         providerKind === "business" || providerKind === "individual"
           ? categoryAllowsProviderKind(r.id, providerKind)
@@ -87,6 +89,17 @@ catalogRoutes.get("/categories", async (c) => {
       })),
     meta: { nextCursor: null },
   });
+});
+
+catalogRoutes.get("/snapshot", async c => {
+  const { sql } = await import('drizzle-orm');
+  const [snapshot] = await db.execute(sql`SELECT
+    (SELECT coalesce(json_agg(t ORDER BY t.sort_order), '[]') FROM service_trees t WHERE status='published') AS trees,
+    (SELECT coalesce(json_agg(c ORDER BY c.sort_order), '[]') FROM service_categories c
+      JOIN service_trees t ON t.id=c.tree_id WHERE c.status='published' AND t.status='published'
+      AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM service_categories p WHERE p.id=c.parent_id AND p.status='published'))) AS categories,
+    (SELECT coalesce(json_object_agg(id,parent_id), '{}') FROM service_categories WHERE parent_id IS NOT NULL) AS aliases`);
+  return c.json({ data: snapshot });
 });
 
 catalogRoutes.get("/search", async (c) => {
@@ -224,21 +237,31 @@ adminRoutes.put(
   }
 );
 
+adminRoutes.post("/catalog/trees", requirePermission("catalog.write"), async c => {
+  const tree = ManageServiceTreeSchema.parse(await c.req.json());
+  await db.insert(serviceTrees).values(tree);
+  return c.json({ ok: true }, 201);
+});
+adminRoutes.put("/catalog/trees/:id", requirePermission("catalog.write"), async c => {
+  const tree = ManageServiceTreeSchema.parse(await c.req.json());
+  if (tree.id !== c.req.param("id")) return c.json({ error: { message: "Group ID cannot change" } }, 400);
+  const rows = await db.update(serviceTrees).set({ ...tree, updatedAt: new Date() })
+    .where(eq(serviceTrees.id, tree.id)).returning({ id: serviceTrees.id });
+  if (!rows.length) return c.json({ error: { message: "Group not found" } }, 404);
+  return c.json({ ok: true });
+});
+
 adminRoutes.post(
   "/catalog/categories",
   requirePermission("catalog.write"),
   async (c) => {
     const category = ManageServiceCategorySchema.parse(await c.req.json());
-    if (category.parentId && category.treeId !== "health") {
-      return c.json(
-        {
-          error: {
-            code: "invalid_parent",
-            message: "Only Health categories can have specialties.",
-          },
-        },
-        400
-      );
+    const [tree] = await db.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
+    if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
+    if (category.parentId) {
+      const [parent] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
+      if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
+        return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
     }
     await db.insert(serviceCategories).values({
       id: category.id,
@@ -260,16 +283,18 @@ adminRoutes.put(
   requirePermission("catalog.write"),
   async (c) => {
     const category = ManageServiceCategorySchema.parse(await c.req.json());
-    if (category.parentId && category.treeId !== "health") {
-      return c.json(
-        {
-          error: {
-            code: "invalid_parent",
-            message: "Only Health categories can have specialties.",
-          },
-        },
-        400
-      );
+    if (category.id !== c.req.param("id")) return c.json({ error: { message: "Service ID cannot change" } }, 400);
+    const [existing] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.id));
+    if (!existing) return c.json({ error: { message: "Service not found" } }, 404);
+    const children = await db.select().from(serviceCategories).where(eq(serviceCategories.parentId, category.id));
+    if (children.length && (category.parentId || category.treeId !== existing.treeId))
+      return c.json({ error: { message: "Move or detach child services before changing this service's group or parent" } }, 400);
+    const [tree] = await db.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
+    if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
+    if (category.parentId) {
+      const [parent] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
+      if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
+        return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
     }
     await db
       .update(serviceCategories)
@@ -294,7 +319,7 @@ adminRoutes.delete(
   requirePermission("catalog.write"),
   async (c) => {
     await db
-      .delete(serviceCategories)
+      .update(serviceCategories).set({ status: "draft", updatedAt: new Date() })
       .where(eq(serviceCategories.id, c.req.param("id")));
     return c.body(null, 204);
   }

@@ -33,48 +33,41 @@ type DirectoryState = {
 
 const defaultDirectory: DirectoryState = { search: '', q: '', status: 'all', page: 1, limit: PAGE_SIZES[0] };
 
-function UserCard({ user }: { user: AppUser }) {
+function UserRow({ user }: { user: AppUser }) {
   const name = displayName(user);
   const joined = new Date(user.createdAt);
 
   return (
-    <li className={styles.userCard}>
-      <div className={styles.identity}>
-        <UserAvatar user={user} />
-        <div className={styles.userText}>
-          <h2 className={styles.name}>{name}</h2>
-          <div className={styles.idRow}>
-            <span>{user.id.slice(0, 8)}…{user.id.slice(-6)}</span>
-            <CopyUserId user={user} />
+    <tr>
+      <td>
+        <div className={styles.identity}>
+          <UserAvatar user={user} />
+          <div className={styles.userText}>
+            <strong className={styles.name}>{name}</strong>
+            <div className={styles.idRow}>
+              <span>{user.id.slice(0, 8)}…{user.id.slice(-6)}</span>
+              <CopyUserId user={user} />
+            </div>
+            <div className={styles.compactPhone}>{formatPhone(user.phone)}</div>
+            <div className={styles.compactStatus}><StatusBadge active={user.isActive} /></div>
           </div>
         </div>
-        <StatusBadge active={user.isActive} />
-      </div>
-      <dl className={styles.facts}>
-        <div>
-          <dt><Icon name="phone" /><span className="sr-only">Phone</span></dt>
-          <dd>{formatPhone(user.phone)}</dd>
-        </div>
-        <div>
-          <dt><Icon name="map-pin" /><span className="sr-only">Location</span></dt>
-          <dd className={user.location ? undefined : styles.missing}>{user.location || 'Not added'}</dd>
-        </div>
-        <div>
-          <dt><Icon name="calendar" /><span className="sr-only">Registration</span></dt>
-          <dd>
-            <time dateTime={user.createdAt} className={styles.joined}>
-              <span>Joined {formatJoinedDate(joined)}</span>
-              <span>{formatJoinedTime(joined)}</span>
-            </time>
-          </dd>
-        </div>
-      </dl>
-      <div className={styles.cardFooter}>
+      </td>
+      <td className={styles.phoneColumn}>{formatPhone(user.phone)}</td>
+      <td className={styles.locationColumn}>{user.location || 'Not added'}</td>
+      <td className={styles.joinedColumn}>
+        <time dateTime={user.createdAt} className={styles.joined}>
+          {formatJoinedDate(joined)}
+          <span>{formatJoinedTime(joined)}</span>
+        </time>
+      </td>
+      <td className={styles.statusColumn}><StatusBadge active={user.isActive} /></td>
+      <td className={styles.actionColumn}>
         <Link className={styles.detailButton} href={`/app-users/${user.id}`} aria-label={`View details for ${name}`}>
-          View details <Icon name="arrow-right" size={18} />
+          View <Icon name="arrow-right" size={16} />
         </Link>
-      </div>
-    </li>
+      </td>
+    </tr>
   );
 }
 
@@ -187,11 +180,23 @@ export default function AppUsersPage() {
           {result && (
             <section aria-label="App user records" aria-busy={query.isFetching}>
               {result.data.length ? (
-                <ul className={styles.grid}>
-                  {result.data.map(user => (
-                    <UserCard key={user.id} user={user} />
-                  ))}
-                </ul>
+                <div className={styles.directory}>
+                  <table className={`table ${styles.userTable}`} aria-label="App users">
+                    <thead>
+                      <tr>
+                        <th scope="col">User</th>
+                        <th scope="col" className={styles.phoneColumn}>Phone</th>
+                        <th scope="col" className={styles.locationColumn}>Location</th>
+                        <th scope="col" className={styles.joinedColumn}>Joined</th>
+                        <th scope="col" className={styles.statusColumn}>Status</th>
+                        <th scope="col" className={styles.actionColumn}>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.data.map(user => <UserRow key={user.id} user={user} />)}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
                 <div className={styles.empty}>
                   <Icon name="users" size={26} />

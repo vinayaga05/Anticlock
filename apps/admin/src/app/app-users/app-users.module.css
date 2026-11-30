@@ -167,36 +167,58 @@
   background: var(--accent-soft);
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.userCard {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  padding: 18px clamp(14px, 2vw, 24px) 10px;
+.directory {
+  container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 2px 5px #17243a0d;
 }
 
-.userCard:hover,
-.userCard:focus-within {
-  border-color: var(--accent);
+.userTable {
+  table-layout: auto;
 }
+
+.userTable th,
+.userTable td {
+  padding: 9px clamp(9px, 1.6vw, 20px);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.userTable th {
+  border-bottom: 1px solid var(--line);
+  background: #f2f6fc;
+  font-size: 0.83rem;
+  white-space: nowrap;
+}
+
+.userTable th:first-child { border-start-start-radius: var(--radius); }
+.userTable th:last-child { border-start-end-radius: var(--radius); }
+.userTable tbody tr:last-child td { border-bottom: 0; }
+.userTable tbody tr:hover,
+.userTable tbody tr:focus-within { background: #f7faff; }
 
 .identity {
   display: flex;
-  align-items: flex-start;
-  gap: clamp(10px, 1.5vw, 18px);
+  align-items: center;
+  gap: 11px;
   min-width: 0;
+}
+
+.identity .avatar {
+  width: 42px;
+  font-size: 0.97rem;
+}
+
+.compactPhone,
+.compactStatus {
+  display: none;
+}
+
+.actionColumn {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .avatar {
@@ -245,7 +267,7 @@
 .name {
   overflow-wrap: anywhere;
   margin: 0;
-  font-size: clamp(1.1rem, 1.65vw, 1.4rem);
+  font-size: 0.97rem;
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -309,61 +331,45 @@
   color: #126131;
 }
 
-.facts {
-  display: grid;
-  gap: 7px;
-  margin: 13px 0 14px;
-  font-size: 0.95rem;
-}
-
-.facts > div {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-}
-
-.facts dt {
-  display: flex;
-  min-height: 1.3em;
-  align-items: center;
-  color: var(--muted);
-}
-
-.facts dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.missing {
-  color: var(--muted);
-}
-
 .joined {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 10px;
+  display: grid;
+  gap: 2px;
 }
 
-.joined :last-child:not(:first-child) {
+.joined span {
   color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.cardFooter {
-  margin-top: auto;
-  padding-top: 3px;
-  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
 }
 
 .detailButton {
   min-height: 44px;
-  margin-inline-start: -6px;
-  padding: 5px 6px;
+  padding: 5px 9px;
   font-weight: 700;
+}
+
+@container (max-width: 700px) {
+  .locationColumn,
+  .joinedColumn {
+    display: none;
+  }
+}
+
+@container (max-width: 490px) {
+  .phoneColumn,
+  .statusColumn {
+    display: none;
+  }
+
+  .compactPhone,
+  .compactStatus {
+    display: block;
+  }
+
+  .compactPhone {
+    margin: 2px 0;
+    color: var(--muted);
+    font-size: 0.84rem;
+  }
 }
 
 .pagination {
@@ -448,12 +454,6 @@
 
 .empty :global(.btn) {
   margin-top: 14px;
-}
-
-@media (max-width: 700px), (min-width: 821px) and (max-width: 980px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 560px) {

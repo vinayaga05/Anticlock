@@ -1,6 +1,5 @@
 'use client';
 
-import { FullscreenMedia } from '@/components/media/FullscreenMedia';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -17,6 +16,7 @@ import { ApiClientError, apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { providerCategory, providerStatusLabels, providerUrl } from '../providerReview';
 import styles from '../providers.module.css';
+import { ProviderProfileMedia } from './ProviderProfileMedia';
 
 const ACTIONS = {
   approve: {
@@ -328,7 +328,6 @@ function ProviderApplicationDetail() {
   const availability = payload?.availability;
   const services = payload?.services;
   const registration = payload?.registration;
-  const media = app?.mediaPreviews?.filter(item => item.url) ?? [];
   const dynamic = Object.fromEntries(
     Object.entries(app?.dynamicPayload ?? {}).map(([field, value]) => [fieldLabel(field), value]),
   );
@@ -365,6 +364,8 @@ function ProviderApplicationDetail() {
       {app ? (
         <div className={styles.reviewLayout}>
           <div className={styles.submission}>
+            <ProviderProfileMedia key={app.id} application={app} />
+
             <section className="card" aria-labelledby="provider-submission">
               <div className={styles.sectionHeading}>
                 <h2 id="provider-submission">Submission</h2>
@@ -380,21 +381,6 @@ function ProviderApplicationDetail() {
             </section>
 
             <ApplicationLocation location={payload?.location} />
-
-            {media.length ? (
-              <section className="card" aria-labelledby="provider-media">
-                <div className={styles.sectionHeading}><h2 id="provider-media">Profile media</h2></div>
-                <div className={styles.media}>
-                  {media.map(item => (
-                    <div key={item.mediaId}>
-                      {item.kind === 'image' && <img src={item.url!} alt={item.filename ?? 'Submitted profile image'} loading="lazy" />}
-                      <FullscreenMedia kind={item.kind === 'video' ? 'video' : 'image'}
-                        src={item.url!} title={item.filename ?? `Submitted ${item.kind}`} />
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ) : null}
 
             <section className="card" aria-labelledby="provider-services">
               <div className={styles.sectionHeading}><h2 id="provider-services">Services & availability</h2></div>

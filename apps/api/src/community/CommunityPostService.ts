@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type {
   CommunityPost,
   CommunityPostComment,
@@ -8,6 +8,8 @@ import type {
   ReportPostRequest,
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
+import { parseCursorDate } from '../lib/cursor.js';
+import { mediaService } from '../media/MediaService.js';
 import {
   communityPosts,
   communityPostLikes,
@@ -19,6 +21,16 @@ import {
 } from '../db/schema.js';
 
 export class CommunityPostService {
+  async getModerationPost(postId: string) {
+    const post = await this.getPostById(postId);
+    const [media] = await db.select({ id: mediaAssets.id, kind: mediaAssets.kind, thumbnailUrl: mediaAssets.thumbnailUrl })
+      .from(communityPosts).innerJoin(mediaAssets, eq(communityPosts.mediaAssetId, mediaAssets.id))
+      .where(eq(communityPosts.id, postId));
+    const mediaUrl = media && (media.kind === 'image' || media.kind === 'video')
+      ? await mediaService.getAuthorizedContentDeliveryUrl(media.id, media.kind).catch(() => null) : null;
+    return { post: { ...post, mediaUrl: mediaUrl ?? undefined }, mediaKind: mediaUrl ? media?.kind : undefined, thumbnailUrl: media?.thumbnailUrl ?? null };
+  }
+
   async createPost(
     communityId: string,
     authorId: string,
@@ -149,14 +161,14 @@ export class CommunityPostService {
     const items = hasMore ? rows.slice(0, limit) : rows;
 
     let likedPostIds: Set<string> = new Set();
-    if (viewerId) {
+    if (viewerId && items.length) {
       const postIds = items.map((row) => row.post.id);
       const likes = await db
         .select({ postId: communityPostLikes.postId })
         .from(communityPostLikes)
         .where(
           and(
-            sql`${communityPostLikes.postId} = ANY(${postIds})`,
+            inArray(communityPostLikes.postId, postIds),
             eq(communityPostLikes.mobileUserId, viewerId),
           ),
         );
@@ -348,6 +360,7 @@ export class CommunityPostService {
     if (options.status) {
       conditions.push(eq(communityPostReports.status, options.status));
     }
+    if (options.cursor) conditions.push(lt(communityPostReports.createdAt, parseCursorDate(options.cursor)));
 
     const rows = await db
       .select({

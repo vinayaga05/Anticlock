@@ -88,11 +88,7 @@ export default function TripBookingsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Trip Bookings</h1>
-      <p className="page-sub">
-        Manage all trip bookings. View booking details and update status for
-        operations.
-      </p>
+      <div className="page-header"><h1 className="page-title">Trip bookings</h1></div>
 
       <div className="card">
         {isLoading ? <p className="muted">Loading bookings…</p> : null}

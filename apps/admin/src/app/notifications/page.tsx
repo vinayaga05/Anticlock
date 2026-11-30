@@ -106,11 +106,7 @@ export default function NotificationsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Push Notifications</h1>
-      <p className="page-sub">
-        Send test push notifications to mobile users and view recent notification
-        history.
-      </p>
+      <div className="page-header"><h1 className="page-title">Test notifications</h1></div>
 
       <div className="grid-2">
         <div className="card">

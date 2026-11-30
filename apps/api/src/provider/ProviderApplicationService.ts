@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   allowedReviewActions,
   normalizeProviderApplicationStatus,
+  ProviderApplicationReviewActionSchema,
   type CreateProviderApplicationRequest,
   type ProviderApplicationAdminDetail,
   type ProviderApplicationDetail,
@@ -17,6 +18,7 @@ import {
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
 import {
+  auditLogs,
   mediaAssets,
   mediaUsages,
   mobileUserRoles,
@@ -29,9 +31,9 @@ import {
   providers,
   serviceCategories,
   serviceTrees,
+  users,
 } from '../db/schema.js';
 import type { AuthClaims } from '../lib/auth.js';
-import { writeAudit } from '../lib/audit.js';
 import { mediaService } from '../media/MediaService.js';
 import { notificationService } from '../notifications/NotificationService.js';
 import {
@@ -66,6 +68,9 @@ const submittableStatuses = new Set(editableStatuses);
 /** Guards against unbounded draft creation by one account. */
 const MAX_OPEN_DRAFTS = 10;
 const AADHAAR_KEY = 'identity.aadhaarNumber';
+const REVIEW_AUDIT_ACTIONS = ProviderApplicationReviewActionSchema.options.map(
+  action => `provider_application.${action}`,
+);
 
 function appError(message: string, code: string, status: 400 | 403 | 404 | 409, details?: unknown) {
   return Object.assign(new Error(message), { code, status, ...(details ? { details } : {}) });
@@ -720,31 +725,72 @@ export class ProviderApplicationService {
       .select()
       .from(providerApplications)
       .where(
-        internalStatuses
-          ? inArray(providerApplications.status, internalStatuses)
-          : ne(providerApplications.status, 'draft'),
+        and(
+          ne(providerApplications.status, 'draft'),
+          internalStatuses ? inArray(providerApplications.status, internalStatuses) : undefined,
+        ),
       )
       .orderBy(desc(providerApplications.submittedAt), desc(providerApplications.updatedAt));
 
-    const out: ProviderApplicationSummary[] = [];
-    for (const row of rows) {
-      const ids = await getCategoryIds(row.id);
-      out.push(toSummary(row, ids, await getCategoryLabels(ids)));
+    if (!rows.length) return [];
+
+    const categories = await db
+      .select({
+        applicationId: providerApplicationServices.applicationId,
+        id: providerApplicationServices.categoryId,
+        name: serviceCategories.name,
+        treeId: serviceCategories.treeId,
+      })
+      .from(providerApplicationServices)
+      .leftJoin(serviceCategories, eq(serviceCategories.id, providerApplicationServices.categoryId))
+      .where(inArray(providerApplicationServices.applicationId, rows.map(row => row.id)));
+    const byApplication = new Map<string, ProviderCategoryLabel[]>();
+    for (const { applicationId, id, name, treeId } of categories) {
+      const label = name && treeId ? { id, name, treeId } : { id, name: id };
+      const labels = byApplication.get(applicationId);
+      if (labels) labels.push(label);
+      else byApplication.set(applicationId, [label]);
     }
-    return out;
+    return rows.map(row => {
+      const labels = byApplication.get(row.id) ?? [];
+      return toSummary(row, labels.map(label => label.id), labels);
+    });
   }
 
   async getApplicationAdmin(applicationId: string): Promise<ProviderApplicationAdminDetail> {
     const [row] = await db
       .select()
       .from(providerApplications)
-      .where(eq(providerApplications.id, applicationId));
+      .where(
+        and(
+          eq(providerApplications.id, applicationId),
+          ne(providerApplications.status, 'draft'),
+        ),
+      );
     if (!row) throw appError('Application not found', 'not_found', 404);
 
-    const [applicant] = await db
-      .select()
-      .from(mobileUsers)
-      .where(eq(mobileUsers.id, row.mobileUserId));
+    const [[applicant], history] = await Promise.all([
+      db.select().from(mobileUsers).where(eq(mobileUsers.id, row.mobileUserId)),
+      db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          createdAt: auditLogs.createdAt,
+          metadata: auditLogs.metadata,
+          reviewer: users.name,
+          email: auditLogs.actorEmail,
+        })
+        .from(auditLogs)
+        .leftJoin(users, eq(auditLogs.actorId, users.id))
+        .where(
+          and(
+            eq(auditLogs.entityType, 'provider_application'),
+            eq(auditLogs.entityId, applicationId),
+            inArray(auditLogs.action, REVIEW_AUDIT_ACTIONS),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)),
+    ]);
 
     const detail = await this.toDetail(row);
     const docsWithUrls = await Promise.all(
@@ -763,6 +809,20 @@ export class ProviderApplicationService {
       applicantPhone: applicant?.phone ?? '',
       documents: docsWithUrls,
       aadhaarMasked: detail.aadhaarMasked ?? null,
+      decisions: history.map(item => {
+        const action = ProviderApplicationReviewActionSchema.parse(item.action.split('.')[1]);
+        const message =
+          action === 'request_changes'
+            ? item.metadata?.infoRequestMessage ?? item.metadata?.notes
+            : item.metadata?.notes;
+        return {
+          id: item.id,
+          action,
+          decidedAt: item.createdAt.toISOString(),
+          reviewer: item.reviewer ?? item.email,
+          message: typeof message === 'string' ? message : null,
+        };
+      }),
     };
   }
 
@@ -777,7 +837,6 @@ export class ProviderApplicationService {
     body: ProviderApplicationReviewRequest,
   ) {
     const now = new Date();
-    let previousStatus: ProviderApplicationStatus = 'pending_review';
     const updatedRow = await db.transaction(async tx => {
       const [row] = await tx
         .select()
@@ -785,7 +844,7 @@ export class ProviderApplicationService {
         .where(eq(providerApplications.id, applicationId))
         .for('update');
       if (!row) throw appError('Application not found', 'not_found', 404);
-      previousStatus = normalizeProviderApplicationStatus(row.status);
+      const previousStatus = normalizeProviderApplicationStatus(row.status);
 
       if (!allowedReviewActions(row.status).includes(body.action)) {
         throw appError(
@@ -795,83 +854,62 @@ export class ProviderApplicationService {
         );
       }
 
+      let update: Partial<typeof providerApplications.$inferInsert>;
       if (body.action === 'request_changes') {
         const message = (body.infoRequestMessage ?? body.notes ?? '').trim();
         if (!message) {
           throw appError('Tell the applicant what information is needed', 'validation_error', 400);
         }
-        const [u] = await tx
-          .update(providerApplications)
-          .set({
-            status: 'changes_requested',
-            infoRequestMessage: message,
-            reviewedAt: now,
-            reviewedBy: auth.sub,
-            updatedAt: now,
-          })
-          .where(eq(providerApplications.id, applicationId))
-          .returning();
-        return u!;
-      }
-      if (body.action === 'reject') {
+        update = { status: 'changes_requested', infoRequestMessage: message };
+      } else if (body.action === 'reject') {
         const notes = body.notes?.trim();
         if (!notes) {
           throw appError('Add a reason so the applicant can fix and resubmit', 'validation_error', 400);
         }
-        const [u] = await tx
-          .update(providerApplications)
-          .set({
-            status: 'rejected',
-            reviewNotes: notes,
-            reviewedAt: now,
-            reviewedBy: auth.sub,
-            updatedAt: now,
-          })
-          .where(eq(providerApplications.id, applicationId))
-          .returning();
-        return u!;
-      }
-
-      // approve
-      const categoryIds = await getCategoryIds(row.id);
-      const readiness = await buildReadiness(row, categoryIds);
-      if (!readiness.complete) {
-        throw appError(
-          `Application is incomplete: ${readiness.missing.map(m => m.label).join(', ')}`,
-          'application_incomplete',
-          400,
-          readiness.missing,
-        );
-      }
-      const providerId = await this.createBusinessProfile(tx, row, categoryIds, auth);
-      const [u] = await tx
-        .update(providerApplications)
-        .set({
+        update = { status: 'rejected', reviewNotes: notes };
+      } else {
+        const categoryIds = await getCategoryIds(row.id);
+        const readiness = await buildReadiness(row, categoryIds);
+        if (!readiness.complete) {
+          throw appError(
+            `Application is incomplete: ${readiness.missing.map(m => m.label).join(', ')}`,
+            'application_incomplete',
+            400,
+            readiness.missing,
+          );
+        }
+        update = {
           status: 'approved',
           providerKind: 'business',
-          providerId,
+          providerId: await this.createBusinessProfile(tx, row, categoryIds, auth),
           reviewNotes: body.notes?.trim() || null,
+        };
+      }
+      const [updated] = await tx
+        .update(providerApplications)
+        .set({
+          ...update,
           reviewedAt: now,
           reviewedBy: auth.sub,
           updatedAt: now,
         })
         .where(eq(providerApplications.id, applicationId))
         .returning();
-      return u!;
-    });
-
-    await writeAudit({
-      actorId: auth.sub,
-      actorEmail: auth.email,
-      action: `provider_application.${body.action}`,
-      entityType: 'provider_application',
-      entityId: applicationId,
-      metadata: {
-        notes: body.notes,
-        infoRequestMessage: body.infoRequestMessage,
-        previousStatus,
-        newStatus: normalizeProviderApplicationStatus(updatedRow.status),
-      },
+      await tx.insert(auditLogs).values({
+        actorId: auth.sub,
+        actorEmail: auth.email,
+        action: `provider_application.${body.action}`,
+        entityType: 'provider_application',
+        entityId: applicationId,
+        metadata: {
+          notes: body.notes?.trim() || undefined,
+          infoRequestMessage: update.infoRequestMessage,
+          previousStatus,
+          newStatus: normalizeProviderApplicationStatus(updated!.status),
+        },
+        createdAt: now,
+      });
+      return updated!;
     });
 
     if (

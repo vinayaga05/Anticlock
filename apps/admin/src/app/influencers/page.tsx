@@ -10,7 +10,7 @@ import { OrdersPanel, PayoutsPanel } from './CommercePanels';
 export default function InfluencersPage() {
   return (
     <AdminShell>
-      <h1 className="page-title">Influencers</h1>
+      <div className="page-header"><h1 className="page-title">Influencers</h1></div>
       <Suspense
         fallback={<p className="muted">Loading influencer operations…</p>}
       >

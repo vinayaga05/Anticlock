@@ -197,9 +197,15 @@ describe('Explore event and product flow (integration)', { skip: !TEST_DATABASE_
     const productId = created.json.product.id;
     productIds.push(productId);
     assert.equal((await call('OWNER', 'POST', `/v1/shop/products/${productId}/submit`)).status, 200);
+    const pending = await call('ADMIN', 'GET', `/admin/shop/products?sellerOnly=true&reviewStatus=pending_review&search=${run}`);
+    assert.ok(pending.json.products.some((product: Json) => product.id === productId));
     const before = await call('STRANGER', 'GET', '/v1/shop/products/explore');
     assert.ok(!before.json.products.some((product: Json) => product.id === productId));
-    assert.equal((await call('ADMIN', 'POST', `/admin/shop/products/${productId}/review`, { action: 'approve' })).status, 200);
+    const approve = () => call('ADMIN', 'POST', `/admin/shop/products/${productId}/review`, { action: 'approve' });
+    const decisions = await Promise.all([approve(), approve()]);
+    assert.deepEqual(decisions.map(result => result.status).sort(), [200, 409]);
+    const afterApprovalShop = await call('STRANGER', 'GET', `/v1/shop/products?categoryId=${PRODUCT_CATEGORY}&search=${run}`);
+    assert.ok(afterApprovalShop.json.products.some((product: Json) => product.id === productId));
     const afterApproval = await call('STRANGER', 'GET', `/v1/shop/products/explore?search=${run}`);
     assert.ok(afterApproval.json.products.some((product: Json) => product.id === productId));
     assert.equal((await call('STRANGER', 'POST', `/v1/shop/products/${productId}/save`)).status, 200);

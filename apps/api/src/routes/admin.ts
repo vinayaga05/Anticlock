@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { z } from "zod";
 import { httpError } from "../lib/httpError.js";
 import { Hono } from "hono";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import {
   AssignRolesRequestSchema,
   CreateInterestOptionSchema,
@@ -52,7 +52,7 @@ catalogRoutes.get("/trees", async (c) => {
     .select()
     .from(serviceTrees)
     .where(eq(serviceTrees.status, "published"))
-    .orderBy(asc(serviceTrees.sortOrder));
+    .orderBy(asc(serviceTrees.sortOrder), sql`${serviceTrees.id} COLLATE "C"`);
 
   return c.json({
     data: rows.map((r) => ({
@@ -79,11 +79,11 @@ catalogRoutes.get("/categories", async (c) => {
         .select()
         .from(serviceCategories)
         .where(eq(serviceCategories.treeId, treeId))
-        .orderBy(asc(serviceCategories.sortOrder))
+        .orderBy(asc(serviceCategories.sortOrder), sql`${serviceCategories.id} COLLATE "C"`)
     : await db
         .select()
         .from(serviceCategories)
-        .orderBy(asc(serviceCategories.sortOrder));
+        .orderBy(asc(serviceCategories.sortOrder), sql`${serviceCategories.id} COLLATE "C"`);
 
   return c.json({
     data: rows
@@ -110,10 +110,9 @@ catalogRoutes.get("/categories", async (c) => {
 });
 
 catalogRoutes.get("/snapshot", async c => {
-  const { sql } = await import('drizzle-orm');
   const [snapshot] = await db.execute(sql`SELECT
-    (SELECT coalesce(json_agg(t ORDER BY t.sort_order), '[]') FROM service_trees t WHERE status='published') AS trees,
-    (SELECT coalesce(json_agg(c ORDER BY c.sort_order), '[]') FROM service_categories c
+    (SELECT coalesce(json_agg(t ORDER BY t.sort_order, t.id COLLATE "C"), '[]') FROM service_trees t WHERE status='published') AS trees,
+    (SELECT coalesce(json_agg(c ORDER BY c.sort_order, c.id COLLATE "C"), '[]') FROM service_categories c
       JOIN service_trees t ON t.id=c.tree_id WHERE c.status='published' AND t.status='published'
       AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM service_categories p WHERE p.id=c.parent_id AND p.status='published'))) AS categories,
     (SELECT coalesce(json_object_agg(id,parent_id), '{}') FROM service_categories WHERE parent_id IS NOT NULL) AS aliases`);
@@ -140,6 +139,25 @@ const appUserQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+// Limit directory responses to profile fields. Authentication, session and fitness data stay private.
+const appUserFields = {
+  id: mobileUsers.id,
+  displayName: mobileUsers.displayName,
+  phone: mobileUsers.phone,
+  avatarUrl: mobileUsers.avatarUrl,
+  bio: mobileUsers.bio,
+  location: mobileUsers.location,
+  website: mobileUsers.website,
+  isActive: mobileUsers.isActive,
+  isPrivate: mobileUsers.isPrivate,
+  allowMessages: mobileUsers.allowMessages,
+  allowFollowRequests: mobileUsers.allowFollowRequests,
+  showFollowerLists: mobileUsers.showFollowerLists,
+  interestsCompletedAt: mobileUsers.interestsCompletedAt,
+  createdAt: mobileUsers.createdAt,
+  updatedAt: mobileUsers.updatedAt,
+};
+
 adminRoutes.get('/app-users', requirePermission('users.read'), async c => {
   if (c.get('auth').kind !== 'admin') return c.json({ error: { code: 'forbidden', message: 'Admin session required' } }, 403);
   try {
@@ -152,17 +170,8 @@ adminRoutes.get('/app-users', requirePermission('users.read'), async c => {
       conditions.push(or(ilike(mobileUsers.displayName, pattern), ilike(mobileUsers.phone, pattern), sql`${mobileUsers.id}::text ilike ${pattern}`)!);
     }
     const where = and(...conditions);
-    // Explicit projection: do not expose authentication/session or fitness data.
-    const fields = { id: mobileUsers.id, displayName: mobileUsers.displayName,
-      phone: mobileUsers.phone, avatarUrl: mobileUsers.avatarUrl,
-      bio: mobileUsers.bio, location: mobileUsers.location, website: mobileUsers.website,
-      isActive: mobileUsers.isActive, isPrivate: mobileUsers.isPrivate,
-      allowMessages: mobileUsers.allowMessages, allowFollowRequests: mobileUsers.allowFollowRequests,
-      showFollowerLists: mobileUsers.showFollowerLists,
-      interestsCompletedAt: mobileUsers.interestsCompletedAt,
-      createdAt: mobileUsers.createdAt, updatedAt: mobileUsers.updatedAt };
     const [rows, totals] = await Promise.all([
-      db.select(fields).from(mobileUsers).where(where)
+      db.select(appUserFields).from(mobileUsers).where(where)
         .orderBy(desc(mobileUsers.createdAt), desc(mobileUsers.id))
         .limit(query.limit).offset((query.page - 1) * query.limit),
       db.select({ total: count() }).from(mobileUsers).where(where),
@@ -172,6 +181,28 @@ adminRoutes.get('/app-users', requirePermission('users.read'), async c => {
       totalPages: Math.ceil(total / query.limit) } });
   } catch (error) {
     const { status, body } = httpError(error, 'admin-app-users');
+    return c.json(body, status);
+  }
+});
+
+adminRoutes.get('/app-users/:id', requirePermission('users.read'), async c => {
+  if (c.get('auth').kind !== 'admin') {
+    return c.json({ error: { code: 'forbidden', message: 'Admin session required' } }, 403);
+  }
+
+  try {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const [user] = await db.select(appUserFields)
+      .from(mobileUsers)
+      .where(eq(mobileUsers.id, id))
+      .limit(1);
+
+    c.header('Cache-Control', 'private, no-store');
+    if (!user) return c.json({ error: { code: 'not_found', message: 'App user not found' } }, 404);
+
+    return c.json({ data: user });
+  } catch (error) {
+    const { status, body } = httpError(error, 'admin-app-user-detail');
     return c.json(body, status);
   }
 });
@@ -274,50 +305,17 @@ adminRoutes.post(
   requirePermission("catalog.write"),
   async (c) => {
     const category = ManageServiceCategorySchema.parse(await c.req.json());
-    const [tree] = await db.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
-    if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
-    if (category.parentId) {
-      const [parent] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
-      if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
-        return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
-    }
-    await db.insert(serviceCategories).values({
-      id: category.id,
-      treeId: category.treeId,
-      parentId: category.parentId ?? null,
-      name: category.name,
-      description: category.description ?? null,
-      icon: category.icon ?? null,
-      imageUrl: category.imageUrl ?? null,
-      actionType: category.actionType ?? null,
-      sortOrder: category.sortOrder,
-      status: category.status ?? "published",
-    });
-    return c.json({ ok: true }, 201);
-  }
-);
-
-adminRoutes.put(
-  "/catalog/categories/:id",
-  requirePermission("catalog.write"),
-  async (c) => {
-    const category = ManageServiceCategorySchema.parse(await c.req.json());
-    if (category.id !== c.req.param("id")) return c.json({ error: { message: "Service ID cannot change" } }, 400);
-    const [existing] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.id));
-    if (!existing) return c.json({ error: { message: "Service not found" } }, 404);
-    const children = await db.select().from(serviceCategories).where(eq(serviceCategories.parentId, category.id));
-    if (children.length && (category.parentId || category.treeId !== existing.treeId))
-      return c.json({ error: { message: "Move or detach child services before changing this service's group or parent" } }, 400);
-    const [tree] = await db.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
-    if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
-    if (category.parentId) {
-      const [parent] = await db.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
-      if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
-        return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
-    }
-    await db
-      .update(serviceCategories)
-      .set({
+    return db.transaction(async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('knock-service-catalog'))`);
+      const [tree] = await tx.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
+      if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
+      if (category.parentId) {
+        const [parent] = await tx.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
+        if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
+          return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
+      }
+      await tx.insert(serviceCategories).values({
+        id: category.id,
         treeId: category.treeId,
         parentId: category.parentId ?? null,
         name: category.name,
@@ -327,10 +325,49 @@ adminRoutes.put(
         actionType: category.actionType ?? null,
         sortOrder: category.sortOrder,
         status: category.status ?? "published",
-        updatedAt: new Date(),
-      })
-      .where(eq(serviceCategories.id, c.req.param("id")));
-    return c.json({ ok: true });
+      });
+      return c.json({ ok: true }, 201);
+    });
+  }
+);
+
+adminRoutes.put(
+  "/catalog/categories/:id",
+  requirePermission("catalog.write"),
+  async (c) => {
+    const category = ManageServiceCategorySchema.parse(await c.req.json());
+    if (category.id !== c.req.param("id")) return c.json({ error: { message: "Service ID cannot change" } }, 400);
+    return db.transaction(async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('knock-service-catalog'))`);
+      const [existing] = await tx.select().from(serviceCategories).where(eq(serviceCategories.id, category.id));
+      if (!existing) return c.json({ error: { message: "Service not found" } }, 404);
+      const children = await tx.select().from(serviceCategories).where(eq(serviceCategories.parentId, category.id));
+      if (children.length && (category.parentId || category.treeId !== existing.treeId))
+        return c.json({ error: { message: "Move or detach child services before changing this service's group or parent" } }, 400);
+      const [tree] = await tx.select().from(serviceTrees).where(eq(serviceTrees.id, category.treeId));
+      if (!tree) return c.json({ error: { message: "Choose an existing group" } }, 400);
+      if (category.parentId) {
+        const [parent] = await tx.select().from(serviceCategories).where(eq(serviceCategories.id, category.parentId));
+        if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
+          return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
+      }
+      await tx
+        .update(serviceCategories)
+        .set({
+          treeId: category.treeId,
+          parentId: category.parentId ?? null,
+          name: category.name,
+          description: category.description ?? null,
+          icon: category.icon ?? null,
+          imageUrl: category.imageUrl ?? null,
+          actionType: category.actionType ?? null,
+          sortOrder: category.sortOrder,
+          status: category.status ?? "published",
+          updatedAt: new Date(),
+        })
+        .where(eq(serviceCategories.id, c.req.param("id")));
+      return c.json({ ok: true });
+    });
   }
 );
 
@@ -431,7 +468,7 @@ adminRoutes.get(
     const rows = await db
       .select()
       .from(serviceTrees)
-      .orderBy(asc(serviceTrees.sortOrder));
+      .orderBy(asc(serviceTrees.sortOrder), sql`${serviceTrees.id} COLLATE "C"`);
     return c.json({
       data: rows.map((r) => ({
         id: r.id,
@@ -459,11 +496,11 @@ adminRoutes.get(
           .select()
           .from(serviceCategories)
           .where(eq(serviceCategories.treeId, treeId))
-          .orderBy(asc(serviceCategories.sortOrder))
+          .orderBy(asc(serviceCategories.sortOrder), sql`${serviceCategories.id} COLLATE "C"`)
       : await db
           .select()
           .from(serviceCategories)
-          .orderBy(asc(serviceCategories.sortOrder));
+          .orderBy(asc(serviceCategories.sortOrder), sql`${serviceCategories.id} COLLATE "C"`);
 
     return c.json({
       data: rows.map((r) => ({

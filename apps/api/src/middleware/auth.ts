@@ -1,5 +1,8 @@
 import { createMiddleware } from 'hono/factory';
-import type { Permission } from '@anticlock/contracts';
+import { ROLE_PERMISSIONS, type Permission, type Role } from '@anticlock/contracts';
+import { and, eq } from 'drizzle-orm';
+import { db } from '../db/client.js';
+import { userRoles, users } from '../db/schema.js';
 import { verifyToken, type AuthClaims } from '../lib/auth.js';
 import type { RequestLoggerEnv } from './requestLogger.js';
 
@@ -20,6 +23,7 @@ export function readSessionCookie(cookieHeader: string | undefined): string | nu
 }
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  if (c.get('auth')) return next();
   const header = c.req.header('authorization');
   const bearer = header?.startsWith('Bearer ') ? header.slice(7) : null;
   const token = bearer ?? readSessionCookie(c.req.header('cookie'));
@@ -29,10 +33,39 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   try {
     const claims = await verifyToken(token);
     c.set('auth', claims);
-    await next();
   } catch {
     return c.json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
+  await next();
+});
+
+export const requireAdminSession = createMiddleware<AppEnv>(async (c, next) => {
+  const auth = c.get('auth');
+  if (auth?.kind !== 'admin') {
+    return c.json({ error: { code: 'forbidden', message: 'Admin session required' } }, 403);
+  }
+
+  const rows = await db.select({
+    email: users.email,
+    name: users.name,
+    role: userRoles.roleId,
+  }).from(users)
+    .leftJoin(userRoles, eq(userRoles.userId, users.id))
+    .where(and(eq(users.id, auth.sub), eq(users.isActive, true)));
+  const account = rows[0];
+  if (!account) {
+    return c.json({ error: { code: 'unauthorized', message: 'Admin account is inactive' } }, 401);
+  }
+
+  const roles = rows.flatMap(row => row.role ? [row.role as Role] : []);
+  c.set('auth', {
+    ...auth,
+    email: account.email,
+    name: account.name,
+    roles,
+    permissions: [...new Set(roles.flatMap(role => ROLE_PERMISSIONS[role] ?? []))],
+  });
+  await next();
 });
 
 /** Public routes may use viewer safety filters when a valid session is sent. */

@@ -3,8 +3,8 @@ import { AppProviders } from '@/components/AppProviders';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Knock Admin',
-  description: 'Knock control center',
+  title: 'Anticlock Admin',
+  description: 'Anticlock admin workspace',
 };
 
 export default function RootLayout({

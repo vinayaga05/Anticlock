@@ -42,6 +42,7 @@ import { profileBlockRoutes } from './routes/blocks.js';
 import { profileFollowRoutes } from './routes/profile-follows.js';
 import { contentSafetyRoutes } from './routes/contentSafety.js';
 import { moderationAdminRoutes } from './routes/moderation.js';
+import { adminDashboardRoutes } from './routes/admin-dashboard.js';
 import {
   notificationsMobileRoutes,
   devicesMobileRoutes,
@@ -71,7 +72,7 @@ import {
 import { assertProductionOtpConfiguration } from './lib/otp/index.js';
 import { httpError } from './lib/httpError.js';
 import { mediaService } from './media/MediaService.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAdminSession, requireAuth } from './middleware/auth.js';
 import { subscribeBookingEvents } from './realtime/bookingEvents.js';
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -220,7 +221,9 @@ app.route('/v1/fitness', fitnessMediaRoutes);
 app.route('/v1/fitness', fitnessExpertRoutes);
 app.route('/v1/fitness', fitnessMobileRoutes);
 app.route('/v1/courses', coursesMobileRoutes);
+app.use('/admin/*', requireAuth, requireAdminSession);
 app.route('/admin', adminRoutes);
+app.route('/admin/dashboard', adminDashboardRoutes);
 app.route('/admin/courses', coursesAdminRoutes);
 app.route('/admin/provider', providerAdminRoutes);
 app.route('/admin/shop', shopAdminRoutes);

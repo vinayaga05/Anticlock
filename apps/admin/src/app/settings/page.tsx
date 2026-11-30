@@ -1,12 +1,5 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import PlaceholderPage from '@/components/PlaceholderPage';
-
-export default function Page() {
-  return (
-    <PlaceholderPage
-      title="Settings"
-      blurb="Feature flags, notifications, and platform settings land in Phase 10."
-    />
-  );
+export default function SettingsPage() {
+  redirect('/users');
 }

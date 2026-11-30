@@ -9,12 +9,14 @@ describe("Admin app user directory", { skip: !database }, () => {
   let app: any, db: any, sql: any, schema: any;
   const tokens: Record<string, string> = {};
   const createdAt = new Date("2026-11-01T10:00:00Z");
-  async function get(query = "", token: string | undefined = tokens.admin) {
-    const response = await app.request(
-      `/admin/app-users${query ? `?${query}` : ""}`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-    );
-    return { status: response.status, body: await response.json() };
+  async function request(suffix: string, token: string | undefined = tokens.admin) {
+    const response = await app.request(`/admin/app-users${suffix}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    return { status: response.status, headers: response.headers, body: await response.json() };
+  }
+  function get(query = "", token?: string) {
+    return request(query ? `?${query}` : "", token);
   }
   before(async () => {
     const { Hono } = await import("hono");
@@ -114,6 +116,25 @@ describe("Admin app user directory", { skip: !database }, () => {
     assert.equal(inactive.body.data[0].id, ids[2]);
     const active = await get(`q=${prefix}&status=active`);
     assert.equal(active.body.meta.total, 3);
+  });
+  it("reads a single app user with the same safe fields under directory permissions", async () => {
+    const path = `/${ids[2]}`;
+    assert.equal((await request(path, "")).status, 401);
+    assert.equal((await request(path, tokens.catalog)).status, 403);
+    assert.equal((await request(path, tokens.mobile)).status, 403);
+
+    const result = await request(path);
+    const { body: list } = await get(`q=${ids[2]}`);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(result.body.data.isActive, false);
+    assert.deepEqual(result.body, { data: list.data[0] });
+  });
+  it("distinguishes invalid IDs and missing app users", async () => {
+    assert.equal((await request("/invalid-id")).status, 400);
+    const result = await request(`/${randomUUID()}`);
+    assert.equal(result.status, 404);
+    assert.equal(result.body.error.code, "not_found");
   });
   it("searches names case-insensitively, phone, ID and treats SQL wildcards literally", async () => {
     assert.equal((await get(`q=${prefix.toUpperCase()}`)).body.meta.total, 4);

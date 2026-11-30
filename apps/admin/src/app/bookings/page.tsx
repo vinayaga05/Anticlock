@@ -74,10 +74,7 @@ export default function BookingsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Bookings</h1>
-      <p className="page-sub">
-        Manage all bookings across the platform. View details and update status.
-      </p>
+      <div className="page-header"><h1 className="page-title">Service bookings</h1></div>
 
       <div className="card">
         {isLoading ? <p className="muted">Loading bookings…</p> : null}

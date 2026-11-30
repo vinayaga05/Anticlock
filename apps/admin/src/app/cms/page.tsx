@@ -1,11 +1,13 @@
 'use client';
 
+import { FullscreenMedia } from '@/components/media/FullscreenMedia';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaAsset, StubBanner } from '@anticlock/contracts';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
 import { MediaPicker } from '@/components/media/MediaPicker';
 import { apiFetch } from '@/lib/api';
+import { Icon } from '@/components/Icon';
 import { useAuth } from '@/lib/auth';
 
 export default function CmsPage() {
@@ -38,12 +40,12 @@ export default function CmsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">CMS · Banners</h1>
-      <p className="page-sub">
-        Stub banners — set a hero image from the Media Library.
-      </p>
+      <div className="page-header"><h1 className="page-title">Service banners</h1></div>
+      <p className="page-sub">The first published banner with an image appears in Needs → Health.</p>
+      {setHero.isSuccess && <p className="notice success" role="status">Banner image updated. The Health page picks it up when the app refreshes banners.</p>}
       <div className="card">
-        {isLoading ? <p className="muted">Loading…</p> : null}
+        {isLoading ? <p className="muted" role="status">Loading banners…</p> : null}
+        {data?.data.length === 0 && <p className="muted">No service banners.</p>}
         {error ? <p className="error">{(error as Error).message}</p> : null}
         {data?.data.map(b => (
           <div
@@ -57,22 +59,25 @@ export default function CmsPage() {
               <div>
                 <strong>{b.title}</strong>
                 <div className="muted">
-                  {b.id} · {b.status}
+                  <span className="badge">{b.status === 'published' ? 'Published' : b.status}</span>
                 </div>
               </div>
-              {hasPermission('cms.write') && hasPermission('media.write') ? (
+              {hasPermission('cms.write') && hasPermission('media.write') && hasPermission('media.read') ? (
                 <button
                   type="button"
                   className="btn secondary"
-                  onClick={() => setPickerFor(b.id)}
+                  onClick={() => { setHero.reset(); setPickerFor(b.id); }}
+                  disabled={setHero.isPending}
                 >
-                  Set hero image
+                  <Icon name="image" size={16} /> {b.heroDeliveryUrl ? 'Replace image' : 'Set image'}
                 </button>
               ) : null}
             </div>
             {b.heroDeliveryUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="hero-preview" src={b.heroDeliveryUrl} alt="" />
+              <>
+                <img className="hero-preview" src={b.heroDeliveryUrl} alt={b.title} />
+                <FullscreenMedia kind="image" src={b.heroDeliveryUrl} title={b.title} />
+              </>
             ) : (
               <p className="muted">No hero image</p>
             )}
@@ -86,7 +91,7 @@ export default function CmsPage() {
         kind="image"
       />
       {setHero.isError ? (
-        <p className="error">{(setHero.error as Error).message}</p>
+        <p className="notice error" role="alert">{setHero.error.message}</p>
       ) : null}
     </AdminShell>
   );

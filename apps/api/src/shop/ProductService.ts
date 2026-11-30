@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, ilike, isNull, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, isNotNull, inArray, lt, or, sql } from 'drizzle-orm';
 import type {
   CreateProductRequest,
   CreateUserProductRequest,
@@ -12,7 +12,7 @@ import type {
 import { CreateUserProductRequestSchema } from '@anticlock/contracts';
 import { db } from '../db/client.js';
 import { influencerOffers } from '../db/influencerSchema.js';
-import { exploreSaves, mediaAssets, productCategories, productImages, products } from '../db/schema.js';
+import { auditLogs, exploreSaves, mediaAssets, productCategories, productImages, products } from '../db/schema.js';
 import { mediaService } from '../media/MediaService.js';
 import {
   authorColumnsFor,
@@ -22,7 +22,6 @@ import {
   type PublisherRef,
 } from '../publishing/publisher.js';
 import { notificationService } from '../notifications/NotificationService.js';
-import { writeAudit } from '../lib/audit.js';
 import { hasAcceptedFollow, profilesAreBlocked } from '../social/ProfileFollowService.js';
 
 function appError(message: string, code: string, status: 400 | 403 | 404 | 409) {
@@ -267,6 +266,7 @@ export class ProductService {
   async listProducts(options: {
     categoryId?: string;
     operatorOnly?: boolean;
+    sellerOnly?: boolean;
     status?: string;
     reviewStatus?: string;
     ownerMobileUserId?: string;
@@ -278,6 +278,7 @@ export class ProductService {
     const limit = Math.min(options.limit ?? 20, 100);
     const conditions = [];
     if (options.operatorOnly) conditions.push(isNull(products.ownerMobileUserId));
+    if (options.sellerOnly) conditions.push(isNotNull(products.ownerMobileUserId));
     if (options.categoryId) conditions.push(eq(products.categoryId, options.categoryId));
     if (options.status) conditions.push(eq(products.status, options.status));
     if (options.reviewStatus) conditions.push(eq(products.reviewStatus, options.reviewStatus));
@@ -478,25 +479,32 @@ export class ProductService {
     }
     const nextReview = REVIEW_STATUS[request.action];
     const nextStatus = REVIEW_PRODUCT_STATUS[request.action];
-    const [updated] = await db.update(products).set({
-      reviewStatus: nextReview,
-      status: nextStatus,
-      reviewReason: request.reason ?? null,
-      approvedAt: nextReview === 'approved' ? new Date() : existing.approvedAt,
-      updatedAt: new Date(),
-    }).where(eq(products.id, productId)).returning();
-    await writeAudit({
-      actorId: actor.id,
-      actorEmail: actor.email,
-      action: `explore.product.${request.action}`,
-      entityType: 'product',
-      entityId: productId,
-      metadata: {
-        previousStatus: existing.reviewStatus,
-        newStatus: nextReview,
-        reviewVersion: existing.reviewVersion,
-        reason: request.reason ?? null,
-      },
+    await db.transaction(async tx => {
+      const [updated] = await tx.update(products).set({
+        reviewStatus: nextReview,
+        status: nextStatus,
+        reviewReason: request.reason ?? null,
+        approvedAt: nextReview === 'approved' ? new Date() : existing.approvedAt,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(products.id, productId),
+        eq(products.reviewStatus, existing.reviewStatus),
+        eq(products.reviewVersion, existing.reviewVersion),
+      )).returning({ id: products.id });
+      if (!updated) throw appError('Product changed during review. Reload and try again.', 'invalid_status', 409);
+      await tx.insert(auditLogs).values({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: `explore.product.${request.action}`,
+        entityType: 'product',
+        entityId: productId,
+        metadata: {
+          previousStatus: existing.reviewStatus,
+          newStatus: nextReview,
+          reviewVersion: existing.reviewVersion,
+          reason: request.reason ?? null,
+        },
+      });
     });
     const type = request.action === 'approve' || request.action === 'restore'
       ? 'explore_approved'
@@ -511,7 +519,7 @@ export class ProductService {
       body: request.reason ? `${existing.name}: ${request.reason}` : existing.name,
       data: { entityType: 'product', entityId: productId, status: nextReview },
     }).catch(() => undefined);
-    return this.getProductById(updated!.id);
+    return this.getProductById(productId);
   }
 
   async updateProduct(productId: string, request: UpdateProductRequest): Promise<Product> {
@@ -545,10 +553,16 @@ export class ProductService {
 
   private async deleteOrArchiveProduct(productId: string, ownerUserId?: string) {
     return db.transaction(async tx => {
-      const [existing] = await tx.select({ reviewStatus: products.reviewStatus }).from(products)
+      const [existing] = await tx.select({
+        reviewStatus: products.reviewStatus,
+        ownerMobileUserId: products.ownerMobileUserId,
+      }).from(products)
         .where(and(eq(products.id, productId), ownerUserId ? eq(products.ownerMobileUserId, ownerUserId) : undefined))
         .for('update').limit(1);
       if (ownerUserId && !existing) throw appError('Product not found', 'not_found', 404);
+      if (!ownerUserId && existing?.ownerMobileUserId) {
+        throw appError('Use the review workflow for seller products', 'invalid_product', 409);
+      }
       if (ownerUserId && ['approved', 'suspended'].includes(existing.reviewStatus)) {
         throw appError('Archive this product instead of deleting it', 'invalid_status', 409);
       }

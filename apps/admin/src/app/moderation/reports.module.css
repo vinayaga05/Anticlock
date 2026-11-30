@@ -1,0 +1,130 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.table {
+  min-width: 630px;
+}
+
+.table td {
+  vertical-align: middle;
+}
+
+.title {
+  display: block;
+  margin: 0;
+  border: 0;
+  padding: 3px 0;
+  max-width: 280px;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+  cursor: pointer;
+  text-align: start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title:hover {
+  text-decoration: underline;
+}
+
+.more {
+  margin-block-start: 14px;
+}
+
+.empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 22px 0;
+}
+
+.dialog {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  max-width: min(600px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(16 28 45 / 54%);
+}
+
+.dialogHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dialogHeader h2 {
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+}
+
+.dialogBody {
+  padding: 18px;
+}
+
+.dialogBody h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.caption {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  margin: 12px 0;
+  background: var(--bg);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.preview img,
+.preview video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.details {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 20px;
+}
+
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(105px, 1fr) minmax(0, 2fr);
+  gap: 8px;
+}
+
+.details dt {
+  color: var(--muted);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 550px) {
+  .title {
+    max-width: 220px;
+    min-height: 44px;
+  }
+}

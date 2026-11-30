@@ -18,7 +18,7 @@ type UserRow = {
 type RoleRow = { id: string; name: string; description: string | null };
 
 export default function UsersPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string | null>(null);
   const [draftRoles, setDraftRoles] = useState<Role[]>([]);
@@ -26,6 +26,7 @@ export default function UsersPage() {
   const users = useQuery({
     queryKey: ['admin', 'users'],
     queryFn: () => apiFetch<{ data: UserRow[] }>('/admin/users'),
+    enabled: Boolean(user && hasPermission('users.read')),
   });
 
   const roles = useQuery({
@@ -41,21 +42,22 @@ export default function UsersPage() {
         body: JSON.stringify({ roles: input.roles }),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      setSelected(null);
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 
   function openEditor(user: UserRow) {
+    assign.reset();
     setSelected(user.id);
     setDraftRoles(user.roles as Role[]);
   }
 
   return (
     <AdminShell>
-      <h1 className="page-title">Users & roles</h1>
-      <p className="page-sub">
-        Assign roles to admin accounts. Permission matrix is read-only in v1.
-      </p>
+      <div className="page-header"><h1 className="page-title">Admin roles</h1></div>
+      {assign.isSuccess && <p className="notice success" role="status">Role assignments saved.</p>}
       <div className="grid-2">
         <div className="card">
           {users.isLoading ? <p className="muted">Loading…</p> : null}
@@ -92,7 +94,7 @@ export default function UsersPage() {
                           className="btn secondary"
                           onClick={() => openEditor(u)}
                         >
-                          Edit roles
+                          Edit roles<span className="sr-only"> for {u.name}</span>
                         </button>
                       ) : null}
                     </td>
@@ -146,7 +148,7 @@ export default function UsersPage() {
 
         <div className="card">
           <h3>Permissions matrix</h3>
-          <p className="muted">Read-only defaults from contracts.</p>
+
           {Object.entries(ROLE_PERMISSIONS).map(([role, perms]) => (
             <div key={role} style={{ marginBottom: 14 }}>
               <strong>{role}</strong>

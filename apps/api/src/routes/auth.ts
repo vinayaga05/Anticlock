@@ -25,7 +25,7 @@ import { isIP } from 'node:net';
 import { createMobileSession, revokeMobileSession, revokeAllMobileSessions } from '../lib/mobileSessions.js';
 import { fitnessService } from '../fitness/FitnessService.js';
 import { fitnessHttpError } from '../fitness/fitnessHttpError.js';
-import { requireAuth, type AppEnv } from '../middleware/auth.js';
+import { requireAdminSession, requireAuth, type AppEnv } from '../middleware/auth.js';
 import { getMobileUserContext } from '../lib/mobileUserContext.js';
 import { ApiError, httpError } from '../lib/httpError.js';
 import { mediaService } from '../media/MediaService.js';
@@ -267,7 +267,7 @@ authRoutes.post('/admin/logout', requireAuth, async c => {
   return c.json({ ok: true });
 });
 
-authRoutes.get('/admin/me', requireAuth, async c => {
+authRoutes.get('/admin/me', requireAuth, requireAdminSession, async c => {
   const auth = c.get('auth');
   return c.json({
     user: {

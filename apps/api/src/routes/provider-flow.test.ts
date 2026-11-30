@@ -330,8 +330,12 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const review = (action: string, extra: Json = {}) =>
       call('admin', 'POST', `/admin/provider/applications/${firstId}/review`, { action, ...extra });
 
-    // Draft: no admin action is valid.
+    // Draft: no admin action or read is valid, including explicit status filters.
     assert.equal((await review('approve')).status, 409);
+    assert.equal((await call('admin', 'GET', `/admin/provider/applications/${firstId}`)).status, 404);
+    const drafts = await call('admin', 'GET', '/admin/provider/applications?status=draft');
+    assert.equal(drafts.status, 200);
+    assert.deepEqual(drafts.json.data, []);
 
     const submitted = await call('OWNER', 'POST', `/v1/provider/applications/${firstId}/submit`);
     assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
@@ -401,6 +405,13 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const approved = await review('approve', { notes: 'Looks good' });
     assert.equal(approved.status, 200, JSON.stringify(approved.json));
     assert.equal(approved.json.application.status, 'approved');
+    assert.deepEqual(
+      approved.json.application.decisions.map(({ action, reviewer, message }: Json) => ({ action, reviewer, message })),
+      [
+        { action: 'approve', reviewer: 'Reviewer', message: 'Looks good' },
+        { action: 'request_changes', reviewer: 'Reviewer', message: 'Please upload a clearer ID' },
+      ],
+    );
     firstProviderId = approved.json.application.providerId;
     assert.ok(firstProviderId);
     notes = await notificationsFor(OWNER);

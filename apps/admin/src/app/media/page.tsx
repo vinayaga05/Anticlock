@@ -1,12 +1,13 @@
 "use client";
 
+import { FullscreenMedia } from '@/components/media/FullscreenMedia';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   MediaAccessLevel,
   MediaAsset,
   MediaUsage,
 } from "@anticlock/contracts";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -27,6 +28,7 @@ export default function MediaLibraryPage() {
     "all"
   );
   const [status, setStatus] = useState<string>("ready");
+  const assetVideo = useRef<HTMLVideoElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [accessLevel, setAccessLevel] = useState<MediaAccessLevel>("public");
@@ -127,16 +129,8 @@ export default function MediaLibraryPage() {
 
   return (
     <AdminShell>
-      <div className="toolbar">
-        <div>
-          <h1 className="page-title" style={{ marginBottom: 4 }}>
-            Media
-          </h1>
-          <p className="page-sub" style={{ marginBottom: 0 }}>
-            Library for images, documents, and videos — upload once, reuse
-            everywhere.
-          </p>
-        </div>
+      <div className="page-header">
+        <h1 className="page-title">Media library</h1>
         {hasPermission("media.write") ? (
           <button
             type="button"
@@ -243,6 +237,7 @@ export default function MediaLibraryPage() {
                 ) : detail.asset.kind === "video" &&
                   detail.asset.deliveryUrl ? (
                   <video
+                    ref={assetVideo}
                     src={detail.asset.deliveryUrl}
                     controls
                     playsInline
@@ -254,6 +249,12 @@ export default function MediaLibraryPage() {
                   </span>
                 )}
               </div>
+              {detail.asset.deliveryUrl && (detail.asset.kind === "image" || detail.asset.kind === "video") && (
+                <div style={{ marginTop: 10 }}>
+                  <FullscreenMedia kind={detail.asset.kind} src={detail.asset.deliveryUrl}
+                    title={detail.asset.originalFilename || "Media preview"} inlineVideo={assetVideo} />
+                </div>
+              )}
               <h3 style={{ marginTop: 12 }}>
                 {detail.asset.originalFilename ?? "Untitled"}
               </h3>

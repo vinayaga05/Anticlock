@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ExploreEvent, ExploreReviewRequest } from '@anticlock/contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -18,38 +18,51 @@ function actionsFor(status: string): Action[] {
 }
 
 export default function EventReviewPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const qc = useQueryClient();
   const [status, setStatus] = useState('pending_review');
   const [selected, setSelected] = useState<ExploreEvent | null>(null);
   const [action, setAction] = useState<Action>('approve');
   const [reason, setReason] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (selected && !dialog.current?.open) dialog.current?.showModal();
+  }, [selected]);
   const query = useQuery({
     queryKey: ['admin', 'explore', 'events', status],
+    enabled: Boolean(user && hasPermission('catalog.read')),
     queryFn: () => apiFetch<{ events: ExploreEvent[] }>(`/admin/explore/events?status=${status}&limit=100`),
   });
   const review = useMutation({
-    mutationFn: (input: { id: string; body: ExploreReviewRequest }) => apiFetch(`/admin/explore/events/${input.id}/review`, {
+    mutationFn: (input: { id: string; body: ExploreReviewRequest }) => apiFetch<{ event: ExploreEvent }>(`/admin/explore/events/${input.id}/review`, {
       method: 'POST', body: JSON.stringify(input.body),
     }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['admin', 'explore', 'events'] });
-      setSelected(null); setReason('');
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      dialog.current?.close();
+      setSelected(null);
+      setReason('');
     },
   });
   const open = (event: ExploreEvent) => {
     const first = actionsFor(event.reviewStatus)[0];
     if (!first) return;
+    review.reset();
     setSelected(event); setAction(first); setReason('');
   };
   const needsReason = ['request_changes', 'reject', 'suspend'].includes(action);
+  const reviewed = review.data?.event;
+  const visibility = reviewed?.reviewStatus === 'approved'
+    ? reviewed.requestedVisibility === 'public' ? 'Eligible for discovery in Explore.' : 'Visibility follows the event’s audience settings.'
+    : 'The event stays out of public Explore discovery.';
 
   return (
     <AdminShell>
-      <h1 className="page-title">Event review</h1>
-      <p className="page-sub">Review mobile submissions. Approval publishes public events immediately; every action is audited and notifies the creator.</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        {FILTERS.map(item => <button key={item} type="button" className={status === item ? 'btn' : 'btn secondary'} onClick={() => setStatus(item)}>{item.replaceAll('_', ' ')}</button>)}
+      <div className="page-header"><h1 className="page-title">Event review</h1></div>
+      {reviewed && <p className="notice success" role="status">{reviewed.title} · {reviewed.reviewStatus.replaceAll('_', ' ')}. {visibility}</p>}
+      <div className="toolbar" style={{ justifyContent: 'flex-start' }}>
+        {FILTERS.map(item => <button key={item} type="button" className={status === item ? 'btn' : 'btn secondary'} aria-pressed={status === item} onClick={() => setStatus(item)}>{item.replaceAll('_', ' ')}</button>)}
       </div>
       <div className="card">
         {query.isLoading ? <p className="muted">Loading events…</p> : null}
@@ -63,13 +76,33 @@ export default function EventReviewPage() {
           </tr>)}
         </tbody></table> : null}
       </div>
-      {selected ? <div className="modal-overlay" onClick={() => setSelected(null)}><div className="modal-content" onClick={e => e.stopPropagation()}>
-        <h2>Review {selected.title}</h2>
-        <div className="form-group"><label htmlFor="action">Action</label><select id="action" className="form-input" value={action} onChange={e => setAction(e.target.value as Action)}>{actionsFor(selected.reviewStatus).map(item => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="reason">Reason {needsReason ? '(required)' : '(optional)'}</label><textarea id="reason" className="form-input" rows={4} value={reason} onChange={e => setReason(e.target.value)} /></div>
-        {review.error ? <p className="error">{(review.error as Error).message}</p> : null}
-        <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setSelected(null)}>Cancel</button><button type="button" className="btn primary" disabled={review.isPending || (needsReason && !reason.trim())} onClick={() => review.mutate({ id: selected.id, body: { action, ...(reason.trim() ? { reason: reason.trim() } : {}) } })}>{review.isPending ? 'Saving…' : 'Confirm'}</button></div>
-      </div></div> : null}
+      {selected && (
+        <dialog className="admin-dialog" ref={dialog} aria-labelledby="event-review-title"
+          onCancel={event => { if (review.isPending) event.preventDefault(); }}
+          onClose={() => setSelected(null)}>
+          <h2 id="event-review-title">Review {selected.title}</h2>
+          <form onSubmit={event => {
+            event.preventDefault();
+            review.mutate({ id: selected.id, body: { action, ...(reason.trim() ? { reason: reason.trim() } : {}) } });
+          }}>
+            <div className="field">
+              <label htmlFor="event-action">Decision</label>
+              <select id="event-action" value={action} onChange={event => setAction(event.target.value as Action)}>
+                {actionsFor(selected.reviewStatus).map(item => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="event-reason">Reason {needsReason ? '(required)' : '(optional)'}</label>
+              <textarea id="event-reason" rows={4} value={reason} onChange={event => setReason(event.target.value)} required={needsReason} />
+            </div>
+            {review.error && <p className="notice error" role="alert">{review.error.message}</p>}
+            <div className="toolbar" style={{ justifyContent: 'flex-end', marginBottom: 0 }}>
+              <button type="button" className="btn secondary" disabled={review.isPending} onClick={() => dialog.current?.close()}>Cancel</button>
+              <button type="submit" className="btn" disabled={review.isPending || (needsReason && !reason.trim())}>{review.isPending ? 'Saving…' : 'Save decision'}</button>
+            </div>
+          </form>
+        </dialog>
+      )}
     </AdminShell>
   );
 }

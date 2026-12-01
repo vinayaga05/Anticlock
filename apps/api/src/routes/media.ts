@@ -232,6 +232,7 @@ mediaAdminRoutes.post(
 mediaAdminRoutes.get('/:id', requirePermission('media.read'), async c => {
   try {
     const result = await mediaService.get(c.get('auth'), c.req.param('id'));
+    c.header('Cache-Control', 'private, no-store');
     return c.json(result);
   } catch (err) {
     const { status, body } = httpError(err, 'media');

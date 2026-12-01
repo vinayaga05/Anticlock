@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -8,13 +9,14 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { CHAT_ATTACHMENT_LIMIT, type GroupProfile } from '@anticlock/contracts';
+import type { GroupInbox, GroupProfile } from '@anticlock/contracts';
 import { KeyboardAwareScrollView } from '@/shared/components/KeyboardAwareScrollView';
+import { IconButton } from '@/shared/components/IconButton';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useAuth } from '@/shared/context/AuthProvider';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import {
   pickProfilePhoto,
   type PickedProfilePhoto,
@@ -26,10 +28,6 @@ import {
   GroupPage,
   GroupStatus,
 } from '../components/GroupChatUI';
-import {
-  GroupComposer,
-  type DraftAttachment,
-} from '../components/GroupComposer';
 import { GroupPeoplePicker } from '../components/GroupPeoplePicker';
 import {
   createGroupChatId,
@@ -41,9 +39,6 @@ import {
 } from '../groupChatClient';
 import { groupChatKeys, useGroupInbox } from '../groupInbox';
 import { ApiError } from '@/shared/api/client';
-import { useChatDraftExtras } from '../chatDraftExtras';
-import { confirmChatLiveLocationSent } from '../chatLiveLocation';
-import { uploadChatFiles } from '../chatSharingClient';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'NewGroup'>;
 
@@ -76,28 +71,21 @@ function NewGroupDraft({
   viewer,
 }: Props & { viewer: GroupViewer }) {
   const theme = useTheme();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
-  const focused = useIsFocused();
   const inbox = useGroupInbox(viewer);
-  const [step, setStep] = useState<'people' | 'message'>('people');
+  const [step, setStep] = useState<'people' | 'details'>('people');
   const [people, setPeople] = useState<GroupProfile[]>([]);
   const [name, setName] = useState('');
   const [photo, setPhoto] = useState<PickedProfilePhoto | null>(null);
   const [photoId, setPhotoId] = useState<string>();
-  const [text, setText] = useState(route.params?.shareCaption ?? '');
-  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
-  const sending = useRef(false);
   const operation = useRef<AbortController | null>(null);
   const [requestId] = useState(createGroupChatId);
-  const clientMessageId = useRef<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number>();
-  const chatName = name.trim() || 'New group';
-  const extras = useChatDraftExtras(viewer, { type: 'group-draft', requestId }, chatName, route.params?.sharePayload, busy || locked);
   const capacity = inbox.data?.memberLimit;
+  const validPeople = Boolean(capacity && people.length >= 2 && people.length < capacity);
+  const groupName = name.trim();
   useEffect(() => () => operation.current?.abort(), []);
 
   const changePhoto = async () => {
@@ -112,19 +100,11 @@ function NewGroupDraft({
     }
   };
 
-  const send = async () => {
-    if (
-      sending.current ||
-      !(text.trim() || attachments.length || extras.payload) ||
-      people.length < 2 ||
-      !capacity ||
-      people.length >= capacity
-    )
-      return;
-    sending.current = true;
+  const create = async () => {
+    if (operation.current || !inbox.data?.canCreate || !validPeople || !groupName) return;
+    Keyboard.dismiss();
     setBusy(true);
     setError('');
-    if (attachments.length) setUploadProgress(0);
     const controller = new AbortController();
     operation.current = controller;
     let submitted = false;
@@ -136,14 +116,11 @@ function NewGroupDraft({
           { uri: photo.uri, name: photo.filename, type: photo.contentType },
           controller.signal,
         );
+        if (controller.signal.aborted) return;
         uploadedPhotoId = result.attachment.id;
         setPhotoId(uploadedPhotoId);
       }
-      const uploaded = await uploadChatFiles(viewer, attachments, controller.signal, setUploadProgress, (localId, attachmentId) =>
-        setAttachments(current => current.map(item => item.localId === localId ? { ...item, attachmentId } : item)),
-      );
       if (controller.signal.aborted) return;
-      setUploadProgress(undefined);
       submitted = true;
       const { group } = await groupChatClient.create(
         viewer,
@@ -153,25 +130,26 @@ function NewGroupDraft({
             id: person.id,
             type: person.type,
           })),
-          name: name.trim() || undefined,
+          name: groupName,
           photoId: uploadedPhotoId,
-          message: {
-            clientMessageId: clientMessageId.current ??= createGroupChatId(),
-            text: text.trim() || undefined,
-            ...uploaded,
-            payload: extras.payload ?? undefined,
-          },
         },
         controller.signal,
       );
-      void queryClient.invalidateQueries({
-        queryKey: groupChatKeys.profile(viewer),
-      });
-      if (extras.payload?.kind === 'live_location' && user?.id) {
-        void confirmChatLiveLocationSent(extras.payload, { viewerProfile: viewer, userId: user.id, chatName });
+      const inboxKey = groupChatKeys.inbox(viewer);
+      await queryClient.cancelQueries({ queryKey: inboxKey });
+      queryClient.setQueryData<GroupInbox>(inboxKey, current => current && ({
+        ...current,
+        groups: [group, ...current.groups.filter(item => item.id !== group.id)],
+      }));
+      void queryClient.invalidateQueries({ queryKey: groupChatKeys.profile(viewer) });
+      if (!controller.signal.aborted) {
+        const { sharePayload, shareCaption } = route.params ?? {};
+        navigation.replace('GroupThread', {
+          conversationId: group.id,
+          viewerProfile: viewer,
+          ...(sharePayload ? { sharePayload, shareCaption } : {}),
+        });
       }
-      if (!controller.signal.aborted)
-        navigation.replace('GroupThread', { conversationId: group.id });
     } catch (cause) {
       if (controller.signal.aborted) return;
       // A timeout can follow a committed create. Keep the original payload and
@@ -180,24 +158,24 @@ function NewGroupDraft({
         submitted &&
         (!(cause instanceof ApiError) ||
           cause.status === 0 ||
+          cause.status === 408 ||
           cause.status >= 500);
       setLocked(uncertain);
-      if (!uncertain) clientMessageId.current = null;
       setError(
         uncertain
-          ? 'Delivery is unconfirmed. Tap send to retry this message.'
+          ? 'Group creation is unconfirmed. Tap Create to retry.'
           : groupErrorMessage(cause),
       );
     } finally {
-      sending.current = false;
-      setUploadProgress(undefined);
-      setBusy(false);
+      operation.current = null;
+      if (!controller.signal.aborted) setBusy(false);
     }
   };
 
   const goBack = () => {
     if (busy) return;
-    if (step === 'message' && !locked) {
+    Keyboard.dismiss();
+    if (step === 'details' && !locked) {
       setStep('people');
       setError('');
     } else navigation.goBack();
@@ -231,7 +209,7 @@ function NewGroupDraft({
 
   return (
     <GroupPage
-      title={step === 'people' ? 'New group' : 'Group draft'}
+      title={step === 'people' ? 'New group' : 'Group details'}
       onBack={goBack}
     >
       <KeyboardAvoidingView
@@ -247,6 +225,7 @@ function NewGroupDraft({
               recent={route.params?.recentProfiles}
               limit={capacity - 1}
               capacity={capacity}
+              forCreation
             />
             <View style={styles.footer}>
               {people.length < 2 ? (
@@ -262,8 +241,11 @@ function NewGroupDraft({
               <GroupButton
                 title="Next"
                 variant="primary"
-                disabled={people.length < 2}
-                onPress={() => setStep('message')}
+                disabled={!validPeople}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setStep('details');
+                }}
               />
             </View>
           </>
@@ -309,7 +291,7 @@ function NewGroupDraft({
               </Text>
               <TextInput
                 accessibilityLabel="Group name"
-                placeholder="Add group name (optional)"
+                placeholder="Enter group name"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={name}
                 onChangeText={setName}
@@ -325,49 +307,52 @@ function NewGroupDraft({
                   },
                 ]}
               />
+              {error ? <GroupError message={error} /> : null}
               <Text
-                style={[
-                  theme.typography.caption,
-                  { color: theme.colors.textSecondary },
-                ]}
+                accessibilityRole="header"
+                style={[theme.typography.label, { color: theme.colors.textPrimary }]}
               >
-                {people.map(person => person.displayName).join(', ')}
+                Members ({people.length})
               </Text>
+              {people.map(person => (
+                <View key={profileKey(person)} style={styles.member}>
+                  <ProfileAvatar
+                    name={person.displayName}
+                    uri={person.avatarUrl}
+                    size={36}
+                    plain
+                    business={person.type === 'business'}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[theme.typography.body, styles.memberName, { color: theme.colors.textPrimary }]}
+                  >
+                    {person.displayName}
+                  </Text>
+                  <IconButton
+                    name="close"
+                    variant="plain"
+                    accessibilityLabel={`Remove ${person.displayName}`}
+                    disabled={busy || locked}
+                    onPress={() => setPeople(current => current.filter(item => profileKey(item) !== profileKey(person)))}
+                  />
+                </View>
+              ))}
             </KeyboardAwareScrollView>
-            {error ? (
-              <View style={styles.error}>
-                <GroupError message={error} />
-              </View>
-            ) : null}
-            <GroupComposer
-              firstMessage
-              text={text}
-              onChangeText={setText}
-              attachments={attachments}
-              onAttach={file =>
-                setAttachments(current =>
-                  current.length < CHAT_ATTACHMENT_LIMIT
-                    ? [...current, { ...file, localId: createGroupChatId() }]
-                    : current,
-                )
-              }
-              onAttachmentsChange={setAttachments}
-              onRemoveAttachment={id =>
-                setAttachments(current =>
-                  current.filter(item => item.localId !== id),
-                )
-              }
-              busy={busy}
-              locked={locked}
-              focused={focused}
-              attachmentActions={extras.actions}
-              hasExtraContent={Boolean(extras.payload)}
-              extraPreview={extras.preview}
-              uploadProgress={uploadProgress}
-              onCancelUpload={uploadProgress !== undefined ? () => operation.current?.abort() : undefined}
-              onSend={() => void send()}
-            />
-            {focused ? extras.picker : null}
+            <View style={styles.footer}>
+              {!validPeople ? (
+                <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+                  Go back to select at least two people.
+                </Text>
+              ) : null}
+              <GroupButton
+                title="Create"
+                variant="primary"
+                busy={busy}
+                disabled={!validPeople || !groupName}
+                onPress={() => void create()}
+              />
+            </View>
           </>
         )}
       </KeyboardAvoidingView>
@@ -393,5 +378,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   input: { minHeight: 48, paddingHorizontal: 14, paddingVertical: 12 },
-  error: { paddingHorizontal: 16, paddingBottom: 8 },
+  member: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  memberName: { flex: 1 },
 });

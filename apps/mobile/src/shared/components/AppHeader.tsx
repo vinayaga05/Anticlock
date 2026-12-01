@@ -15,6 +15,7 @@ type AppHeaderProps = {
   subtitle?: string;
   name?: string;
   onBack?: () => void;
+  trailingAction?: React.ReactNode;
 };
 
 function getGreeting() {
@@ -32,6 +33,7 @@ export function AppHeader({
   subtitle,
   name = 'there',
   onBack,
+  trailingAction,
 }: AppHeaderProps) {
   const theme = useTheme();
 
@@ -60,6 +62,7 @@ export function AppHeader({
         </View>
 
         {showActions ? <NotificationBell /> : null}
+        {trailingAction}
       </View>
     </View>
   );

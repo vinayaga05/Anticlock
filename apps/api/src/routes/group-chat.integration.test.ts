@@ -256,4 +256,49 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   await data(post(outsider, '/' + businessGroupId + '/messages', { clientMessageId: randomUUID(), text: 'Sent for business' }, business));
   queued = await sql`SELECT mobile_user_id FROM notifications WHERE data->>'conversationId' = ${businessGroupId}`;
   assert.deepEqual(queued.map(row => row.mobile_user_id), [peer, peer], 'business owner and delegated sender are excluded from pushes');
+
+  delete process.env.KNOCK_GROUP_CHAT_CREATE_ALLOWLIST;
+  assert.equal((await data(get(owner))).canCreate, true, 'creation is available without rollout configuration');
+  process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED = 'false';
+  assert.equal((await data(get(owner))).canCreate, false, 'the rollout can be disabled explicitly');
+  delete process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED;
+
+  await sql`INSERT INTO profile_follows(follower_profile_id, follower_profile_type, followed_profile_id, followed_profile_type, status, accepted_at)
+    VALUES (${invitee}, 'personal', ${owner}, 'personal', 'accepted', now())`;
+  const named = {
+    name: 'Planning team', requestId: randomUUID(), participants: [profile(peer), profile(invitee)],
+  };
+  await data(post(owner, '', { ...named, name: '  ' }), 400);
+  await data(post(owner, '', { ...named, participants: [profile(peer), profile(peer)] }), 400);
+  const [created, recovered] = await Promise.all([data(post(owner, '', named)), data(post(owner, '', named))]);
+  assert.equal(created.group.id, recovered.group.id, 'retry after a lost response recovers the same group');
+  assert.equal(created.message, null);
+  assert.equal(recovered.message, null);
+  assert.equal(created.group.role, 'admin');
+  assert.deepEqual(new Set(created.group.members.map((member: { profile: { id: string } }) => member.profile.id)), new Set([owner, peer, invitee]));
+  assert.equal(created.group.latestMessage, null);
+  assert.deepEqual(created.group.pendingInvites, []);
+  const namedPath = '/' + created.group.id;
+  assert.deepEqual((await data(get(peer, namedPath + '/messages'))).messages, []);
+  for (const account of [owner, peer, invitee]) {
+    assert.equal((await data(get(account))).groups[0].id, created.group.id);
+  }
+  await data(get(outsider, namedPath), 404);
+  await data(post(outsider, namedPath + '/messages', { clientMessageId: randomUUID(), text: 'Cannot send' }), 404);
+  const otherGroup = await data(post(owner, '', { ...named, requestId: randomUUID(), name: 'Another team' }));
+  assert.equal((await data(get(owner))).groups[0].id, otherGroup.group.id);
+  const firstNamedMessage = await data(post(peer, namedPath + '/messages', { clientMessageId: randomUUID(), text: 'Plan for Friday' }));
+  assert.equal(firstNamedMessage.message.sequence, 1);
+  const inbox = await data(get(owner));
+  assert.equal(inbox.groups[0].id, created.group.id);
+  assert.equal(inbox.groups[0].latestMessage.sender.id, peer);
+  assert.equal(inbox.groups[0].latestMessage.sender.displayName, 'Knock test 1');
+  assert.equal(inbox.groups[0].latestMessage.text, 'Plan for Friday');
+  assert.equal(inbox.groups[0].unreadCount, 1);
+  assert.equal((await data(get(invitee, namedPath))).group.unreadCount, 1);
+  await data(post(owner, namedPath + '/read', { sequence: firstNamedMessage.message.sequence }));
+  assert.equal((await data(get(owner))).groups[0].unreadCount, 0);
+  const reply = await data(post(owner, namedPath + '/messages', { clientMessageId: randomUUID(), text: 'Friday works' }));
+  assert.equal((await data(get(peer, namedPath + '/messages'))).messages.at(-1).id, reply.message.id);
+  assert.equal((await data(post(owner, '', named))).message, null, 'a retry never turns a later message into the original create response');
 });

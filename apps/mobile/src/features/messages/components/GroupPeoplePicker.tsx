@@ -13,10 +13,12 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { palette } from '@/shared/theme/colors';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { profileKey, type GroupViewer } from '../groupChatClient';
+import { GroupButton } from './GroupChatUI';
 
 export function GroupPeoplePicker({
   viewer,
@@ -26,6 +28,7 @@ export function GroupPeoplePicker({
   recent = [],
   limit,
   capacity,
+  forCreation = false,
 }: {
   viewer: GroupViewer;
   selected: GroupProfile[];
@@ -34,13 +37,19 @@ export function GroupPeoplePicker({
   recent?: readonly GroupProfile[];
   limit: number;
   capacity: number;
+  forCreation?: boolean;
 }) {
   const theme = useTheme();
   const { identities } = useActiveProfile();
   const [search, setSearch] = useState('');
-  const people = useProfileSearch(search, viewer);
-  const followers = useProfileConnections(viewer, viewer, 'followers');
   const searching = Boolean(search.trim().replace(/^@+/, ''));
+  const people = useProfileSearch(search, viewer, forCreation ? { purpose: 'group' } : true);
+  const followers = useProfileConnections(viewer, forCreation ? null : viewer, 'followers');
+  const eligibleRecent = useProfileSearch('', viewer, {
+    purpose: 'group',
+    profiles: [...recent],
+    enabled: forCreation && !searching && recent.length > 0,
+  });
   const unavailable = new Set([
     profileKey(viewer),
     ...identities.map(identity =>
@@ -55,7 +64,12 @@ export function GroupPeoplePicker({
     ) ?? []),
   ];
   const seen = new Set(unavailable);
-  const rows = (searching ? people.data?.items ?? [] : suggestions).filter(
+  const useDirectory = searching || forCreation;
+  const directory = [
+    ...(!searching ? eligibleRecent.data?.items ?? [] : []),
+    ...(people.data?.items ?? []),
+  ];
+  const rows = (useDirectory ? directory : suggestions).filter(
     person => {
       const key = profileKey(person);
       if (seen.has(key)) return false;
@@ -72,7 +86,8 @@ export function GroupPeoplePicker({
       );
     else if (!atLimit) onChange([...selected, profile]);
   };
-  const loading = searching ? people.isLoading : followers.isLoading;
+  const loading = useDirectory ? people.isLoading || eligibleRecent.isLoading : followers.isLoading;
+  const problem = useDirectory ? people.isError : followers.isError;
   return (
     <View style={styles.root}>
       <View style={styles.controls}>
@@ -99,7 +114,7 @@ export function GroupPeoplePicker({
         contentContainerStyle={styles.content}
         onEndReached={() => {
           if (
-            !searching &&
+            !useDirectory &&
             followers.hasNextPage &&
             !followers.isFetchingNextPage
           )
@@ -130,6 +145,7 @@ export function GroupPeoplePicker({
                       business={person.type === 'business'}
                     />
                     <Text
+                      numberOfLines={1}
                       style={[
                         theme.typography.label,
                         styles.chipName,
@@ -155,7 +171,7 @@ export function GroupPeoplePicker({
                   { color: theme.colors.textSecondary },
                 ]}
               >
-                Followers and recent contacts
+                {forCreation ? 'People on Knock' : 'Followers and recent contacts'}
               </Text>
             ) : null}
           </View>
@@ -164,19 +180,20 @@ export function GroupPeoplePicker({
           loading ? (
             <ActivityIndicator color={theme.colors.primary} />
           ) : (
-            <Text
-              style={[
-                theme.typography.body,
-                styles.empty,
-                { color: theme.colors.textSecondary },
-              ]}
-            >
-              {searching
-                ? people.error
-                  ? 'Could not search for people. Try again.'
-                  : 'No people found.'
-                : 'Search by name or @username to find people.'}
-            </Text>
+            <View style={styles.empty}>
+              <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>
+                {problem
+                  ? 'Could not load people.'
+                  : searching
+                    ? 'No people found.'
+                    : forCreation
+                      ? 'No eligible people are available.'
+                      : 'Search by name or @username to find people.'}
+              </Text>
+              {problem ? (
+                <GroupButton title="Retry" onPress={() => void (useDirectory ? people.refetch() : followers.refetch())} />
+              ) : null}
+            </View>
           )
         }
         renderItem={({ item }) => {
@@ -186,6 +203,7 @@ export function GroupPeoplePicker({
             <PressableScale
               onPress={() => toggle(item)}
               disabled={disabled}
+              accessibilityLabel={item.displayName}
               accessibilityState={{ selected: checked, disabled }}
               style={styles.person}
             >
@@ -198,6 +216,7 @@ export function GroupPeoplePicker({
               />
               <View style={styles.names}>
                 <Text
+                  numberOfLines={1}
                   style={[
                     theme.typography.label,
                     { color: theme.colors.textPrimary },
@@ -207,6 +226,7 @@ export function GroupPeoplePicker({
                 </Text>
                 {item.handle ? (
                   <Text
+                    numberOfLines={1}
                     style={[
                       theme.typography.caption,
                       { color: theme.colors.textSecondary },
@@ -230,7 +250,7 @@ export function GroupPeoplePicker({
                 ]}
               >
                 {checked ? (
-                  <AppIcon name="check" size={16} color="#FFFFFF" />
+                  <AppIcon name="check" size={16} color={palette.white} />
                 ) : null}
               </View>
             </PressableScale>
@@ -274,5 +294,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { marginTop: 10 },
+  empty: { gap: 12, alignItems: 'flex-start', marginTop: 10 },
 });

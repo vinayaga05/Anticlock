@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
 
@@ -9,8 +10,8 @@ import Redis from "ioredis";
  * removed or unpublished content is never pushed.
  *
  * Transport: Redis pub/sub when REDIS_URL is configured (every API process
- * receives every event), otherwise an in-process emitter. A Redis publish
- * failure falls back to local delivery so the single-VPS setup keeps working.
+ * receives every event) and an in-process emitter for local delivery even
+ * when Redis is unavailable. An origin marker avoids replaying local events.
  */
 export type ContentEvent =
   | { type: 'group.changed'; accounts: GroupEventTarget[]; revoked?: GroupRevocation[] }
@@ -40,11 +41,11 @@ export const CONTENT_EVENTS_CHANNEL = "anticlock:content-events:v1";
 
 const local = new EventEmitter();
 local.setMaxListeners(0);
+const origin = randomUUID();
 
 let publisher: Redis | null = null;
+let publisherConnecting: Promise<void> | null = null;
 let subscriber: Redis | null = null;
-let subscribed = false;
-let subscriptionActive = false;
 
 function redisUrl() {
   return process.env.REDIS_URL?.trim() || null;
@@ -56,7 +57,8 @@ function deliver(event: ContentEvent) {
 
 function parseEvent(raw: string): ContentEvent | null {
   try {
-    const value = JSON.parse(raw) as Partial<ContentEvent>;
+    const { origin: source, ...value } = JSON.parse(raw) as Partial<ContentEvent> & { origin?: string };
+    if (source === origin) return null;
     if (value.type === 'group.changed' && Array.isArray(value.accounts)) {
       return { type: value.type, accounts: value.accounts, revoked: Array.isArray(value.revoked) ? value.revoked : undefined };
     }
@@ -75,47 +77,29 @@ function parseEvent(raw: string): ContentEvent | null {
 
 function ensureSubscriber() {
   const url = redisUrl();
-  if (!url || subscribed) return;
-  subscribed = true;
-  subscriber = new Redis(url, {
+  if (!url || subscriber) return;
+  const client = new Redis(url, {
     lazyConnect: false,
     maxRetriesPerRequest: null,
     retryStrategy: (times) => Math.min(times * 500, 10_000),
   });
-  subscriber.on("error", () => undefined);
-  subscriber.on("ready", () => {
-    subscriptionActive = false;
-    subscriber
-      ?.subscribe(CONTENT_EVENTS_CHANNEL)
-      .then(() => {
-        subscriptionActive = true;
-      })
-      .catch(() => {
-        subscriptionActive = false;
-      });
+  subscriber = client;
+  client.on("error", () => undefined);
+  client.on("ready", () => {
+    void client.subscribe(CONTENT_EVENTS_CHANNEL).catch(() => undefined);
   });
-  subscriber.on("close", () => {
-    subscriptionActive = false;
-  });
-  subscriber.on("message", (channel, message) => {
+  client.on("message", (channel, message) => {
     if (channel !== CONTENT_EVENTS_CHANNEL) return;
     const event = parseEvent(message);
     if (event) deliver(event);
   });
 }
 
-function subscriberReady() {
-  return Boolean(subscriber && subscriber.status === "ready" && subscriptionActive);
-}
-
 /** Fire-and-forget: never fails the request that changed the content. */
 export async function publishContentEvent(event: ContentEvent): Promise<void> {
+  deliver(event);
   const url = redisUrl();
-  if (!url) {
-    deliver(event);
-    return;
-  }
-  ensureSubscriber();
+  if (!url) return;
   try {
     if (!publisher) {
       publisher = new Redis(url, {
@@ -125,11 +109,16 @@ export async function publishContentEvent(event: ContentEvent): Promise<void> {
       });
       publisher.on("error", () => undefined);
     }
-    if (publisher.status === "wait") await publisher.connect();
-    if (!subscriberReady()) throw new Error("subscriber not ready");
-    await publisher.publish(CONTENT_EVENTS_CHANNEL, JSON.stringify(event));
+    // The first write on a process with no SSE connections still needs to
+    // reach subscribers on other API instances.
+    const client = publisher;
+    if (client.status === "wait") {
+      publisherConnecting = client.connect().finally(() => { publisherConnecting = null; });
+    }
+    if (publisherConnecting) await publisherConnecting;
+    await client.publish(CONTENT_EVENTS_CHANNEL, JSON.stringify({ ...event, origin }));
   } catch {
-    deliver(event);
+    // Local listeners have already received the change.
   }
 }
 
@@ -167,7 +156,6 @@ export async function closeContentEvents() {
     [publisher, subscriber].map((client) => client?.quit().catch(() => undefined)),
   );
   publisher = null;
+  publisherConnecting = null;
   subscriber = null;
-  subscribed = false;
-  subscriptionActive = false;
 }

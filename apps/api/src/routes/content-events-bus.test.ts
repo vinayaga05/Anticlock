@@ -3,7 +3,10 @@
  * fanout between processes when TEST_REDIS_URL is set.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import Redis from "ioredis";
 
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL?.trim();
 
@@ -62,6 +65,46 @@ describe("content event bus", () => {
       assert.deepEqual(seen, ["post.published", "post.removed"]);
     } finally {
       await bus.closeContentEvents();
+      if (saved === undefined) delete process.env.REDIS_URL;
+      else process.env.REDIS_URL = saved;
+    }
+  });
+
+  it("fans out the first concurrent events from a process without local SSE subscribers", { skip: !TEST_REDIS_URL, timeout: 8000 }, async () => {
+    const saved = process.env.REDIS_URL;
+    process.env.REDIS_URL = TEST_REDIS_URL;
+    const listening = await freshBus();
+    const writing = await freshBus();
+    const relay = new Redis(TEST_REDIS_URL!);
+    const account = { userId: randomUUID(), profileId: randomUUID(), profileType: "personal" as const };
+    const postId = randomUUID();
+    const barrier = randomUUID();
+    const seen: string[] = [];
+    const barrierReceived = Promise.withResolvers<void>();
+    const off = listening.subscribeContentEvents(event => {
+      if (event.type === "group.changed") {
+        if (event.accounts.some(item => item.userId === account.userId)) seen.push(event.type);
+      } else if (event.postId === postId) seen.push(event.type);
+      else if (event.postId === barrier) barrierReceived.resolve();
+    });
+    try {
+      // Wait for the receiving bus to subscribe before its first event.
+      const deadline = Date.now() + 3000;
+      while ((await relay.pubsub("NUMSUB", listening.CONTENT_EVENTS_CHANNEL))[1] === 0) {
+        assert.ok(Date.now() < deadline, "the listening bus should subscribe");
+        await delay(20);
+      }
+      await Promise.all([
+        writing.publishContentEvent({ type: "group.changed", accounts: [account] }),
+        writing.publishContentEvent(writing.postEvent("post.published", { ...sample, id: postId })),
+      ]);
+      // The legacy wire shape is accepted and arrives after both writes.
+      await relay.publish(listening.CONTENT_EVENTS_CHANNEL, JSON.stringify(listening.postEvent("post.removed", { ...sample, id: barrier })));
+      await barrierReceived.promise;
+      assert.deepEqual(seen, ["group.changed", "post.published"]);
+    } finally {
+      off();
+      await Promise.all([listening.closeContentEvents(), writing.closeContentEvents(), relay.quit()]);
       if (saved === undefined) delete process.env.REDIS_URL;
       else process.env.REDIS_URL = saved;
     }

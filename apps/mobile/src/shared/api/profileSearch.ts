@@ -11,13 +11,30 @@ export type ProfileSearchItem = {
   avatarUrl: string | null;
   verified: boolean;
 };
+
+type ProfileSearchOptions = {
+  enabled?: boolean;
+  purpose?: 'direct' | 'group';
+  profiles?: ProfileRef[];
+};
+
 export function useProfileSearch(
   query: string,
   viewer: ProfileRef | null,
-  enabled = true,
+  options: boolean | ProfileSearchOptions = true,
 ) {
+  const {
+    enabled = true,
+    purpose,
+    profiles,
+  } = typeof options === 'boolean' ? { enabled: options } : options;
   const term = query.trim().replace(/^@+/, '').toLowerCase().slice(0, 80);
   const debounced = useDebouncedValue(term, 250);
+  const refs = profiles?.map(profile => `${profile.type}:${profile.id}`);
+  const ready =
+    enabled &&
+    (purpose ? Boolean(viewer) && refs?.length !== 0 : Boolean(term));
+  const changing = term !== debounced;
   const result = useQuery({
     queryKey: [
       'people',
@@ -25,8 +42,10 @@ export function useProfileSearch(
       viewer?.type ?? '',
       viewer?.id ?? '',
       debounced,
+      purpose ?? '',
+      refs ?? [],
     ],
-    enabled: enabled && Boolean(debounced) && term === debounced,
+    enabled: ready && !changing,
     staleTime: 15_000,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ q: debounced });
@@ -34,6 +53,8 @@ export function useProfileSearch(
         params.set('viewerProfileId', viewer.id);
         params.set('viewerProfileType', viewer.type);
       }
+      if (purpose) params.set('purpose', purpose);
+      for (const ref of refs ?? []) params.append('profile', ref);
       return apiRequest<{ items: ProfileSearchItem[] }>(
         `/v1/profiles/search?${params}`,
         { signal },
@@ -42,11 +63,11 @@ export function useProfileSearch(
   });
   // Hide cached/late results immediately during debounce; a previous query must
   // never offer a tappable suggestion for the text now in the search field.
-  const changing = term !== debounced;
   return {
     ...result,
-    data: changing || !term ? undefined : result.data,
-    isLoading: Boolean(term) && (changing || result.isLoading),
-    error: changing || !term ? null : result.error,
+    data: changing || !ready ? undefined : result.data,
+    isLoading: ready && (changing || result.isLoading),
+    isError: ready && !changing && result.isError,
+    error: changing || !ready ? null : result.error,
   };
 }

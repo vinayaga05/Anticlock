@@ -73,7 +73,10 @@ export const createGroupSchema = viewer.extend({
   photoId: uuid.optional(),
   message: messagePayload.omit({ replyToId: true })
     .refine(hasChatMessageContent, 'Enter a message or choose an attachment.')
-    .refine(hasValidChatAttachments, 'Choose each attachment once.'),
+    .refine(hasValidChatAttachments, 'Choose each attachment once.')
+    .optional(),
+}).refine(input => Boolean(input.name || input.message), {
+  path: ['name'], message: 'Enter a group name.',
 });
 export const readGroupSchema = viewer.extend({ sequence });
 export const respondGroupInvitationSchema = viewer.extend({ action: z.enum(['accept', 'decline']) });

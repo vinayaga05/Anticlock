@@ -39,9 +39,13 @@ export const groupMemberLimit = () => {
   return Number.isInteger(value) && value >= 3 && value <= 50 ? value : 50;
 };
 
-export const groupCreationAllowed = (userId: string) =>
-  process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED?.trim().toLowerCase() === 'true'
-  || (process.env.KNOCK_GROUP_CHAT_CREATE_ALLOWLIST ?? '').split(',').some(id => id.trim() === userId);
+export function groupCreationAllowed(userId: string) {
+  const enabled = process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED?.trim().toLowerCase();
+  const allowlist = (process.env.KNOCK_GROUP_CHAT_CREATE_ALLOWLIST ?? '').split(',').map(id => id.trim()).filter(Boolean);
+  if (enabled === 'true') return true;
+  if (allowlist.length) return allowlist.includes(userId);
+  return !enabled;
+}
 
 export function groupProfile(viewer: GroupViewer): GroupProfile {
   const { displayName, handle, avatarUrl } = viewer.publisher;
@@ -362,13 +366,16 @@ export async function createGroup(viewer: GroupViewer, input: CreateGroupRequest
     ));
     if (existing) {
       const { group, member } = await groupAccess(tx, existing.id, viewer.ref, 'share');
-      const [first] = await tx.select().from(groupMessages).where(and(
-        eq(groupMessages.groupId, group.id), eq(groupMessages.id, group.firstMessageId!),
-        gte(groupMessages.sequence, member.joinSequence),
-      ));
-      if (!first) throw unavailable();
-      const [message] = await hydrateMessages(tx, group.id, member.joinSequence, [first]);
-      return { data: { group: await groupSummary(tx, group, member), message: message! }, accounts: [] };
+      let message: GroupMessage | null = null;
+      if (group.firstMessageId) {
+        const [first] = await tx.select().from(groupMessages).where(and(
+          eq(groupMessages.groupId, group.id), eq(groupMessages.id, group.firstMessageId),
+          gte(groupMessages.sequence, member.joinSequence),
+        ));
+        if (!first) throw unavailable();
+        [message = null] = await hydrateMessages(tx, group.id, member.joinSequence, [first]);
+      }
+      return { data: { group: await groupSummary(tx, group, member), message }, accounts: [] };
     }
 
     if (!groupCreationAllowed(viewer.userId)) throw new ApiError(403, 'group_creation_disabled', 'Group creation is unavailable for this account.');
@@ -385,12 +392,15 @@ export async function createGroup(viewer: GroupViewer, input: CreateGroupRequest
     }).returning();
     await addParticipants(tx, group, member!, viewer.userId, selection.cards);
     if (input.photoId) await bindChatAttachments(tx, viewer, [input.photoId], undefined, { groupId: group.id, messageId: null });
-    const first = await sendMessage(tx, group, member!, viewer, input.message, { type: 'group-draft', requestId: input.requestId });
-    await tx.update(groupConversations).set({ firstMessageId: first.id }).where(eq(groupConversations.id, group.id));
-    const [message] = await hydrateMessages(tx, group.id, 1, [first]);
+    let message: GroupMessage | null = null;
+    if (input.message) {
+      const first = await sendMessage(tx, group, member!, viewer, input.message, { type: 'group-draft', requestId: input.requestId });
+      await tx.update(groupConversations).set({ firstMessageId: first.id }).where(eq(groupConversations.id, group.id));
+      [message = null] = await hydrateMessages(tx, group.id, member!.joinSequence, [first]);
+    }
     const finalGroup = await lockGroup(tx, group.id, 'share');
     return {
-      data: { group: await groupSummary(tx, finalGroup, member!), message: message! },
+      data: { group: await groupSummary(tx, finalGroup, member!), message },
       accounts: await notifyGroup(tx, group.id),
     };
   });

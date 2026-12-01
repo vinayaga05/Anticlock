@@ -89,6 +89,9 @@ describe(
     after(async () => {
       if (!db) return;
       await db
+        .delete(schema.profileFollows)
+        .where(inArray(schema.profileFollows.followerProfileId, users));
+      await db
         .delete(schema.profileBlocks)
         .where(inArray(schema.profileBlocks.blockerProfileId, users));
       await db
@@ -146,6 +149,35 @@ describe(
         "https://cdn.example.com/updated.jpg"
       );
     });
+    it("lists eligible direct contacts and group invitees from real records before limiting results", async () => {
+      const matchingProfiles = [A, B, C, D, BUSINESS].map(id =>
+        `&profile=${id === BUSINESS ? 'business' : 'personal'}:${id}`
+      ).join('');
+      const directory = async (purpose: string, q = '') => {
+        const result = await search(A, q, `&purpose=${purpose}${matchingProfiles}`);
+        assert.equal(result.status, 200, JSON.stringify(result.data));
+        return result.data.items.map((item: { id: string }) => item.id).sort();
+      };
+      await db.insert(schema.profileFollows).values({
+        followerProfileId: B,
+        followerProfileType: 'personal',
+        followedProfileId: A,
+        followedProfileType: 'personal',
+        status: 'accepted',
+        acceptedAt: new Date(),
+      });
+      assert.deepEqual(await directory('direct'), [B]);
+      assert.deepEqual(await directory('direct', `@${term}`), [B]);
+      assert.deepEqual(await directory('group'), [B, C, BUSINESS].sort());
+      await db.update(schema.mobileUsers).set({ allowFollowRequests: false }).where(eq(schema.mobileUsers.id, C));
+      assert.deepEqual(await directory('group'), [B, BUSINESS].sort());
+      await db.update(schema.mobileUsers).set({ allowMessages: false }).where(eq(schema.mobileUsers.id, B));
+      assert.deepEqual(await directory('direct'), []);
+      assert.deepEqual(await directory('group'), [BUSINESS]);
+      await db.update(schema.mobileUsers).set({ allowMessages: true }).where(eq(schema.mobileUsers.id, B));
+      await db.update(schema.mobileUsers).set({ allowFollowRequests: true }).where(eq(schema.mobileUsers.id, C));
+      assert.equal((await search(A, '', '&purpose=direct&profile=personal:bad-id')).status, 400);
+    });
     it("applies profile blocks in either direction and account blocks across the account’s business profiles", async () => {
       await db
         .insert(schema.profileBlocks)
@@ -165,6 +197,10 @@ describe(
       assert.ok(
         !cards.some((item: any) => item.id === B || item.id === BUSINESS)
       );
+      const direct = (await search(A, term, '&purpose=direct')).data.items;
+      const group = (await search(A, term, '&purpose=group')).data.items;
+      assert.deepEqual(direct, []);
+      assert.deepEqual(group, []);
     });
   }
 );

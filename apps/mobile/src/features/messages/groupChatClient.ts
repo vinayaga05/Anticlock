@@ -130,7 +130,7 @@ export const groupChatClient = {
     input: WithoutViewer<CreateGroupRequest>,
     signal?: AbortSignal,
   ) =>
-    apiClient.post<{ group: GroupSummary; message: GroupMessage }>(
+    apiClient.post<{ group: GroupSummary; message: GroupMessage | null }>(
       basePath,
       { viewerProfile, ...input },
       { signal },

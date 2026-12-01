@@ -1,11 +1,12 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, FlatList, Text, TextInput } from 'react-native';
+import { FlatList, SectionList, Text, TextInput } from 'react-native';
 import { KnockChatList } from './KnockChatList';
 import { ApiError } from '@/shared/api/client';
 
 const mockNavigate = jest.fn();
 const mockCreate = jest.fn();
+const mockSearch = jest.fn();
 const mockSearchRetry = jest.fn();
 const mockProfileRetry = jest.fn();
 let mockQueryError = false;
@@ -22,7 +23,14 @@ const mockChannel = {
 const mockListeners = new Map<string, (event: any) => void>();
 const mockClient = { userID: 'owner', queryChannels: jest.fn(), on: (type: string, listener: (event: any) => void) => { mockListeners.set(type, listener); return { unsubscribe: jest.fn() }; } };
 const mockPerson = { id: 'new-person', type: 'personal', displayName: 'New person', handle: 'newperson', avatarUrl: 'new.png', verified: false };
-jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
+const mockEligibleRecent = { id: 'peer-profile', type: 'business', displayName: 'Current studio', handle: 'studio', avatarUrl: 'current-logo.png', verified: false };
+jest.mock('react-native-reanimated', () => ({
+  ...require('@/test/componentMocks').reanimatedModule,
+  useReducedMotion: () => true,
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('@/shared/providers/StreamChatProvider', () => ({ useStreamChat: () => ({ client: mockClient, isReady: mockReady }) }));
 const mockUser = { id: 'owner' };
@@ -30,17 +38,24 @@ const mockActive = { id: 'owner', kind: 'personal', name: 'Owner' };
 jest.mock('@/shared/context/AuthProvider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({ useActiveProfile: () => ({ active: mockActive, identities: [mockActive] }) }));
 jest.mock('@/shared/publishing/publisherSelection', () => ({ identityProfileType: (identity: any) => identity.kind }));
-jest.mock('@/shared/api/profileSearch', () => ({ useProfileSearch: () => ({ data: { items: [{ ...mockPerson, id: 'owner', displayName: 'Owner' }, mockPerson] }, isError: mockQueryError, refetch: mockSearchRetry }) }));
+jest.mock('@/shared/api/profileSearch', () => ({ useProfileSearch: (...args: unknown[]) => mockSearch(...args) }));
 jest.mock('@/shared/api/messagesClient', () => ({ createOrGetChannel: (...args: any[]) => mockCreate(...args) }));
 jest.mock('@/shared/api/client', () => ({ ApiError: class extends Error { constructor(_mockStatus: number, _mockCode: string, message: string) { super(message); } } }));
 jest.mock('../groupInbox', () => ({ useGroupInbox: () => ({ data: mockGroupInbox, viewer: { id: 'owner', type: 'personal' }, refetch: jest.fn().mockResolvedValue(undefined) }) }));
 jest.mock('@/shared/api/storyHooks', () => ({ useContentProfileQuery: () => ({ data: { publisher: { displayName: 'Current studio', handle: 'studio', avatarUrl: 'current-logo.png' } }, refetch: mockProfileRetry }) }));
 jest.mock('@/shared/publishing/ProfileAvatar', () => { const { View } = require('react-native'); return { ProfileAvatar: (props: any) => <View testID="profile-avatar" {...props} /> }; });
-jest.mock('@/shared/components/SearchBar', () => { const { TextInput } = require('react-native'); return { SearchBar: (props: any) => <TextInput accessibilityLabel="Search conversations and people" value={props.value} onChangeText={props.onChangeText} /> }; });
+jest.mock('@/shared/components/SearchBar', () => { const { TextInput: Input } = require('react-native'); return { SearchBar: (props: any) => <Input accessibilityLabel={props.placeholder} value={props.value} onChangeText={props.onChangeText} /> }; });
+jest.mock('@/shared/components/AppHeader', () => ({
+  AppHeader: ({ trailingAction }: { trailingAction: React.ReactNode }) => trailingAction,
+}));
+jest.mock('@/shared/components/IconButton', () => {
+  const { Pressable } = require('react-native');
+  return { IconButton: ({ accessibilityLabel, onPress }: any) => <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} /> };
+});
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
-jest.mock('@/shared/components/EmptyState', () => { const { Text } = require('react-native'); return { EmptyState: ({ title }: any) => <Text>{title}</Text> }; });
+jest.mock('@/shared/components/EmptyState', () => { const { Text: Label } = require('react-native'); return { EmptyState: ({ title }: any) => <Label>{title}</Label> }; });
 let renderer: Renderer.ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -50,41 +65,90 @@ beforeEach(() => {
   mockGroupInbox = undefined;
   mockClient.queryChannels.mockResolvedValue([mockChannel]);
   mockCreate.mockResolvedValue({ channelId: 'new-chat', profile: mockPerson });
+  mockSearch.mockImplementation((query: string, _viewer: unknown, options: { enabled?: boolean; profiles?: { id: string }[] }) => {
+    if (options.enabled === false) return {};
+    if (options.profiles) {
+      return { data: { items: options.profiles.some(profile => profile.id === mockEligibleRecent.id) ? [mockEligibleRecent] : [] } };
+    }
+    const term = query.toLowerCase().replace(/^@/, '');
+    const matches = [mockPerson].filter(person => person.displayName.toLowerCase().includes(term) || person.handle.includes(term));
+    return { data: mockQueryError ? undefined : { items: matches }, isError: mockQueryError, refetch: mockSearchRetry };
+  });
 });
 afterEach(() => Renderer.act(() => renderer?.unmount()));
-const render = () => Renderer.act(async () => { renderer = Renderer.create(<KnockChatList />); });
-const type = (value: string) => Renderer.act(async () => renderer.root.findByType(TextInput).props.onChangeText(value));
-const tap = (label: string) => Renderer.act(async () => renderer.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0].props.onPress());
+const render = (props: React.ComponentProps<typeof KnockChatList> = {}) =>
+  Renderer.act(async () => { renderer = Renderer.create(<KnockChatList {...props} />); });
+const matchingLabel = (expected: string | RegExp, label: string | undefined) =>
+  typeof expected === 'string' ? label === expected : Boolean(label && expected.test(label));
+const withLabel = (label: string | RegExp) =>
+  renderer.root.findAll(node => matchingLabel(label, node.props.accessibilityLabel));
+const action = (label: string | RegExp) => withLabel(label).find(node => node.props.onPress)!;
+const tap = (label: string | RegExp) => Renderer.act(async () => action(label).props.onPress());
+const type = (value: string, label: string = 'Search conversations') => Renderer.act(async () => {
+  renderer.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === label)!.props.onChangeText(value);
+});
+const inboxKeys = () => renderer.root.findByType(FlatList).props.data.map((item: { key: string }) => item.key);
+const textValues = () => renderer.root.findAllByType(Text).map(node => node.props.children);
 
 it('shows existing conversations with current business avatars and opens their existing channel', async () => {
   await render();
   expect(renderer.root.findAll(node => node.props.testID === 'profile-avatar')[0].props.uri).toBe('current-logo.png');
-  await tap('Open chat with Current studio');
+  await tap(/^Open chat with Current studio/);
   expect(mockNavigate).toHaveBeenCalledWith('Thread', expect.objectContaining({ channelId: 'existing', profile: expect.objectContaining({ avatarUrl: 'current-logo.png' }) }));
   expect(mockCreate).not.toHaveBeenCalled();
 });
 
-it('searches Conversations and People, excludes own profiles, and starts the deterministic direct conversation', async () => {
+it('keeps inbox search scoped to conversations and looks up eligible people in New chat', async () => {
   await render();
   await type('@newperson');
-  const texts = renderer.root.findAllByType(Text).map(node => node.props.children);
-  expect(texts).toContain('Conversations');
-  expect(texts).toContain('People');
-  expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Message Owner')).toHaveLength(0);
+  expect(textValues()).toContain('No matching conversations');
+  expect(mockSearch).not.toHaveBeenCalled();
+  await tap('New chat');
+  expect(textValues()).toContain('Recent chats');
+  expect(textValues()).toContain('People on Knock');
+  expect(mockSearch).toHaveBeenCalledWith('', { id: 'owner', type: 'personal' }, expect.objectContaining({ purpose: 'direct' }));
+  expect(mockSearch).toHaveBeenCalledWith('', { id: 'owner', type: 'personal' }, expect.objectContaining({
+    purpose: 'direct',
+    profiles: [expect.objectContaining({ id: 'peer-profile', type: 'business' })],
+  }));
+  await type('@newperson', 'Name or @username');
+  expect(withLabel('Message Current studio')).toHaveLength(0);
   await tap('Message New person');
   expect(mockCreate).toHaveBeenCalledWith({ id: 'new-person', type: 'personal' }, { id: 'owner', type: 'personal' });
   expect(mockNavigate).toHaveBeenCalledWith('Thread', expect.objectContaining({ channelId: 'new-chat' }));
 });
 
-it('explains accepted-follow denial at the action without opening or disabling all future actions', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  mockCreate.mockRejectedValueOnce(new ApiError(403, 'messaging_not_allowed', 'An accepted follow is required.'));
-  await render(); await type('newperson'); await tap('Message New person');
-  expect(alert).toHaveBeenCalledWith('Cannot message this profile', 'An accepted follow is required.');
+it('coalesces duplicate direct-chat taps and shows an inline error before a successful retry', async () => {
+  let reject!: (error: Error) => void;
+  mockCreate.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  await render();
+  await tap('New chat');
+  await Renderer.act(async () => {
+    const open = action('Message New person').props.onPress;
+    open();
+    open();
+  });
+  expect(mockCreate).toHaveBeenCalledTimes(1);
+  await Renderer.act(async () => reject(new ApiError(403, 'messaging_not_allowed', 'An accepted follow is required.')));
+  expect(textValues()).toContain('An accepted follow is required.');
   expect(mockNavigate).not.toHaveBeenCalled();
   await tap('Message New person');
+  expect(mockCreate).toHaveBeenCalledTimes(2);
   expect(mockNavigate).toHaveBeenCalledTimes(1);
-  alert.mockRestore();
+  expect(renderer.root.findAllByType(SectionList)).toHaveLength(0);
+});
+
+it('offers a retry for people search errors and reports empty search results', async () => {
+  mockQueryError = true;
+  await render();
+  await tap('New chat');
+  await tap('Retry people search');
+  expect(mockSearchRetry).toHaveBeenCalledTimes(1);
+  mockQueryError = false;
+  await type('no-match', 'Name or @username');
+  expect(textValues()).toContain('No matching people');
+  await tap('Close new chat');
+  expect(renderer.root.findAllByType(SectionList)).toHaveLength(0);
 });
 
 it('shows channel query errors with retry instead of an unhandled rejection', async () => {
@@ -92,7 +156,7 @@ it('shows channel query errors with retry instead of an unhandled rejection', as
   await render();
   await tap('Retry conversations');
   expect(mockClient.queryChannels).toHaveBeenCalledTimes(2);
-  expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Open chat with Current studio').length).toBeGreaterThan(0);
+  expect(withLabel(/^Open chat with Current studio/).length).toBeGreaterThan(0);
 });
 
 it('retains conversation rows without activating native pull-refresh UI during SDK background updates', async () => {
@@ -101,7 +165,7 @@ it('retains conversation rows without activating native pull-refresh UI during S
   mockClient.queryChannels.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   Renderer.act(() => mockListeners.get('message.new')!({}));
   expect(renderer.root.findByType(FlatList).props.refreshing).toBe(false);
-  expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Open chat with Current studio').length).toBeGreaterThan(0);
+  expect(withLabel(/^Open chat with Current studio/).length).toBeGreaterThan(0);
   await Renderer.act(async () => resolve([mockChannel]));
   expect(renderer.root.findByType(FlatList).props.refreshing).toBe(false);
 });
@@ -122,10 +186,68 @@ it('keeps hook ordering stable as the chat connection mounts, recovers and disco
   expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Chat unavailable')).toBe(true);
   mockReady = true;
   await Renderer.act(async () => renderer.update(<KnockChatList />));
-  expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Open chat with Current studio').length).toBeGreaterThan(0);
+  expect(withLabel(/^Open chat with Current studio/).length).toBeGreaterThan(0);
   mockReady = false;
   await Renderer.act(async () => renderer.update(<KnockChatList />));
   expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Chat unavailable')).toBe(true);
+});
+
+it('opens New group from the visible sheet even when Stream is unavailable', async () => {
+  mockReady = false;
+  mockGroupInbox = { canCreate: true, groups: [], requests: [] };
+  const onShareHandled = jest.fn();
+  const share = { sharePayload: { kind: 'gif' as const, id: 'gif-wave' as const }, shareCaption: 'Say hi' };
+  await render({ share, onShareHandled });
+  await tap('Groups');
+  expect(textValues()).toContain('No groups yet');
+  await tap('New chat');
+  await tap('New group');
+  expect(mockNavigate).toHaveBeenCalledWith('NewGroup', { recentProfiles: [], ...share });
+  expect(onShareHandled).toHaveBeenCalledTimes(1);
+});
+
+it('sorts direct and group conversations together and filters by Groups and Unread', async () => {
+  mockGroupInbox = {
+    canCreate: true,
+    requests: [],
+    groups: [
+      { id: 'old', name: 'Old plans', members: [], unreadCount: 0, updatedAt: '2026-11-29T09:00:00Z' },
+      { id: 'new', name: 'New plans', members: [], unreadCount: 3, updatedAt: '2026-11-30T09:00:00Z' },
+    ],
+  };
+  mockClient.queryChannels.mockResolvedValue([{
+    ...mockChannel,
+    data: { ...mockChannel.data, last_message_at: '2026-11-30T08:00:00Z' },
+  }]);
+  await render();
+  expect(inboxKeys()).toEqual(['group:new', 'messaging:existing', 'group:old']);
+  await tap('Unread');
+  expect(action('Unread').props.accessibilityState.selected).toBe(true);
+  expect(inboxKeys()).toEqual(['group:new', 'messaging:existing']);
+  await tap('Groups');
+  expect(inboxKeys()).toEqual(['group:new', 'group:old']);
+  await type('old plans');
+  expect(inboxKeys()).toEqual(['group:old']);
+  expect(action('Groups').props.accessibilityState.selected).toBe(true);
+});
+
+it('continues to older direct conversations when the first page has no unread chats', async () => {
+  const readChannels = Array.from({ length: 30 }, (_, index) => ({
+    ...mockChannel,
+    id: `read-${index}`,
+    cid: `messaging:read-${index}`,
+    countUnread: () => 0,
+  }));
+  mockClient.queryChannels.mockResolvedValueOnce(readChannels).mockResolvedValueOnce([mockChannel]);
+  await render();
+  expect(inboxKeys()).toHaveLength(30);
+  await tap('Unread');
+  expect(mockClient.queryChannels).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({ offset: 30 }),
+  );
+  expect(inboxKeys()).toEqual(['messaging:existing']);
 });
 
 it('finds groups by name and opens the right profile-scoped thread with Stream unavailable', async () => {
@@ -144,12 +266,13 @@ it('finds groups by name and opens the right profile-scoped thread with Stream u
     }],
   };
   await render();
+  await tap('Groups');
   await type('weekend');
-  expect(renderer.root.findAllByType(Text).map(node => node.props.children)).toContain('Jordan: Meet at 9');
+  expect(textValues()).toContain('Jordan: Meet at 9');
   await tap('Open group Weekend Plans, 2 unread, muted');
   expect(mockNavigate).toHaveBeenCalledWith('GroupThread', { conversationId: 'group', viewerProfile: { id: 'owner', type: 'personal' } });
   await tap('Requests, 1 pending');
   expect(mockNavigate).toHaveBeenCalledWith('GroupRequests');
   await type('no-match');
-  expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Open group Weekend Plans, 2 unread, muted')).toHaveLength(0);
+  expect(withLabel('Open group Weekend Plans, 2 unread, muted')).toHaveLength(0);
 });

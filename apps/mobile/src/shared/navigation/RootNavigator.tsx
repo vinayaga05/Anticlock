@@ -480,6 +480,16 @@ export function RootNavigator() {
               }}
             />
             <Stack.Screen
+              name="ProfileClips"
+              component={ReelFeedScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="ProviderVideos"
+              component={ReelFeedScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
               name="ProviderClips"
               component={ReelFeedScreen}
               options={{ headerShown: false, animation: 'slide_from_right' }}

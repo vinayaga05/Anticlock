@@ -315,10 +315,9 @@ test('Clips start with this provider and category exploration stays explicit', a
   mockClips = [{ id: 'clip-1', caption: 'Practice with us', posterUrl: '' }];
   render();
   await press('Play Lotus Movement Studio Clip');
-  expect(mockNavigate).toHaveBeenLastCalledWith('ProviderClips', {
-    providerId: mockBusinessId,
-    providerName: mockBusiness.name,
-    serviceCategoryId: 'yoga-service',
+  expect(mockNavigate).toHaveBeenLastCalledWith('ProfileClips', {
+    profileId: mockBusinessId,
+    profileType: 'business',
     reelId: 'clip-1',
   });
   await press('Explore Clips from this service category');

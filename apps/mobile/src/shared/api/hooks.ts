@@ -521,6 +521,50 @@ export function useProfileClipReelsQuery(
   });
 }
 
+/** Each intro is published against its original media ID. R2 signs each read separately. */
+export function findProviderIntroPost(items: ApiContentPost[], videoUrl: string) {
+  const assetPath = videoUrl.split(/[?#]/, 1)[0];
+  return items.find(post => post.media?.some(media =>
+    media.kind === 'video' && media.id === post.duplicateClusterId &&
+    media.url.split(/[?#]/, 1)[0] === assetPath,
+  ));
+}
+
+export function useProviderIntroReelQuery(
+  providerId: string | undefined,
+  videoUrl: string | number | undefined,
+  viewer?: { id: string; type: PublisherProfileType },
+) {
+  return useQuery({
+    queryKey: ['reels', 'provider-intro', providerId, videoUrl, viewer?.type, viewer?.id],
+    enabled: isApiEnabled && Boolean(providerId && typeof videoUrl === 'string'),
+    staleTime: 15_000,
+    queryFn: async ({ signal }): Promise<ReelItem | null> => {
+      if (!providerId || typeof videoUrl !== 'string') return null;
+      const params = new URLSearchParams({ format: 'clip', limit: '30' });
+      if (viewer) {
+        params.set('viewerProfileId', viewer.id);
+        params.set('viewerProfileType', viewer.type);
+      }
+      const receiveLikes = beginContentLikeRead();
+      while (!signal.aborted) {
+        const response = await apiRequest<ApiContentPostsResponse>(
+          `/v1/content/profiles/business/${encodeURIComponent(providerId)}/posts?${params}`, { signal },
+        );
+        const items = response.items ?? response.data ?? [];
+        const intro = findProviderIntroPost(items, videoUrl);
+        if (intro) {
+          receiveLikes([intro]);
+          return mapApiProfileClipToItem(intro);
+        }
+        if (!response.nextCursor || response.nextCursor === params.get('cursor')) break;
+        params.set('cursor', response.nextCursor);
+      }
+      return null;
+    },
+  });
+}
+
 /** Selected provider first, then approved peers in exactly one category. */
 export function useProviderCategoryClipsQuery(
   providerId: string | undefined,

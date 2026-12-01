@@ -183,8 +183,10 @@ export function PublisherProfileView({
   );
 
   const openClips = (reelId?: string, exploreSimilar = false) => {
+    if (!activeRef) return;
     if (
-      activeRef?.type === 'business' &&
+      exploreSimilar &&
+      activeRef.type === 'business' &&
       providerCategoryId &&
       publisher
     ) {
@@ -192,26 +194,15 @@ export function PublisherProfileView({
         providerId: activeRef.id,
         serviceCategoryId: providerCategoryId,
         providerName: publisher.displayName,
-        ...(reelId ? { reelId } : {}),
-        ...(exploreSimilar ? { exploreSimilar: true } : {}),
-        // Never force an empty feed from a stale zero count. Introduction
-        // videos become Clips asynchronously; only skip the load when the
-        // profile explicitly chose "explore similar" with no own Clips.
-        ...(reelId || profile?.counts.clips
-          ? { providerHasClips: true }
-          : exploreSimilar
-            ? { providerHasClips: false }
-            : {}),
+        exploreSimilar: true,
+        providerHasClips: Boolean(profile?.counts.clips),
       });
       return;
     }
-    navigation.navigate('Main', {
-      screen: 'PlayFeed',
-      params: {
-        ...(reelId ? { reelId } : {}),
-        profileType: activeRef?.type,
-        profileId: activeRef?.id,
-      },
+    navigation.navigate('ProfileClips', {
+      profileType: activeRef.type,
+      profileId: activeRef.id,
+      ...(reelId ? { reelId } : {}),
     });
   };
 

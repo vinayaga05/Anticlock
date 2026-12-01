@@ -700,9 +700,25 @@ export class MediaService {
         ),
       }))
     );
+    const provider =
+      asset.kind === "video" &&
+      asset.storageProvider === "stream" &&
+      asset.processingStatus === "ready" &&
+      !asset.deletedAt
+        ? getVideoProvider()
+        : null;
+    const playback = provider && asset.externalId
+      ? await provider.getPlayback(asset.externalId, asset.accessLevel !== "public")
+          .catch(() => null)
+      : null;
+    const streamPlayerUrl = playback?.playbackUrl.replace(
+      /\/manifest\/video\.m3u8$/,
+      "/iframe"
+    ) ?? null;
     return {
       asset: await this.mapAsset(asset, { usageCount: usages.length }),
       usages: usageDtos,
+      streamPlayerUrl,
     };
   }
 

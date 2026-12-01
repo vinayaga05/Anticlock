@@ -25,6 +25,7 @@ import { useGenieSearch, type SearchFilters } from '@/features/assistant/search/
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import { filterProviderResults, useProvidersAvailableToday } from '@/features/assistant/search/providerSearch';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
+import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { useProviderListPreview } from '@/features/services/components/useProviderListPreview';
 import {
   isMarketplaceProviderId,
@@ -423,6 +424,7 @@ export function ServiceCategoryScreen() {
             >
               <ProviderCard
                 provider={provider}
+                onPlayVideo={id => openProviderVideo(navigation, filteredProviders, id)}
                 previewActive={preview.activeId === provider.id}
                 onPreviewReady={preview.onPreviewReady}
                 onPreviewFailed={preview.onPreviewFailed}

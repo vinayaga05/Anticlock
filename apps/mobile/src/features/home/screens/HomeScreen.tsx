@@ -24,6 +24,7 @@ import {
 import { ServiceTreeGrid } from '@/features/services/components/ServiceTreeGrid';
 import { ServiceCatalogSearchResults } from '@/features/services/components/ServiceCatalogSearchResults';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
+import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { softFill } from '@/shared/theme/colors';
 
@@ -101,6 +102,7 @@ export function HomeScreen() {
             <ProviderCard
               key={p.id}
               provider={p}
+              onPlayVideo={id => openProviderVideo(navigation, popular, id)}
               onPress={() =>
                 navigateToProvider(navigation, p.id, p.categoryIds[0])
               }

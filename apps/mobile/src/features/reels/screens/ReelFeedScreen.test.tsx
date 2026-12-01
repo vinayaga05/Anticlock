@@ -8,6 +8,8 @@ import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { ClipMoreSheet } from '../components/ClipMoreSheet';
 import { GuidedReportVideoSheet } from '../components/GuidedReportVideoSheet';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
+import type { RootStackParamList } from '@/shared/navigation/types';
+import type { ReelItem } from '@/shared/types';
 
 let mockFocused = true;
 let mockProfile: any;
@@ -16,6 +18,10 @@ const mockSetContentPostLike = jest.fn();
 const mockSaveClip = jest.fn();
 let mockSavedClip: boolean | undefined;
 let mockAssistantOpen = false;
+let mockProfileClips: RootStackParamList['ProfileClips'] | undefined;
+let mockProviderVideos: RootStackParamList['ProviderVideos'] | undefined;
+let mockIntroReel: ReelItem | undefined;
+const mockProfileClipQuery = jest.fn();
 const mockComments = { open: false, closing: false, playbackActive: true, openComments: jest.fn() };
 const mockReels = ['one', 'two', 'three'].map(id => ({
   id, author: id, caption: id, videoUrl: `https://cdn.test/${id}.mp4`,
@@ -31,7 +37,8 @@ const mockLive = { pending: [], showPending: jest.fn(), revealClip: jest.fn() };
 const mockCommentCounts = {};
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
-  useRoute: () => ({ name: 'PlayFeed' }),
+  useRoute: () => mockProviderVideos ? { name: 'ProviderVideos', params: mockProviderVideos }
+    : mockProfileClips ? { name: 'ProfileClips', params: mockProfileClips } : { name: 'PlayFeed' },
   useIsFocused: () => mockFocused,
 }));
 jest.mock('@/features/video/components/VideoPlayer', () => ({ VideoPlayer: () => null }));
@@ -61,7 +68,8 @@ jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 jest.mock('@/shared/api/hooks', () => ({
   useReelsQuery: () => mockQuery,
   useProviderCategoryClipsQuery: () => mockQuery,
-  useProfileClipReelsQuery: () => ({ data: [] }),
+  useProfileClipReelsQuery: (...args: unknown[]) => mockProfileClipQuery(...args),
+  useProviderIntroReelQuery: (id?: string) => ({ data: mockIntroReel?.authorProfile?.id === id ? mockIntroReel : undefined }),
   deleteContentClip: jest.fn(),
 }));
 jest.mock('@/shared/api/clipCacheEviction', () => ({ evictDeletedClipFromCaches: jest.fn() }));
@@ -117,6 +125,12 @@ beforeEach(() => {
   mockSaveClip.mockReset();
   mockSavedClip = undefined;
   mockAssistantOpen = false;
+  mockProfileClips = undefined;
+  mockProviderVideos = undefined;
+  mockIntroReel = undefined;
+  mockProfileClipQuery.mockReset().mockReturnValue({ data: [] });
+  mockNavigation.goBack.mockClear();
+  mockComments.openComments.mockClear();
   mockComments.open = false;
   mockComments.closing = false;
   mockQuery.data = { pages: [{ items: mockReels }] };
@@ -133,6 +147,60 @@ afterEach(() => {
   jest.clearAllTimers();
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+it('opens the selected profile clip, pages through that profile, and keeps Back available', async () => {
+  mockProfileClips = { profileType: 'personal', profileId: 'profile-1', reelId: 'two' };
+  mockProfileClipQuery.mockReturnValue({ data: [{ ...mockReels[0], id: 'profile-first' }, ...mockReels.slice(1)] });
+  const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  await render();
+  Renderer.act(() => jest.runOnlyPendingTimers());
+  expect(mockProfileClipQuery).toHaveBeenCalledWith('personal', 'profile-1', undefined);
+  expect(scrollToIndex).toHaveBeenCalledWith({ index: 1, animated: false });
+  expect(list().props.pagingEnabled).toBe(true);
+  expect(list().props.data.map((entry: { reel: { id: string } }) => entry.reel.id)).toEqual(['profile-first', 'two', 'three']);
+  view(1);
+  expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
+  view(2);
+  expect(players()[0].props.uri).toBe(mockReels[2].videoUrl);
+  expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Search')).toHaveLength(0);
+  press('Back to profile');
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+});
+
+it('keeps ordered provider playback while attaching actions to the published intro Clip', async () => {
+  mockProviderVideos = {
+    initialIndex: 1,
+    videos: mockReels.map(reel => ({ id: reel.id, name: reel.author, url: reel.videoUrl })),
+  };
+  await render();
+  expect(list().props.initialScrollIndex).toBe(1);
+  view(1);
+  const player = players()[0];
+  expect(player.props.uri).toBe(mockReels[1].videoUrl);
+  mockIntroReel = {
+    ...mockReels[1], id: 'published-clip', posterUrl: '', title: '',
+    authorProfile: { type: 'business', id: 'two' },
+    reportTarget: { kind: 'content_post', id: 'published-clip' },
+    bookTarget: { entityType: 'product', entityId: 'product-1' },
+    videoUrl: `${mockReels[1].videoUrl}?signature=latest`,
+  };
+  update();
+  expect(players()[0]).toBe(player);
+  expect(player.props.uri).toBe(mockReels[1].videoUrl);
+  press('Clip comments, 0');
+  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({ contentId: 'published-clip' }));
+  press('Buy product');
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('ProductDetail', { productId: 'product-1' });
+  for (const label of ['Search', 'Coins', 'Create']) {
+    expect(tree.root.findAll(node => node.props.accessibilityLabel === label)).toHaveLength(0);
+  }
+  view(2);
+  expect(players()[0].props.uri).toBe(mockReels[2].videoUrl);
+  view(1);
+  expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
+  press('Back to provider list');
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
 });
 
 it('retains a paused decoder through visibility gaps and replaces it on a new page', async () => {

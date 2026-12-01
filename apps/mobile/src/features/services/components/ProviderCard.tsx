@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MarketplaceProvider } from '@/shared/data/services';
@@ -7,12 +7,12 @@ import { Glass } from '@/shared/components/Glass';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { ProviderCardMedia } from './ProviderCardMedia';
-import { BusinessMediaViewer } from '@/features/business-profile/components/BusinessMediaViewer';
 import { healthTheme } from '@/shared/theme/healthTheme';
 
 export function ProviderCard({
   provider,
   onPress,
+  onPlayVideo,
   health = false,
   previewActive = false,
   onPreviewReady,
@@ -20,13 +20,13 @@ export function ProviderCard({
 }: {
   provider: MarketplaceProvider;
   onPress?: () => void;
+  onPlayVideo: (providerId: string) => void;
   health?: boolean;
   previewActive?: boolean;
   onPreviewReady?: (id: string) => void;
   onPreviewFailed?: (id: string, url: string) => void;
 }) {
   const theme = useTheme();
-  const [videoOpen, setVideoOpen] = useState(false);
   const handlePreviewReady = useCallback(
     () => onPreviewReady?.(provider.id),
     [onPreviewReady, provider.id],
@@ -42,7 +42,7 @@ export function ProviderCard({
       imageUrl={provider.imageUrl}
       fallbackImageUrl={provider.fallbackImageUrl}
       videoUrl={provider.introVideoUrl}
-      active={previewActive && !videoOpen}
+      active={previewActive}
       name={provider.name}
       onPreviewReady={handlePreviewReady}
       onPreviewFailed={handlePreviewFailed}
@@ -58,7 +58,7 @@ export function ProviderCard({
             accessibilityLabel={`Play ${provider.name} video`}
             onPress={event => {
               event.stopPropagation();
-              setVideoOpen(true);
+              onPlayVideo(provider.id);
             }}
           >
             {media}
@@ -168,20 +168,7 @@ export function ProviderCard({
     );
   }
 
-  return (
-    <>
-      {card}
-      <BusinessMediaViewer
-        items={
-          provider.introVideoUrl
-            ? [{ id: provider.id, kind: 'video', url: provider.introVideoUrl }]
-            : []
-        }
-        initialIndex={videoOpen ? 0 : null}
-        onClose={() => setVideoOpen(false)}
-      />
-    </>
-  );
+  return card;
 }
 
 const styles = StyleSheet.create({

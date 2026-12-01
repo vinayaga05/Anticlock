@@ -418,23 +418,20 @@ export function BusinessProfileScreen() {
   const openClips = (reelId?: string, exploreSimilar = false) => {
     if (!business) return;
     const categoryId = route.params.categoryId ?? business.categories[0]?.id;
-    if (categoryId)
+    if (exploreSimilar && categoryId) {
       navigation.navigate('ProviderClips', {
         providerId,
         serviceCategoryId: categoryId,
         providerName: business.name,
-        ...(reelId ? { reelId } : {}),
-        ...(exploreSimilar ? { exploreSimilar: true } : {}),
+        exploreSimilar: true,
       });
-    else
-      navigation.navigate('Main', {
-        screen: 'PlayFeed',
-        params: {
-          profileType: 'business',
-          profileId: providerId,
-          ...(reelId ? { reelId } : {}),
-        },
-      });
+      return;
+    }
+    navigation.navigate('ProfileClips', {
+      profileType: 'business',
+      profileId: providerId,
+      ...(reelId ? { reelId } : {}),
+    });
   };
   const doShare = () => {
     if (business) chooseKnockShare(navigation, { kind: 'profile', id: providerId, profileType: 'business' }, async () => {

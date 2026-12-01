@@ -15,6 +15,7 @@ import {
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { ServiceCategoryCard } from './ServiceCategoryGrid';
 import { ProviderCard } from './ProviderCard';
+import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { EventCard } from './EventCard';
 import { CourseCard } from './CourseCard';
 import { ProductCard } from './ProductCard';
@@ -99,6 +100,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
             <ProviderCard
               key={provider.id}
               provider={provider}
+              onPlayVideo={id => openProviderVideo(navigation, results.providers, id)}
               onPress={() =>
                 navigateToProvider(navigation, provider.id, provider.categoryIds[0])
               }

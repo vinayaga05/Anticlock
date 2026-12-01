@@ -11,6 +11,7 @@ import { useMarketplaceProvidersQuery } from '@/shared/api/marketplaceHooks';
 const mockNavigate = jest.fn();
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
+let mockSearchQuery = '';
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, setOptions: jest.fn() }),
   useRoute: () => ({
@@ -23,7 +24,7 @@ jest.mock(
 );
 jest.mock('@/shared/hooks/useSearchScrollRestoration', () => ({
   useSearchScrollRestoration: () => ({
-    searchQuery: '',
+    searchQuery: mockSearchQuery,
     onChangeText: jest.fn(),
   }),
 }));
@@ -73,6 +74,7 @@ let tree: Renderer.ReactTestRenderer;
 beforeEach(() => {
   mockCategoryId = 'health.doctors';
   mockProviders = [];
+  mockSearchQuery = '';
   mockNavigate.mockClear();
 });
 afterEach(() => Renderer.act(() => tree?.unmount()));
@@ -116,6 +118,28 @@ test('Doctors without results shows the normal nearby empty state, never the spe
     'No providers nearby',
   );
   expect(tree.root.findAllByType('specialty-grid' as any)).toHaveLength(0);
+});
+test('opening a doctor video starts at the tapped row in the filtered video order', () => {
+  mockSearchQuery = 'clinic';
+  mockProviders = [
+    { id: 'first', name: 'First Clinic', video: 'first.mp4' },
+    { id: 'photo', name: 'Photo Clinic' },
+    { id: 'selected', name: 'Selected Clinic', video: 'selected.mp4' },
+    { id: 'hidden', name: 'Dentist', video: 'hidden.mp4' },
+    { id: 'last', name: 'Last Clinic', video: 'last.mp4' },
+  ].map(({ id, name, video }) => ({ id, name, introVideoUrl: video, imageUrl: `${id}.jpg`, location: {} }));
+  render();
+  const card = tree.root.findAllByType('provider-card' as any)
+    .find(node => node.props.provider.id === 'selected');
+  Renderer.act(() => card!.props.onPlayVideo('selected'));
+  expect(mockNavigate).toHaveBeenCalledWith('ProviderVideos', {
+    initialIndex: 1,
+    videos: [
+      { id: 'first', name: 'First Clinic', url: 'first.mp4', poster: 'first.jpg' },
+      { id: 'selected', name: 'Selected Clinic', url: 'selected.mp4', poster: 'selected.jpg' },
+      { id: 'last', name: 'Last Clinic', url: 'last.mp4', poster: 'last.jpg' },
+    ],
+  });
 });
 test('other health services keep their direct provider-list behavior', () => {
   mockCategoryId = 'health.physiotherapist';

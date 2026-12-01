@@ -32,6 +32,7 @@ export type ApiContentPost = {
   contentStatus?: string;
   caption: string;
   mediaIds: string[];
+  duplicateClusterId?: string | null;
   media?: {
     id: string;
     kind: string;

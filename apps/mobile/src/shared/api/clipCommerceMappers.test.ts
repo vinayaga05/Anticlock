@@ -2,7 +2,7 @@ jest.mock('./client', () => ({ apiRequest: jest.fn(), ApiError: class extends Er
 jest.mock('./config', () => ({ isApiEnabled: true }));
 jest.mock('@/shared/services/auth/authService', () => ({ readStoredSession: jest.fn() }));
 
-import { mapApiContentClipToItem, mapApiProfileClipToItem, mapApiReelToItem, type ApiContentClipFeedItem } from './hooks';
+import { findProviderIntroPost, mapApiContentClipToItem, mapApiProfileClipToItem, mapApiReelToItem, type ApiContentClipFeedItem } from './hooks';
 import type { ApiContentPost } from '@/shared/publishing/contentPostMappers';
 import { resolveClipCommerceAction } from '@/features/reels/feed/clipCommerce';
 
@@ -21,6 +21,14 @@ const profile = (overrides: Partial<ApiContentPost> = {}): ApiContentPost => ({
 });
 
 describe('business Clip commerce mapping', () => {
+  test('finds the canonical intro by asset path across separately signed URLs', () => {
+    const edited = profile({ id: 'edited', duplicateClusterId: 'edit-id' });
+    const otherIntro = profile({ id: 'older-intro', duplicateClusterId: 'old', media: [{ id: 'old', kind: 'video', url: 'https://cdn.test/old.mp4' }] });
+    const intro = profile({ id: 'intro', duplicateClusterId: 'video-1', media: [{ id: 'video-1', kind: 'video', url: 'https://cdn.test/video.mp4?signature=post' }] });
+    expect(findProviderIntroPost([edited, otherIntro, intro], 'https://cdn.test/video.mp4?signature=list')).toBe(intro);
+    expect(findProviderIntroPost([edited, otherIntro], 'https://cdn.test/video.mp4?signature=list')).toBeUndefined();
+  });
+
   test.each(['feed', 'profile'] as const)('%s keeps the real product destination and renders Buy', surface => {
     const cta = { entityType: 'product' as const, entityId: 'product-1', ctaLabel: 'Buy' };
     const item = surface === 'feed' ? mapApiContentClipToItem(feed({ cta })) : mapApiProfileClipToItem(profile({ cta }));

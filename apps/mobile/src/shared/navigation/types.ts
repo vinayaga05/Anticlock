@@ -156,6 +156,11 @@ export type RootStackParamList = {
   ComingSoon: { title: string };
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ClipComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
+  ProfileClips: { profileType: 'personal' | 'business'; profileId: string; reelId?: string };
+  ProviderVideos: {
+    videos: { id: string; name: string; url: string; poster?: string }[];
+    initialIndex: number;
+  };
   ProviderClips: {
     providerId: string;
     serviceCategoryId: string;

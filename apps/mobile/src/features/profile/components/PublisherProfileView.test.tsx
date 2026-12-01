@@ -115,13 +115,10 @@ describe('PublisherProfileView', () => {
     )[0] as ReactTestRenderer.ReactTestInstance;
     expect(clip).toBeDefined();
     ReactTestRenderer.act(() => clip.props.onPress());
-    expect(mockNavigate).toHaveBeenCalledWith('Main', {
-      screen: 'PlayFeed',
-      params: {
-        reelId: 'clip-42',
-        profileType: 'personal',
-        profileId: 'profile-1',
-      },
+    expect(mockNavigate).toHaveBeenCalledWith('ProfileClips', {
+      reelId: 'clip-42',
+      profileType: 'personal',
+      profileId: 'profile-1',
     });
   });
 
@@ -157,12 +154,10 @@ describe('PublisherProfileView', () => {
     ReactTestRenderer.act(() =>
       renderer.root.find(node => node.props.accessibilityLabel === 'Open clip').props.onPress(),
     );
-    expect(mockNavigate).toHaveBeenCalledWith('ProviderClips', {
-      providerId: 'business-2',
-      serviceCategoryId: 'fitness-trainers',
-      providerName: 'Studio',
+    expect(mockNavigate).toHaveBeenCalledWith('ProfileClips', {
+      profileId: 'business-2',
+      profileType: 'business',
       reelId: 'clip-42',
-      providerHasClips: true,
     });
   });
 

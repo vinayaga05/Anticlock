@@ -81,7 +81,9 @@ export function FloatingAssistantButton() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const enabled = useAssistantStore(s => s.enabled && !CHAT_SCREENS.has(s.currentScreen ?? ''));
+  const enabled = useAssistantStore(s => s.enabled &&
+    s.currentScreen !== 'ProfileClips' && s.currentScreen !== 'ProviderVideos' &&
+    !CHAT_SCREENS.has(s.currentScreen ?? ''));
   const compact = useAssistantStore(s => s.currentScreen === 'PlayFeed' || s.currentScreen === 'ProviderClips');
   const open = useAssistantStore(s => s.open);
   const speaking = useAssistantStore(s => s.speaking);

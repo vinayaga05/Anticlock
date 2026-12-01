@@ -2,6 +2,7 @@ import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { useClipSaveStatus, useSetClipSavedMutation } from '@/shared/api/clipSaves';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
+import { businessProfileLink } from '@/features/business-profile/businessProfileModel';
 import React, {
   useCallback,
   useEffect,
@@ -59,6 +60,7 @@ import { useClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   deleteContentClip,
+  useProviderIntroReelQuery,
   useProfileClipReelsQuery,
   useProviderCategoryClipsQuery,
   useReelsQuery,
@@ -309,8 +311,11 @@ export function ReelFeedScreen() {
   const assistantOpen = useAssistantStore(s => Boolean(s.open || s.speaking));
   const route = useRoute<
     | RouteProp<MainTabParamList, 'PlayFeed'>
+    | RouteProp<RootStackParamList, 'ProfileClips'>
     | RouteProp<RootStackParamList, 'ProviderClips'>
+    | RouteProp<RootStackParamList, 'ProviderVideos'>
   >();
+  const providerList = route.name === 'ProviderVideos' ? route.params : undefined;
   const params = route.params as
     | {
         reelId?: string;
@@ -333,7 +338,7 @@ export function ReelFeedScreen() {
   // on the old page size, which makes the current clip visibly jump.
   const pageWidth = Math.max(1, Math.round(windowWidth));
   const pageHeight = Math.max(1, Math.round(windowHeight));
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(providerList?.initialIndex ?? 0);
   const [visibleEntryKey, setVisibleEntryKey] = useState<string | null>(null);
   // Retain the last visible decoder through transient viewability/focus gaps.
   // Playback eligibility still pauses it immediately; another page replaces it.
@@ -404,6 +409,7 @@ export function ReelFeedScreen() {
   const currentIndexRef = useRef(currentIndex);
   const loopedFeedRef = useRef<LoopedClipFeedEntry[]>([]);
   const activeReelIdRef = useRef<string | null>(null);
+  const openedProfileReelId = useRef<string | null>(null);
   const feedSignatureRef = useRef('');
   const loopJumpPendingRef = useRef(false);
   const pageFrameRef = useRef({ width: pageWidth, height: pageHeight });
@@ -427,9 +433,9 @@ export function ReelFeedScreen() {
   );
   const clearClipPlayback = useClipPlaybackStore(s => s.clear);
   const providerPlayback = route.name === 'ProviderClips';
-  const profilePlayback = Boolean(
-    !providerPlayback && params?.profileType && params?.profileId,
-  );
+  const profilePlayback = route.name === 'ProfileClips';
+  const finitePlayback = profilePlayback || Boolean(providerList);
+  const standalonePlayback = finitePlayback || providerPlayback;
   const { active: activeViewerProfile } = useActiveProfile();
   const activeViewer = useMemo(
     () =>
@@ -442,7 +448,7 @@ export function ReelFeedScreen() {
     [activeViewerProfile],
   );
   const globalReelsQuery = useReelsQuery(
-    !profilePlayback && !providerPlayback,
+    !standalonePlayback,
     activeViewer,
   );
   const profileReelsQuery = useProfileClipReelsQuery(
@@ -486,7 +492,7 @@ export function ReelFeedScreen() {
     ? `&viewerProfileType=${encodeURIComponent(identityProfileType(activeViewerProfile))}&viewerProfileId=${encodeURIComponent(activeViewerProfile.id)}`
     : '';
   const live = useLivePendingClips({
-    enabled: !profilePlayback && !providerPlayback,
+    enabled: !standalonePlayback,
     loadedReels,
     viewerSuffix,
   });
@@ -502,13 +508,24 @@ export function ReelFeedScreen() {
     !providerReelsQuery.isLoading &&
     Boolean(providerReelsQuery.data) &&
     providerOwnReels.length === 0;
-  const queriedReels = providerPlayback
+  const providerListReels = useMemo(() => providerList?.videos.map((video): ReelItem => ({
+    id: video.id,
+    author: video.name,
+    authorProfile: { type: 'business', id: video.id },
+    title: '',
+    caption: '',
+    videoUrl: video.url,
+    posterUrl: video.poster ?? '',
+    likeCount: 0,
+    commentCount: 0,
+  })), [providerList]);
+  const queriedReels = providerListReels ?? (providerPlayback
     ? params?.providerHasClips === false && !showSimilarProviders
       ? providerOwnReels
       : loadedProviderReels
     : profilePlayback
       ? profileReelsQuery.data
-      : loadedReels;
+      : loadedReels);
   const refetch = providerPlayback
     ? providerReelsQuery.refetch
     : profilePlayback
@@ -530,14 +547,14 @@ export function ReelFeedScreen() {
     params?.providerHasClips === false &&
     !showSimilarProviders;
   const hasNextPage =
-    !profilePlayback &&
+    !finitePlayback &&
     !restrictingToProviderOwn &&
     Boolean(pagedQuery.hasNextPage);
   const isFetchingNextPage =
-    !profilePlayback &&
+    !finitePlayback &&
     !restrictingToProviderOwn &&
     pagedQuery.isFetchingNextPage;
-  const hasReachedEndOfServerFeed = profilePlayback
+  const hasReachedEndOfServerFeed = finitePlayback
     ? true
     : restrictingToProviderOwn
       ? Boolean(providerReelsQuery.data)
@@ -576,12 +593,12 @@ export function ReelFeedScreen() {
   // Keep the empty state referentially stable so a loading/refetch transition
   // cannot make FlatList think its data changed and recalculate its viewport.
   const feedReels = queriedReels ?? EMPTY_REELS;
-  const feedLoading = providerPlayback
+  const feedLoading = providerList ? false : providerPlayback
     ? providerReelsQuery.isLoading
     : profilePlayback
       ? profileReelsQuery.isLoading
       : globalReelsQuery.isLoading;
-  const feedError = providerPlayback
+  const feedError = providerList ? null : providerPlayback
     ? providerReelsQuery.error
     : profilePlayback
       ? profileReelsQuery.error
@@ -603,16 +620,18 @@ export function ReelFeedScreen() {
         r.author?.toLowerCase().includes(genieQ),
     );
   }, [blockedProfileKeys, feedReels, genieQ, hiddenIds]);
+  const activeIntro = providerList ? reels[currentIndex] : undefined;
+  const introQuery = useProviderIntroReelQuery(activeIntro?.id, activeIntro?.videoUrl, activeViewer);
   useGenieScreen({
     domain:'clips', filters:{q:searchPhrase.trim() || undefined},
     status:feedError?'error':feedLoading?'loading':'ready',
     partial:!hasReachedEndOfServerFeed,
     rows:reels.map(r=>({id:r.id,name:r.title || r.caption || 'Clip',detail:r.author,
       open:()=>navigation.setParams({reelId:r.id})})),
-  }, next=>setSearchPhrase(next.q ?? ''), !providerPlayback && !profilePlayback);
+  }, next=>setSearchPhrase(next.q ?? ''), !standalonePlayback);
   const loopedReels = useMemo(
-    () => buildLoopedClipFeed(reels, hasReachedEndOfServerFeed),
-    [hasReachedEndOfServerFeed, reels],
+    () => buildLoopedClipFeed(reels, !finitePlayback && hasReachedEndOfServerFeed),
+    [hasReachedEndOfServerFeed, finitePlayback, reels],
   );
   loopedFeedRef.current = loopedReels;
 
@@ -654,6 +673,7 @@ export function ReelFeedScreen() {
   useEffect(() => {
     const reelId = params?.reelId;
     if (!reelId || !reels.length) return;
+    if (profilePlayback && openedProfileReelId.current === reelId) return;
     const idx = reels.findIndex(r => r.id === reelId);
     if (
       idx < 0 &&
@@ -676,6 +696,7 @@ export function ReelFeedScreen() {
       return;
     }
     if (idx >= 0) {
+      if (profilePlayback) openedProfileReelId.current = reelId;
       if (idx !== currentIndexRef.current) updateVisibleEntryKey(null);
       currentIndexRef.current = idx;
       setCurrentIndex(idx);
@@ -684,16 +705,17 @@ export function ReelFeedScreen() {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params?.reelId, providerPlayback, reels]);
+  }, [params?.reelId, profilePlayback, providerPlayback, reels]);
 
   const tabBarBottomSafe = useTabBarBottomInset(20);
-  const bottomSafe = providerPlayback
+  const bottomSafe = standalonePlayback
     ? Math.max(insets.bottom, 8) + 20
     : tabBarBottomSafe;
   const topFadeH = Math.min(pageHeight, insets.top + 112);
   const bottomFadeH = Math.min(pageHeight, bottomSafe + 190);
-  // Reserve the floating Genie's default footprint on both Clips routes.
-  const railBottom = Math.max(bottomSafe + 54, Math.max(insets.bottom, 8) + 140);
+  const railBottom = finitePlayback
+    ? bottomSafe + 54
+    : Math.max(bottomSafe + 54, Math.max(insets.bottom, 8) + 140);
   const followWidth = Math.max(90, Math.ceil(88 * fontScale));
   const stackCreatorControls = pageWidth < 350 || fontScale >= 1.3;
 
@@ -785,7 +807,7 @@ export function ReelFeedScreen() {
 
   const fetchNextServerPage = useCallback(() => {
     if (
-      profilePlayback ||
+      finitePlayback ||
       !hasNextPage ||
       isFetchingNextPage ||
       pagedQuery.isFetching
@@ -797,7 +819,7 @@ export function ReelFeedScreen() {
     hasNextPage,
     isFetchingNextPage,
     pagedQuery,
-    profilePlayback,
+    finitePlayback,
   ]);
   const fetchNextServerPageRef = useRef(fetchNextServerPage);
   fetchNextServerPageRef.current = fetchNextServerPage;
@@ -865,16 +887,20 @@ export function ReelFeedScreen() {
   }, [refetch, updateVisibleEntryKey]);
 
   const shareClip = useCallback((item: ReelItem) => {
-    const url = item.promotion?.shareUrl || clipShareUrl(item.id);
+    const businessId = providerList && !item.reportTarget ? item.authorProfile?.id : undefined;
+    const url = businessId ? businessProfileLink(businessId) : item.promotion?.shareUrl || clipShareUrl(item.id);
+    const payload = businessId
+      ? { kind: 'profile' as const, id: businessId, profileType: 'business' as const }
+      : { kind: 'clip' as const, id: item.id };
     setShareOpen(true);
-    chooseKnockShare(navigation, { kind: 'clip', id: item.id }, async () => {
+    chooseKnockShare(navigation, payload, async () => {
       await Share.share(
         Platform.OS === 'ios'
           ? { url, message: item.caption || item.author }
           : { message: url, title: item.author },
       );
     }, () => setShareOpen(false));
-  }, [navigation]);
+  }, [navigation, providerList]);
 
   const showNewClips = useCallback(() => {
     if (!live.showPending().length) return;
@@ -882,8 +908,8 @@ export function ReelFeedScreen() {
   }, [live]);
 
   const hideReel = useCallback(
-    (reelId: string) => {
-      setHiddenIds(previous => new Set(previous).add(reelId));
+    (reelId: string, providerId?: string) => {
+      setHiddenIds(previous => new Set(previous).add(providerId ?? reelId));
       // Local state dies with this screen; also evict the Clip from the
       // shared caches so profile players and other lists don't bring it back.
       evictDeletedClipFromCaches(queryClient, reelId).catch(() => undefined);
@@ -914,8 +940,10 @@ export function ReelFeedScreen() {
   );
 
   const menuReel = useMemo(
-    () => (menuReelId ? reels.find(r => r.id === menuReelId) ?? null : null),
-    [menuReelId, reels],
+    () => providerList
+      ? introQuery.data?.id === menuReelId ? introQuery.data : null
+      : reels.find(r => r.id === menuReelId) ?? null,
+    [introQuery.data, menuReelId, providerList, reels],
   );
 
   const [bookmarkFailedId, setBookmarkFailedId] = useState<string | null>(null);
@@ -927,7 +955,7 @@ export function ReelFeedScreen() {
     (action: ClipMoreAction) => {
       const reelId = menuReelId;
       if (!reelId) return;
-      const reel = reels.find(r => r.id === reelId);
+      const reel = menuReel;
 
       switch (action) {
         case 'save':
@@ -983,7 +1011,7 @@ export function ReelFeedScreen() {
                 style: 'destructive',
                 onPress: () => {
                   deleteContentClip(reel.id)
-                    .then(() => hideReel(reel.id))
+                    .then(() => hideReel(reel.id, providerList ? reel.authorProfile?.id : undefined))
                     .catch(error =>
                       showBlockingAlert(
                         'Couldn’t delete clip',
@@ -1013,12 +1041,12 @@ export function ReelFeedScreen() {
           break;
       }
     },
-    [blockClipAuthor, hideReel, menuReelId, reels, showBlockingAlert, menuSaved, saveClip],
+    [blockClipAuthor, hideReel, menuReel, menuReelId, menuSaved, providerList, saveClip, showBlockingAlert],
   );
 
   const goToNextReel = useCallback(() => {
-    if (reels.length <= 1) return;
     const next = Math.min(currentIndexRef.current + 1, loopedFeedRef.current.length - 1);
+    if (reels.length <= 1 || next <= currentIndexRef.current) return;
     updateVisibleEntryKey(null);
     currentIndexRef.current = next;
     listRef.current?.scrollToIndex({ index: next, animated: true });
@@ -1026,10 +1054,16 @@ export function ReelFeedScreen() {
   }, [reels.length, updateVisibleEntryKey]);
 
   const renderItem = ({ item: entry, index }: { item: LoopedClipFeedEntry; index: number }) => {
-    const item = entry.reel;
+    const intro = providerList && entry.reel.id === activeIntro?.id ? introQuery.data : undefined;
+    const item = intro ? {
+      ...intro,
+      videoUrl: entry.reel.videoUrl,
+      posterUrl: intro.posterUrl || entry.reel.posterUrl,
+    } : entry.reel;
+    const clipActionsAvailable = !providerList || Boolean(intro);
     const playerWindowState = clipPlayerWindowState(index, currentIndex);
     const isActivePlayer = playbackAllowed && playerWindowState === 'active' && entry.key === visibleEntryKey;
-    const mediaKey = `clip:${item.id}`;
+    const mediaKey = providerList ? `provider-video:${entry.reel.id}` : `clip:${item.id}`;
     const mediaState = feedMediaMemory.get(mediaKey);
     const isCurrentPlayback = () => playbackAllowedRef.current &&
       visibleEntryKeyRef.current === entry.key &&
@@ -1053,7 +1087,7 @@ export function ReelFeedScreen() {
         {item.posterUrl ? <Image source={{ uri: item.posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
         {showPlayer ? (
           <VideoPlayer
-            key={item.id}
+            key={entry.key}
             uri={item.videoUrl}
             poster={item.posterUrl || undefined}
             muted={mediaState.muted}
@@ -1062,7 +1096,7 @@ export function ReelFeedScreen() {
             muteControlStyle={{ top: insets.top + 80, bottom: undefined }}
             paused={!isActivePlayer || mediaState.paused}
             initialPositionSeconds={mediaState.position}
-            onMediaDoubleTap={isActivePlayer ? () => {
+            onMediaDoubleTap={isActivePlayer && clipActionsAvailable ? () => {
               if (isCurrentPlayback()) likeClip(item);
             } : undefined}
             onMutedChange={muted => {
@@ -1112,27 +1146,27 @@ export function ReelFeedScreen() {
               // Restricted content can use short-lived R2 or Stream playback
               // URLs. Refresh after an HTTP status error so the API can issue
               // a new authorized URL without teaching the client token rules.
-              if (
+              if (!providerList &&
                 message.includes('ERROR_CODE_IO_BAD_HTTP_STATUS') &&
                 item.reportTarget?.kind === 'content_post'
               ) {
                 refreshPlaybackUrls().catch(() => undefined);
               }
             } : undefined}
-            seekControllerId={isActivePlayer ? item.id : undefined}
+            seekControllerId={isActivePlayer ? entry.reel.id : undefined}
             onSeekControllerChange={isActivePlayer ? registerClipSeekController : undefined}
             onPlaybackProgress={isActivePlayer ? (currentTime, _duration) => {
               if (!isCurrentPlayback()) return;
               feedMediaMemory.update(mediaKey, { position: currentTime });
-              updateClipProgress(item.id, currentTime, _duration);
-              trackPlayback(item, currentTime * 1_000, false);
+              updateClipProgress(entry.reel.id, currentTime, _duration);
+              if (clipActionsAvailable) trackPlayback(item, currentTime * 1_000, false);
             } : undefined}
             onPlaybackComplete={isActivePlayer ? duration => {
               if (!isCurrentPlayback() || duration <= 0) {
                 return;
               }
               feedMediaMemory.update(mediaKey, { position: 0 });
-              trackPlayback(item, duration * 1_000, true);
+              if (clipActionsAvailable) trackPlayback(item, duration * 1_000, true);
               if (autoScroll) {
                 goToNextReel();
               }
@@ -1140,43 +1174,45 @@ export function ReelFeedScreen() {
           />
         ) : contrast}
 
-        <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-          <TopChromeButton
-            icon={providerPlayback ? 'back' : 'search'}
-            accessibilityLabel={providerPlayback ? 'Back to provider profile' : 'Search'}
-            onPress={() =>
-              providerPlayback ? navigation.goBack() : navigation.navigate('Search')
-            }
-          />
-          {!providerPlayback && genieQ ? (
-            <PressableScale accessibilityLabel={`Clear ${searchPhrase} filter`}
-              onPress={() => { setSearchPhrase(''); navigation.setParams({ q: undefined }); }}
-              style={styles.coinsChip}>
-              <Text numberOfLines={1} style={[styles.coinsText, {maxWidth:110}]}>{searchPhrase} ×</Text>
-            </PressableScale>
-          ) : null}
-          {providerPlayback ? (
-            <Text numberOfLines={1} style={styles.providerFeedTitle}>
-              {params?.providerName ?? 'Provider Clips'}
-            </Text>
-          ) : (
-            <View style={styles.topRightCluster}>
-              <PressableScale
-                accessibilityLabel="Coins"
-                onPress={() => {}}
-                style={styles.coinsChip}
-              >
-                <AppIcon name="coins" size={16} color="#FBBF24" strokeWidth={2} />
-                <Text style={styles.coinsText}>{coins}</Text>
+        {!finitePlayback ? (
+          <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+            <TopChromeButton
+              icon={providerPlayback ? 'back' : 'search'}
+              accessibilityLabel={providerPlayback ? 'Back to provider profile' : 'Search'}
+              onPress={() =>
+                providerPlayback ? navigation.goBack() : navigation.navigate('Search')
+              }
+            />
+            {!providerPlayback && genieQ ? (
+              <PressableScale accessibilityLabel={`Clear ${searchPhrase} filter`}
+                onPress={() => { setSearchPhrase(''); navigation.setParams({ q: undefined }); }}
+                style={styles.coinsChip}>
+                <Text numberOfLines={1} style={[styles.coinsText, {maxWidth:110}]}>{searchPhrase} ×</Text>
               </PressableScale>
-              <TopChromeButton
-                icon="circle-plus"
-                accessibilityLabel="Create"
-                onPress={() => navigation.navigate('ClipComposer')}
-              />
-            </View>
-          )}
-        </View>
+            ) : null}
+            {providerPlayback ? (
+              <Text numberOfLines={1} style={styles.providerFeedTitle}>
+                {params?.providerName ?? 'Provider Clips'}
+              </Text>
+            ) : (
+              <View style={styles.topRightCluster}>
+                <PressableScale
+                  accessibilityLabel="Coins"
+                  onPress={() => {}}
+                  style={styles.coinsChip}
+                >
+                  <AppIcon name="coins" size={16} color="#FBBF24" strokeWidth={2} />
+                  <Text style={styles.coinsText}>{coins}</Text>
+                </PressableScale>
+                <TopChromeButton
+                  icon="circle-plus"
+                  accessibilityLabel="Create"
+                  onPress={() => navigation.navigate('ClipComposer')}
+                />
+              </View>
+            )}
+          </View>
+        ) : null}
 
         {/* Right engagement */}
         <View style={[styles.sideActions, { bottom: railBottom }]} pointerEvents="box-none">
@@ -1184,22 +1220,24 @@ export function ReelFeedScreen() {
             name="heart"
             variant="over-media"
             layout="column"
-            count={formatCount(itemLike.count)}
+            count={clipActionsAvailable ? formatCount(itemLike.count) : undefined}
             active={isLiked}
             filled={isLiked}
-            busy={itemLike.pending}
+            busy={itemLike.pending || Boolean(providerList && introQuery.isPending)}
+            disabled={!clipActionsAvailable}
             animateSelection
-            accessibilityLabel={`${isLiked ? 'Unlike' : 'Like'} clip, ${formatCount(itemLike.count)} ${itemLike.count === 1 ? 'like' : 'likes'}`}
+            accessibilityLabel={clipActionsAvailable ? `${isLiked ? 'Unlike' : 'Like'} clip, ${formatCount(itemLike.count)} ${itemLike.count === 1 ? 'like' : 'likes'}` : 'Like clip'}
             onPress={() => toggleLike(item)}
           />
           <IconButton
             name="comment"
             variant="over-media"
             layout="column"
-            count={formatCount(
+            count={clipActionsAvailable ? formatCount(
               Math.max(item.commentCount, commentCounts[item.id] ?? 0),
-            )}
-            accessibilityLabel={`Clip comments, ${formatCount(Math.max(item.commentCount, commentCounts[item.id] ?? 0))}`}
+            ) : undefined}
+            accessibilityLabel={clipActionsAvailable ? `Clip comments, ${formatCount(Math.max(item.commentCount, commentCounts[item.id] ?? 0))}` : 'Clip comments'}
+            disabled={!clipActionsAvailable}
             onPress={() =>
               openComments({
                 sourceType: 'clip',
@@ -1221,9 +1259,11 @@ export function ReelFeedScreen() {
                 });
               }}
             />
+          ) : providerList ? (
+            <IconButton name="bookmark" variant="over-media" layout="column" accessibilityLabel="Save clip" disabled />
           ) : null}
-          <IconButton name="share" variant="over-media" layout="column" accessibilityLabel="Share clip" onPress={() => shareClip(item)} />
-          <IconButton name="more" variant="over-media" layout="column" accessibilityLabel="More options" onPress={() => setMenuReelId(item.id)} />
+          <IconButton name="share" variant="over-media" layout="column" accessibilityLabel={clipActionsAvailable ? 'Share clip' : 'Share business profile'} onPress={() => shareClip(item)} />
+          <IconButton name="more" variant="over-media" layout="column" accessibilityLabel="More options" disabled={!clipActionsAvailable} onPress={() => setMenuReelId(item.id)} />
           <ActionFeedback
             message={itemLike.failed ? 'Couldn’t update Like. Try again.' : bookmarkFailedId === item.id ? 'Couldn’t update saved Clip. Try again.' : undefined}
             style={styles.actionFeedback}
@@ -1265,7 +1305,7 @@ export function ReelFeedScreen() {
               accessibilityLabel={action.label === 'Shop' ? 'Shop promoted product' : action.label === 'Buy' ? 'Buy product' : 'Book with business'}
               style={[styles.cta, { backgroundColor: theme.colors.primary, borderRadius: theme.radius.pill }]}
             >
-              <AppIcon name={action.icon} size={16} color="#042F2E" />
+              <AppIcon name={action.icon} size={16} color="#FFFFFF" />
               <Text style={styles.ctaLabel}>{action.label}</Text>
             </PressableScale>
           ) : null}
@@ -1277,6 +1317,8 @@ export function ReelFeedScreen() {
   const emptyMessage =
     feedError instanceof Error
       ? feedError.message
+      : providerList
+        ? 'No provider videos available.'
       : providerPlayback
         ? 'No clips from this provider yet.'
         : profilePlayback
@@ -1289,6 +1331,7 @@ export function ReelFeedScreen() {
         ref={listRef}
         style={styles.list}
         data={loopedReels}
+        initialScrollIndex={providerList && loopedReels.length ? Math.min(providerList.initialIndex, loopedReels.length - 1) : undefined}
         keyExtractor={entry => entry.key}
         renderItem={renderItem}
         // Retain at most the current page's decoder. Visibility and focus
@@ -1348,7 +1391,7 @@ export function ReelFeedScreen() {
                       : 'No clips yet'}
                 </Text>
                 <Text style={styles.emptyBody}>{emptyMessage}</Text>
-                {!profilePlayback && !providerPlayback && !feedError ? (
+                {!standalonePlayback && !feedError ? (
                   <PressableScale
                     accessibilityLabel="Create a clip"
                     onPress={() => navigation.navigate('ClipComposer')}
@@ -1389,7 +1432,7 @@ export function ReelFeedScreen() {
             )}
           </View>
         }
-        refreshControl={
+        refreshControl={finitePlayback ? undefined : (
           <RefreshControl
             refreshing={isPullRefreshing}
             onRefresh={refreshFeed}
@@ -1397,8 +1440,13 @@ export function ReelFeedScreen() {
             colors={[theme.colors.primary]}
             progressViewOffset={insets.top + 8}
           />
-        }
+        )}
       />
+      {finitePlayback ? (
+        <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+          <TopChromeButton icon="back" accessibilityLabel={providerList ? 'Back to provider list' : 'Back to profile'} onPress={() => navigation.goBack()} />
+        </View>
+      ) : null}
       {providerPlayback && loopedReels.length === 0 ? (
         <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
           <TopChromeButton
@@ -1456,7 +1504,7 @@ export function ReelFeedScreen() {
             : reportReel(reportTarget.id, reason);
         }}
       />
-      {providerPlayback ? <CommentsBottomSheetHost /> : null}
+      {standalonePlayback ? <CommentsBottomSheetHost /> : null}
     </View>
   );
 }
@@ -1664,7 +1712,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   ctaLabel: {
-    color: '#042F2E',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 13,
   },

@@ -27,6 +27,10 @@ export function evictDeletedClipFromCaches(queryClient: QueryClient, id: string)
     { queryKey: contentQueryKeys.clipsFeed },
     data => (Array.isArray(data) ? withoutHiddenClips(data, hidden) : data),
   );
+  queryClient.setQueriesData<ReelItem | null>(
+    { queryKey: ['reels', 'provider-intro'] },
+    data => data?.id === id ? null : data,
+  );
   return Promise.all([
     evictSavedClipFromCaches(queryClient, id),
     queryClient.invalidateQueries({ queryKey: ['reels', 'profile'] }),

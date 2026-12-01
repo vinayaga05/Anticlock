@@ -20,14 +20,11 @@ jest.mock('./ProviderCardMedia', () => ({
   ProviderCardMedia: (props: any) =>
     require('react').createElement('card-media', props),
 }));
-jest.mock('@/features/business-profile/components/BusinessMediaViewer', () => ({
-  BusinessMediaViewer: (props: any) =>
-    require('react').createElement('media-viewer', props),
-}));
 test.each([false, true])(
   'video taps open the player and row taps open details independently (health=%s)',
   health => {
     const onPress = jest.fn();
+    const onPlayVideo = jest.fn();
     const provider: any = {
       id: 'doctor',
       name: 'Doctor',
@@ -42,6 +39,7 @@ test.each([false, true])(
         <ProviderCard
           provider={provider}
           onPress={onPress}
+          onPlayVideo={onPlayVideo}
           health={health}
           previewActive
         />,
@@ -63,15 +61,7 @@ test.each([false, true])(
     act(() => video.props.onPress({ stopPropagation }));
     expect(stopPropagation).toHaveBeenCalledTimes(1);
     expect(onPress).not.toHaveBeenCalled();
-    expect(tree!.root.findByType('media-viewer' as any).props).toMatchObject({
-      initialIndex: 0,
-      items: [{ id: 'doctor', kind: 'video', url: 'intro.mp4' }],
-    });
-    expect(tree!.root.findByType('card-media' as any).props.active).toBe(false);
-    act(() => tree!.root.findByType('media-viewer' as any).props.onClose());
-    expect(
-      tree!.root.findByType('media-viewer' as any).props.initialIndex,
-    ).toBeNull();
+    expect(onPlayVideo).toHaveBeenCalledWith('doctor');
     act(() => row.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(tree!.toJSON())).not.toContain('View profile');
@@ -96,7 +86,7 @@ test('a provider without video keeps the thumbnail in the profile row', () => {
   let tree!: Renderer.ReactTestRenderer;
   act(() => {
     tree = Renderer.create(
-      <ProviderCard provider={provider} onPress={onPress} />,
+      <ProviderCard provider={provider} onPress={onPress} onPlayVideo={jest.fn()} />,
     );
   });
   expect(
@@ -104,9 +94,6 @@ test('a provider without video keeps the thumbnail in the profile row', () => {
       node => node.props.accessibilityLabel === 'Play Plumber video',
     ),
   ).toHaveLength(0);
-  expect(
-    tree.root.findByType('media-viewer' as any).props.initialIndex,
-  ).toBeNull();
   act(() => tree.root.findByType('card' as any).props.onPress());
   expect(onPress).toHaveBeenCalledTimes(1);
   act(() => tree.unmount());

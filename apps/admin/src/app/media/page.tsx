@@ -7,8 +7,9 @@ import type {
   MediaAsset,
   MediaUsage,
 } from "@anticlock/contracts";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
+import { Icon } from "@/components/Icon";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -16,8 +17,20 @@ import {
   formatDuration,
   uploadMediaFile,
 } from "@/lib/mediaUpload";
+import styles from "./media.module.css";
 
-type DetailResponse = { asset: MediaAsset; usages: MediaUsage[] };
+type DetailResponse = {
+  asset: MediaAsset;
+  usages: MediaUsage[];
+  streamPlayerUrl?: string | null;
+};
+
+function directPreviewUrl(asset: MediaAsset) {
+  if (asset.kind === "image") return asset.deliveryUrl;
+  if (asset.kind !== "video" || asset.processingStatus !== "ready") return null;
+  if (asset.storageProvider === "stream") return null;
+  return asset.storageProvider === "external" ? asset.storageKey : asset.deliveryUrl;
+}
 
 export default function MediaLibraryPage() {
   const { hasPermission } = useAuth();
@@ -29,7 +42,11 @@ export default function MediaLibraryPage() {
   );
   const [status, setStatus] = useState<string>("ready");
   const assetVideo = useRef<HTMLVideoElement>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const detailsScroll = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<MediaAsset | null>(null);
+  const [failedPreview, setFailedPreview] = useState<string | null>(null);
+  const selectedId = selected?.id;
   const [uploadOpen, setUploadOpen] = useState(false);
   const [accessLevel, setAccessLevel] = useState<MediaAccessLevel>("public");
   const [progress, setProgress] = useState(0);
@@ -53,21 +70,35 @@ export default function MediaLibraryPage() {
     queryFn: () => apiFetch<DetailResponse>(`/admin/media/${selectedId}`),
   });
 
+  useEffect(() => {
+    const dialog = previewDialog.current;
+    if (selectedId && dialog && !dialog.open) {
+      dialog.showModal();
+      detailsScroll.current?.scrollTo(0, 0);
+    }
+  }, [selectedId]);
+
+  function dismissPreview(id: string) {
+    if (previewDialog.current?.dataset.assetId === id) {
+      previewDialog.current.close();
+    }
+  }
+
   const archive = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/admin/media/${id}/archive`, { method: "POST" }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ["admin", "media"] });
-      setSelectedId(null);
+      dismissPreview(id);
     },
   });
 
   const remove = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/admin/media/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ["admin", "media"] });
-      setSelectedId(null);
+      dismissPreview(id);
     },
   });
 
@@ -88,6 +119,21 @@ export default function MediaLibraryPage() {
 
   const assets = listQuery.data?.data ?? [];
   const detail = detailQuery.data;
+  // Keep the thumbnail's source while metadata loads so a freshly signed URL
+  // in the detail response does not restart a video already playing.
+  const previewSrc = selected
+    ? directPreviewUrl(selected) || (detail && directPreviewUrl(detail.asset))
+    : null;
+  const title = selected?.originalFilename ?? "Untitled media";
+  const isStream = selected?.kind === "video" && selected.storageProvider === "stream";
+
+  function openPreview(asset: MediaAsset) {
+    setFailedPreview(null);
+    archive.reset();
+    remove.reset();
+    updateModeration.reset();
+    setSelected(asset);
+  }
 
   const kindTabs = useMemo(
     () =>
@@ -120,8 +166,8 @@ export default function MediaLibraryPage() {
       });
       if (result.duplicateOf) setDuplicate(result.duplicateOf);
       await qc.invalidateQueries({ queryKey: ["admin", "media"] });
-      setSelectedId(result.asset.id);
       setUploadOpen(false);
+      openPreview(result.asset);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Upload failed");
     }
@@ -171,246 +217,257 @@ export default function MediaLibraryPage() {
         ))}
       </div>
 
-      <div className="grid-2">
-        <div>
-          {listQuery.isLoading ? <p className="muted">Loading…</p> : null}
-          {listQuery.error ? (
-            <p className="error">{(listQuery.error as Error).message}</p>
-          ) : null}
-          <div className="media-grid">
-            {assets.map((asset) => (
-              <button
-                key={asset.id}
-                type="button"
-                className={`media-card${
-                  selectedId === asset.id ? " selected" : ""
-                }`}
-                onClick={() => setSelectedId(asset.id)}
-              >
-                <div className="media-thumb">
-                  {asset.kind === "image" && asset.deliveryUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={asset.deliveryUrl} alt="" />
-                  ) : asset.kind === "video" && asset.deliveryUrl ? (
-                    <video
-                      src={asset.deliveryUrl}
-                      muted
-                      playsInline
-                      preload="metadata"
-                    />
-                  ) : (
-                    <span className="muted">
-                      {asset.kind === "video" ? "MP4" : "PDF"}
-                    </span>
-                  )}
-                </div>
-                <div className="media-meta">
-                  <strong>
-                    {asset.originalFilename ?? asset.id.slice(0, 8)}
-                  </strong>
-                  <span className="muted">
-                    {asset.processingStatus} · {formatBytes(asset.byteSize)}
-                    {asset.kind === "video"
-                      ? ` · ${formatDuration(asset.durationMs)}`
-                      : ""}
-                    {asset.usageCount != null
-                      ? ` · ${asset.usageCount} uses`
-                      : ""}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="card">
-          {!selectedId ? (
-            <p className="muted">Select an asset to view details.</p>
-          ) : detailQuery.isLoading ? (
-            <p className="muted">Loading…</p>
-          ) : detail ? (
-            <>
-              <div className="media-thumb large">
-                {detail.asset.kind === "image" && detail.asset.deliveryUrl ? (
+      {listQuery.isLoading ? <p className="muted">Loading…</p> : null}
+      {listQuery.error ? <p className="error">{listQuery.error.message}</p> : null}
+      {listQuery.isSuccess && assets.length === 0 ? (
+        <p className="muted">No media matches these filters.</p>
+      ) : null}
+      <div className="media-grid">
+        {assets.map((asset) => {
+          const name = asset.originalFilename ?? asset.id.slice(0, 8);
+          const thumbnail = asset.kind === "image" ? asset.deliveryUrl : asset.thumbnailUrl;
+          const videoSrc = asset.kind === "video" ? directPreviewUrl(asset) : null;
+          return (
+            <button key={asset.id} type="button" className={`media-card ${styles.assetCard}`}
+              aria-haspopup="dialog" onClick={() => openPreview(asset)}>
+              <div className={`media-thumb ${styles.thumbnail}`}>
+                {thumbnail ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={detail.asset.deliveryUrl} alt="" />
-                ) : detail.asset.kind === "video" &&
-                  detail.asset.deliveryUrl ? (
-                  <video
-                    ref={assetVideo}
-                    src={detail.asset.deliveryUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                  />
+                  <img src={thumbnail} alt="" loading="lazy" />
+                ) : videoSrc ? (
+                  <video src={videoSrc} muted playsInline preload="metadata" />
                 ) : (
-                  <span className="muted">
-                    {detail.asset.kind === "video" ? "Video" : "Document"}
-                  </span>
+                  <span className="muted">{asset.kind}</span>
+                )}
+                {asset.kind === "video" && (
+                  <span className={styles.videoBadge}><Icon name="film" size={16} /> Video</span>
                 )}
               </div>
-              {detail.asset.deliveryUrl && (detail.asset.kind === "image" || detail.asset.kind === "video") && (
-                <div style={{ marginTop: 10 }}>
-                  <FullscreenMedia kind={detail.asset.kind} src={detail.asset.deliveryUrl}
-                    title={detail.asset.originalFilename || "Media preview"} inlineVideo={assetVideo} />
-                </div>
-              )}
-              <h3 style={{ marginTop: 12 }}>
-                {detail.asset.originalFilename ?? "Untitled"}
-              </h3>
-              <dl className="meta-list">
-                <div>
-                  <dt>Status</dt>
-                  <dd>
-                    <span className="badge">
-                      {detail.asset.processingStatus}
-                    </span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Moderation</dt>
-                  <dd>{detail.asset.moderationStatus.replace("_", " ")}</dd>
-                </div>
-                <div>
-                  <dt>Visibility</dt>
-                  <dd>{detail.asset.accessLevel}</dd>
-                </div>
-                <div>
-                  <dt>Type</dt>
-                  <dd>{detail.asset.kind}</dd>
-                </div>
-                <div>
-                  <dt>Size</dt>
-                  <dd>{formatBytes(detail.asset.byteSize)}</dd>
-                </div>
-                <div>
-                  <dt>Dimensions</dt>
-                  <dd>
-                    {detail.asset.width && detail.asset.height
-                      ? `${detail.asset.width} × ${detail.asset.height}`
-                      : "—"}
-                  </dd>
-                </div>
-                {detail.asset.kind === "video" ? (
-                  <div>
-                    <dt>Duration</dt>
-                    <dd>{formatDuration(detail.asset.durationMs)}</dd>
-                  </div>
-                ) : null}
-                <div>
-                  <dt>Uploaded by</dt>
-                  <dd>{detail.asset.createdByName ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>Created</dt>
-                  <dd>{new Date(detail.asset.createdAt).toLocaleString()}</dd>
-                </div>
-              </dl>
-
-              <h4>Used by</h4>
-              {detail.usages.length === 0 ? (
-                <p className="muted">Not used yet.</p>
-              ) : (
-                <ul className="usage-list">
-                  {detail.usages.map((u) => (
-                    <li key={u.id}>
-                      <strong>{u.entityType}</strong>{" "}
-                      {u.entityLabel ?? u.entityId}{" "}
-                      <span className="muted">({u.usageType})</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="toolbar" style={{ marginTop: 16 }}>
-                {canModerate && detail.asset.processingStatus === "ready" ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      disabled={updateModeration.isPending}
-                      onClick={() =>
-                        updateModeration.mutate({
-                          id: detail.asset.id,
-                          status: "approved",
-                        })
-                      }
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      disabled={updateModeration.isPending}
-                      onClick={() =>
-                        updateModeration.mutate({
-                          id: detail.asset.id,
-                          status: "manual_review",
-                        })
-                      }
-                    >
-                      Hold for review
-                    </button>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      disabled={updateModeration.isPending}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "Reject this media asset? It will be removed from every public Reel that uses it."
-                          )
-                        ) {
-                          updateModeration.mutate({
-                            id: detail.asset.id,
-                            status: "rejected",
-                          });
-                        }
-                      }}
-                    >
-                      Reject
-                    </button>
-                  </>
-                ) : null}
-                {hasPermission("media.write") ? (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => archive.mutate(detail.asset.id)}
-                  >
-                    Archive
-                  </button>
-                ) : null}
-                {hasPermission("media.delete") ? (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={
-                      (detail.asset.usageCount ?? detail.usages.length) > 0
-                    }
-                    title={
-                      detail.usages.length > 0
-                        ? "Remove usages before deleting"
-                        : undefined
-                    }
-                    onClick={() => remove.mutate(detail.asset.id)}
-                  >
-                    Delete
-                  </button>
-                ) : null}
+              <div className="media-meta">
+                <strong>{name}</strong>
+                <span className="muted">
+                  {asset.processingStatus} · {formatBytes(asset.byteSize)}
+                  {asset.kind === "video" ? ` · ${formatDuration(asset.durationMs)}` : ""}
+                  {asset.usageCount != null ? ` · ${asset.usageCount} uses` : ""}
+                </span>
               </div>
-              {remove.isError ? (
-                <p className="error">{(remove.error as Error).message}</p>
-              ) : null}
-              {updateModeration.isError ? (
-                <p className="error">
-                  {(updateModeration.error as Error).message}
-                </p>
-              ) : null}
-            </>
-          ) : null}
-        </div>
+            </button>
+          );
+        })}
       </div>
+
+      {selected && (
+        <dialog ref={previewDialog} className={styles.dialog} data-asset-id={selectedId}
+          aria-labelledby="asset-preview-title" onClose={(event) => {
+            if (event.currentTarget === event.target) setSelected(null);
+          }}>
+          <header className={styles.header}>
+            <h2 id="asset-preview-title">{title}</h2>
+            <div className={styles.headerActions}>
+              {previewSrc && failedPreview !== previewSrc &&
+                (selected.kind === "image" || selected.kind === "video") && (
+                <FullscreenMedia kind={selected.kind} src={previewSrc}
+                  title={title} poster={selected.thumbnailUrl ?? undefined}
+                  inlineVideo={assetVideo} />
+              )}
+              <button type="button" className={`icon-button ${styles.close}`} autoFocus
+                aria-label="Close media preview" title="Close (Esc)"
+                onClick={() => previewDialog.current?.close()}>
+                <Icon name="close" size={22} />
+              </button>
+            </div>
+          </header>
+          <div className={styles.body} ref={detailsScroll}>
+            {(selected.kind === "image" || selected.kind === "video") && (
+              <div className={styles.stage}>
+                {isStream && detail?.streamPlayerUrl ? (
+                  <iframe src={detail.streamPlayerUrl} title={`${title} video player`}
+                    allow="fullscreen; encrypted-media; picture-in-picture" allowFullScreen />
+                ) : previewSrc && failedPreview !== previewSrc ? (
+                  selected.kind === "image" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={previewSrc} src={previewSrc} alt={title}
+                      onError={() => setFailedPreview(previewSrc)} />
+                  ) : (
+                    <video key={previewSrc} ref={assetVideo} src={previewSrc}
+                      poster={selected.thumbnailUrl ?? undefined} aria-label={title}
+                      controls playsInline preload="metadata" onError={() => setFailedPreview(previewSrc)} />
+                  )
+                ) : (
+                  <p role="status">
+                    {detailQuery.isPending ? "Loading preview…" : "Preview unavailable."}
+                  </p>
+                )}
+              </div>
+            )}
+            <section className={styles.details} aria-label="Asset details">
+              {detailQuery.isError ? (
+                <div className="toolbar">
+                  <p className="error" role="alert">{detailQuery.error.message}</p>
+                  <button type="button" className="btn secondary" onClick={() => void detailQuery.refetch()}>
+                    Retry
+                  </button>
+                </div>
+              ) : !detail ? (
+                <p className="muted" role="status">Loading asset details…</p>
+              ) : (
+                <>
+                  <dl className="meta-list">
+                    <div>
+                      <dt>Status</dt>
+                      <dd>
+                        <span className="badge">
+                          {detail.asset.processingStatus}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Moderation</dt>
+                      <dd>{detail.asset.moderationStatus.replace("_", " ")}</dd>
+                    </div>
+                    <div>
+                      <dt>Visibility</dt>
+                      <dd>{detail.asset.accessLevel}</dd>
+                    </div>
+                    <div>
+                      <dt>Type</dt>
+                      <dd>{detail.asset.kind}</dd>
+                    </div>
+                    <div>
+                      <dt>Size</dt>
+                      <dd>{formatBytes(detail.asset.byteSize)}</dd>
+                    </div>
+                    <div>
+                      <dt>Dimensions</dt>
+                      <dd>
+                        {detail.asset.width && detail.asset.height
+                          ? `${detail.asset.width} × ${detail.asset.height}`
+                          : "—"}
+                      </dd>
+                    </div>
+                    {detail.asset.kind === "video" ? (
+                      <div>
+                        <dt>Duration</dt>
+                        <dd>{formatDuration(detail.asset.durationMs)}</dd>
+                      </div>
+                    ) : null}
+                    <div>
+                      <dt>Uploaded by</dt>
+                      <dd>{detail.asset.createdByName ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Created</dt>
+                      <dd>{new Date(detail.asset.createdAt).toLocaleString()}</dd>
+                    </div>
+                  </dl>
+
+                  <h4>Used by</h4>
+                  {detail.usages.length === 0 ? (
+                    <p className="muted">Not used yet.</p>
+                  ) : (
+                    <ul className="usage-list">
+                      {detail.usages.map((u) => (
+                        <li key={u.id}>
+                          <strong>{u.entityType}</strong>{" "}
+                          {u.entityLabel ?? u.entityId}{" "}
+                          <span className="muted">({u.usageType})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="toolbar" style={{ marginTop: 16 }}>
+                    {canModerate && detail.asset.processingStatus === "ready" ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={updateModeration.isPending}
+                          onClick={() =>
+                            updateModeration.mutate({
+                              id: detail.asset.id,
+                              status: "approved",
+                            })
+                          }
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={updateModeration.isPending}
+                          onClick={() =>
+                            updateModeration.mutate({
+                              id: detail.asset.id,
+                              status: "manual_review",
+                            })
+                          }
+                        >
+                          Hold for review
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={updateModeration.isPending}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Reject this media asset? It will be removed from every public Reel that uses it."
+                              )
+                            ) {
+                              updateModeration.mutate({
+                                id: detail.asset.id,
+                                status: "rejected",
+                              });
+                            }
+                          }}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    ) : null}
+                    {hasPermission("media.write") ? (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => archive.mutate(detail.asset.id)}
+                      >
+                        Archive
+                      </button>
+                    ) : null}
+                    {hasPermission("media.delete") ? (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={
+                          (detail.asset.usageCount ?? detail.usages.length) > 0
+                        }
+                        title={
+                          detail.usages.length > 0
+                            ? "Remove usages before deleting"
+                            : undefined
+                        }
+                        onClick={() => remove.mutate(detail.asset.id)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                  {remove.isError ? (
+                    <p className="error">{(remove.error as Error).message}</p>
+                  ) : null}
+                  {updateModeration.isError ? (
+                    <p className="error">
+                      {(updateModeration.error as Error).message}
+                    </p>
+                  ) : null}
+                  {archive.isError ? <p className="error">{archive.error.message}</p> : null}
+                </>
+              )}
+            </section>
+          </div>
+        </dialog>
+      )}
 
       {uploadOpen ? (
         <div className="modal-backdrop">

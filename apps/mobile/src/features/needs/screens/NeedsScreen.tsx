@@ -21,6 +21,7 @@ import { marketplaceProviders } from '@/shared/data/services';
 import { NeedsShowcaseGrid } from '@/features/needs/components/NeedsShowcaseGrid';
 import { ServiceCatalogSearchResults } from '@/features/services/components/ServiceCatalogSearchResults';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
+import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { TAB_BAR_VISIBLE_HEIGHT } from '@/shared/navigation/FloatingPillTabBar';
 import { softFill } from '@/shared/theme/colors';
@@ -123,6 +124,7 @@ export function NeedsScreen() {
                 <ProviderCard
                   key={p.id}
                   provider={p}
+                  onPlayVideo={id => openProviderVideo(navigation, popular, id)}
                   onPress={() =>
                     navigateToProvider(navigation, p.id, p.categoryIds[0])
                   }

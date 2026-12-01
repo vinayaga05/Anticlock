@@ -33,9 +33,11 @@ import { runOnJS } from 'react-native-reanimated';
 import { useQueryClient } from '@tanstack/react-query';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { ActionFeedback } from '@/shared/components/ActionFeedback';
+import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useStoryStore } from '@/shared/data/flash/storyStore';
-import { storyTimeLabel, type StoryItem } from '@/shared/data/flash/storyTypes';
+import { storyTimeLabel, type StoryItem, type UserStory } from '@/shared/data/flash/storyTypes';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -44,7 +46,7 @@ import { useStreamChat } from '@/shared/providers/StreamChatProvider';
 import { createOrGetChannel } from '@/shared/api/messagesClient';
 import { setContentPostLike } from '@/shared/api/contentEngagement';
 import { deleteContentClip } from '@/shared/api/hooks';
-import { contentQueryKeys } from '@/shared/publishing/contentQueryKeys';
+import { contentQueryKeys, storyTrayQueryKey } from '@/shared/publishing/contentQueryKeys';
 import { useStoriesQuery } from '@/shared/api/storyHooks';
 import { isApiEnabled } from '@/shared/api/config';
 
@@ -232,7 +234,9 @@ export function StoryViewerScreen() {
   const [replyFocused, setReplyFocused] = useState(false);
   const [working, setWorking] = useState(false);
   const [reply, setReply] = useState('');
-  const [liked, setLiked] = useState(false);
+  const [reaction, setReaction] = useState<{ key: string; liked: boolean }>();
+  const [reactionError, setReactionError] = useState<{ key: string; message: string }>();
+  const [reacting, setReacting] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [appActive, setAppActive] = useState(
@@ -242,6 +246,7 @@ export function StoryViewerScreen() {
   const dismissedRef = useRef(false);
   const holdRef = useRef(false);
   const sendingRef = useRef(false);
+  const reactingRef = useRef(false);
   const paused = held || replyFocused || working || !focused || !appActive;
   const story = useMemo(
     () => stories.find(s => s.authorId === authorId),
@@ -252,6 +257,14 @@ export function StoryViewerScreen() {
     [story],
   );
   const item = items[itemIndex];
+  const reactionKey = item && viewer ? `${viewer.type}:${viewer.id}:${item.id}` : undefined;
+  const confirmedItem = apiStories
+    ?.find(candidate => candidate.authorId === authorId)
+    ?.items.find(candidate => candidate.id === item?.id);
+  const liked = reaction && reaction.key === reactionKey
+    ? reaction.liked
+    : (confirmedItem ?? item)?.viewerHasLiked === true;
+  const hasReply = Boolean(reply.trim());
   const own =
     item?.viewerCanManage === true ||
     (viewer?.id === story?.author.id &&
@@ -340,10 +353,9 @@ export function StoryViewerScreen() {
   useEffect(() => {
     elapsedRef.current = 0;
     setProgress(0);
-    setLiked(item?.viewerHasLiked === true);
     setMediaFailed(false);
     setBuffering(false);
-  }, [item?.id, item?.viewerHasLiked]);
+  }, [item?.id]);
   useEffect(() => {
     if (item && story) markItemViewed(story.authorId, item.id);
   }, [item, markItemViewed, story]);
@@ -418,15 +430,30 @@ export function StoryViewerScreen() {
     }
   };
   const toggleLike = async () => {
-    if (!item || !viewer || working) return;
-    setWorking(true);
+    if (!item || !viewer || !reactionKey || working || reactingRef.current) return;
+    const queryKey = storyTrayQueryKey(isApiEnabled, viewer);
+    reactingRef.current = true;
+    setReacting(true);
+    setReactionError(undefined);
+    setReaction({ key: reactionKey, liked: !liked });
     try {
       const result = await setContentPostLike(item.id, !liked, viewer);
-      if (result) setLiked(result.liked);
+      if (!result) throw new Error('Reaction could not be saved');
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<UserStory[]>(queryKey, cachedStories =>
+        cachedStories?.map(entry => entry.authorId !== authorId ? entry : {
+          ...entry,
+          items: entry.items.map(candidate => candidate.id === item.id
+            ? { ...candidate, viewerHasLiked: result.liked }
+            : candidate),
+        }),
+      );
     } catch {
-      Alert.alert('Couldn’t react', 'Please try again.');
+      setReactionError({ key: reactionKey, message: 'Couldn’t update your story reaction.' });
     } finally {
-      setWorking(false);
+      reactingRef.current = false;
+      setReaction(undefined);
+      setReacting(false);
     }
   };
   const shareStory = async () => {
@@ -587,6 +614,7 @@ export function StoryViewerScreen() {
           />
           <View style={styles.headerRow}>
             <PressableScale
+              accessibilityLabel={`View ${story.author.name} profile`}
               onPress={() =>
                 navigateToProfile(navigation, {
                   id: story.author.id,
@@ -604,9 +632,7 @@ export function StoryViewerScreen() {
                 {storyTimeLabel(item.createdAt)}
               </Text>
             </PressableScale>
-            <PressableScale onPress={dismiss} accessibilityLabel="Close story">
-              <AppIcon name="close" size={22} color="#fff" />
-            </PressableScale>
+            <IconButton name="close" onPress={dismiss} accessibilityLabel="Close story" variant="media" />
           </View>
           {story.audience === 'close_friends' ? (
             <Text style={styles.closeFriends}>Close friends</Text>
@@ -616,6 +642,11 @@ export function StoryViewerScreen() {
           <Text style={styles.mediaError}>
             This video couldn’t be loaded. Tap to continue.
           </Text>
+        ) : null}
+        {reactionError && reactionError.key === reactionKey ? (
+          <View pointerEvents="none" style={[styles.feedback, { bottom: insets.bottom + 72 }]}>
+            <ActionFeedback message={reactionError.message} />
+          </View>
         ) : null}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
           {own ? (
@@ -631,6 +662,8 @@ export function StoryViewerScreen() {
               <PressableScale
                 onPress={deleteStory}
                 accessibilityLabel="Delete story"
+                accessibilityState={{ disabled: working, busy: working }}
+                disabled={working}
                 style={styles.ownerAction}
               >
                 <AppIcon name="trash" size={20} color="#fff" />
@@ -658,35 +691,32 @@ export function StoryViewerScreen() {
                   onSubmitEditing={sendReply}
                 />
               </View>
-              <PressableScale
-                onPress={() => {
-                  if (reply.trim()) void sendReply();
-                  else void toggleLike();
-                }}
+              <IconButton
+                name={hasReply ? 'send' : 'heart'}
+                onPress={() => void (hasReply ? sendReply() : toggleLike())}
                 accessibilityLabel={
-                  reply.trim()
+                  hasReply
                     ? 'Send story reply'
                     : liked
                     ? 'Remove story reaction'
                     : 'React to story'
                 }
-                style={styles.footerBtn}
-              >
-                <AppIcon
-                  name={reply.trim() ? 'send' : 'heart'}
-                  size={24}
-                  color={liked && !reply.trim() ? '#ff3d86' : '#fff'}
-                />
-              </PressableScale>
+                variant="media"
+                active={hasReply ? undefined : liked}
+                filled={liked && !hasReply}
+                animateSelection={!hasReply}
+                busy={hasReply ? working : reacting}
+                disabled={working || (hasReply ? !chatReady : !viewer || reacting)}
+              />
             </>
           )}
-          <PressableScale
+          <IconButton
+            name="share"
             onPress={() => void shareStory()}
             accessibilityLabel="Share story"
-            style={styles.footerBtn}
-          >
-            <AppIcon name="share" size={22} color="#fff" />
-          </PressableScale>
+            variant="media"
+            disabled={working}
+          />
         </View>
       </KeyboardAvoidingView>
     </GestureDetector>
@@ -841,11 +871,13 @@ const styles = StyleSheet.create({
   },
   ownerAction: {
     flexDirection: 'row',
+    minHeight: 48,
     alignItems: 'center',
     gap: 8,
     padding: 10,
   },
   ownerLabel: { color: '#fff', fontWeight: '600' },
+  feedback: { position: 'absolute', alignSelf: 'center', marginHorizontal: 12 },
   footer: {
     position: 'absolute',
     left: 12,
@@ -869,11 +901,5 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 14,
     padding: 0,
-  },
-  footerBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

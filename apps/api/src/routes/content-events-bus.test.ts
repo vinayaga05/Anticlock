@@ -27,7 +27,9 @@ describe("content event bus", () => {
     try {
       const bus = await freshBus();
       const seen: string[] = [];
-      const off = bus.subscribeContentEvents((event) => seen.push(`${event.type}:${event.postId}`));
+      const off = bus.subscribeContentEvents((event) => {
+        if (event.type !== 'group.changed') seen.push(`${event.type}:${event.postId}`);
+      });
       await bus.publishContentEvent(bus.postEvent("post.published", sample));
       off();
       await bus.publishContentEvent(bus.postEvent("post.removed", sample));

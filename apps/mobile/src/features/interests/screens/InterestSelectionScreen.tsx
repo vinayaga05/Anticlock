@@ -30,10 +30,13 @@ export function InterestSelectionScreen({ mode }: Props) {
   const updateInterests = useUpdateMyInterestsMutation();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const selectedKey = data?.selectedInterestIds.join('|') ?? '';
+  const selectedInterestIds = data?.selectedInterestIds;
   useEffect(() => {
-    setSelectedIds(data?.selectedInterestIds ?? []);
-  }, [selectedKey]);
+    setSelectedIds(current => {
+      const next = selectedInterestIds ?? [];
+      return current.length === next.length && current.every((id, index) => id === next[index]) ? current : next;
+    });
+  }, [selectedInterestIds]);
 
   const minSelections = data?.minSelections ?? 3;
   const canContinue = selectedIds.length >= minSelections;

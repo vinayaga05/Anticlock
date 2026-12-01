@@ -39,15 +39,24 @@ import { assistantRoutes } from './routes/assistant.js';
 import { interestRoutes } from './routes/interests.js';
 import { contentMobileRoutes, contentPublicRoutes } from './routes/content.js';
 import { profileBlockRoutes } from './routes/blocks.js';
+import { profilesRoutes } from './routes/profiles.js';
 import { profileFollowRoutes } from './routes/profile-follows.js';
 import { contentSafetyRoutes } from './routes/contentSafety.js';
 import { moderationAdminRoutes } from './routes/moderation.js';
+import { adminDashboardRoutes } from './routes/admin-dashboard.js';
 import {
   notificationsMobileRoutes,
   devicesMobileRoutes,
   notificationsAdminRoutes,
 } from './routes/notifications.js';
 import { messagesRoutes } from './routes/messages.js';
+import { groupChatRoutes } from './routes/group-chat.js';
+import { chatLocationRoutes } from './routes/chat-location.js';
+import { startChatLocationCleanupJob } from './messages/ChatLocationService.js';
+import { startChatUploadCleanupJob } from './messages/chatAttachments.js';
+import { chatSharingRoutes } from './routes/chat-sharing.js';
+import { chatPollRoutes } from './routes/chat-polls.js';
+import { startGroupMessagePushJob } from './notifications/groupMessagePush.js';
 import { streamChatNotificationRoutes } from './routes/stream-chat-notifications.js';
 import { communitiesMobileRoutes, communitiesAdminRoutes } from './routes/communities.js';
 import { exploreMobileRoutes, exploreAdminRoutes } from './routes/explore.js';
@@ -71,7 +80,7 @@ import {
 import { assertProductionOtpConfiguration } from './lib/otp/index.js';
 import { httpError } from './lib/httpError.js';
 import { mediaService } from './media/MediaService.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAdminSession, requireAuth } from './middleware/auth.js';
 import { subscribeBookingEvents } from './realtime/bookingEvents.js';
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -208,9 +217,14 @@ app.route('/v1/content', contentPublicRoutes);
 app.route('/v1/content', contentSafetyRoutes);
 app.route('/v1/blocks', profileBlockRoutes);
 app.route('/v1/profile-follows', profileFollowRoutes);
+app.route('/v1/profiles', profilesRoutes);
 app.route('/v1/notifications', notificationsMobileRoutes);
 app.route('/v1/devices', devicesMobileRoutes);
 app.route('/v1/messages', messagesRoutes);
+app.route('/v1/messages/groups', groupChatRoutes);
+app.route('/v1/messages/sharing', chatSharingRoutes);
+app.route('/v1/messages/polls', chatPollRoutes);
+app.route('/v1/messages/locations', chatLocationRoutes);
 app.route('/v1/communities', communitiesMobileRoutes);
 app.route('/v1/explore', exploreMobileRoutes);
 app.route('/v1/event-registration', eventRegistrationRoutes);
@@ -220,7 +234,9 @@ app.route('/v1/fitness', fitnessMediaRoutes);
 app.route('/v1/fitness', fitnessExpertRoutes);
 app.route('/v1/fitness', fitnessMobileRoutes);
 app.route('/v1/courses', coursesMobileRoutes);
+app.use('/admin/*', requireAuth, requireAdminSession);
 app.route('/admin', adminRoutes);
+app.route('/admin/dashboard', adminDashboardRoutes);
 app.route('/admin/courses', coursesAdminRoutes);
 app.route('/admin/provider', providerAdminRoutes);
 app.route('/admin/shop', shopAdminRoutes);
@@ -254,6 +270,9 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startFitnessMediaCleanupJob();
   startInfluencerCampaignJob();
   startInfluencerPayoutJob();
+  startGroupMessagePushJob();
+  startChatUploadCleanupJob();
+  startChatLocationCleanupJob();
   void mediaService.ensureStorageReady();
 });
 injectWebSocket(server);

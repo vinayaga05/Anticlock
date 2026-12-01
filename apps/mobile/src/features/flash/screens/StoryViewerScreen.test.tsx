@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, AppState, TextInput } from 'react-native';
+import { Alert, AppState, Text, TextInput } from 'react-native';
 import { StoryViewerScreen } from './StoryViewerScreen';
 import type { UserStory } from '@/shared/data/flash/storyTypes';
 
@@ -17,6 +17,10 @@ const mockChannel = jest.fn(() => ({
 const mockCreateChannel = jest.fn();
 const mockLike = jest.fn();
 const mockInvalidate = jest.fn();
+const mockCancelQueries = jest.fn().mockResolvedValue(undefined);
+const mockSetQueryData = jest.fn((_key, update: (value: UserStory[]) => UserStory[]) => {
+  mockStories = update(mockStories);
+});
 const mockNoop = () => undefined;
 const mockViewed: Record<string, string[]> = {};
 const mockMarkViewed = jest.fn((authorId: string, id: string) => {
@@ -57,7 +61,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 20, bottom: 10 }),
 }));
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+  useQueryClient: () => ({
+    invalidateQueries: mockInvalidate,
+    cancelQueries: mockCancelQueries,
+    setQueryData: mockSetQueryData,
+  }),
 }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({
   useActiveProfile: () => ({ active: { id: 'me', type: 'personal' } }),
@@ -83,6 +91,7 @@ jest.mock('@/shared/navigation/businessNavigation', () => ({
   navigateToProfile: jest.fn(),
 }));
 jest.mock('@/shared/components/AppIcon', () => ({ AppIcon: () => null }));
+jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/PressableScale', () => ({
   PressableScale: (props: any) => {
     const { Pressable } = require('react-native');
@@ -106,7 +115,10 @@ jest.mock('react-native-svg', () => {
     Stop: View,
   };
 });
-jest.mock('react-native-reanimated', () => ({ runOnJS: (fn: any) => fn }));
+jest.mock('react-native-reanimated', () => ({
+  ...require('@/test/componentMocks').reanimatedModule,
+  runOnJS: (fn: any) => fn,
+}));
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: { Pan: () => ({ onEnd: (fn: any) => ({ handler: fn }) }) },
   GestureDetector: ({ children, gesture }: any) => {
@@ -260,14 +272,34 @@ test('private replies are sent to the story author’s real channel and failures
     'Keep this draft',
   );
 });
-test('reacting calls the content API with the active viewer identity', async () => {
+test('reacting uses the viewer identity and leaves story progress running', async () => {
   mount();
-  await Renderer.act(async () => control('React to story').props.onPress());
+  advance(1000);
+  let confirm!: (result: { liked: boolean }) => void;
+  mockLike.mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+  await Renderer.act(async () => { control('React to story').props.onPress(); });
   expect(mockLike).toHaveBeenCalledWith('a-0', true, {
     id: 'me',
     type: 'personal',
   });
   expect(control('Remove story reaction')).toBeDefined();
+  advance(1000);
+  expect(currentProgress()).toBe('40%');
+  await Renderer.act(async () => { confirm({ liked: true }); });
+  expect(control('Remove story reaction')).toBeDefined();
+  expect(currentProgress()).toBe('40%');
+});
+
+test('a failed reaction restores the previous state and shows nonblocking feedback', async () => {
+  mount();
+  mockLike.mockRejectedValueOnce(new Error('Offline'));
+  await Renderer.act(async () => { control('React to story').props.onPress(); });
+  expect(control('React to story')).toBeDefined();
+  expect(renderer.root.findAllByType(Text).some(
+    node => node.props.children === 'Couldn’t update your story reaction.',
+  )).toBe(true);
+  advance(1000);
+  expect(currentProgress()).toBe('20%');
 });
 
 test('published caption uses the measured canvas and saved position, color, and text scale', () => {

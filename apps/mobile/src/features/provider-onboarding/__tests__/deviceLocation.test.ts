@@ -1,5 +1,5 @@
-import { PermissionsAndroid, Platform } from 'react-native';
-import { readCurrentPosition } from '../utils/deviceLocation';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { ensureLocationPermission, readCurrentPosition } from '../utils/deviceLocation';
 const mockPosition = jest.fn(), mockAuthorization = jest.fn();
 jest.mock('@react-native-community/geolocation', () => ({ __esModule: true, default: { getCurrentPosition: (...args: any[]) => mockPosition(...args), requestAuthorization: (...args: any[]) => mockAuthorization(...args) } }));
 const descriptor = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
@@ -29,4 +29,20 @@ test('iOS permission denial leaves manual placement available', async () => {
   mockAuthorization.mockImplementation((_yes, no) => no());
   await expect(readCurrentPosition()).rejects.toThrow('search or place the pin manually');
   expect(mockPosition).not.toHaveBeenCalled();
+});
+test('iOS checks the current native status after a prior decision', async () => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  const previous = NativeModules.KnockChatLocation;
+  const requestPermission = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  NativeModules.KnockChatLocation = { requestPermission };
+  try {
+    await expect(readCurrentPosition()).rejects.toThrow('search or place the pin manually');
+    expect(mockPosition).not.toHaveBeenCalled();
+    await expect(ensureLocationPermission()).resolves.toBe(true);
+    expect(requestPermission).toHaveBeenCalledTimes(2);
+    expect(mockAuthorization).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete NativeModules.KnockChatLocation;
+    else NativeModules.KnockChatLocation = previous;
+  }
 });

@@ -1,3 +1,5 @@
+jest.mock('@/shared/api/config', () => ({ isApiEnabled: true }));
+jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ mutate: mockRemove, isPending: false }), useSavedClipsQuery: () => ({ data: { pages: [{ items: mockClips }] }, refetch: mockRefetch }) }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Text } from 'react-native';
@@ -5,7 +7,11 @@ import { SavedHubScreen } from './SavedHubScreen';
 import { Card } from '@/shared/components/Card';
 
 const mockNavigate = jest.fn(), mockRemove = jest.fn(), mockFetchNext = jest.fn(), mockRefetch = jest.fn();
+const mockSaveProduct = jest.fn();
+const mockProductMutation = jest.fn();
 let mockBusinesses: any;
+let mockClips: any[] = [];
+let mockProducts: { id: string; name: string; images: []; updatedAt: string }[] = [];
 let mockRemoveError: Error | null;
 const providerId = 'ed3b2a59-3ab7-49bd-b557-d74294a01ed4';
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
@@ -18,7 +24,10 @@ jest.mock('@/shared/components/Button', () => ({ Button: ({ title, onPress, disa
 jest.mock('@/shared/services/engagementRepository', () => ({ useEngagementStore: (select: any) => select({ saved: [], unsaveContent: jest.fn() }) }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({ useActiveProfile: () => ({ active: { id: 'viewer-business', type: 'provider', name: 'Viewer' } }) }));
 jest.mock('@/shared/api/exploreHooks', () => ({ useSavedExploreEventsQuery: () => ({ data: { events: [] }, refetch: mockRefetch }) }));
-jest.mock('@/shared/api/shopHooks', () => ({ useSavedProductsQuery: () => ({ data: { products: [] }, refetch: mockRefetch }) }));
+jest.mock('@/shared/api/shopHooks', () => ({
+  useSavedProductsQuery: () => ({ data: { products: mockProducts }, refetch: mockRefetch }),
+  useSaveProductMutation: (viewer: unknown) => mockProductMutation(viewer),
+}));
 jest.mock('@/shared/api/client', () => ({ apiRequest: jest.fn() }));
 jest.mock('@tanstack/react-query', () => ({ useMutation: () => ({ mutate: jest.fn() }), useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 jest.mock('@/features/business-profile/businessSavedHooks', () => ({
@@ -32,6 +41,10 @@ function text() { return renderer.root.findAllByType(Text).flatMap(node => [node
 function actions(label: string) { return renderer.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress); }
 function press(label: string) { const target = actions(label)[0]; expect(target).toBeDefined(); ReactTestRenderer.act(() => target.props.onPress()); }
 beforeEach(() => {
+  mockClips = [];
+  mockProducts = [];
+  mockSaveProduct.mockReset();
+  mockProductMutation.mockReset().mockReturnValue({ mutate: mockSaveProduct, isPending: false });
   mockNavigate.mockReset(); mockRemove.mockReset(); mockFetchNext.mockReset(); mockRefetch.mockReset(); mockRemoveError = null;
   mockBusinesses = { data: { pages: [{ businesses: [{ id: providerId, name: 'Saved studio', categoryLabel: 'Yoga', city: 'Chennai', area: 'Adyar', avatarUrl: null, coverUrl: 'https://example.test/cover.png', savedAt: '2026-11-14T00:00:00Z' }] }] }, hasNextPage: false, isFetching: false, fetchNextPage: mockFetchNext, refetch: mockRefetch };
 });
@@ -58,4 +71,28 @@ test('business list failures have an explicit retry and the empty state explains
   expect(text()).toContain('Pull down to retry');
   mockBusinesses = { ...mockBusinesses, isError: false, error: null }; ReactTestRenderer.act(() => renderer.update(<SavedHubScreen />));
   expect(text()).toContain('Save an approved business from its profile');
+});
+
+test('removing a saved product uses the same viewer and desired state as product detail', () => {
+  mockProducts = [{ id: 'product-1', name: 'Saved mug', images: [], updatedAt: '2026-11-14T00:00:00Z' }];
+  render();
+  press('Products');
+  press('Remove Saved mug');
+  expect(mockProductMutation).toHaveBeenCalledWith({ id: 'viewer-business', type: 'business' });
+  expect(mockSaveProduct).toHaveBeenCalledWith({ id: 'product-1', saved: false });
+});
+
+
+test('server saved Clips are ordered newest first and open the selected clip', () => {
+  mockClips = [
+    { id: 'clip-older', caption: 'Earlier clip', savedAt: '2026-11-12T00:00:00Z', publisher: { displayName: 'Person' } },
+    { id: 'clip-newer', caption: 'Latest clip', savedAt: '2026-11-16T00:00:00Z', publisher: { displayName: 'Business' } },
+  ];
+  render(); press('Clips');
+  const cards = renderer.root.findAllByType(Card);
+  expect(cards).toHaveLength(2);
+  ReactTestRenderer.act(() => cards[0].props.onPress!());
+  expect(mockNavigate).toHaveBeenCalledWith('Main', { screen: 'PlayFeed', params: { reelId: 'clip-newer', profileType: undefined, profileId: undefined, q: undefined } });
+  press('Remove Latest clip');
+  expect(mockRemove).toHaveBeenCalledWith({ id: 'clip-newer', saved: false, previousSaved: true });
 });

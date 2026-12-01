@@ -3,6 +3,8 @@ import React from 'react';
 import Renderer from 'react-test-renderer';
 import { AppState, FlatList, View } from 'react-native';
 import { FlashFeedScreen } from './FlashFeedScreen';
+import { StoryTray } from '@/features/flash/components/StoryTray';
+import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 
 let mockFocused = true;
 let mockComments = false;
@@ -12,6 +14,7 @@ let mockPosts: any[];
 const mockHidden: string[] = [];
 const mockUpsert = jest.fn();
 const mockRefetch = jest.fn();
+const mockInvalidateQueries = jest.fn();
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
   useFocusEffect: jest.fn(),
@@ -25,6 +28,9 @@ jest.mock(
   () => require('@/test/componentMocks').safeAreaModule,
 );
 jest.mock('@/shared/api/config', () => ({ isApiEnabled: true }));
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+}));
 jest.mock('@/shared/api/storyHooks', () => ({
   useFlashPostsQuery: () => ({
     data: undefined,
@@ -60,8 +66,14 @@ jest.mock('@/shared/components/FilterPills', () => ({
 jest.mock('@/features/flash/components/FlashComposerBar', () => ({
   FlashComposerBar: () => null,
 }));
+jest.mock('@/features/flash/components/FlashProfileSearch', () => ({
+  FlashProfileSearch: (props: any) => require('react').createElement('people-search', props),
+}));
 jest.mock('@/features/flash/components/StoryTray', () => ({
   StoryTray: () => null,
+}));
+jest.mock('@/features/profile/components/FollowSuggestionsSection', () => ({
+  FollowSuggestionsSection: () => null,
 }));
 jest.mock('@/features/flash/components/FlashPostCard', () => ({
   FlashPostCard: (props: any) =>
@@ -116,6 +128,8 @@ function geometry(id: string, rowY: number, mediaY = 100, mediaHeight = 300) {
   });
 }
 beforeEach(() => {
+  mockRefetch.mockClear();
+  mockInvalidateQueries.mockClear();
   mockRefetching = false;
   mockFocused = true;
   mockComments = false;
@@ -183,6 +197,46 @@ test('focus, app background, assistant, comments, and per-card covering overlays
   expect(active()).toEqual([]);
   Renderer.act(() => card('one').props.onOverlayChange('share-one', false));
   expect(active()).toEqual(['one']);
+});
+
+test('people search pauses the visible post and preparation until suggestions close', () => {
+  layout();
+  geometry('one', 0);
+  geometry('two', 500);
+  expect(active()).toEqual(['one']);
+  const search = tree.root.findByType('people-search' as any);
+  Renderer.act(() => search.props.onActiveChange(true));
+  expect(active()).toEqual([]);
+  expect(cards().filter(n => n.props.preparationEnabled)).toHaveLength(0);
+  expect(tree.root.findAllByType(FollowSuggestionsSection)).toHaveLength(0);
+  Renderer.act(() => search.props.onActiveChange(false));
+  expect(active()).toEqual(['one']);
+  expect(tree.root.findByType(FollowSuggestionsSection).props.surface).toBe(
+    'flash',
+  );
+});
+
+test('places recommendations directly after Stories and refreshes both Flash recommendation surfaces', () => {
+  const list = tree.root.findByType(FlatList);
+  const children = React.Children.toArray(
+    list.props.ListHeaderComponent.props.children,
+  );
+  const storyIndex = children.findIndex(
+    child => React.isValidElement(child) && child.type === StoryTray,
+  );
+  expect(storyIndex).toBeGreaterThanOrEqual(0);
+  expect(children[storyIndex + 1]).toEqual(
+    expect.objectContaining({ type: FollowSuggestionsSection }),
+  );
+
+  Renderer.act(() => list.props.onRefresh());
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(mockInvalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['follow-suggestions', 'flash'],
+  });
+  expect(mockInvalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['follow-suggestions', 'search'],
+  });
 });
 
 test('removed or reordered rows cannot inherit stale geometry during refresh', () => {

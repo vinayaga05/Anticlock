@@ -1,5 +1,7 @@
+import { useContentProfileQuery } from '@/shared/api/storyHooks';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Channel, MessageComposer, MessageList } from 'stream-chat-react-native';
@@ -13,6 +15,9 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { blockProfile } from '@/shared/api/profileFollows';
 import { reportConversation, type PublisherRef } from '@/shared/api/messagesClient';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
+import { useConversationReadReceipt } from '../useConversationReadReceipt';
+import { DirectChatContent } from '../components/DirectChatContent';
+import type { GroupProfileRef } from '@anticlock/contracts';
 
 type ProfileMember = {
   user_id?: string;
@@ -33,6 +38,7 @@ export function ThreadScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'Thread'>>();
   const { client, isReady, isConnecting, error: connectionError, retry: reconnect } = useStreamChat();
   const [channel, setChannel] = useState<StreamChannel | null>(null);
+  const readReceipt = useConversationReadReceipt(channel);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -45,6 +51,7 @@ export function ThreadScreen() {
   useEffect(() => {
     let cancelled = false;
     let listener: { unsubscribe: () => void } | undefined;
+    setChannel(null);
     if (!client || !isReady) {
       setLoading(isConnecting);
       return;
@@ -79,9 +86,11 @@ export function ThreadScreen() {
   const peerProfile = profileMembers.find(member => member.user_id !== client?.userID);
   const ownProfile = profileMembers.find(member => member.user_id === client?.userID);
   const peerUser = peerProfile?.user_id ? channel?.state.members[peerProfile.user_id]?.user : undefined;
-  const title = (peerProfile?.profile_type === 'personal' ? peerUser?.name : undefined) ?? peerProfile?.name ?? route.params.profile?.displayName ?? 'Chat';
-  const handle = peerProfile?.profile_type === 'personal' ? (peerUser as any)?.username ?? peerProfile?.handle : peerProfile?.handle;
-  const avatarUrl = route.params.profile?.avatarUrl ?? peerProfile?.image ?? null;
+  const streamedName = (peerProfile?.profile_type === 'personal' ? peerUser?.name : undefined) ?? peerProfile?.name ?? route.params.profile?.displayName ?? 'Chat';
+  const streamedHandle = peerProfile?.profile_type === 'personal' ? (peerUser as any)?.username ?? peerProfile?.handle : peerProfile?.handle;
+  const streamedAvatar = peerProfile?.profile_type === 'personal' && peerUser
+    ? peerUser.image ?? null
+    : peerProfile ? peerProfile.image ?? null : route.params.profile?.avatarUrl ?? null;
   const profileType = route.params.profile?.type ?? peerProfile?.profile_type;
   const peerRef: PublisherRef | null = peerProfile?.profile_id && peerProfile.profile_type
     ? { id: peerProfile.profile_id, type: peerProfile.profile_type }
@@ -89,6 +98,14 @@ export function ThreadScreen() {
   const ownRef: PublisherRef | null = ownProfile?.profile_id && ownProfile.profile_type
     ? { id: ownProfile.profile_id, type: ownProfile.profile_type }
     : null;
+  const shareViewer: GroupProfileRef | null = ownProfile?.profile_id && ownProfile.profile_type
+    ? { id: ownProfile.profile_id, type: ownProfile.profile_type }
+    : client?.userID && /^[0-9a-f-]{36}$/i.test(client.userID) ? { id: client.userID, type: 'personal' } : null;
+  const currentProfile = useContentProfileQuery(peerRef?.type, peerRef?.id, ownRef);
+  const publisher = currentProfile.data?.publisher;
+  const title = publisher?.displayName ?? streamedName;
+  const handle = publisher ? publisher.handle : streamedHandle;
+  const avatarUrl = publisher ? publisher.avatarUrl : streamedAvatar;
 
   const clearForMe = useCallback(async () => {
     if (!channel || !client?.userID) return;
@@ -100,7 +117,7 @@ export function ThreadScreen() {
     }
   }, [channel, client?.userID, navigation]);
 
-  const sendReport = useCallback(async (reason: 'spam' | 'harassment' | 'impersonation' | 'unsafe' | 'other') => {
+  const sendReport = async (reason: 'spam' | 'harassment' | 'impersonation' | 'unsafe' | 'other') => {
     if (!channel?.id || !ownRef || !peerRef) return;
     try {
       await reportConversation(channel.id, ownRef, peerRef, reason);
@@ -108,7 +125,7 @@ export function ThreadScreen() {
     } catch (cause) {
       Alert.alert('Couldn’t send report', cause instanceof Error ? cause.message : 'Please try again.');
     }
-  }, [channel?.id, ownRef?.id, ownRef?.type, peerRef?.id, peerRef?.type]);
+  };
 
   const chooseReportReason = () => Alert.alert('Report conversation', 'What is the main issue?', [
     { text: 'Spam', onPress: () => void sendReport('spam') },
@@ -138,12 +155,22 @@ export function ThreadScreen() {
     ]);
   };
 
-  const openActions = () => Alert.alert(title, undefined, [
+  const openConversationActions = () => Alert.alert(title, undefined, [
     { text: 'Report conversation', onPress: chooseReportReason },
     { text: 'Clear chat for me', style: 'destructive', onPress: () => void clearForMe() },
     ...(ownRef && peerRef ? [{ text: 'Block profile', style: 'destructive' as const, onPress: confirmBlock }] : []),
     { text: 'Cancel', style: 'cancel' },
   ]);
+  const openActions = () => {
+    if (!shareViewer || !channel?.id) { openConversationActions(); return; }
+    Alert.alert('Chat details', title, [
+      { text: 'Media, links and documents', onPress: () => navigation.navigate('ChatSharedMedia', {
+        type: 'direct', conversationId: channel.id, viewerProfile: shareViewer,
+      }) },
+      { text: 'Conversation actions', onPress: openConversationActions },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   if (loading || (!isReady && isConnecting)) {
     return (
@@ -174,8 +201,9 @@ export function ThreadScreen() {
     );
   }
 
+  const sharedFrame = channel.id && shareViewer ? { id: channel.id, viewer: shareViewer, name: title } : null;
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]} edges={sharedFrame ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
       <View style={[styles.chatHeader, { borderBottomColor: theme.colors.borderSoft }]}>
         <IconButton name="back" accessibilityLabel="Back to Knock" onPress={() => navigation.goBack()} glass={false} />
         <PressableScale
@@ -183,13 +211,7 @@ export function ThreadScreen() {
           disabled={!peerRef}
           accessibilityLabel={`Open ${title} profile`}
           onPress={() => peerRef && navigateToProfile(navigation, peerRef)}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.chatAvatar} />
-          ) : (
-            <View style={[styles.chatAvatar, styles.avatarFallback, { backgroundColor: theme.colors.primarySoft }]}>
-              <AppIcon name={profileType === 'business' ? 'shop' : 'profile'} size={19} color={theme.colors.primary} />
-            </View>
-          )}
+          <ProfileAvatar plain name={title} uri={avatarUrl} size={40} business={profileType === 'business'} onImageError={() => void currentProfile.refetch()} />
           <View style={styles.profileText}>
             <Text numberOfLines={1} style={[theme.typography.section, { color: theme.colors.textPrimary }]}>{title}</Text>
             <Text numberOfLines={1} style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
@@ -197,19 +219,24 @@ export function ThreadScreen() {
             </Text>
           </View>
         </PressableScale>
-        <IconButton name="more" accessibilityLabel="Conversation actions" onPress={openActions} glass={false} />
+        <IconButton name="more" accessibilityLabel="Chat details" onPress={openActions} glass={false} />
       </View>
-      {/* Channel must fit below the header; MessageComposer owns the bottom safe inset. */}
-      <ConversationChatProvider>
+      {readReceipt.visible || sharedFrame ? <ConversationChatProvider>
       <Channel
         channel={channel}
         markReadOnMount
+        doMarkReadRequest={readReceipt.markRead}
         keyboardVerticalOffset={0}
         additionalKeyboardAvoidingViewProps={{ style: styles.chatBody }}>
-        <MessageList />
-        <MessageComposer />
+        {sharedFrame ? <DirectChatContent
+          channel={channel} frame={sharedFrame} visible={readReceipt.visible}
+          sharePayload={route.params.sharePayload} shareCaption={route.params.shareCaption}
+        /> : <>
+          <MessageList />
+          <MessageComposer />
+        </>}
       </Channel>
-      </ConversationChatProvider>
+      </ConversationChatProvider> : null}
     </SafeAreaView>
   );
 }

@@ -20,9 +20,10 @@ import { notificationService } from '../notifications/NotificationService.js';
 import { getStreamClient, isStreamConfigured } from '../lib/stream.js';
 import { publishContentEvent } from '../realtime/contentEvents.js';
 import { StreamChatService } from '../messages/StreamChatService.js';
+import { canFollowSuggestedProfile } from '../profiles/FollowSuggestionEligibility.js';
 
 type GraphTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-async function lockProfiles(tx: GraphTransaction, ...profiles: PublisherRef[]) {
+export async function lockProfiles(tx: GraphTransaction, ...profiles: PublisherRef[]) {
   for (const key of [...new Set(profiles.map(publisherKey))].sort()) {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
   }
@@ -32,6 +33,7 @@ const appError = (message: string, code: string, status: 400 | 403 | 404 | 409) 
 
 export type ProfilePrivacy = {
   isPrivate: boolean;
+  showInFollowSuggestions: boolean;
   allowFollowRequests: boolean;
   showFollowerLists: boolean;
   allowMessages: boolean;
@@ -74,13 +76,14 @@ export async function getProfilePrivacy(target: PublisherRef, executor: Pick<typ
       .innerJoin(mobileUsers, and(eq(mobileUsers.id, influencerProfiles.mobileUserId), eq(mobileUsers.isActive, true)))
       .where(eq(influencerProfiles.id, target.id)).limit(1);
     if (!row) throw appError('Profile not found', 'not_found', 404);
-    return { ...row, isPrivate: false, allowFollowRequests: false, showFollowerLists: false, allowMessages: false };
+    return { ...row, isPrivate: false, showInFollowSuggestions: false, allowFollowRequests: false, showFollowerLists: false, allowMessages: false };
   }
   if (target.type === 'personal') {
     const [row] = await executor
       .select({
         ownerUserId: mobileUsers.id,
         isPrivate: mobileUsers.isPrivate,
+        showInFollowSuggestions: mobileUsers.showInFollowSuggestions,
         allowFollowRequests: mobileUsers.allowFollowRequests,
         showFollowerLists: mobileUsers.showFollowerLists,
         allowMessages: mobileUsers.allowMessages,
@@ -89,12 +92,13 @@ export async function getProfilePrivacy(target: PublisherRef, executor: Pick<typ
       .where(and(eq(mobileUsers.id, target.id), eq(mobileUsers.isActive, true)))
       .limit(1);
     if (!row) throw appError('Profile not found', 'not_found', 404);
-    return row;
+    return { ...row, showInFollowSuggestions: row.showInFollowSuggestions ?? !row.isPrivate };
   }
   const [row] = await executor
     .select({
       ownerUserId: providers.mobileUserId,
       isPrivate: providers.isPrivate,
+      showInFollowSuggestions: providers.showInFollowSuggestions,
       allowFollowRequests: providers.allowFollowRequests,
       showFollowerLists: providers.showFollowerLists,
       allowMessages: providers.allowMessages,
@@ -103,7 +107,7 @@ export async function getProfilePrivacy(target: PublisherRef, executor: Pick<typ
     .where(and(eq(providers.id, target.id), eq(providers.status, 'active'), sql`EXISTS (SELECT 1 FROM mobile_users owner WHERE owner.id = ${providers.mobileUserId} AND owner.is_active = true)`))
     .limit(1);
   if (!row) throw appError('Profile not found', 'not_found', 404);
-  return row;
+  return { ...row, showInFollowSuggestions: row.showInFollowSuggestions ?? !row.isPrivate };
 }
 
 async function assertExisting(target: PublisherRef) {
@@ -153,8 +157,8 @@ export async function hasAcceptedFollow(follower: PublisherRef, followed: Publis
   return Boolean(row);
 }
 
-export async function hasAcceptedFollowEitherDirection(a: PublisherRef, b: PublisherRef) {
-  const [row] = await db
+export async function hasAcceptedFollowEitherDirection(a: PublisherRef, b: PublisherRef, executor: Pick<typeof db, 'select'> = db) {
+  const [row] = await executor
     .select({ id: profileFollows.id })
     .from(profileFollows)
     .where(
@@ -297,9 +301,9 @@ export async function profileConnectionCounts(profile: PublisherRef) {
   };
 }
 
-async function socialChanged(a: PublisherRef, b?: PublisherRef) {
+async function socialChanged(a: PublisherRef, b?: PublisherRef, relationshipChange?: { revoked: boolean; privateProfile: boolean }) {
   const owners = b ? await Promise.all([getProfilePrivacy(a), getProfilePrivacy(b)]).then(rows => rows.map(row => row.ownerUserId)).catch(() => []) : undefined;
-  await publishContentEvent({ type: 'social.changed', postId: a.id, format: '', publisherProfileId: a.id, publisherProfileType: a.type, at: new Date().toISOString(), affectedUserIds: owners });
+  await publishContentEvent({ type: 'social.changed', postId: a.id, format: '', publisherProfileId: a.id, publisherProfileType: a.type, at: new Date().toISOString(), affectedUserIds: owners, ...(b && relationshipChange ? { relationshipChange: { follower: a, followed: b, ...relationshipChange } } : {}) });
 }
 
 async function viewerConnectionCounts(userId: string, profile: PublisherRef) {
@@ -343,11 +347,17 @@ export class ProfileFollowService {
     const follower = ref({ id: input.followerProfileId, type: input.followerProfileType });
     const followed = ref({ id: input.followedProfileId, type: input.followedProfileType });
     if (same(follower, followed)) throw appError('You cannot follow yourself', 'cannot_follow_self', 400);
+    const fromSuggestion = input.source === 'suggestion';
+    const suggestionUnavailable = () => appError('This suggestion is no longer available', 'follow_suggestion_unavailable', 404);
     await resolveOwnedPublisher(userId, follower);
-    await assertExisting(followed);
+    if (!fromSuggestion) await assertExisting(followed);
     const { inserted, status, privacy } = await db.transaction(async tx => {
       await lockProfiles(tx, follower, followed);
-      if (await profilesAreBlocked(follower, followed, tx)) throw appError('Profile is unavailable', 'profile_blocked', 403);
+      if (fromSuggestion) {
+        if (!await canFollowSuggestedProfile(userId, follower, followed, tx)) throw suggestionUnavailable();
+      } else if (await profilesAreBlocked(follower, followed, tx)) {
+        throw appError('Profile is unavailable', 'profile_blocked', 403);
+      }
       const privacy = await getProfilePrivacy(followed, tx);
       const [existing] = await tx.select().from(profileFollows).where(and(
         eq(profileFollows.followerProfileId, follower.id), eq(profileFollows.followerProfileType, follower.type),
@@ -387,7 +397,7 @@ export class ProfileFollowService {
       data: { followerProfile: follower, followedProfile: followed },
     }).catch(() => undefined);
     if (status === 'accepted') await syncProfileConversationQuietly(follower, followed);
-    await socialChanged(follower, followed);
+    await socialChanged(follower, followed, { revoked: false, privateProfile: privacy.isPrivate });
     const [relationship, followedCounts, followerCounts] = await Promise.all([
       this.relationship(follower, followed),
       viewerConnectionCounts(userId, followed),
@@ -410,7 +420,7 @@ export class ProfileFollowService {
       .returning({ id: profileFollows.id });
     });
     if (removed) await syncProfileConversationQuietly(follower, followed);
-    await socialChanged(follower, followed);
+    await socialChanged(follower, followed, { revoked: true, privateProfile: (await getProfilePrivacy(followed)).isPrivate });
     const [relationship, followedCounts, followerCounts] = await Promise.all([
       this.relationship(follower, followed),
       viewerConnectionCounts(userId, followed),

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal,  StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import MapView, { PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/shared/components/Button';
@@ -23,11 +24,13 @@ function EntranceMap({ center, onMove, onLoaded, onFailure }: { center: MapPoint
     timeout.current = setTimeout(() => callbacks.current.onFailure(), 15_000);
     return () => clearTimeout(timeout.current);
   }, []);
+  const { latitude, longitude } = center;
   useEffect(() => {
-    if (!ready.current || (displayedCenter.current.latitude === center.latitude && displayedCenter.current.longitude === center.longitude)) return;
-    displayedCenter.current = center;
-    map.current?.animateToRegion(regionFor(center), 250);
-  }, [center.latitude, center.longitude]);
+    if (!ready.current || (displayedCenter.current.latitude === latitude && displayedCenter.current.longitude === longitude)) return;
+    const point = { latitude, longitude };
+    displayedCenter.current = point;
+    map.current?.animateToRegion(regionFor(point), 250);
+  }, [latitude, longitude]);
   return <View style={{ flex: 1 }}>
     <MapView ref={map} accessibilityLabel="Business entrance map" provider={PROVIDER_GOOGLE} style={StyleSheet.absoluteFill} initialRegion={regionFor(center)} rotateEnabled={false} pitchEnabled={false}
       onMapReady={() => {
@@ -113,7 +116,7 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
     } catch { if (id === generation.current) { setStatus('Address search failed. Retry or move the pin manually.'); setRetryAction('search'); } }
     finally { if (id === generation.current) setBusy(false); }
   };
-  const useHere = async () => {
+  const selectCurrentLocation = async () => {
     const id = ++generation.current; setBusy(true); setStatus(null);
     try { const point = await readCurrentPosition(); if (id === generation.current) move(point); }
     catch (error) { if (id === generation.current) setStatus(error instanceof Error ? error.message : 'GPS is unavailable. Search or move the pin manually.'); }
@@ -134,7 +137,7 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
         <TextInput accessibilityLabel="Search business address" value={query} onChangeText={text => { generation.current++; setQuery(text); setBusy(false); setResults([]); }} placeholder="Street, area, city or pincode" placeholderTextColor={colors.textTertiary} style={inputStyle} onSubmitEditing={() => void search()} returnKeyType="search" />
         <Button title="Find address" onPress={() => void search()} disabled={busy || query.trim().length < 3} />
         {results.map((place, index) => <Button key={`${place.latitude}-${place.longitude}-${index}`} title={place.address} variant="secondary" onPress={() => selectPlace(place)} />)}
-        <Button title="Use my current location" variant="secondary" disabled={busy} onPress={() => void useHere()} />
+        <Button title="Use my current location" variant="secondary" disabled={busy} onPress={() => void selectCurrentLocation()} />
         <View style={{ height: Math.max(230, Math.min(360, height * 0.4)), borderRadius: 14, overflow: 'hidden', backgroundColor: colors.surfaceMuted }}>
           <EntranceMap key={mapVersion} center={draft} onMove={move} onLoaded={() => { setMapLoaded(true); setMapFailed(false); }} onFailure={() => { setMapLoaded(false); setMapFailed(true); }} />
           {busy ? <ActivityIndicator style={{ position: 'absolute', top: 12, right: 12 }} color={colors.primary} /> : null}

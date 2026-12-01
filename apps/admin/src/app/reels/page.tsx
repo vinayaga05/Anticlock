@@ -10,6 +10,7 @@ import type {
 } from "@anticlock/contracts";
 import { useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
+import { Icon } from "@/components/Icon";
 import { MediaPicker } from "@/components/media/MediaPicker";
 import { ReelMobilePreview } from "@/components/reels/ReelMobilePreview";
 import {
@@ -121,6 +122,7 @@ export default function ReelsPage() {
   const [previewReelId, setPreviewReelId] = useState<string | null>(null);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const meta = useQuery({
     queryKey: ["admin", "reels", "meta"],
@@ -307,9 +309,17 @@ export default function ReelsPage() {
 
   async function runAction(path: string, method: "POST" | "PATCH" = "POST") {
     setError(null);
+    setNotice(null);
     setActionPath(path);
     try {
-      await apiFetch(path, { method });
+      const { data } = await apiFetch<{ data: ReelAdmin }>(path, { method });
+      if (path.endsWith('/publish')) {
+        setNotice(`${data.title} published. It is eligible to appear in mobile Clips.`);
+      } else if (path.endsWith('/unpublish') || path.endsWith('/archive')) {
+        setNotice(`${data.title} is now ${data.status.replaceAll('_', ' ')} and is hidden from mobile Clips.`);
+      } else {
+        setNotice(`${data.title} is now ${data.status.replaceAll('_', ' ')}.`);
+      }
       invalidateReels();
     } catch (err) {
       setError((err as Error).message);
@@ -355,6 +365,11 @@ export default function ReelsPage() {
       });
       invalidateReels();
       qc.invalidateQueries({ queryKey: ["admin", "reels", "reports"] });
+      qc.invalidateQueries({ queryKey: ['admin', 'moderation', 'reports'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setNotice(action === 'dismiss'
+        ? 'Report dismissed.'
+        : 'Report resolved. The clip is hidden from the mobile Clips feed.');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -364,23 +379,17 @@ export default function ReelsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Reels</h1>
-      <p className="page-sub">
-        Media Library upload → Draft → Review → Published. Uploading stores a
-        video in R2 only; it never publishes a Reel. Mobile Clips receives only
-        published, ready, unrestricted Reels.
-        {meta.data?.streamConfigured
-          ? " A legacy Cloudflare Stream import is also available below."
-          : null}
-      </p>
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <strong>Publishing safeguards</strong>
-        <p className="muted" style={{ margin: "6px 0 0" }}>
-          Submit a completed draft for review before publishing. Test Reels are
-          never eligible for the public mobile feed; Standard and Sample Reels
-          still require an explicit Publish action.
-        </p>
+      <div className="page-header">
+        <h1 className="page-title">Clips</h1>
+        {canWrite ? (
+          <button type="button" className="btn" onClick={() => {
+            setShowForm(true);
+            clearForm();
+            setBusyMsg(null);
+            setNotice(null);
+            setPreviewReelId(null);
+          }}><Icon name="plus" /> Add clip</button>
+        ) : null}
       </div>
 
       <div className="toolbar" style={{ marginBottom: 16 }}>
@@ -399,41 +408,25 @@ export default function ReelsPage() {
             <button
               key={key}
               type="button"
-              className={tab === key ? "btn" : "btn secondary"}
+              className={tab === key ? "tab active" : "tab"}
+              aria-pressed={tab === key}
               onClick={() => setTab(key)}
             >
               {label}
             </button>
           ))}
         </div>
-        {canWrite ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setShowForm(true);
-              clearForm();
-              setBusyMsg(null);
-              setPreviewReelId(null);
-            }}
-          >
-            + Add Reel
-          </button>
-        ) : null}
       </div>
 
-      {error ? <p className="error">{error}</p> : null}
-      {busyMsg ? <p className="muted">{busyMsg}</p> : null}
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {notice ? <p className="notice success" role="status">{notice}</p> : null}
+      {busyMsg ? <p className="muted" role="status">{busyMsg}</p> : null}
 
       <div className="reels-workspace">
         <div className="reels-workspace-main">
       {showForm ? (
         <div className="card" style={{ marginBottom: 20 }}>
-          <h2 style={{ marginTop: 0 }}>New reel draft</h2>
-          <p className="muted" style={{ marginTop: -4 }}>
-            Uploading a video adds it to the Media Library only. This form saves
-            a draft; publishing is a separate action.
-          </p>
+          <h2 style={{ marginTop: 0 }}>New clip draft</h2>
           <div className="form-grid">
             <div className="field">
               <label>Title</label>
@@ -720,8 +713,8 @@ export default function ReelsPage() {
         {listQuery.error ? (
           <p className="error">{(listQuery.error as Error).message}</p>
         ) : null}
-        {!listQuery.isLoading && reels.length === 0 ? (
-          <p className="muted">No reels in this tab yet.</p>
+        {listQuery.isSuccess && reels.length === 0 ? (
+          <p className="muted">No clips in this view.</p>
         ) : null}
         {reels.map((reel) => {
           const contentMode = displayMode(reel);
@@ -763,10 +756,9 @@ export default function ReelsPage() {
                     </p>
                   ) : null}
                   <div className="muted" style={{ marginTop: 4 }}>
-                    {formatCount(reel.viewCount)} views · ❤️{" "}
-                    {formatCount(reel.likeCount)}
-                    {" · "}💬 {formatCount(reel.commentCount)} · 🔖{" "}
-                    {formatCount(reel.saveCount)} ·{" "}
+                    {formatCount(reel.viewCount)} views · {formatCount(reel.likeCount)} likes
+                    {" · "}{formatCount(reel.commentCount)} comments ·{" "}
+                    {formatCount(reel.saveCount)} saves ·{" "}
                     {formatPercent(reel.completionRate)}
                     completion
                     {reel.reportCount
@@ -805,7 +797,7 @@ export default function ReelsPage() {
                     }}
                     disabled={Boolean(actionPath)}
                   >
-                    Preview
+                    <Icon name="eye" /> Preview
                   </button>
                   <button
                     type="button"

@@ -13,8 +13,7 @@ export default function AuditPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Audit log</h1>
-      <p className="page-sub">Recent admin actions (login, role changes, …).</p>
+      <div className="page-header"><h1 className="page-title">Audit log</h1></div>
       <div className="card">
         {isLoading ? <p className="muted">Loading…</p> : null}
         {error ? <p className="error">{(error as Error).message}</p> : null}

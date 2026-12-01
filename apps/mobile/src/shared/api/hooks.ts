@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiRequest, ApiError } from './client';
 import { isApiEnabled } from './config';
 import { readStoredSession } from '@/shared/services/auth/authService';
+import { beginContentLikeRead } from '@/shared/services/contentLikeCoordinator';
 import type { ApiContentPost, ApiContentPostsResponse } from '@/shared/publishing/contentPostMappers';
 import type { PublisherProfileType } from '@/shared/publishing/publisherSelection';
 import type { ReelItem } from '@/shared/types';
@@ -126,6 +127,7 @@ export type ApiContentClipFeedItem = {
     verified: boolean;
     businessCategory: string | null;
   };
+  viewerHasSaved?: boolean;
   relationship?: {
     followStatus: 'not_following' | 'requested' | 'following' | 'blocked';
     isFollowing: boolean;
@@ -348,6 +350,7 @@ export function mapApiContentClipToItem(
     likeCount: nonNegativeNumber(item.likeCount),
     commentCount: nonNegativeNumber(item.commentCount),
     liked: item.viewerHasLiked === true,
+    saved: item.viewerHasSaved === true,
     viewerCanManage: item.viewerCanManage === true,
     bookTarget: mapClipCtaToBookTarget(item.cta),
   };
@@ -470,6 +473,7 @@ export function mapApiProfileClipToItem(item: ApiContentPost): ReelItem | null {
     likeCount: item.likeCount ?? 0,
     commentCount: item.commentCount ?? 0,
     liked: item.viewerHasLiked === true,
+    saved: item.viewerHasSaved === true,
     viewerCanManage: item.viewerCanManage === true,
     bookTarget: mapClipCtaToBookTarget(item.cta),
   };
@@ -502,10 +506,13 @@ export function useProfileClipReelsQuery(
       viewerProfile?.id ?? '',
     ],
     queryFn: async (): Promise<ReelItem[]> => {
+      const receiveLikes = beginContentLikeRead();
       const response = await apiRequest<ApiContentPostsResponse>(
         `/v1/content/profiles/${profileType}/${profileId}/posts?format=clip&limit=30${viewerSuffix}`,
       );
-      return (response.items ?? response.data ?? [])
+      const posts = response.items ?? response.data ?? [];
+      receiveLikes(posts);
+      return posts
         .map(mapApiProfileClipToItem)
         .filter((item): item is ReelItem => item !== null);
     },
@@ -545,15 +552,14 @@ export function useProviderCategoryClipsQuery(
         params.set('viewerProfileType', viewerProfile.type);
         params.set('viewerProfileId', viewerProfile.id);
       }
+      const receiveLikes = beginContentLikeRead();
       const response = await apiRequest<ApiContentClipFeedResponse>(
         `/v1/content/feeds/provider-clips?${params.toString()}`,
       );
+      const posts = Array.isArray(response.items) ? response.items.filter(isPublishedContentClipFeedItem) : [];
+      receiveLikes(posts);
       return {
-        items: Array.isArray(response.items)
-          ? response.items
-              .filter(isPublishedContentClipFeedItem)
-              .map(mapApiContentClipToItem)
-          : [],
+        items: posts.map(mapApiContentClipToItem),
         nextCursor: response.nextCursor,
       };
     },
@@ -592,15 +598,14 @@ export function useReelsQuery(
         : '';
       // Clips are only profile-published content posts. Editorial/CMS reels from
       // GET /v1/reels are not mixed into this consumer feed.
+      const receiveLikes = beginContentLikeRead();
       const response = await apiRequest<ApiContentClipFeedResponse>(
         `/v1/content/feeds/clip?limit=20${cursorSuffix}${viewerSuffix}`,
       );
+      const posts = Array.isArray(response.items) ? response.items.filter(isPublishedContentClipFeedItem) : [];
+      receiveLikes(posts);
       return {
-        items: Array.isArray(response.items)
-          ? response.items
-              .filter(isPublishedContentClipFeedItem)
-              .map(mapApiContentClipToItem)
-          : [],
+        items: posts.map(mapApiContentClipToItem),
         nextCursor: response.nextCursor,
       };
     },

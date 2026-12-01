@@ -4,6 +4,8 @@ import {
   FlatList,
   Image,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -101,7 +103,7 @@ export function CommentsSheet({
       animationType="slide"
       onRequestClose={onClose}
       statusBarTranslucent>
-      <View style={styles.root} pointerEvents="box-none">
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} pointerEvents="box-none">
         <Pressable
           style={[
             styles.peek,
@@ -275,7 +277,7 @@ export function CommentsSheet({
             </View>
           ) : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -90,7 +90,7 @@ export function KnockNotificationsList() {
   const navigation = useNavigation<any>();
 
   const handleNotificationPress = (notification: Notification) => {
-    if (!notification.readAt) {
+    if (!notification.readAt && notification.type !== 'new_message') {
       markRead.mutate(notification.id);
     }
     const route = routeForNotification(

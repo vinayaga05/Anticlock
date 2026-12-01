@@ -1,7 +1,7 @@
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -21,26 +21,20 @@ import { ProductCard } from './ProductCard';
 
 /** Live, in-place search across the complete service marketplace catalog. */
 export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: string;onGenieQuery?:(query:string)=>void }) {
-  const catalogSnapshot = useCatalogSnapshot();
+  useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const normalizedQuery = query.trim();
   const debouncedQuery = useDebouncedValue(normalizedQuery, 250);
-  const catalog = useMemo(
-    () => searchCatalog(normalizedQuery),
-    [normalizedQuery, catalogSnapshot],
-  );
+  const catalog = searchCatalog(normalizedQuery);
   const providersQuery = useMarketplaceProvidersQuery(
     { q: debouncedQuery, limit: 10 },
     { enabled: Boolean(debouncedQuery) },
   );
-  const results = useMemo(
-    () => ({
-      ...catalog,
-      providers: marketplaceUsesApi ? providersQuery.data ?? [] : catalog.providers,
-    }),
-    [catalog, providersQuery.data],
-  );
+  const results = {
+    ...catalog,
+    providers: marketplaceUsesApi ? providersQuery.data ?? [] : catalog.providers,
+  };
   const resultCount =
     results.categories.length +
     results.providers.length +

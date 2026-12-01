@@ -1,6 +1,7 @@
 import React, { PropsWithChildren } from 'react';
-import { Pressable, ViewStyle } from 'react-native';
+import { Pressable, type AccessibilityState, type PressableProps, type StyleProp, ViewStyle } from 'react-native';
 import Animated, {
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -10,13 +11,13 @@ import { useTheme } from '@/shared/hooks/useTheme';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 type Props = PropsWithChildren<{
-  onPress?: () => void;
+  onPress?: PressableProps['onPress'];
   onLongPress?: () => void;
   delayLongPress?: number;
-  style?: ViewStyle | ViewStyle[];
+  style?: StyleProp<ViewStyle>;
   disabled?: boolean;
   accessibilityLabel?: string;
-  accessibilityState?: { selected?: boolean; disabled?: boolean };
+  accessibilityState?: AccessibilityState;
   testID?: string;
   hitSlop?: number;
   scaleTo?: number;
@@ -38,6 +39,7 @@ export function PressableScale({
   const theme = useTheme();
   const scale = useSharedValue(1);
   const target = scaleTo ?? theme.motion.pressScale;
+  const timing = { duration: theme.motion.fast, reduceMotion: ReduceMotion?.System };
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -55,10 +57,10 @@ export function PressableScale({
       onLongPress={onLongPress}
       delayLongPress={delayLongPress}
       onPressIn={() => {
-        scale.value = withTiming(target, { duration: theme.motion.fast });
+        scale.value = withTiming(target, timing);
       }}
       onPressOut={() => {
-        scale.value = withTiming(1, { duration: theme.motion.fast });
+        scale.value = withTiming(1, timing);
       }}
       style={[animatedStyle, style]}>
       {children}

@@ -13,6 +13,7 @@ import { BrandLogo } from '@/shared/components/BrandLogo';
 import { Button } from '@/shared/components/Button';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { NotificationBell } from '@/shared/components/AppHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { doctors, labTests } from '@/shared/data/mocks';
 import { healthTheme } from '@/shared/theme/healthTheme';
@@ -82,11 +83,7 @@ export function DoctorsScreen() {
               <AppIcon name="search" size={18} color={healthTheme.navy} />
             </Glass>
           </PressableScale>
-          <PressableScale onPress={() => navigation.navigate('Inbox')}>
-            <Glass variant="health" intensity="medium" radius={22} style={styles.iconBtn}>
-              <AppIcon name="bell" size={18} color={healthTheme.navy} />
-            </Glass>
-          </PressableScale>
+          <NotificationBell />
         </View>
       </View>
 

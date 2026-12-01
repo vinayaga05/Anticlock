@@ -22,7 +22,7 @@ RUN pnpm --filter @anticlock/contracts build \
 
 FROM base AS runner
 ENV NODE_ENV=production
-RUN apk add --no-cache wget
+RUN apk add --no-cache wget ffmpeg
 WORKDIR /app
 COPY --from=build /app /app
 COPY apps/api/docker-entrypoint.sh /entrypoint.sh

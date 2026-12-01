@@ -38,6 +38,9 @@ type Props = {
   business?: boolean;
   /** Strong ring for the active profile. */
   active?: boolean;
+  /** Match the requested footprint when no selection ring is needed. */
+  plain?: boolean;
+  onImageError?: () => void;
   /** Check badge on the active profile. */
   showCheck?: boolean;
   /** Muted look for a profile that cannot be selected yet. */
@@ -61,6 +64,8 @@ export function ProfileAvatar({
   size,
   business = false,
   active = false,
+  plain = false,
+  onImageError,
   showCheck = false,
   dimmed = false,
   badgeBorderColor,
@@ -73,8 +78,8 @@ export function ProfileAvatar({
   // Remember which uri failed so a later profile's valid photo still loads.
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const radius = business ? Math.round(size * 0.3) : size / 2;
-  const ringWidth = size >= 64 ? 3 : 2.5;
-  const gap = size >= 64 ? 3 : 2;
+  const ringWidth = plain ? 0 : size >= 64 ? 3 : 2.5;
+  const gap = plain ? 0 : size >= 64 ? 3 : 2;
   const outer = size + (ringWidth + gap) * 2;
   const outerRadius = business ? radius + ringWidth + gap : outer / 2;
   const checkSize = Math.max(18, Math.round(size * 0.34));
@@ -99,7 +104,7 @@ export function ProfileAvatar({
       {showImage ? (
         <Image
           source={{ uri: uri! }}
-          onError={() => setFailedUri(uri ?? null)}
+          onError={() => { setFailedUri(uri ?? null); onImageError?.(); }}
           accessibilityIgnoresInvertColors
           style={{
             width: size,
@@ -119,8 +124,8 @@ export function ProfileAvatar({
               backgroundColor: tintFor(name),
             },
           ]}>
-          {business && !profileInitials(name) ? (
-            <AppIcon name="store" size={size * 0.42} color="#FFFFFF" strokeWidth={2} />
+          {!profileInitials(name) ? (
+            <AppIcon name={business ? "store" : "user"} size={size * 0.42} color="#FFFFFF" strokeWidth={2} />
           ) : (
             <Text style={[styles.initials, { fontSize: Math.round(size * 0.36) }]}>
               {profileInitials(name)}

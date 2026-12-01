@@ -1,3 +1,4 @@
+import type { RelationshipChange } from '@/shared/api/relationshipCache';
 import { AppState, type AppStateStatus } from 'react-native';
 import { getApiToken } from '@/shared/api/client';
 import { getApiBaseUrl, isApiEnabled } from '@/shared/api/config';
@@ -31,7 +32,8 @@ export type LiveContentEvent =
       publisherProfileType: string;
       publisherProfileId: string;
     }
-  | { type: 'social.changed' }
+  | { type: 'social.changed'; relationshipChange?: RelationshipChange }
+  | { type: 'group.changed'; groupProfile: { id: string; type: 'personal' | 'business' }; revokedGroupId?: string }
   | { type: 'resync' };
 
 type Listener = (event: LiveContentEvent) => void;
@@ -149,7 +151,24 @@ function connect() {
         }
         continue;
       }
-      if (message.event === 'social.changed') { emit({ type: 'social.changed' }); continue; }
+      if (message.event === 'social.changed') {
+        try {
+          const data = JSON.parse(message.data);
+          const change = data.relationshipChange;
+          const validProfile = (profile: any) => typeof profile?.id === 'string' && ['personal', 'business', 'influencer'].includes(profile.type);
+          emit({ type: 'social.changed', relationshipChange: validProfile(change?.follower) && validProfile(change?.followed) && typeof change.revoked === 'boolean' && typeof change.privateProfile === 'boolean' ? change : undefined });
+        } catch { emit({ type: 'social.changed' }); }
+        continue;
+      }
+      if (message.event === 'group.changed') {
+        try {
+          const { groupProfile, revokedGroupId } = JSON.parse(message.data);
+          if (typeof groupProfile?.id === 'string' && (groupProfile.type === 'personal' || groupProfile.type === 'business')) {
+            emit({ type: 'group.changed', groupProfile, revokedGroupId: typeof revokedGroupId === 'string' ? revokedGroupId : undefined });
+          }
+        } catch { /* Ignore malformed events. */ }
+        continue;
+      }
       if (message.event !== 'post.published' && message.event !== 'post.removed') {
         continue;
       }

@@ -1,9 +1,13 @@
 import Geolocation from '@react-native-community/geolocation';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import type { MapPoint } from '@/features/provider-onboarding/utils/placeSearch';
 
-async function ensureLocationPermission() {
-  if (Platform.OS === 'ios') return new Promise<boolean>(resolve => Geolocation.requestAuthorization(() => resolve(true), () => resolve(false)));
+export async function ensureLocationPermission() {
+  if (Platform.OS === 'ios') {
+    const permission = NativeModules.KnockChatLocation as { requestPermission?: () => Promise<boolean> } | undefined;
+    if (permission?.requestPermission) return permission.requestPermission();
+    return new Promise<boolean>(resolve => Geolocation.requestAuthorization(() => resolve(true), () => resolve(false)));
+  }
   if (Platform.OS !== 'android') return true;
   const fine = PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION;
   const coarse = PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION;

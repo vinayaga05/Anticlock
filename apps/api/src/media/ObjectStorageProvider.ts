@@ -37,6 +37,7 @@ export interface ObjectStorageProvider {
   getObjectBuffer(input: {
     bucket: StorageBucket;
     key: string;
+    range?: { start: number; end: number };
   }): Promise<Buffer>;
 
   /**

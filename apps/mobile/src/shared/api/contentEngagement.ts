@@ -79,6 +79,15 @@ export async function setContentClipLike(
 /** Likes on any visible published post (Clip, Flash or Story). */
 export const setContentPostLike = setContentClipLike;
 
+/** Read the viewer's confirmed reaction after a write with an uncertain outcome. */
+export async function fetchContentPostLike(postId: string, viewer?: ContentViewerProfile) {
+  if (!isApiEnabled || !getApiToken()) return null;
+  const { post } = await apiRequest<{ post: { viewerHasLiked: boolean; likeCount: number } }>(
+    withViewerProfile(`/v1/content/posts/${encodeURIComponent(postId)}`, viewer),
+  );
+  return { liked: post.viewerHasLiked, likeCount: post.likeCount };
+}
+
 export type ApiContentComment = {
   id: string;
   postId: string;

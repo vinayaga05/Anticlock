@@ -301,7 +301,11 @@ shopAdminRoutes.get('/products', async (c) => {
       cursor: c.req.query('cursor'),
     };
     const validated = ProductListQuerySchema.parse(query);
-    const result = await productService.listProducts({ ...validated, operatorOnly: c.req.query('catalogOnly') === 'true' });
+    const result = await productService.listProducts({
+      ...validated,
+      operatorOnly: c.req.query('catalogOnly') === 'true',
+      sellerOnly: c.req.query('sellerOnly') === 'true',
+    });
     return c.json(result);
   } catch (err) {
     const { status, body } = httpError(err, 'shop');
@@ -376,7 +380,7 @@ shopAdminRoutes.post(
   },
 );
 
-shopAdminRoutes.get('/orders', async (c) => {
+shopAdminRoutes.get('/orders', requirePermission('orders.manage'), async (c) => {
   try {
     const query = {
       userId: c.req.query('userId'),
@@ -395,7 +399,7 @@ shopAdminRoutes.get('/orders', async (c) => {
   }
 });
 
-shopAdminRoutes.get('/orders/:id', async (c) => {
+shopAdminRoutes.get('/orders/:id', requirePermission('orders.manage'), async (c) => {
   try {
     const order = await orderService.getAdminOrder(c.req.param('id'));
     if (!order) {
@@ -411,7 +415,7 @@ shopAdminRoutes.get('/orders/:id', async (c) => {
   }
 });
 
-shopAdminRoutes.patch('/orders/:id', requirePermission('catalog.write'), async (c) => {
+shopAdminRoutes.patch('/orders/:id', requirePermission('orders.manage'), requirePermission('catalog.write'), async (c) => {
   try {
     const body = UpdateOrderRequestSchema.parse(await c.req.json());
     const order = await orderService.updateAdminOrder(c.req.param('id'), body);

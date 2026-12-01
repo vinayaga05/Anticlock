@@ -1,3 +1,4 @@
+import { AndroidUpdateGate } from './src/shared/updates/AndroidUpdateGate';
 import { CatalogSync } from './src/shared/data/services/CatalogSync';
 import { needsUsernameSetup } from './src/shared/services/auth/types';
 import React, { useLayoutEffect, useRef } from 'react';
@@ -12,6 +13,7 @@ import { StreamChatProvider } from '@/shared/providers/StreamChatProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { LiveContentSync } from '@/shared/realtime/LiveContentSync';
 import { LiveBookingSync } from '@/shared/realtime/LiveBookingSync';
+import { ChatLiveLocationIndicator } from '@/features/messages/chatLiveLocation';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,6 +49,7 @@ function AppShell() {
         </>
       ) : null}
       <CatalogSync />
+      <ChatLiveLocationIndicator />
       <RootNavigator />
     </>
   );
@@ -59,13 +62,15 @@ function App() {
     <PortalProvider>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <StreamChatProvider>
-                <AppShell />
-              </StreamChatProvider>
-            </AuthProvider>
-          </QueryClientProvider>
+          <AndroidUpdateGate>
+            <QueryClientProvider client={queryClient}>
+              <AuthProvider>
+                <StreamChatProvider>
+                  <AppShell />
+                </StreamChatProvider>
+              </AuthProvider>
+            </QueryClientProvider>
+          </AndroidUpdateGate>
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </PortalProvider>

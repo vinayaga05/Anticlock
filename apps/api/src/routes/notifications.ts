@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from 'zod';
 import {
   NotificationListQuerySchema,
   RegisterDeviceRequestSchema,
@@ -6,6 +7,7 @@ import {
   SendTestNotificationRequestSchema,
 } from "@anticlock/contracts";
 import { notificationService } from "../notifications/NotificationService.js";
+import { groupNotificationDataForViewer } from '../notifications/groupMessagePush.js';
 import {
   requireAuth,
   requirePermission,
@@ -53,10 +55,23 @@ notificationsMobileRoutes.get("/", async (c) => {
 notificationsMobileRoutes.get("/unread-count", async (c) => {
   try {
     const auth = requireMobileAuth(c);
-    const count = await notificationService.getUnreadCount(auth.sub);
-    return c.json({ unreadCount: count });
+    return c.json(await notificationService.getUnreadCounts(auth.sub));
   } catch (err) {
     const { status, body } = httpError(err, 'notifications');
+    return c.json(body, status);
+  }
+});
+
+notificationsMobileRoutes.post('/messages/read', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const body = z.object({
+      channelId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+      messageIds: z.array(z.string().min(1).max(256)).min(1).max(100),
+    }).strict().parse(await c.req.json());
+    return c.json({ count: await notificationService.markChatMessagesRead(auth.sub, body.channelId, body.messageIds) });
+  } catch (error) {
+    const { status, body } = httpError(error, 'notifications');
     return c.json(body, status);
   }
 });
@@ -66,7 +81,9 @@ notificationsMobileRoutes.get('/:id', async c => {
     const auth = requireMobileAuth(c);
     const notification = await notificationService.getNotification(c.req.param('id'), auth.sub);
     if (!notification) return c.json({ error: { code: 'not_found', message: 'Notification not found' } }, 404);
-    return c.json(notification);
+    const data = await groupNotificationDataForViewer(auth.sub, notification.data);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ ...notification, data });
   } catch (error) {
     const { status, body } = httpError(error, 'notifications');
     return c.json(body, status);
@@ -148,6 +165,7 @@ devicesMobileRoutes.post("/", async (c) => {
       body.platform,
       auth.sid,
       body.previousToken,
+      body.supportsGroupChat,
     );
     return c.json({ success: true });
   } catch (err) {

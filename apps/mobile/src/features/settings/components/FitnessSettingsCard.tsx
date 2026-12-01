@@ -77,6 +77,7 @@ function FitnessSettingsSnapshot({
     signedIn && focused,
     epoch,
   );
+  const refetchSummary = query.refetch;
   useEffect(() => {
     if (!signedIn || !focused) return;
     const update = refreshClock;
@@ -96,7 +97,7 @@ function FitnessSettingsSnapshot({
           date === localFitnessDate() &&
           timezone === fitnessTimezone()
         )
-          void query.refetch();
+          void refetchSummary();
       }
     });
     return () => {
@@ -104,14 +105,14 @@ function FitnessSettingsSnapshot({
       clearTimeout(midnightTimer);
       listener.remove();
     };
-  }, [refreshClock, signedIn, focused, date, timezone, query.refetch]);
+  }, [refreshClock, signedIn, focused, date, timezone, refetchSummary]);
   useFocusEffect(
     useCallback(() => {
       const today = localFitnessDate();
       refreshClock();
       if (signedIn && today === date && fitnessTimezone() === timezone)
-        void query.refetch();
-    }, [signedIn, date, timezone, epoch, query.refetch, refreshClock]),
+        void refetchSummary();
+    }, [signedIn, date, timezone, refetchSummary, refreshClock]),
   );
   const data =
     signedIn &&

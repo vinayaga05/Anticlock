@@ -1,5 +1,7 @@
 'use client';
 
+import { FullscreenMedia } from '@/components/media/FullscreenMedia';
+import { useRef } from 'react';
 import type { ReelPreviewModel } from '@/components/reels/reelPreviewModel';
 import {
   describeMobileVisibility,
@@ -39,6 +41,7 @@ export function ReelMobilePreview({
   const musicLabel = model?.title?.trim()
     ? `♪ ${model.title.trim()}`
     : '♪ Original audio';
+  const previewVideo = useRef<HTMLVideoElement>(null);
   const hasVideo = Boolean(model?.playbackUrl);
 
   return (
@@ -65,6 +68,7 @@ export function ReelMobilePreview({
                 {hasVideo ? (
                   <video
                     key={model.playbackUrl ?? 'empty'}
+                    ref={previewVideo}
                     src={model.playbackUrl ?? undefined}
                     poster={model.posterUrl ?? undefined}
                     muted
@@ -147,6 +151,13 @@ export function ReelMobilePreview({
         </div>
       </div>
 
+      {(model?.playbackUrl || model?.posterUrl) && (
+        <div style={{ marginTop: 12 }}>
+          <FullscreenMedia kind={model.playbackUrl ? 'video' : 'image'}
+            src={model.playbackUrl || model.posterUrl!} title={model.title || 'Clip preview'}
+            poster={model.posterUrl ?? undefined} inlineVideo={previewVideo} />
+        </div>
+      )}
       {visibility ? (
         <p className="reel-preview-foot muted">{visibility.detail}</p>
       ) : null}

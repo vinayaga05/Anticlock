@@ -4,7 +4,8 @@ import { isApiEnabled } from './config';
 import type { ProfileRelationship } from './profileFollows';
 import type { UserStory } from '@/shared/data/flash/storyTypes';
 import type { FlashPost } from '@/shared/data/flash/types';
-import { contentQueryKeys } from '@/shared/publishing/contentQueryKeys';
+import { contentQueryKeys, storyTrayQueryKey } from '@/shared/publishing/contentQueryKeys';
+import { beginContentLikeRead } from '@/shared/services/contentLikeCoordinator';
 import {
   mapApiFlashPost,
   mapApiStoriesToUserStories,
@@ -33,12 +34,7 @@ export function useStoriesQuery(
     ? `&viewerProfileType=${encodeURIComponent(viewer.type)}&viewerProfileId=${encodeURIComponent(viewer.id)}`
     : '';
   return useQuery({
-    queryKey: [
-      ...contentQueryKeys.storyTray,
-      isApiEnabled ? 'api' : 'local',
-      viewer?.type ?? 'personal',
-      viewer?.id ?? '',
-    ],
+    queryKey: storyTrayQueryKey(isApiEnabled, viewer),
     queryFn: async (): Promise<UserStory[]> => {
       if (!isApiEnabled) return [];
       const response = await apiRequest<ApiContentPostsResponse>(
@@ -72,11 +68,14 @@ export function useFlashPostsQuery(
     ],
     queryFn: async (): Promise<FlashPost[]> => {
       if (!isApiEnabled) return [];
+      const receiveLikes = beginContentLikeRead();
       const response = await apiRequest<ApiContentPostsResponse>(
         `/v1/content/posts?format=flash&limit=50${viewerQuery}`,
       );
+      const posts = postsOf(response);
+      receiveLikes(posts);
       const now = Date.now();
-      return postsOf(response).map(post => mapApiFlashPost(post, now));
+      return posts.map(post => mapApiFlashPost(post, now));
     },
     enabled: isApiEnabled,
     staleTime: 30_000,
@@ -91,6 +90,7 @@ export type ContentProfileSummary = {
   socialCounts?: { followers: number; following: number; pendingRequests: number };
   viewerCanManage: boolean;
   isPrivate?: boolean;
+  showInFollowSuggestions?: boolean;
   allowMessages?: boolean;
   relationship?: ProfileRelationship;
   followStatus?: ProfileRelationship['followStatus'];
@@ -108,6 +108,7 @@ export function useContentProfileQuery(
   type: PublisherProfileType | undefined,
   id: string | undefined,
   viewer?: { type: PublisherProfileType; id: string } | null,
+  options?: { refetchInterval?: number | false },
 ) {
   const viewerQuery = viewer
     ? `?viewerProfileType=${encodeURIComponent(viewer.type)}&viewerProfileId=${encodeURIComponent(viewer.id)}`
@@ -122,7 +123,7 @@ export function useContentProfileQuery(
     },
     enabled: isApiEnabled && Boolean(type && id),
     staleTime: 15_000,
-    refetchInterval: 15_000,
+    refetchInterval: options?.refetchInterval ?? 15_000,
   });
 }
 
@@ -139,10 +140,13 @@ export function useContentProfilePostsQuery(
   return useQuery({
     queryKey: [...contentQueryKeys.profilePosts(type ?? 'personal', id ?? '', format), viewer?.type ?? '', viewer?.id ?? ''],
     queryFn: async (): Promise<ApiContentPost[]> => {
+      const receiveLikes = beginContentLikeRead();
       const response = await apiRequest<ApiContentPostsResponse>(
         `/v1/content/profiles/${type}/${id}/posts?format=${format}&limit=30${viewerQuery}`,
       );
-      return postsOf(response);
+      const posts = postsOf(response);
+      receiveLikes(posts);
+      return posts;
     },
     enabled: isApiEnabled && Boolean(type && id),
     staleTime: 15_000,

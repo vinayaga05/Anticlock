@@ -35,6 +35,7 @@ import {
   contentPostComments,
   contentPostLikes,
   contentPosts,
+  exploreSaves,
   mediaAssets,
   mobileUsers,
   productImages,
@@ -779,7 +780,7 @@ export async function serializePosts(
   const businessClips = rows.filter(row => row.format === "clip" && row.mediaType === "video" && row.authorProviderId);
   const providerIds = [...new Set(businessClips.map(row => row.authorProviderId!))];
   const clipMediaIds = [...new Set(businessClips.flatMap(row => row.mediaIds))];
-  const [publishers, likedRows, relationshipEntries, productLinks, promotions] = await Promise.all([
+  const [publishers, likedRows, relationshipEntries, productLinks, promotions, savedRows] = await Promise.all([
     loadPublishers(publisherRefs),
     db
       .select({ contentPostId: contentPostLikes.contentPostId })
@@ -814,10 +815,14 @@ export async function serializePosts(
           ))
       : Promise.resolve([] as EligibleClipProductLink[]),
     promotionCardsForClips(rows.filter(row => row.authorInfluencerProfileId).map(row => row.id)),
+    db.select({ postId: exploreSaves.entityId }).from(exploreSaves).where(and(
+      eq(exploreSaves.mobileUserId, viewer.userId), eq(exploreSaves.entityType, 'clip'), inArray(exploreSaves.entityId, rows.map(row => row.id)),
+    )),
   ]);
   const clipCtas = resolveBusinessClipCtas(rows, productLinks);
   const relationships = new Map(relationshipEntries);
   const liked = new Set(likedRows.map((row) => row.contentPostId));
+  const saved = new Set(savedRows.map(row => row.postId));
   const items = await Promise.all(
     rows.map(async (row) => {
       const ref = refOf(row);
@@ -871,6 +876,7 @@ export async function serializePosts(
         commentCount: row.commentCount,
         shareCount: row.shareCount,
         viewerHasLiked: liked.has(row.id),
+        viewerHasSaved: saved.has(row.id),
         viewerCanManage: viewerCanManage(viewer, row),
         createdAt: row.createdAt.toISOString(),
         publishedAt: row.publishedAt.toISOString(),
@@ -1116,7 +1122,8 @@ export async function getProfileSummary(
   const clips = byFormat.get("clip") ?? 0;
   const flash = byFormat.get("flash") ?? 0;
   const socialCounts = await profileConnectionCounts(ref);
-  if (!(ref.type === "personal" ? ref.id === viewerUserId : viewer.managedProviderIds.includes(ref.id))) socialCounts.pendingRequests = 0;
+  const viewerCanManage = ref.type === "personal" ? ref.id === viewer.userId : viewer.managedProviderIds.includes(ref.id);
+  if (!viewerCanManage) socialCounts.pendingRequests = 0;
   return {
     publisher,
     details,
@@ -1125,6 +1132,7 @@ export async function getProfileSummary(
     relationship,
     ...relationship,
     isPrivate: privacy.isPrivate,
+    ...(viewerCanManage ? { showInFollowSuggestions: privacy.showInFollowSuggestions } : {}),
     allowMessages: privacy.allowMessages,
     socialCounts,
     counts: {
@@ -1133,10 +1141,7 @@ export async function getProfileSummary(
       flash,
       stories: byFormat.get("story") ?? 0,
     },
-    viewerCanManage:
-      ref.type === "personal"
-        ? ref.id === viewer.userId
-        : viewer.managedProviderIds.includes(ref.id),
+    viewerCanManage,
   };
 }
 

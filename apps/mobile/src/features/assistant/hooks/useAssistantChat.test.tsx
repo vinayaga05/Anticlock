@@ -85,6 +85,19 @@ test('does not claim matches until Shop confirms its first report and ordinal se
   expect(last()?.content).toBe('Opening Bands B.');
 });
 
+test('opens My Bookings for booking searches and waits for its filtered report', async () => {
+  let task!: Promise<void>;
+  act(() => {
+    task = chat.sendMessage('Show my upcoming bookings');
+  });
+  expect(mockNavigate).toHaveBeenCalledWith('MyBookings');
+  expect(useGenieSearch.getState().command).toMatchObject({ domain: 'knock', filters: { upcoming: true } });
+  await act(async () => {
+    report([]);
+    await task;
+  });
+});
+
 test('denied location carries the original category into the typed-area follow-up', async () => {
   mockLocation.mockRejectedValueOnce(new Error('denied'));
   await act(async () => {

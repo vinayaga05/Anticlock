@@ -48,10 +48,7 @@ export default function CourseEnrollmentsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Course Enrollments</h1>
-      <p className="page-sub">
-        View all course enrollments and track learner progress.
-      </p>
+      <div className="page-header"><h1 className="page-title">Course enrollments</h1></div>
 
       <div className="card">
         {isLoading ? <p className="muted">Loading enrollments…</p> : null}

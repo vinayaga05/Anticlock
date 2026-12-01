@@ -27,6 +27,7 @@ const mockUploadFile = jest.fn();
 const mockLocal = jest.fn();
 let mockParams: any;
 let hardwareBack: (() => boolean | null | undefined) | undefined;
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
   useRoute: () => ({ params: mockParams }),
@@ -42,6 +43,10 @@ jest.mock(
 jest.mock(
   '@/shared/components/AppIcon',
   () => require('@/test/componentMocks').appIconModule,
+);
+jest.mock(
+  '@/shared/components/PressableScale',
+  () => require('@/test/componentMocks').pressableScaleModule,
 );
 jest.mock('@/features/video/components/VideoPlayer', () => ({
   VideoPlayer: () => null,
@@ -132,7 +137,7 @@ beforeEach(() => {
   jest
     .spyOn(BackHandler, 'addEventListener')
     .mockImplementation((event, listener) => {
-      if (event === 'hardwareBackPress') hardwareBack = listener;
+      if (event === 'hardwareBackPress') hardwareBack = () => listener({ type: event, timeStamp: 0 });
       return { remove: jest.fn() };
     });
   Object.values(mockNavigation).forEach(value => (value as any).mockClear?.());
@@ -192,6 +197,7 @@ test('gallery selection proceeds through editor and server upload before returni
     expect.objectContaining({ kind: 'image' }),
     'public',
     expect.any(String),
+    expect.objectContaining({ onProgress: expect.any(Function) }),
   );
   expect(mockPublish).toHaveBeenCalledWith(
     expect.objectContaining({

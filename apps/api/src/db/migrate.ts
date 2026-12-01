@@ -1933,7 +1933,7 @@ async function migrate() {
     CREATE TABLE IF NOT EXISTS explore_saves (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       mobile_user_id uuid NOT NULL REFERENCES mobile_users(id) ON DELETE CASCADE,
-      entity_type text NOT NULL CHECK (entity_type IN ('event', 'product')),
+      entity_type text NOT NULL CHECK (entity_type IN ('event', 'product', 'clip')),
       entity_id uuid NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT explore_save_user_entity_uidx UNIQUE (mobile_user_id, entity_type, entity_id)
@@ -1943,6 +1943,9 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS explore_save_user_created_idx
       ON explore_saves (mobile_user_id, created_at DESC)
   `;
+  await sql`ALTER TABLE explore_saves
+    DROP CONSTRAINT IF EXISTS explore_saves_entity_type_check,
+    ADD CONSTRAINT explore_saves_entity_type_check CHECK (entity_type IN ('event', 'product', 'clip'))`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS complaints (
@@ -2049,6 +2052,24 @@ async function migrate() {
   const influencerSchema = await readFile(new URL('../../src/db/migrations/influencer.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(influencerSchema); });
   await applyInfluencerCommerceSchema();
+
+  const messageReadSchema = await readFile(new URL('../../src/db/migrations/message-notification-reads.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(messageReadSchema); });
+
+  const groupChatSchema = await readFile(new URL('../../src/db/migrations/group-chat.sql', import.meta.url), 'utf8');
+  const groupPushSchema = await readFile(new URL('../../src/db/migrations/group-message-push.sql', import.meta.url), 'utf8');
+  const chatSharingSchema = await readFile(new URL('../../src/db/migrations/chat-sharing.sql', import.meta.url), 'utf8');
+  const chatPollSchema = await readFile(new URL('../../src/db/migrations/chat-polls.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => {
+    await transaction.unsafe(groupChatSchema);
+    await transaction.unsafe(groupPushSchema);
+    await transaction.unsafe(chatSharingSchema);
+    await transaction.unsafe(chatPollSchema);
+  });
+  const chatLocationSchema = await readFile(new URL('../../src/db/migrations/chat-location.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(chatLocationSchema); });
+  const followSuggestionsSchema = await readFile(new URL('../../src/db/migrations/follow-suggestions.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(followSuggestionsSchema); });
 
   console.log("Migrations applied.");
   await sql.end({ timeout: 5 });

@@ -1,13 +1,13 @@
 import { effectiveLocationFields } from '@anticlock/contracts/provider-registration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import type {
   FormFieldDefinition,
   ResolvedProviderFormSchema,

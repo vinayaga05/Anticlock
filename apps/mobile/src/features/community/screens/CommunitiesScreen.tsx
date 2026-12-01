@@ -1,7 +1,14 @@
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useNavigation } from '@react-navigation/native';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
@@ -12,6 +19,7 @@ import { Button } from '@/shared/components/Button';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { ShopProductCard } from '@/features/shop/components/ShopProductCard';
 import type { ExploreItem } from '@/shared/data/explore';
 import type { ExploreEvent, Product } from '@anticlock/contracts';
 import { useCommunityStore } from '@/shared/data/community';
@@ -34,6 +42,7 @@ import {
 } from '@/shared/api/exploreHooks';
 import {
   useExploreProductsQuery,
+  useProductCategoriesQuery,
   useMyProductsQuery,
 } from '@/shared/api/shopHooks';
 
@@ -63,14 +72,20 @@ function eventItem(event: ExploreEvent): ExploreItem {
     imageUrl: event.media[0]?.thumbnailUrl ?? event.media[0]?.url ?? '',
     organizer: event.publisher.displayName,
     dateLabel: starts.toLocaleDateString(undefined, {
-      weekday: 'short', month: 'short', day: 'numeric',
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
     }),
     timeLabel: starts.toLocaleTimeString(undefined, {
-      hour: 'numeric', minute: '2-digit',
+      hour: 'numeric',
+      minute: '2-digit',
     }),
-    location: event.venueType === 'online'
-      ? 'Online'
-      : event.location?.name ?? event.location?.address ?? 'Location to be announced',
+    location:
+      event.venueType === 'online'
+        ? 'Online'
+        : event.location?.name ??
+          event.location?.address ??
+          'Location to be announced',
     price: Math.round(event.price / 100),
     spotsLeft: event.availableCapacity,
     category: event.categoryId,
@@ -91,9 +106,9 @@ function productItem(product: Product): ExploreItem {
     title: product.name,
     imageUrl: product.images[0]?.thumbnailUrl ?? product.images[0]?.url ?? '',
     seller: product.publisher?.displayName ?? 'Knock Shop',
-    price: Math.round(product.price / 100),
-    compareAtPrice: product.compareAtPrice == null
-      ? undefined : Math.round(product.compareAtPrice / 100),
+    price: product.price / 100,
+    compareAtPrice:
+      product.compareAtPrice == null ? undefined : product.compareAtPrice / 100,
     rating: 0,
     reviewCount: 0,
     category: product.categoryId,
@@ -109,6 +124,13 @@ function productItem(product: Product): ExploreItem {
 
 export function CommunitiesScreen() {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const productColumns =
+    width < 350 || fontScale > 1.35 ? 1 : width >= 720 ? 3 : 2;
+  const [productCategory, setProductCategory] = useState<string>();
+  const [productSort, setProductSort] = useState<
+    'recent' | 'price' | 'highPrice'
+  >('recent');
   const navigation = useNavigation<any>();
   const [mode, setMode] = useState<ModeTab>('feed');
   const [teamTab, setTeamTab] = useState<TeamTab>('mine');
@@ -118,11 +140,18 @@ export function CommunitiesScreen() {
   const filter = mode === 'products' ? 'products' : exploreFilter;
   const showEvents = filter === 'all' || filter === 'events';
   const showProducts = mode === 'products';
-  const exploreHeading = filter === 'news' ? 'News' : filter === 'products' ? 'Used products' : 'Events';
+  const exploreHeading =
+    filter === 'news'
+      ? 'News'
+      : filter === 'products'
+      ? 'Used products'
+      : 'Events';
   const [quick, setQuick] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const { active } = useActiveProfile();
-  const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
+  const viewer = active
+    ? { id: active.id, type: identityProfileType(active) }
+    : undefined;
   const followingOnly = quick === 'following';
   const eventQuery = useExploreEventsQuery({
     search: query.trim() || undefined,
@@ -130,7 +159,9 @@ export function CommunitiesScreen() {
     freeOnly: quick === 'free',
     viewer,
   });
+  const categoryQuery = useProductCategoriesQuery({ enabled: showProducts });
   const productQuery = useExploreProductsQuery({
+    categoryId: productCategory,
     search: query.trim() || undefined,
     following: followingOnly,
     maxPrice: quick === 'under500' ? 50_000 : undefined,
@@ -151,28 +182,65 @@ export function CommunitiesScreen() {
     s => s.getEligibleTeamsForChallenge,
   );
 
-  const eligibleTeams = joining ? discoverTeams.filter(team =>
-    !isMember(team.id) && !joinRequests.some(r => r.teamId === team.id && r.userId === CURRENT_USER_ID && r.status === 'pending')
-  ) : discoverTeams;
-  useGenieScreen({
-    domain:'community',
-    filters:{ teams:mode === 'teams' && teamTab === 'discover' || undefined, sport:sportTag && sportTag !== 'More' ? sportTag : undefined, joining:joining || undefined },
-    status:'ready',
-    message:mode !== 'teams' || teamTab !== 'discover' ? 'Community is open. Tell me if you want to find a team.' : undefined,
-    rows:mode === 'teams' && teamTab === 'discover' ? eligibleTeams.map(team=>({
-      id:team.id,name:team.name, detail:[team.sport,team.location,team.joinPolicy === 'open' ? 'open to join' : 'join by request'].filter(Boolean).join(', '),
-      open:()=>navigation.navigate('TeamDetail',{teamId:team.id}),
-    })) : [],
-  }, next=>{
-    if (next.teams || next.sport || next.joining) { setMode('teams'); setTeamTab('discover'); }
-    setSportTag(next.sport ?? null);
-    setJoining(Boolean(next.joining));
-  });
+  const eligibleTeams = joining
+    ? discoverTeams.filter(
+        team =>
+          !isMember(team.id) &&
+          !joinRequests.some(
+            r =>
+              r.teamId === team.id &&
+              r.userId === CURRENT_USER_ID &&
+              r.status === 'pending',
+          ),
+      )
+    : discoverTeams;
+  useGenieScreen(
+    {
+      domain: 'community',
+      filters: {
+        teams: (mode === 'teams' && teamTab === 'discover') || undefined,
+        sport: sportTag && sportTag !== 'More' ? sportTag : undefined,
+        joining: joining || undefined,
+      },
+      status: 'ready',
+      message:
+        mode !== 'teams' || teamTab !== 'discover'
+          ? 'Community is open. Tell me if you want to find a team.'
+          : undefined,
+      rows:
+        mode === 'teams' && teamTab === 'discover'
+          ? eligibleTeams.map(team => ({
+              id: team.id,
+              name: team.name,
+              detail: [
+                team.sport,
+                team.location,
+                team.joinPolicy === 'open' ? 'open to join' : 'join by request',
+              ]
+                .filter(Boolean)
+                .join(', '),
+              open: () =>
+                navigation.navigate('TeamDetail', { teamId: team.id }),
+            }))
+          : [],
+    },
+    next => {
+      if (next.teams || next.sport || next.joining) {
+        setMode('teams');
+        setTeamTab('discover');
+      }
+      setSportTag(next.sport ?? null);
+      setJoining(Boolean(next.joining));
+    },
+  );
 
   const quickPills = useMemo(
-    () => filter === 'news' || filter === 'complaints' ? [] : QUICK_FILTERS.filter(
-        q => q.appliesTo === 'all' || q.appliesTo === filter,
-      ),
+    () =>
+      filter === 'news' || filter === 'complaints'
+        ? []
+        : QUICK_FILTERS.filter(
+            q => q.appliesTo === 'all' || q.appliesTo === filter,
+          ),
     [filter],
   );
 
@@ -211,20 +279,46 @@ export function CommunitiesScreen() {
     );
 
   const events = useMemo(
-    () => showEvents ? (eventQuery.data?.events ?? []).map(eventItem) : [],
+    () => (showEvents ? (eventQuery.data?.events ?? []).map(eventItem) : []),
     [eventQuery.data?.events, showEvents],
   );
   const products = useMemo(
-    () => showProducts ? (productQuery.data?.products ?? []).map(productItem) : [],
+    () =>
+      showProducts ? (productQuery.data?.products ?? []).map(productItem) : [],
     [productQuery.data?.products, showProducts],
   );
-  const searchResults = useMemo(() => [...events, ...products], [events, products]);
-  const mine = useMemo(() => [
-    ...(showEvents ? (myEventsQuery.data?.events ?? []).map(eventItem) : []),
-    ...(showProducts ? (myProductsQuery.data?.products ?? []).map(productItem) : []),
-  ], [showEvents, showProducts, myEventsQuery.data?.events, myProductsQuery.data?.products]);
-  const feedLoading = (showEvents && eventQuery.isLoading) || (showProducts && productQuery.isLoading);
-  const feedError = (showEvents && eventQuery.error) || (showProducts && productQuery.error);
+  const searchResults = useMemo(
+    () => [...events, ...products],
+    [events, products],
+  );
+  const mine = useMemo(
+    () => [
+      ...(showEvents ? (myEventsQuery.data?.events ?? []).map(eventItem) : []),
+      ...(showProducts
+        ? (myProductsQuery.data?.products ?? []).map(productItem)
+        : []),
+    ],
+    [
+      showEvents,
+      showProducts,
+      myEventsQuery.data?.events,
+      myProductsQuery.data?.products,
+    ],
+  );
+  const usedProducts = useMemo(() => {
+    const items = [...(productQuery.data?.products ?? [])];
+    if (productSort === 'price') items.sort((a, b) => a.price - b.price);
+    if (productSort === 'highPrice') items.sort((a, b) => b.price - a.price);
+    return items;
+  }, [productQuery.data?.products, productSort]);
+  const productCategories = (categoryQuery.data ?? []).filter(
+    category => category.status === 'published',
+  );
+  const feedLoading =
+    (showEvents && eventQuery.isLoading) ||
+    (showProducts && productQuery.isLoading);
+  const feedError =
+    (showEvents && eventQuery.error) || (showProducts && productQuery.error);
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
@@ -234,13 +328,21 @@ export function CommunitiesScreen() {
         >
           <AppHeader title="Nexus" />
 
-          <View style={styles.modeRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.modeRow}
+          >
             {MODE_TABS.map(t => {
               const active = t.id === mode;
               return (
                 <PressableScale
                   key={t.id}
-                  onPress={() => { setMode(t.id); setQuick(null); setQuery(''); }}
+                  onPress={() => {
+                    setMode(t.id);
+                    setQuick(null);
+                    setQuery('');
+                  }}
                   accessibilityLabel={t.label}
                   accessibilityState={{ selected: active }}
                   style={[
@@ -258,7 +360,7 @@ export function CommunitiesScreen() {
                 >
                   <Text
                     style={[
-                      theme.typography.caption,
+                      styles.categoryLabel,
                       {
                         color: active
                           ? theme.colors.primary
@@ -272,7 +374,7 @@ export function CommunitiesScreen() {
                 </PressableScale>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
 
         {mode === 'teams' ? (
@@ -387,7 +489,10 @@ export function CommunitiesScreen() {
                   })}
                 </ScrollView>
 
-                <SearchFilterChips filters={{joining}} onClear={()=>setJoining(false)} />
+                <SearchFilterChips
+                  filters={{ joining }}
+                  onClear={() => setJoining(false)}
+                />
                 {eligibleTeams.length === 0 ? (
                   <Text
                     style={[
@@ -472,59 +577,399 @@ export function CommunitiesScreen() {
           </View>
         ) : null}
 
-        {mode === 'feed' || mode === 'products' ? (
-          <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
-            <View style={[styles.padded, { gap: 12 }]}>
-              {filter !== 'complaints' ? <View style={styles.eventsHeading}>
-                <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>{exploreHeading}</Text>
-                {showEvents ? (
-                  <PressableScale accessibilityLabel="Create event" testID="nexus-create-event" onPress={() => navigation.navigate('CreateExploreEvent')} style={[styles.createEvent, { backgroundColor: theme.colors.primary }]}>
-                    <AppIcon name="plus" size={24} color="#fff" />
-                  </PressableScale>
-                ) : null}
-              </View> : null}
-              {filter !== 'news' && filter !== 'complaints' ? <View
-                style={[
-                  styles.search,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radius.lg,
-                  },
-                ]}
-              >
-                <AppIcon
-                  name="search"
-                  size={18}
-                  color={theme.colors.textTertiary}
-                />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder={showProducts ? 'Search used products...' : 'Search events...'}
-                  placeholderTextColor={theme.colors.textTertiary}
+        {showProducts ? (
+          <View style={styles.marketplace} testID="nexus-used-marketplace">
+            <View style={styles.marketplaceHeading}>
+              <View style={{ flex: 1, gap: 5 }}>
+                <Text
                   style={[
-                    styles.searchInput,
+                    styles.sectionTitle,
                     { color: theme.colors.textPrimary },
                   ]}
-                />
-              </View> : null}
-
-              {mode === 'feed' ? <FilterPills
-                activeId={filter}
-                onChange={id => {
-                  setFilter(id as HubFilter);
-                  setQuick(null);
-                }}
-                pills={[
-                  { id: 'all', label: 'All' },
-                  { id: 'events', label: 'Events' },
-                  { id: 'complaints', label: 'Complaints' },
-                  { id: 'news', label: 'News' },
+                >
+                  Used products
+                </Text>
+                <Text
+                  style={[
+                    styles.supportingText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  Find your next pre-loved purchase.
+                </Text>
+              </View>
+              <PressableScale
+                accessibilityLabel="Create used product"
+                onPress={() => navigation.navigate('CreateExploreProduct')}
+                style={[
+                  styles.sellButton,
+                  { backgroundColor: theme.colors.primary },
                 ]}
-              /> : null}
+              >
+                <AppIcon name="plus" size={18} color="#fff" />
+                <Text style={styles.sellLabel}>Sell</Text>
+              </PressableScale>
+            </View>
+            <View
+              style={[
+                styles.search,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.borderSoft,
+                  borderRadius: 16,
+                },
+              ]}
+            >
+              <AppIcon
+                name="search"
+                size={20}
+                color={theme.colors.textSecondary}
+              />
+              <TextInput
+                accessibilityLabel="Search used products"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search used products"
+                placeholderTextColor={theme.colors.textTertiary}
+                style={[
+                  styles.searchInput,
+                  { color: theme.colors.textPrimary },
+                ]}
+                returnKeyType="search"
+              />
+              {query ? (
+                <PressableScale
+                  accessibilityLabel="Clear product search"
+                  onPress={() => setQuery('')}
+                >
+                  <AppIcon
+                    name="close"
+                    size={18}
+                    color={theme.colors.textSecondary}
+                  />
+                </PressableScale>
+              ) : null}
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryRow}
+            >
+              {[
+                { id: undefined, name: 'All categories' },
+                ...productCategories,
+              ].map(category => (
+                <PressableScale
+                  key={category.id ?? 'all'}
+                  accessibilityLabel={category.name}
+                  accessibilityState={{
+                    selected: productCategory === category.id,
+                  }}
+                  onPress={() => setProductCategory(category.id)}
+                  style={[
+                    styles.categoryChip,
+                    {
+                      backgroundColor:
+                        productCategory === category.id
+                          ? theme.colors.primarySoft
+                          : theme.colors.surface,
+                      borderColor:
+                        productCategory === category.id
+                          ? theme.colors.primary
+                          : theme.colors.borderSoft,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.categoryLabel,
+                      {
+                        color:
+                          productCategory === category.id
+                            ? theme.colors.primary
+                            : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {category.name}
+                  </Text>
+                </PressableScale>
+              ))}
+            </ScrollView>
+            {categoryQuery.error ? (
+              <PressableScale
+                accessibilityLabel="Retry product categories"
+                onPress={() => void categoryQuery.refetch()}
+              >
+                <Text style={{ color: theme.colors.primary }}>
+                  Retry loading categories
+                </Text>
+              </PressableScale>
+            ) : null}
+            <View style={styles.productToolbar}>
+              <Text
+                style={[
+                  styles.supportingText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {usedProducts.length}{' '}
+                {usedProducts.length === 1 ? 'listing' : 'listings'}
+              </Text>
+              <PressableScale
+                accessibilityLabel={`Sort used products: ${productSort}`}
+                onPress={() =>
+                  setProductSort(value =>
+                    value === 'recent'
+                      ? 'price'
+                      : value === 'price'
+                      ? 'highPrice'
+                      : 'recent',
+                  )
+                }
+                style={styles.sortButton}
+              >
+                <AppIcon name="filter" size={16} color={theme.colors.primary} />
+                <Text
+                  style={[
+                    styles.categoryLabel,
+                    { color: theme.colors.primary },
+                  ]}
+                >
+                  {productSort === 'recent'
+                    ? 'Newest'
+                    : productSort === 'price'
+                    ? 'Price: low to high'
+                    : 'Price: high to low'}
+                </Text>
+              </PressableScale>
+            </View>
+            <View style={styles.productToolbar}>
+              {QUICK_FILTERS.filter(
+                item =>
+                  item.appliesTo === 'all' || item.appliesTo === 'products',
+              ).map(item => (
+                <PressableScale
+                  key={item.id}
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected: quick === item.id }}
+                  onPress={() => setQuick(quick === item.id ? null : item.id)}
+                  style={[
+                    styles.categoryChip,
+                    {
+                      backgroundColor:
+                        quick === item.id
+                          ? theme.colors.primarySoft
+                          : theme.colors.surface,
+                      borderColor: theme.colors.borderSoft,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.categoryLabel,
+                      {
+                        color:
+                          quick === item.id
+                            ? theme.colors.primary
+                            : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </PressableScale>
+              ))}
+            </View>
+            {mine.length ? (
+              <View style={{ gap: 12 }}>
+                <Text
+                  style={[
+                    styles.subsectionTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  Your listings
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 12 }}
+                >
+                  {mine.map(item => renderItem(item, true))}
+                </ScrollView>
+              </View>
+            ) : null}
+            {productQuery.isLoading ? (
+              <Text
+                style={[
+                  styles.supportingText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                Loading products…
+              </Text>
+            ) : productQuery.error ? (
+              <View style={styles.marketplaceEmpty}>
+                <Text
+                  style={[
+                    styles.subsectionTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  Couldn’t load products
+                </Text>
+                <Button
+                  title="Retry"
+                  onPress={() => void productQuery.refetch()}
+                />
+              </View>
+            ) : usedProducts.length ? (
+              <View style={styles.productGrid}>
+                {usedProducts.map(product => (
+                  <View
+                    key={product.id}
+                    style={[
+                      styles.productCell,
+                      { width: `${100 / productColumns}%` },
+                    ]}
+                  >
+                    <ShopProductCard
+                      product={{
+                        id: product.id,
+                        name: product.name,
+                        price: product.price / 100,
+                        compareAtPrice:
+                          product.compareAtPrice == null
+                            ? undefined
+                            : product.compareAtPrice / 100,
+                        imageUrl:
+                          product.images[0]?.thumbnailUrl ??
+                          product.images[0]?.url,
+                        categoryName: productCategories.find(
+                          category => category.id === product.categoryId,
+                        )?.name,
+                        seller: product.publisher?.displayName,
+                        inventory: product.inventory,
+                      }}
+                      onPress={() => openItem(productItem(product))}
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.marketplaceEmpty}>
+                <AppIcon
+                  name="shopping-bag"
+                  size={30}
+                  color={theme.colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.subsectionTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  No products found
+                </Text>
+                <Text
+                  style={[
+                    styles.supportingText,
+                    { color: theme.colors.textSecondary, textAlign: 'center' },
+                  ]}
+                >
+                  Try another search or category, or list an item to sell.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : null}
 
-              {showProducts ? <Button title="Create used product" icon="plus" variant="ghost" onPress={() => navigation.navigate('CreateExploreProduct')} /> : null}
+        {mode === 'feed' ? (
+          <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
+            <View style={[styles.padded, { gap: 12 }]}>
+              {filter !== 'complaints' ? (
+                <View style={styles.eventsHeading}>
+                  <Text
+                    style={[
+                      theme.typography.section,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  >
+                    {exploreHeading}
+                  </Text>
+                  {showEvents ? (
+                    <PressableScale
+                      accessibilityLabel="Create event"
+                      testID="nexus-create-event"
+                      onPress={() => navigation.navigate('CreateExploreEvent')}
+                      style={[
+                        styles.createEvent,
+                        { backgroundColor: theme.colors.primary },
+                      ]}
+                    >
+                      <AppIcon name="plus" size={24} color="#fff" />
+                    </PressableScale>
+                  ) : null}
+                </View>
+              ) : null}
+              {filter !== 'news' && filter !== 'complaints' ? (
+                <View
+                  style={[
+                    styles.search,
+                    {
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
+                      borderRadius: theme.radius.lg,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="search"
+                    size={18}
+                    color={theme.colors.textTertiary}
+                  />
+                  <TextInput
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder={
+                      showProducts
+                        ? 'Search used products...'
+                        : 'Search events...'
+                    }
+                    placeholderTextColor={theme.colors.textTertiary}
+                    style={[
+                      styles.searchInput,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  />
+                </View>
+              ) : null}
+
+              {mode === 'feed' ? (
+                <FilterPills
+                  activeId={filter}
+                  onChange={id => {
+                    setFilter(id as HubFilter);
+                    setQuick(null);
+                  }}
+                  pills={[
+                    { id: 'all', label: 'All' },
+                    { id: 'events', label: 'Events' },
+                    { id: 'complaints', label: 'Complaints' },
+                    { id: 'news', label: 'News' },
+                  ]}
+                />
+              ) : null}
+
+              {showProducts ? (
+                <Button
+                  title="Create used product"
+                  icon="plus"
+                  variant="ghost"
+                  onPress={() => navigation.navigate('CreateExploreProduct')}
+                />
+              ) : null}
 
               {quickPills.length > 0 ? (
                 <ScrollView
@@ -564,22 +1009,52 @@ export function CommunitiesScreen() {
               ) : null}
             </View>
 
-            {filter === 'complaints' ? <ComplaintsPanel /> : filter === 'news' ? (
-              <View style={[styles.padded, { gap: 8 }]} testID="nexus-news-empty-state">
+            {filter === 'complaints' ? (
+              <ComplaintsPanel />
+            ) : filter === 'news' ? (
+              <View
+                style={[styles.padded, { gap: 8 }]}
+                testID="nexus-news-empty-state"
+              >
                 <SectionHeader title="No news yet" />
-                <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>There are no news updates to show yet.</Text>
+                <Text
+                  style={[
+                    theme.typography.bodySmall,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  There are no news updates to show yet.
+                </Text>
               </View>
             ) : feedLoading ? (
               <View style={[styles.padded, { gap: 12 }]}>
-                <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Loading Explore…</Text>
+                <Text
+                  style={[
+                    theme.typography.bodySmall,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  Loading Explore…
+                </Text>
               </View>
             ) : feedError ? (
               <View style={[styles.padded, { gap: 12 }]}>
-                <Text style={[theme.typography.bodySmall, { color: theme.colors.error }]}>Could not load Explore.</Text>
-                <Button title="Retry" variant="secondary" onPress={() => {
-                  if (showEvents) void eventQuery.refetch();
-                  if (showProducts) void productQuery.refetch();
-                }} />
+                <Text
+                  style={[
+                    theme.typography.bodySmall,
+                    { color: theme.colors.error },
+                  ]}
+                >
+                  Could not load Explore.
+                </Text>
+                <Button
+                  title="Retry"
+                  variant="secondary"
+                  onPress={() => {
+                    if (showEvents) void eventQuery.refetch();
+                    if (showProducts) void productQuery.refetch();
+                  }}
+                />
               </View>
             ) : query.trim() ? (
               <View style={[styles.padded, { gap: 12 }]}>
@@ -620,7 +1095,13 @@ export function CommunitiesScreen() {
                 {events.length > 0 ? (
                   <View style={{ gap: 12 }}>
                     <View style={styles.padded}>
-                      <SectionHeader title={followingOnly ? 'Events from people you follow' : 'Upcoming Events'} />
+                      <SectionHeader
+                        title={
+                          followingOnly
+                            ? 'Events from people you follow'
+                            : 'Upcoming Events'
+                        }
+                      />
                     </View>
                     <ScrollView
                       horizontal
@@ -635,7 +1116,13 @@ export function CommunitiesScreen() {
                 {products.length > 0 ? (
                   <View style={{ gap: 12 }}>
                     <View style={styles.padded}>
-                      <SectionHeader title={followingOnly ? 'Used products from people you follow' : 'Used products'} />
+                      <SectionHeader
+                        title={
+                          followingOnly
+                            ? 'Used products from people you follow'
+                            : 'Used products'
+                        }
+                      />
                     </View>
                     <ScrollView
                       horizontal
@@ -650,7 +1137,14 @@ export function CommunitiesScreen() {
                 {events.length === 0 && products.length === 0 ? (
                   <View style={[styles.padded, { gap: 8 }]}>
                     <SectionHeader title="Nothing here yet" />
-                    <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Try another filter, or create the first listing.</Text>
+                    <Text
+                      style={[
+                        theme.typography.bodySmall,
+                        { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      Try another filter, or create the first listing.
+                    </Text>
                   </View>
                 ) : null}
               </>
@@ -658,18 +1152,74 @@ export function CommunitiesScreen() {
           </View>
         ) : null}
       </ScreenContainer>
-
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  marketplace: {
+    paddingHorizontal: 16,
+    paddingTop: 24,
+    paddingBottom: 28,
+    gap: 16,
+  },
+  marketplaceHeading: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  sectionTitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  subsectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  supportingText: { fontSize: 13, lineHeight: 20 },
+  sellButton: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  sellLabel: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  categoryRow: { gap: 8 },
+  categoryChip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+  },
+  categoryLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  productToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+  },
+  productGrid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6 },
+  productCell: { padding: 6 },
+  marketplaceEmpty: {
+    alignItems: 'center',
+    paddingVertical: 36,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
   padded: { paddingHorizontal: 16 },
-  modeRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  modeRow: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
   modeTab: {
-    flex: 1,
-    minWidth: 72,
+    flexShrink: 0,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 10,
     borderWidth: StyleSheet.hairlineWidth,
@@ -698,6 +1248,17 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 15, padding: 0 },
   quickChip: { paddingHorizontal: 12, paddingVertical: 8 },
   hRow: { paddingHorizontal: 16, gap: 12 },
-  eventsHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  createEvent: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  eventsHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  createEvent: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

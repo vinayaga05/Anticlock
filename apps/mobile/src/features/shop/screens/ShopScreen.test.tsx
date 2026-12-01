@@ -1,3 +1,4 @@
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@/features/assistant/search/useGenieScreen', () => ({ useGenieScreen: () => undefined }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';

@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   RefreshControl,
   Alert,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
@@ -124,7 +123,6 @@ export function CommunityDetailScreen() {
         <View style={[styles.padded, { paddingTop: theme.spacing.sm, gap: 12 }]}>
           <AppHeader
             title={community?.name ?? 'Community'}
-            showBack
             onBack={() => navigation.goBack()}
           />
         </View>
@@ -177,7 +175,7 @@ export function CommunityDetailScreen() {
                     ...theme.shadows.card,
                   },
                 ]}>
-                <Text style={[theme.typography.h2, { color: theme.colors.textPrimary }]}>
+                <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
                   {community.name}
                 </Text>
                 {community.description ? (
@@ -230,7 +228,7 @@ export function CommunityDetailScreen() {
               </View>
 
               <View style={{ gap: 8 }}>
-                <Text style={[theme.typography.h3, { color: theme.colors.textPrimary }]}>
+                <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
                   Posts
                 </Text>
                 {posts.length === 0 ? (

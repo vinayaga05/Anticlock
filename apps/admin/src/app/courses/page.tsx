@@ -74,10 +74,7 @@ export default function CoursesPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Courses</h1>
-      <p className="page-sub">
-        Manage course catalog. View and update course details, lessons, and availability.
-      </p>
+      <div className="page-header"><h1 className="page-title">Courses</h1></div>
 
       <div className="card">
         {isLoading ? <p className="muted">Loading courses…</p> : null}

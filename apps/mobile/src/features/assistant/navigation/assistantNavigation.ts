@@ -29,11 +29,18 @@ export function executeAssistantNavigation(
     return;
   }
   if (route === 'Main' && params.screen) {
+    if (params.screen === 'Knock' && params.initialTab === 'bookings') {
+      navigation.navigate('MyBookings');
+      return;
+    }
+    if (params.screen === 'Knock' && params.initialTab === 'notifications') {
+      navigation.navigate('Notifications');
+      return;
+    }
     const tabParams: Record<string, unknown> = {};
     if (params.reelId) tabParams.reelId = params.reelId;
     if (params.q) tabParams.q = params.q;
     if (params.categoryId) tabParams.categoryId = params.categoryId;
-    if (params.screen === 'Knock' && params.initialTab) tabParams.initialTab = params.initialTab;
     navigation.navigate('Main', {
       screen: params.screen as string,
       ...(Object.keys(tabParams).length ? { params: tabParams } : {}),
@@ -108,7 +115,7 @@ export function executeGenieAction(
         return { ok: true };
       }
       if (action.domain === 'knock') {
-        executeAssistantNavigation(navigation, 'Main', { screen: 'Knock' });
+        executeAssistantNavigation(navigation, 'MyBookings', {});
         return { ok: true };
       }
       return { ok: false, reason: 'unsupported_domain' };
@@ -170,6 +177,7 @@ export const assistantLinking = {
       MyBookings: 'bookings',
       MyOrders: 'orders',
       Inbox: 'inbox',
+      Notifications: 'notifications',
       AccountSettings: 'settings',
       ServiceTree: 'services/:treeId',
       ServiceCategory: 'services/:treeId/category/:categoryId',
@@ -199,7 +207,7 @@ export function validAssistantRoute(route: string, params: Record<string, unknow
     Profile: [], BusinessProfile:['providerId'], ServiceTree:['treeId'], ServiceCategory:['treeId','categoryId'],
     BookingDetail:['bookingId'], ProductDetail:['productId'], EventDetail:['eventId'], CourseDetail:['courseId'],
     TeamDetail:['teamId'], DoctorProfile:['doctorId'], LabDetail:['labId'], ClassDetail:['classId'],
-    Search:[], SavedHub:[], MyBookings:[], MyOrders:[], Inbox:[], AccountSettings:[],
+    Search:[], SavedHub:[], MyBookings:[], MyOrders:[], Inbox:[], Notifications:[], AccountSettings:[],
     ProviderDashboard:['providerId'], Doctors:[], DiagnosticsHub:[], LabList:[], PhysioHub:[], FitnessFeed:[],
   };
   return Object.prototype.hasOwnProperty.call(required,route) && required[route].every(key=>deepLinkId(params[key])) &&

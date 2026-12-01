@@ -1,2 +1,5 @@
-import { CatalogEditor } from '@/components/CatalogEditor';
-export default function TreesPage() { return <CatalogEditor groups />; }
+import { redirect } from 'next/navigation';
+
+export default function TreesPage() {
+  redirect('/catalog/categories?view=groups');
+}

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -11,13 +13,12 @@ import {
 import { useTheme } from '@/shared/hooks/useTheme';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
-import { conversations } from '@/shared/data/mocks';
 
 type Props = {
   postId: string;
   visible: boolean;
   onClose: () => void;
-  onSendKnock?: () => void;
+  onSendKnock?: (caption: string) => void;
   showAlert?: typeof Alert.alert;
 };
 
@@ -35,6 +36,7 @@ export function FlashShareSheet({ postId, visible, onClose, onSendKnock, showAle
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Pressable style={styles.backdrop} onPress={close}>
         <Pressable
           style={[
@@ -88,7 +90,7 @@ export function FlashShareSheet({ postId, visible, onClose, onSendKnock, showAle
                 label: 'Send through Knock',
                 onPress: () => {
                   shareContent(postId);
-                  onSendKnock?.();
+                  onSendKnock?.(quote);
                   close();
                 },
               },
@@ -127,13 +129,9 @@ export function FlashShareSheet({ postId, visible, onClose, onSendKnock, showAle
               </Text>
             </PressableScale>
           ))}
-          {conversations[0] ? (
-            <Text style={[theme.typography.caption, { color: theme.colors.textTertiary }]}>
-              Knock will open {conversations[0].name}
-            </Text>
-          ) : null}
         </Pressable>
       </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

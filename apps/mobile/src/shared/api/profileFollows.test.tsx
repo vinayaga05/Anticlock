@@ -84,6 +84,7 @@ test('social changes purge cached private content, lists and counts before refet
   const keys = [
     ['content', 'profile', 'personal', owner.id, 'posts', 'flash'],
     ['reels', 'feed'],
+    ['saved-clips', 'account', 'personal', owner.id],
     ['profile-follows', 'connections', owner.id],
     ['business-profile', owner.id],
   ];

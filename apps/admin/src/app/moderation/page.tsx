@@ -1,395 +1,466 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import type {
-  ModerationReport,
-  ReportStatus,
-  ContentType,
-  ModerationActionRequest,
-} from '@anticlock/contracts';
+import { FullscreenMedia } from '@/components/media/FullscreenMedia';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ContentType, ModerationReport, ReportStatus } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import styles from './reports.module.css';
 
-type ModerationListResponse = {
-  data: ModerationReport[];
-  meta: { nextCursor: string | null };
+type ReportList = { data: ModerationReport[]; meta: { nextCursor: string | null } };
+type Action = 'dismiss' | 'remove_content';
+type ReportMedia = { id: string; kind: 'image' | 'video'; url: string; thumbnailUrl?: string | null };
+type ReportDetails = { media?: ReportMedia[]; authorName?: string };
+
+const STATUS_LABELS: Record<ReportStatus, string> = {
+  open: 'Open',
+  resolved: 'Resolved',
+  dismissed: 'Dismissed',
 };
 
-const REPORT_REASON_LABELS: Record<string, string> = {
-  harmful_content: 'Harmful content',
-  bullying: 'Bullying',
-  harassment: 'Harassment',
-  violent_or_assault_content: 'Violent or assault content',
-  adult_or_pornographic_material: 'Adult or pornographic material',
-  hate_speech: 'Hate speech',
-  misinformation: 'Misinformation',
-  illegal_activity: 'Illegal activity',
-  child_exploitation: 'Child exploitation',
-  privacy_violation: 'Privacy violation',
-  spam_or_scams: 'Spam or scams',
+const CONTENT_LABELS: Record<ContentType, string> = {
+  reel: 'Clip',
+  content_post: 'Post',
 };
 
-export default function ModerationPage() {
+const ACTION_LABELS: Record<Action, string> = {
+  dismiss: 'Dismiss report',
+  remove_content: 'Remove content',
+};
+
+function label(value: string) {
+  const words = value.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function reportPath(report: ModerationReport) {
+  return `/admin/moderation/reports/${report.contentType}/${report.id}`;
+}
+
+function Reports() {
+  const { hasPermission } = useAuth();
+  const router = useRouter();
+  const params = useSearchParams();
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<ReportStatus>('open');
-  const [contentType, setContentType] = useState<ContentType | 'all'>('all');
   const [selectedReport, setSelectedReport] = useState<ModerationReport | null>(null);
-  const [actionNote, setActionNote] = useState('');
+  const [notice, setNotice] = useState('');
+  const statusParam = params.get('status');
+  const status = statusParam === 'dismissed' || statusParam === 'resolved' ? statusParam : 'open';
+  const typeParam = params.get('contentType');
+  const contentType = typeParam === 'reel' || typeParam === 'content_post' ? typeParam : '';
+  const canReview = hasPermission('moderation.act');
 
-  const { data, isLoading, error } = useQuery({
+  const reports = useInfiniteQuery({
     queryKey: ['admin', 'moderation', 'reports', status, contentType],
-    queryFn: () => {
-      const params = new URLSearchParams({ status, limit: '50' });
-      if (contentType !== 'all') params.append('contentType', contentType);
-      return apiFetch<ModerationListResponse>(`/admin/moderation/reports?${params}`);
+    enabled: canReview,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const filters = new URLSearchParams({ status, limit: '25' });
+      if (contentType) filters.set('contentType', contentType);
+      if (pageParam) filters.set('cursor', pageParam);
+      return apiFetch<ReportList>(`/admin/moderation/reports?${filters}`, { signal });
     },
+    getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
   });
 
-  const actionMutation = useMutation({
-    mutationFn: async ({
-      report,
-      action,
-      note,
-    }: {
-      report: ModerationReport;
-      action: ModerationActionRequest['action'];
-      note: string;
-    }) => {
-      await apiFetch(`/admin/moderation/reports/${report.contentType}/${report.id}/action`, {
-        method: 'POST',
-        body: JSON.stringify({ action, note }),
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'moderation', 'reports'] });
-      setSelectedReport(null);
-      setActionNote('');
-    },
-  });
+  function apply(nextStatus: string, nextType: string) {
+    const filters = new URLSearchParams({ status: nextStatus });
+    if (nextType) filters.set('contentType', nextType);
+    setNotice('');
+    router.replace(`/moderation?${filters}`, { scroll: false });
+  }
 
-  const handleAction = (action: ModerationActionRequest['action']) => {
-    if (!selectedReport || !actionNote.trim()) return;
-    actionMutation.mutate({ report: selectedReport, action, note: actionNote });
-  };
+  const rows = reports.data?.pages.flatMap((page) => page.data) ?? [];
 
   return (
-    <AdminShell>
-      <h1 className="page-title">Content Moderation</h1>
-      <p className="page-sub">Review and take action on reported content.</p>
-
-      <div style={{ marginBottom: '20px', display: 'flex', gap: '12px' }}>
-        <div>
-          <label htmlFor="status" style={{ marginRight: '8px' }}>
-            Status:
-          </label>
-          <select
-            id="status"
-            value={status}
-            onChange={e => setStatus(e.target.value as ReportStatus)}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              border: '1px solid #ddd',
-            }}>
-            <option value="open">Open</option>
-            <option value="resolved">Resolved</option>
-            <option value="dismissed">Dismissed</option>
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="contentType" style={{ marginRight: '8px' }}>
-            Content Type:
-          </label>
-          <select
-            id="contentType"
-            value={contentType}
-            onChange={e => setContentType(e.target.value as ContentType | 'all')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              border: '1px solid #ddd',
-            }}>
-            <option value="all">All</option>
-            <option value="reel">Reels</option>
-            <option value="content_post">Posts</option>
-          </select>
-        </div>
+    <>
+      <div className="page-header">
+        <h1 className="page-title">Content reports</h1>
       </div>
+      {!canReview ? (
+        <p className="notice error" role="alert">
+          You don’t have access to content reports.
+        </p>
+      ) : (
+        <>
+          {notice ? (
+            <p className="notice success" role="status">
+              {notice}
+            </p>
+          ) : null}
+          <section className="card" aria-label="Reported content">
+            <div className={styles.filters}>
+              <div className="field">
+                <label htmlFor="report-status">Status</label>
+                <select
+                  id="report-status"
+                  value={status}
+                  onChange={(event) => apply(event.target.value, contentType)}
+                >
+                  {Object.entries(STATUS_LABELS).map(([value, text]) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="report-type">Content type</label>
+                <select
+                  id="report-type"
+                  value={contentType}
+                  onChange={(event) => apply(status, event.target.value)}
+                >
+                  <option value="">All types</option>
+                  <option value="reel">Clips</option>
+                  <option value="content_post">Posts</option>
+                </select>
+              </div>
+            </div>
+            {reports.isPending ? (
+              <p className="muted" role="status">
+                Loading reports…
+              </p>
+            ) : null}
+            {reports.error ? (
+              <div className="notice error" role="alert">
+                Couldn’t load reports. {reports.error.message}{' '}
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => void reports.refetch()}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+            {reports.isSuccess && rows.length === 0 ? (
+              <p className={styles.empty}>No {status} reports for this filter.</p>
+            ) : null}
+            {rows.length ? (
+              <div className="table-wrap" role="region" aria-label="Reported content table" tabIndex={0}>
+                <table className={`table ${styles.table}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Content</th>
+                      <th scope="col">Reason</th>
+                      <th scope="col">Reports</th>
+                      <th scope="col">Reported</th>
+                      <th scope="col">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((report) => {
+                      const title = report.contentTitle || report.contentCaption || 'Untitled';
+                      return (
+                        <tr key={`${report.contentType}-${report.id}`}>
+                          <td>
+                            <button
+                              type="button"
+                              className={styles.title}
+                              onClick={() => setSelectedReport(report)}
+                              aria-label={`View report for ${title}`}
+                            >
+                              {title}
+                            </button>
+                            <div className="muted">
+                              {CONTENT_LABELS[report.contentType]}
+                              {report.contentCreatorName ? ` · ${report.contentCreatorName}` : ''}
+                            </div>
+                          </td>
+                          <td>{label(report.reason)}</td>
+                          <td>{report.reportCount}</td>
+                          <td>
+                            {new Date(report.createdAt).toLocaleDateString('en-IN', {
+                              dateStyle: 'medium',
+                            })}
+                          </td>
+                          <td>
+                            <span
+                              className="badge"
+                              data-tone={report.status === 'open' ? 'warning' : undefined}
+                            >
+                              {STATUS_LABELS[report.status]}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {reports.hasNextPage ? (
+              <button
+                type="button"
+                className={`btn secondary ${styles.more}`}
+                disabled={reports.isFetchingNextPage}
+                onClick={() => void reports.fetchNextPage()}
+              >
+                {reports.isFetchingNextPage ? 'Loading…' : 'Load more reports'}
+              </button>
+            ) : null}
+          </section>
+          {selectedReport ? (
+            <ReportDialog
+              report={selectedReport}
+              onClose={() => setSelectedReport(null)}
+              onSuccess={(action, result) => {
+                setNotice(
+                  action === 'remove_content'
+                    ? 'Report resolved. The content has been removed from the app.'
+                    : `Report ${result}. The content stays visible according to its existing status.`,
+                );
+                setSelectedReport(null);
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'moderation', 'reports'] });
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'reels'] });
+                void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              }}
+            />
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
 
-      <div className="card">
-        {isLoading ? <p className="muted">Loading reports…</p> : null}
-        {error ? <p className="error">{(error as Error).message}</p> : null}
-        {data && data.data.length === 0 ? (
-          <p className="muted">No reports found.</p>
+function ReportDialog({
+  report,
+  onClose,
+  onSuccess,
+}: {
+  report: ModerationReport;
+  onClose: () => void;
+  onSuccess: (action: Action, result: ReportStatus) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [note, setNote] = useState('');
+  const [action, setAction] = useState<Action>('dismiss');
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const details = useQuery({
+    queryKey: ['admin', 'moderation', 'reports', 'detail', report.contentType, report.id],
+    queryFn: ({ signal }) => apiFetch<{ data: ReportDetails }>(reportPath(report), { signal }),
+  });
+
+  const reviewed = useMutation({
+    mutationFn: (decision: Action) =>
+      apiFetch<{ ok: boolean; status: ReportStatus }>(`${reportPath(report)}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ action: decision, note: note.trim() }),
+      }),
+    onSuccess: (result, decision) => onSuccess(decision, result.status),
+  });
+
+  useEffect(() => {
+    const panel = dialog.current;
+    panel?.showModal();
+    return () => {
+      panel?.close();
+    };
+  }, []);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (note.trim()) reviewed.mutate(action);
+  }
+
+  const previewVideo = useRef<HTMLVideoElement>(null);
+  const media = details.data?.data.media ?? [];
+  const preview = media[previewIndex];
+  const contentName = report.contentTitle || CONTENT_LABELS[report.contentType];
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.dialog}
+      aria-labelledby="review-report-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!reviewed.isPending) onClose();
+      }}
+    >
+      <div className={styles.dialogHeader}>
+        <div>
+          <h2 id="review-report-title">
+            {report.status === 'open' ? 'Review report' : 'Report details'}
+          </h2>
+          <span className="badge">{STATUS_LABELS[report.status]}</span>
+        </div>
+        <button
+          autoFocus
+          type="button"
+          className="btn secondary small"
+          disabled={reviewed.isPending}
+          onClick={onClose}
+          aria-label="Close report"
+        >
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className={styles.dialogBody}>
+        <h3>{contentName}</h3>
+        {report.contentCaption ? <p className={styles.caption}>{report.contentCaption}</p> : null}
+        {details.isPending ? (
+          <p className="muted" role="status">
+            Loading preview…
+          </p>
         ) : null}
-        {data && data.data.length > 0 ? (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Content</th>
-                <th>Type</th>
-                <th>Reporter</th>
-                <th>Reason</th>
-                <th>Count</th>
-                <th>Date</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.map(report => (
-                <tr key={report.id}>
-                  <td>
-                    <div style={{ maxWidth: '300px' }}>
-                      <strong>{report.contentTitle || 'Untitled'}</strong>
-                      {report.contentCaption && (
-                        <div
-                          style={{
-                            fontSize: '0.9em',
-                            color: '#666',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}>
-                          {report.contentCaption}
-                        </div>
-                      )}
-                      {report.contentCreatorName && (
-                        <div style={{ fontSize: '0.85em', color: '#888' }}>
-                          by {report.contentCreatorName}
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                  <td>
-                    <span
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        fontSize: '0.85em',
-                        backgroundColor: '#f0f0f0',
-                      }}>
-                      {report.contentType}
-                    </span>
-                  </td>
-                  <td>{report.reporterName}</td>
-                  <td>{REPORT_REASON_LABELS[report.reason] || report.reason}</td>
-                  <td>
-                    <span
-                      style={{
-                        fontWeight: report.reportCount > 1 ? 'bold' : 'normal',
-                        color: report.reportCount > 3 ? '#d32f2f' : 'inherit',
-                      }}>
-                      {report.reportCount}
-                    </span>
-                  </td>
-                  <td>{new Date(report.createdAt).toLocaleDateString()}</td>
-                  <td>
-                    {status === 'open' ? (
-                      <button
-                        onClick={() => setSelectedReport(report)}
-                        style={{
-                          padding: '4px 12px',
-                          borderRadius: '4px',
-                          border: '1px solid #2196f3',
-                          backgroundColor: '#fff',
-                          color: '#2196f3',
-                          cursor: 'pointer',
-                          fontSize: '0.9em',
-                        }}>
-                        Review
-                      </button>
-                    ) : (
-                      <div style={{ fontSize: '0.85em', color: '#666' }}>
-                        {report.resolutionAction || 'N/A'}
-                      </div>
-                    )}
-                  </td>
-                </tr>
+        {details.error ? (
+          <p className="notice error" role="alert">
+            Couldn’t load the preview.{' '}
+            <button type="button" className="btn secondary small" onClick={() => void details.refetch()}>
+              Retry
+            </button>
+          </p>
+        ) : null}
+        {preview && preview.url !== failedUrl ? (
+          <div className={styles.preview}>
+            {preview.kind === 'video' ? (
+              <video
+                key={preview.url}
+                ref={previewVideo}
+                controls
+                playsInline
+                preload="metadata"
+                src={preview.url}
+                poster={preview.thumbnailUrl ?? undefined}
+                aria-label={`Video for ${contentName}`}
+                onError={() => setFailedUrl(preview.url)}
+              />
+            ) : (
+              <img
+                src={preview.url}
+                alt={`Image for ${contentName}`}
+                onError={() => setFailedUrl(preview.url)}
+              />
+            )}
+          </div>
+        ) : details.isSuccess ? (
+          <p className="muted">Preview unavailable.</p>
+        ) : null}
+        {preview && preview.url !== failedUrl && (
+          <FullscreenMedia kind={preview.kind} src={preview.url} title={contentName}
+            poster={preview.thumbnailUrl ?? undefined} inlineVideo={previewVideo} />
+        )}
+        {media.length > 1 ? (
+          <div className="field">
+            <label htmlFor="report-media">Attachment</label>
+            <select
+              id="report-media"
+              value={previewIndex}
+              onChange={(event) => setPreviewIndex(Number(event.target.value))}
+            >
+              {media.map((item, index) => (
+                <option key={item.id} value={index}>
+                  {label(item.kind)} {index + 1}
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+          </div>
         ) : null}
-      </div>
-
-      {selectedReport && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-          }}
-          onClick={() => setSelectedReport(null)}>
-          <div
-            style={{
-              backgroundColor: '#fff',
-              borderRadius: '12px',
-              padding: '24px',
-              maxWidth: '600px',
-              width: '90%',
-              maxHeight: '80vh',
-              overflow: 'auto',
-            }}
-            onClick={e => e.stopPropagation()}>
-            <h2 style={{ marginTop: 0 }}>Review Report</h2>
-
-            <div style={{ marginBottom: '20px' }}>
-              <h3>Content Details</h3>
-              <p>
-                <strong>Type:</strong> {selectedReport.contentType}
-              </p>
-              <p>
-                <strong>Title:</strong> {selectedReport.contentTitle || 'Untitled'}
-              </p>
-              {selectedReport.contentCaption && (
-                <p>
-                  <strong>Caption:</strong> {selectedReport.contentCaption}
-                </p>
-              )}
-              {selectedReport.contentCreatorName && (
-                <p>
-                  <strong>Creator:</strong> {selectedReport.contentCreatorName}
-                </p>
-              )}
-              <p>
-                <strong>Status:</strong> {selectedReport.contentStatus}
-              </p>
+        <dl className={styles.details}>
+          <div>
+            <dt>Content status</dt>
+            <dd>{label(report.contentStatus)}</dd>
+          </div>
+          <div>
+            <dt>Creator</dt>
+            <dd>{details.data?.data.authorName ?? report.contentCreatorName ?? 'Unavailable'}</dd>
+          </div>
+          <div>
+            <dt>Reason</dt>
+            <dd>{label(report.reason)}</dd>
+          </div>
+          <div>
+            <dt>Reporter</dt>
+            <dd>{report.reporterName || 'Unknown'}</dd>
+          </div>
+          {report.details ? (
+            <div>
+              <dt>Details</dt>
+              <dd>{report.details}</dd>
             </div>
-
-            <div style={{ marginBottom: '20px' }}>
-              <h3>Report Details</h3>
-              <p>
-                <strong>Reporter:</strong> {selectedReport.reporterName}
-              </p>
-              <p>
-                <strong>Reason:</strong>{' '}
-                {REPORT_REASON_LABELS[selectedReport.reason] || selectedReport.reason}
-              </p>
-              {selectedReport.details && (
-                <p>
-                  <strong>Details:</strong> {selectedReport.details}
-                </p>
-              )}
-              <p>
-                <strong>Total Reports:</strong> {selectedReport.reportCount}
-              </p>
-              <p>
-                <strong>Reported:</strong>{' '}
-                {new Date(selectedReport.createdAt).toLocaleString()}
-              </p>
+          ) : null}
+          {report.resolutionAction ? (
+            <div>
+              <dt>Decision</dt>
+              <dd>{label(report.resolutionAction)}</dd>
             </div>
-
-            <div style={{ marginBottom: '20px' }}>
-              <label htmlFor="actionNote">
-                <strong>Moderation Note (required):</strong>
-              </label>
+          ) : null}
+          {report.resolutionNote ? (
+            <div>
+              <dt>Decision note</dt>
+              <dd>{report.resolutionNote}</dd>
+            </div>
+          ) : null}
+        </dl>
+        {report.status === 'open' ? (
+          <form onSubmit={submit}>
+            <div className="field">
+              <label htmlFor="report-decision">Action</label>
+              <select
+                id="report-decision"
+                value={action}
+                disabled={reviewed.isPending}
+                onChange={(event) => setAction(event.target.value as Action)}
+                aria-describedby="report-effect"
+              >
+                {Object.entries(ACTION_LABELS).map(([value, text]) => (
+                  <option key={value} value={value}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+              <small id="report-effect" className="muted">
+                {action === 'remove_content'
+                  ? 'Hide this content from the mobile app.'
+                  : 'Close this report and keep the content’s current visibility.'}
+              </small>
+            </div>
+            <div className="field">
+              <label htmlFor="report-note">Decision note</label>
               <textarea
-                id="actionNote"
-                value={actionNote}
-                onChange={e => setActionNote(e.target.value)}
-                placeholder="Explain your decision..."
-                style={{
-                  width: '100%',
-                  minHeight: '80px',
-                  padding: '8px',
-                  borderRadius: '6px',
-                  border: '1px solid #ddd',
-                  marginTop: '8px',
-                  fontFamily: 'inherit',
-                }}
+                id="report-note"
+                required
+                maxLength={1000}
+                rows={3}
+                disabled={reviewed.isPending}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
               />
             </div>
-
-            {actionMutation.error && (
-              <p style={{ color: '#d32f2f', marginBottom: '12px' }}>
-                {(actionMutation.error as Error).message}
+            {reviewed.error ? (
+              <p className="notice error" role="alert">
+                {reviewed.error.message}
               </p>
-            )}
-
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => handleAction('dismiss')}
-                disabled={!actionNote.trim() || actionMutation.isPending}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #ddd',
-                  backgroundColor: '#fff',
-                  cursor: actionNote.trim() ? 'pointer' : 'not-allowed',
-                  opacity: actionNote.trim() ? 1 : 0.5,
-                }}>
-                Dismiss
-              </button>
-              <button
-                onClick={() => handleAction('remove_content')}
-                disabled={!actionNote.trim() || actionMutation.isPending}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  backgroundColor: '#d32f2f',
-                  color: '#fff',
-                  cursor: actionNote.trim() ? 'pointer' : 'not-allowed',
-                  opacity: actionNote.trim() ? 1 : 0.5,
-                }}>
-                Remove Content
-              </button>
-              <button
-                onClick={() => handleAction('warn_user')}
-                disabled={!actionNote.trim() || actionMutation.isPending}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #ff9800',
-                  backgroundColor: '#fff',
-                  color: '#ff9800',
-                  cursor: actionNote.trim() ? 'pointer' : 'not-allowed',
-                  opacity: actionNote.trim() ? 1 : 0.5,
-                }}>
-                Warn User
-              </button>
-              <button
-                onClick={() => handleAction('suspend_user')}
-                disabled={!actionNote.trim() || actionMutation.isPending}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  backgroundColor: '#000',
-                  color: '#fff',
-                  cursor: actionNote.trim() ? 'pointer' : 'not-allowed',
-                  opacity: actionNote.trim() ? 1 : 0.5,
-                }}>
-                Suspend User
-              </button>
-            </div>
-
-            <button
-              onClick={() => {
-                setSelectedReport(null);
-                setActionNote('');
-              }}
-              style={{
-                marginTop: '16px',
-                padding: '8px 16px',
-                borderRadius: '6px',
-                border: '1px solid #ddd',
-                backgroundColor: '#fff',
-                cursor: 'pointer',
-              }}>
-              Cancel
+            ) : null}
+            <button type="submit" className="btn" disabled={!note.trim() || reviewed.isPending}>
+              {reviewed.isPending ? 'Saving…' : ACTION_LABELS[action]}
             </button>
-          </div>
-        </div>
-      )}
+          </form>
+        ) : null}
+      </div>
+    </dialog>
+  );
+}
+
+export default function ModerationPage() {
+  return (
+    <AdminShell>
+      <Suspense
+        fallback={
+          <p className="muted" role="status">
+            Loading reports…
+          </p>
+        }
+      >
+        <Reports />
+      </Suspense>
     </AdminShell>
   );
 }

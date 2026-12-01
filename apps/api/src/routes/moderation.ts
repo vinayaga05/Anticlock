@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
-import { and, count, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { influencerProfiles, influencerPromotions } from '../db/influencerSchema.js';
 import {
   contentPostReports,
   contentPosts,
+  auditLogs,
+  mediaAssets,
   mobileUsers,
   providers,
   reelReports,
@@ -12,7 +14,7 @@ import {
   users,
 } from '../db/schema.js';
 import { writeAudit } from '../lib/audit.js';
-import { ReviewContentRequestSchema } from '@anticlock/contracts';
+import { ContentTypeSchema, ModerationActionRequestSchema, ReviewContentRequestSchema } from '@anticlock/contracts';
 import {
   listPendingReview,
   reviewPost,
@@ -21,6 +23,8 @@ import { contentRequiresReview } from '../publishing/publisher.js';
 import { requireAuth, requirePermission, type AppEnv } from '../middleware/auth.js';
 import { postEvent, publishContentEvent } from '../realtime/contentEvents.js';
 import { parseCursorIso } from '../lib/cursor.js';
+import { mediaService } from '../media/MediaService.js';
+import { httpError } from '../lib/httpError.js';
 
 type ReportStatus = 'open' | 'resolved' | 'dismissed';
 type ContentType = 'reel' | 'content_post';
@@ -31,11 +35,6 @@ type ModerationListQuery = {
   reason?: string;
   limit?: string;
   cursor?: string;
-};
-
-type ModerationActionRequest = {
-  action: 'dismiss' | 'remove_content' | 'warn_user' | 'suspend_user';
-  note: string;
 };
 
 export const moderationAdminRoutes = new Hono<AppEnv>();
@@ -159,25 +158,17 @@ moderationAdminRoutes.get('/reports', async c => {
     }
   }
 
-  const reporters = await db
-    .select({ id: mobileUsers.id, displayName: mobileUsers.displayName })
-    .from(mobileUsers)
-    .where(
-      sql`${mobileUsers.id} IN (${sql.join(Array.from(reporterUserIds).map(id => sql`${id}`), sql`, `)})`
-    );
-
-  const resolvers = await db
-    .select({ id: users.id, name: users.name })
-    .from(users)
-    .where(
-      sql`${users.id} IN (${sql.join(Array.from(resolverUserIds).map(id => sql`${id}`), sql`, `)})`
-    );
+  const [reporters, resolvers] = await Promise.all([
+    reporterUserIds.size ? db.select({ id: mobileUsers.id, displayName: mobileUsers.displayName })
+      .from(mobileUsers).where(inArray(mobileUsers.id, [...reporterUserIds])) : [],
+    resolverUserIds.size ? db.select({ id: users.id, name: users.name })
+      .from(users).where(inArray(users.id, [...resolverUserIds])) : [],
+  ]);
 
   const reporterMap = new Map(reporters.map(r => [r.id, r.displayName]));
   const resolverMap = new Map(resolvers.map(r => [r.id, r.name]));
 
   // Get report count for each content
-  const contentIds = reports.map(r => r.contentId);
   const reelIds = reports.filter(r => r.contentType === 'reel').map(r => r.contentId);
   const postIds = reports.filter(r => r.contentType === 'content_post').map(r => r.contentId);
 
@@ -248,11 +239,26 @@ moderationAdminRoutes.get('/reports', async c => {
   });
 });
 
+async function reportMedia(ids: string[]) {
+  if (!ids.length) return [];
+  const assets = await db.select({ id: mediaAssets.id, kind: mediaAssets.kind, thumbnailUrl: mediaAssets.thumbnailUrl })
+    .from(mediaAssets).where(inArray(mediaAssets.id, ids));
+  const assetsById = new Map(assets.map(asset => [asset.id, asset]));
+  const previews = await Promise.all(ids.map(async id => {
+    const asset = assetsById.get(id);
+    if (!asset || (asset.kind !== 'image' && asset.kind !== 'video')) return null;
+    const url = await mediaService.getAuthorizedContentDeliveryUrl(id, asset.kind).catch(() => null);
+    return url ? { ...asset, url } : null;
+  }));
+  return previews.filter(item => item !== null);
+}
+
 /**
  * Get detailed view of a single report
  */
 moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
-  const contentType = c.req.param('contentType') as ContentType;
+  const { success, data: contentType } = ContentTypeSchema.safeParse(c.req.param('contentType'));
+  if (!success) return c.json({ error: { code: 'not_found', message: 'Unknown report type' } }, 404);
   const id = c.req.param('id');
 
   if (contentType === 'reel') {
@@ -302,6 +308,7 @@ moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
     return c.json({
       data: {
         ...report,
+        media: await reportMedia(report.contentMediaId ? [report.contentMediaId] : []),
         createdAt: report.createdAt.toISOString(),
         resolvedAt: report.resolvedAt ? report.resolvedAt.toISOString() : null,
         allReports: allReports.map(r => ({
@@ -392,6 +399,7 @@ moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
     return c.json({
       data: {
         ...report,
+        media: await reportMedia(report.contentMediaIds),
         reporterName: reporter?.displayName ?? 'Unknown',
         authorName,
         createdAt: report.createdAt.toISOString(),
@@ -412,136 +420,139 @@ moderationAdminRoutes.get('/reports/:contentType/:id', async c => {
  * Take moderation action on a report
  */
 moderationAdminRoutes.post('/reports/:contentType/:id/action', async c => {
-  const contentType = c.req.param('contentType') as ContentType;
+  const contentType = ContentTypeSchema.safeParse(c.req.param('contentType'));
+  if (!contentType.success) return c.json({ error: { code: 'not_found', message: 'Unknown report type' } }, 404);
   const reportId = c.req.param('id');
-  const body = (await c.req.json()) as ModerationActionRequest;
+  const parsed = ModerationActionRequestSchema.safeParse(await c.req.json().catch(() => null));
   const auth = c.get('auth');
 
-  if (!body.note || body.note.trim().length === 0) {
-    return c.json(
-      { error: { code: 'validation_error', message: 'Note is required' } },
-      400
-    );
+  if (!parsed.success) {
+    return c.json({ error: { code: 'validation_error', message: 'A valid action and note of up to 1,000 characters are required' } }, 400);
+  }
+  const body = parsed.data;
+
+  if (body.action !== 'dismiss' && body.action !== 'remove_content') {
+    return c.json({ error: { code: 'action_unavailable', message: 'This action is unavailable for content reports' } }, 400);
   }
 
-  const validActions = ['dismiss', 'remove_content', 'warn_user', 'suspend_user'];
-  if (!validActions.includes(body.action)) {
-    return c.json(
-      { error: { code: 'validation_error', message: 'Invalid action' } },
-      400
-    );
-  }
-
+  const reportStatus = body.action === 'dismiss' ? 'dismissed' : 'resolved';
   let removedPostId: string | null = null;
-  await db.transaction(async tx => {
-    if (contentType === 'reel') {
-      const [report] = await tx
-        .select({
-          id: reelReports.id,
-          reelId: reelReports.reelId,
-          status: reelReports.status,
-        })
-        .from(reelReports)
-        .where(eq(reelReports.id, reportId))
-        .limit(1);
-
-      if (!report) {
-        throw new Error('Report not found');
-      }
-
-      if (report.status !== 'open') {
-        throw new Error('Report already resolved');
-      }
-
-      // Update report
-      await tx
-        .update(reelReports)
-        .set({
-          status: body.action === 'dismiss' ? 'dismissed' : 'resolved',
-          resolutionAction: body.action,
-          resolutionNote: body.note,
-          resolvedBy: auth.sub,
-          resolvedAt: new Date(),
-        })
-        .where(eq(reelReports.id, reportId));
-
-      // Apply action to content
-      if (body.action === 'remove_content') {
-        await tx
-          .update(reels)
-          .set({
-            moderationStatus: 'removed',
-            status: 'archived',
-            updatedAt: new Date(),
+  try {
+    await db.transaction(async tx => {
+      if (contentType.data === 'reel') {
+        const [report] = await tx
+          .select({
+            id: reelReports.id,
+            reelId: reelReports.reelId,
+            status: reelReports.status,
           })
-          .where(eq(reels.id, report.reelId));
-      }
+          .from(reelReports)
+          .where(eq(reelReports.id, reportId))
+          .for('update')
+          .limit(1);
 
-      await writeAudit({
-        actorId: auth.sub,
-        actorEmail: auth.email,
-        action: 'moderation.action_taken',
-        entityType: 'reel_report',
-        entityId: reportId,
-        metadata: { action: body.action, contentId: report.reelId },
-      });
-    } else {
-      const [report] = await tx
-        .select({
-          id: contentPostReports.id,
-          contentPostId: contentPostReports.contentPostId,
-          status: contentPostReports.status,
-        })
-        .from(contentPostReports)
-        .where(eq(contentPostReports.id, reportId))
-        .limit(1);
+        if (!report) {
+          throw Object.assign(new Error('Report not found'), { status: 404, code: 'not_found' });
+        }
 
-      if (!report) {
-        throw new Error('Report not found');
-      }
+        if (report.status !== 'open') {
+          throw Object.assign(new Error('Report already resolved'), { status: 409, code: 'invalid_status' });
+        }
 
-      if (report.status !== 'open') {
-        throw new Error('Report already resolved');
-      }
-
-      // Update report
-      await tx
-        .update(contentPostReports)
-        .set({
-          status: body.action === 'dismiss' ? 'dismissed' : 'resolved',
-          resolutionAction: body.action,
-          resolutionNote: body.note,
-          resolvedBy: auth.sub,
-          resolvedAt: new Date(),
-        })
-        .where(eq(contentPostReports.id, reportId));
-
-      // Apply action to content
-      if (body.action === 'remove_content') {
-        const now = new Date();
-        await tx.update(influencerPromotions)
-          .set({ status: 'removed', reason: body.note, removedAt: now, updatedAt: now })
-          .where(and(eq(influencerPromotions.clipId, report.contentPostId), eq(influencerPromotions.status, 'published')));
+        // Update report
         await tx
-          .update(contentPosts)
+          .update(reelReports)
           .set({
-            status: 'removed',
-            reviewedAt: now,
+            status: reportStatus,
+            resolutionAction: body.action,
+            resolutionNote: body.note,
+            resolvedBy: auth.sub,
+            resolvedAt: new Date(),
           })
-          .where(eq(contentPosts.id, report.contentPostId));
-        removedPostId = report.contentPostId;
-      }
+          .where(eq(reelReports.id, reportId));
 
-      await writeAudit({
-        actorId: auth.sub,
-        actorEmail: auth.email,
-        action: 'moderation.action_taken',
-        entityType: 'content_post_report',
-        entityId: reportId,
-        metadata: { action: body.action, contentId: report.contentPostId },
-      });
-    }
-  });
+        // Apply action to content
+        if (body.action === 'remove_content') {
+          await tx
+            .update(reels)
+            .set({
+              moderationStatus: 'removed',
+              status: 'archived',
+              updatedAt: new Date(),
+            })
+            .where(eq(reels.id, report.reelId));
+        }
+
+        await tx.insert(auditLogs).values({
+          actorId: auth.sub,
+          actorEmail: auth.email,
+          action: 'moderation.action_taken',
+          entityType: 'reel_report',
+          entityId: reportId,
+          metadata: { action: body.action, contentId: report.reelId },
+        });
+      } else {
+        const [report] = await tx
+          .select({
+            id: contentPostReports.id,
+            contentPostId: contentPostReports.contentPostId,
+            status: contentPostReports.status,
+          })
+          .from(contentPostReports)
+          .where(eq(contentPostReports.id, reportId))
+          .for('update')
+          .limit(1);
+
+        if (!report) {
+          throw Object.assign(new Error('Report not found'), { status: 404, code: 'not_found' });
+        }
+
+        if (report.status !== 'open') {
+          throw Object.assign(new Error('Report already resolved'), { status: 409, code: 'invalid_status' });
+        }
+
+        // Update report
+        await tx
+          .update(contentPostReports)
+          .set({
+            status: reportStatus,
+            resolutionAction: body.action,
+            resolutionNote: body.note,
+            resolvedBy: auth.sub,
+            resolvedAt: new Date(),
+          })
+          .where(eq(contentPostReports.id, reportId));
+
+        // Apply action to content
+        if (body.action === 'remove_content') {
+          const now = new Date();
+          await tx.update(influencerPromotions)
+            .set({ status: 'removed', reason: body.note, removedAt: now, updatedAt: now })
+            .where(and(eq(influencerPromotions.clipId, report.contentPostId), eq(influencerPromotions.status, 'published')));
+          await tx
+            .update(contentPosts)
+            .set({
+              status: 'removed',
+              reviewedAt: now,
+            })
+            .where(eq(contentPosts.id, report.contentPostId));
+          removedPostId = report.contentPostId;
+        }
+
+        await tx.insert(auditLogs).values({
+          actorId: auth.sub,
+          actorEmail: auth.email,
+          action: 'moderation.action_taken',
+          entityType: 'content_post_report',
+          entityId: reportId,
+          metadata: { action: body.action, contentId: report.contentPostId },
+        });
+      }
+    });
+  } catch (error) {
+    const { status, body } = httpError(error, 'moderation');
+    return c.json(body, status);
+  }
 
   if (removedPostId) {
     const [removed] = await db
@@ -551,7 +562,7 @@ moderationAdminRoutes.post('/reports/:contentType/:id/action', async c => {
       .limit(1);
     if (removed) void publishContentEvent(postEvent('post.removed', removed));
   }
-  return c.json({ ok: true });
+  return c.json({ ok: true, status: reportStatus });
 });
 
 /**

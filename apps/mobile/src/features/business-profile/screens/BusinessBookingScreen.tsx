@@ -96,17 +96,13 @@ export function BusinessBookingScreen() {
         business.services.find(item => item.available)?.categoryId ?? '',
       );
   }, [business, categoryId]);
+  const firstMode = service?.modes[0] ?? null;
+  const modeIsSupported = Boolean(mode && service?.modes.includes(mode));
+  const modeOptions = service?.modes.join(',');
   useEffect(() => {
-    if (service && (!mode || !service.modes.includes(mode)))
-      setMode(service.modes[0] ?? null);
+    if (modeOptions !== undefined && !modeIsSupported) setMode(firstMode);
     setStartsAt(null);
-  }, [
-    service?.categoryId,
-    service?.durationMinutes,
-    service?.modes.join(','),
-    mode,
-    date,
-  ]);
+  }, [service?.categoryId, service?.durationMinutes, modeOptions, modeIsSupported, firstMode, mode, date]);
   useEffect(() => {
     if (
       startsAt &&

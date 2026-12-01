@@ -76,8 +76,19 @@ export class LocalObjectStorageProvider implements ObjectStorageProvider {
   async getObjectBuffer(input: {
     bucket: StorageBucket;
     key: string;
+    range?: { start: number; end: number };
   }): Promise<Buffer> {
-    return readFile(this.resolvePath(input.bucket, input.key));
+    const file = this.resolvePath(input.bucket, input.key);
+    if (!input.range) return readFile(file);
+    const { start, end } = input.range;
+    const handle = await open(file, 'r');
+    try {
+      const buffer = Buffer.alloc(end - start + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
   }
 
   async getObjectPrefix(input: {
@@ -85,14 +96,9 @@ export class LocalObjectStorageProvider implements ObjectStorageProvider {
     key: string;
     byteLength: number;
   }): Promise<Buffer> {
-    const handle = await open(this.resolvePath(input.bucket, input.key), 'r');
-    try {
-      const buffer = Buffer.alloc(Math.max(0, input.byteLength));
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return buffer.subarray(0, bytesRead);
-    } finally {
-      await handle.close();
-    }
+    return input.byteLength > 0
+      ? this.getObjectBuffer({ ...input, range: { start: 0, end: input.byteLength - 1 } })
+      : Buffer.alloc(0);
   }
 
   async finalizeUpload(input: {

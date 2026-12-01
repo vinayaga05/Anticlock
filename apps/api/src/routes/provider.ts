@@ -441,9 +441,14 @@ providerAdminRoutes.get(
   '/applications',
   requirePermission('provider.read'),
   async c => {
-    const status = c.req.query('status')?.trim() || undefined;
-    const data = await providerApplicationService.listApplicationsAdmin(status);
-    return c.json({ data, meta: { nextCursor: null } });
+    try {
+      const status = c.req.query('status')?.trim() || undefined;
+      const data = await providerApplicationService.listApplicationsAdmin(status);
+      return c.json({ data, meta: { nextCursor: null } });
+    } catch (err) {
+      const { status, body } = httpError(err);
+      return c.json(body, status);
+    }
   },
 );
 

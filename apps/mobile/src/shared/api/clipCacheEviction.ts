@@ -3,6 +3,18 @@ import { withoutHiddenClips } from '@/features/reels/screens/clipOwnership';
 import { contentQueryKeys } from '@/shared/publishing/contentQueryKeys';
 import type { ReelItem } from '@/shared/types';
 
+type SavedClipPages = { pages: Array<{ items: Array<{ id: string }> }> };
+
+/** Cancel an older response before removing a deleted Clip's saved thumbnail. */
+export async function evictSavedClipFromCaches(queryClient: QueryClient, id: string) {
+  await queryClient.cancelQueries({ queryKey: ['saved-clips'] });
+  queryClient.setQueriesData<SavedClipPages>({ queryKey: ['saved-clips'] }, data => data ? ({
+    ...data,
+    pages: data.pages.map(page => ({ ...page, items: page.items.filter(item => item.id !== id) })),
+  }) : data);
+  await queryClient.invalidateQueries({ queryKey: ['saved-clips'] });
+}
+
 /**
  * After an owner delete, drop the Clip from every cached Clip list right away
  * (feed and profile players), then refetch the profile / content queries so
@@ -16,6 +28,7 @@ export function evictDeletedClipFromCaches(queryClient: QueryClient, id: string)
     data => (Array.isArray(data) ? withoutHiddenClips(data, hidden) : data),
   );
   return Promise.all([
+    evictSavedClipFromCaches(queryClient, id),
     queryClient.invalidateQueries({ queryKey: ['reels', 'profile'] }),
     queryClient.invalidateQueries({ queryKey: contentQueryKeys.all }),
   ]);

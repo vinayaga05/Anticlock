@@ -83,7 +83,10 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
   const existingEvent = useExploreEventQuery(isEvent ? itemId ?? '' : '');
   const existingProduct = useProductQuery(!isEvent ? itemId ?? '' : '');
 
-  const categories = isEvent ? eventCategories.data ?? [] : productCategories.data ?? [];
+  const categories = useMemo(
+    () => (isEvent ? eventCategories.data : productCategories.data) ?? [],
+    [isEvent, eventCategories.data, productCategories.data],
+  );
   const [categoryId, setCategoryId] = useState('');
   const selectedCategoryId = categoryId || categories[0]?.id || '';
   const [title, setTitle] = useState('');

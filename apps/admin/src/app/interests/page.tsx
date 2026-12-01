@@ -73,10 +73,9 @@ export default function InterestsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Mobile interests</h1>
+      <div className="page-header"><h1 className="page-title">App interests</h1></div>
       <p className="page-sub">
-        These cards appear after a member’s first mobile sign-in and can later be
-        updated from their profile settings. Members must choose at least three.
+        Members choose at least three interests at first sign-in and can update them in their profile.
       </p>
 
       <div className="card" style={{ marginBottom: 16 }}>

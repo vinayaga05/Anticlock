@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -19,6 +19,9 @@ const TAB_ORDER: (keyof MainTabParamList)[] = [
 ];
 const SWIPE_DISTANCE = 56;
 const SWIPE_VELOCITY = 0.35;
+const TabSwipeGestureContext = React.createContext<ReturnType<
+  typeof Gesture.Pan
+> | null>(null);
 
 type Props = {
   activeTab: keyof MainTabParamList;
@@ -77,8 +80,31 @@ export function TabSwipeNavigator({ activeTab, children }: Props) {
 
   return (
     <GestureDetector gesture={tabSwipeGesture}>
-      <View style={styles.container}>{children}</View>
+      <View style={styles.container}>
+        <TabSwipeGestureContext.Provider value={tabSwipeGesture}>
+          {children}
+        </TabSwipeGestureContext.Provider>
+      </View>
     </GestureDetector>
+  );
+}
+
+export function TabSwipeScrollView(props: ScrollViewProps) {
+  const tabSwipe = React.useContext(TabSwipeGestureContext);
+  const scrollGesture = React.useMemo(
+    () =>
+      tabSwipe
+        ? Gesture.Native()
+            .shouldCancelWhenOutside(false)
+            .blocksExternalGesture(tabSwipe)
+        : null,
+    [tabSwipe],
+  );
+  const scrollView = <ScrollView nestedScrollEnabled {...props} />;
+  return scrollGesture ? (
+    <GestureDetector gesture={scrollGesture}>{scrollView}</GestureDetector>
+  ) : (
+    scrollView
   );
 }
 

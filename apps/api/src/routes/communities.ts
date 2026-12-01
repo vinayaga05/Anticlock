@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import {
   CommunityListQuerySchema,
   CreateCommunityRequestSchema,
@@ -327,7 +328,7 @@ communitiesAdminRoutes.get('/:id', async (c) => {
   }
 });
 
-communitiesAdminRoutes.patch('/:id', async (c) => {
+communitiesAdminRoutes.patch('/:id', requirePermission('moderation.act'), async (c) => {
   try {
     const body = UpdateCommunityRequestSchema.parse(await c.req.json());
     const community = await communityService.updateCommunity(c.req.param('id'), body);
@@ -338,10 +339,11 @@ communitiesAdminRoutes.patch('/:id', async (c) => {
   }
 });
 
-communitiesAdminRoutes.post('/:id/suspend', async (c) => {
+communitiesAdminRoutes.post('/:id/suspend', requirePermission('moderation.act'), async (c) => {
   try {
-    SuspendCommunityRequestSchema.parse(await c.req.json());
-    const community = await communityService.suspendCommunity(c.req.param('id'));
+    const { reason } = SuspendCommunityRequestSchema.parse(await c.req.json());
+    const auth = c.get('auth');
+    const community = await communityService.suspendCommunity(c.req.param('id'), { id: auth.sub, email: auth.email }, reason.trim());
     return c.json({ community });
   } catch (err) {
     const { status, body } = httpError(err, 'communities');
@@ -349,7 +351,7 @@ communitiesAdminRoutes.post('/:id/suspend', async (c) => {
   }
 });
 
-communitiesAdminRoutes.delete('/:id', async (c) => {
+communitiesAdminRoutes.delete('/:id', requirePermission('moderation.act'), async (c) => {
   try {
     await communityService.deleteCommunity(c.req.param('id'));
     return c.json({ success: true });
@@ -359,13 +361,15 @@ communitiesAdminRoutes.delete('/:id', async (c) => {
   }
 });
 
-communitiesAdminRoutes.get('/posts/reports', async (c) => {
+const communityReportListQuery = z.object({
+  status: z.enum(['open', 'resolved']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z.string().optional(),
+});
+
+communitiesAdminRoutes.get('/posts/reports', requirePermission('moderation.act'), async (c) => {
   try {
-    const query = {
-      status: c.req.query('status') as 'open' | 'resolved' | undefined,
-      limit: c.req.query('limit') ? Number(c.req.query('limit')) : undefined,
-      cursor: c.req.query('cursor'),
-    };
+    const query = communityReportListQuery.parse(c.req.query());
     const result = await communityPostService.listReports(query);
     return c.json(result);
   } catch (err) {
@@ -374,7 +378,16 @@ communitiesAdminRoutes.get('/posts/reports', async (c) => {
   }
 });
 
-communitiesAdminRoutes.post('/posts/:postId/remove', async (c) => {
+communitiesAdminRoutes.get('/posts/:postId', requirePermission('moderation.act'), async (c) => {
+  try {
+    return c.json(await communityPostService.getModerationPost(c.req.param('postId')));
+  } catch (err) {
+    const { status, body } = httpError(err, 'communities');
+    return c.json(body, status);
+  }
+});
+
+communitiesAdminRoutes.post('/posts/:postId/remove', requirePermission('moderation.act'), async (c) => {
   try {
     const post = await communityPostService.removePost(c.req.param('postId'));
     return c.json({ post });
@@ -384,7 +397,7 @@ communitiesAdminRoutes.post('/posts/:postId/remove', async (c) => {
   }
 });
 
-communitiesAdminRoutes.post('/posts/reports/:reportId/resolve', async (c) => {
+communitiesAdminRoutes.post('/posts/reports/:reportId/resolve', requirePermission('moderation.act'), async (c) => {
   try {
     await communityPostService.resolveReport(c.req.param('reportId'));
     return c.json({ success: true });

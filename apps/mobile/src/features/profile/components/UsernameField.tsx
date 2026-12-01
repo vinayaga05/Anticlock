@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { normalizeUsername, usernameProblem, type UsernameAvailability } from '@anticlock/contracts/username';
 import { apiRequest } from '@/shared/api/client';

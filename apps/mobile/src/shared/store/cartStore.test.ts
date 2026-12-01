@@ -56,6 +56,28 @@ it('persists quantity edits, removal and clear without leaving a stale badge aft
   expect(restartCart().getState().count).toBe(0);
 });
 
+it('keeps current and legacy demo flags across restart and removes only demo items', () => {
+  const legacy = { productId: 'legacy', name: '[TEST] Yoga mat', price: 499, quantity: 1 };
+  mockDisk.set('cart_items_v1', JSON.stringify([legacy]));
+
+  const cart = restartCart().getState();
+  cart.addProduct('demo', 'Water bottle', 399, undefined, true);
+  cart.addProduct('demo', 'Water bottle', 399);
+  cart.addProduct('regular', '[TEST] Seller name', 100, undefined, false);
+
+  const hydrated = restartCart();
+  expect(hydrated.getState().items).toMatchObject([
+    { productId: 'legacy', isTestProduct: true },
+    { productId: 'demo', isTestProduct: true, quantity: 2 },
+    { productId: 'regular', isTestProduct: false },
+  ]);
+  hydrated.getState().removeTestItems();
+  expect(restartCart().getState()).toMatchObject({
+    count: 1,
+    items: [{ productId: 'regular', isTestProduct: false }],
+  });
+});
+
 it('recovers corrupted storage and excludes malformed or duplicate checkout lines', () => {
   mockDisk.set('cart_items_v1', '{invalid json');
   expect(restartCart().getState().count).toBe(0);

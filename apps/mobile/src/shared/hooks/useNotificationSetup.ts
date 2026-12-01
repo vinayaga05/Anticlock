@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { navigateFromNotification, rootNavigationRef } from '@/shared/navigation/rootNavigation';
@@ -27,6 +27,7 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
   const current = useRef({ userId, navigationReady });
   current.current = { userId, navigationReady };
   const openPending = useRef<() => void>(() => {});
+  const [foregroundGroup, setForegroundGroup] = useState<{ owner: string; id: string } | null>(null);
 
   useEffect(() => {
     if (!isApiEnabled) return;
@@ -45,10 +46,14 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
         if (!active || readStoredSession()?.token !== session.token || !current.current.navigationReady) return;
         if (!navigateFromNotification({ ...record.data, type: record.type }, true)) return;
         handled = id;
-        void apiRequest(`/v1/notifications/${id}/read`, { method: 'POST' }).then(
-          () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
-          () => undefined,
-        );
+        // Opening a chat is not a read receipt. Thread acknowledges the exact
+        // messages only after its visible, loaded message list marks them read.
+        if (record.type !== 'new_message') {
+          void apiRequest(`/v1/notifications/${id}/read`, { method: 'POST' }).then(
+            () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+            () => undefined,
+          );
+        }
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) handled = id;
       } finally {
@@ -72,9 +77,15 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
       pending.current = notificationId;
       openPending.current();
     });
-    const removeForeground = setForegroundNotificationHandler(({ notificationId, type }) => {
+    const removeForeground = setForegroundNotificationHandler(({ notificationId, type, kind }) => {
       if (!current.current.userId || !notificationId) return;
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (kind === 'group_message' && type === 'new_message') {
+        void queryClient.invalidateQueries({ queryKey: ['group-chat'] });
+        if (current.current.navigationReady && typeof notificationId === 'string' && uuid.test(notificationId) && notificationId !== handled) {
+          setForegroundGroup({ owner: current.current.userId, id: notificationId });
+        }
+      }
       if (typeof type === 'string' && type.startsWith('provider_application_')) {
         void queryClient.invalidateQueries({ queryKey: ['provider'] });
       }
@@ -128,7 +139,7 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
         if (!token || !stillSignedIn()) return;
         await apiRequest('/v1/devices', {
           method: 'POST',
-          body: JSON.stringify({ token, platform, previousToken }),
+          body: JSON.stringify({ token, platform, previousToken, supportsGroupChat: true }),
         });
         if (stillSignedIn()) {
           storage.set(lastTokenKey, token);
@@ -162,4 +173,15 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
       appState.remove();
     };
   }, [userId]);
+
+  if (!navigationReady || foregroundGroup?.owner !== userId || !foregroundGroup) return null;
+  return {
+    open: () => {
+      if (foregroundGroup.owner !== current.current.userId) return;
+      setForegroundGroup(null);
+      pending.current = foregroundGroup.id;
+      openPending.current();
+    },
+    dismiss: () => setForegroundGroup(null),
+  };
 }

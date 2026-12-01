@@ -44,7 +44,7 @@ export const searchScreens: Record<GenieActionDomain, string> = {
   shop: 'Shop',
   flash: 'Flash',
   community: 'Community',
-  knock: 'Knock',
+  knock: 'MyBookings',
 };
 
 export const useGenieSearch = create<{

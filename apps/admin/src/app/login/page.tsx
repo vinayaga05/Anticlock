@@ -41,9 +41,9 @@ export default function LoginPage() {
     <div className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
         <img src="/brand/logo.png" alt="Knock" className="login-logo" />
-        <h1>Knock Admin</h1>
-        <p>Sign in to manage catalog, CMS, and operations.</p>
-        {error ? <div className="error">{error}</div> : null}
+        <h1>Anticlock Admin</h1>
+        <p>Sign in to your admin workspace.</p>
+        {error ? <div className="error" role="alert">{error}</div> : null}
         <div className="field">
           <label htmlFor="email">Email</label>
           <input

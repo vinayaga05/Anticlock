@@ -53,15 +53,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
           },
           Needs: 'needs',
           Community: 'community',
-          Knock: {
-            path: 'knock/:initialTab?',
-            parse: {
-              initialTab: (tab: string) => 
-                ['notifications', 'bookings', 'chat'].includes(tab) 
-                  ? (tab as 'notifications' | 'bookings' | 'chat')
-                  : undefined,
-            },
-          },
+          Knock: { path: 'knock', alias: ['knock/chat'] },
           Shop: {
             path: 'shop',
             parse: {
@@ -116,7 +108,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       ClassDetail: 'class/:classId',
       Schedule: 'schedule',
       BookingConfirm: 'booking/confirm',
-      MyBookings: 'bookings',
+      MyBookings: { path: 'settings/bookings', alias: ['bookings', 'knock/bookings'] },
 
       // Community
       Communities: 'communities',
@@ -131,6 +123,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
 
       // Messaging
       Inbox: 'inbox',
+      Notifications: { path: 'notifications', alias: ['knock/notifications'] },
       Thread: 'thread/:conversationId',
 
       // Services

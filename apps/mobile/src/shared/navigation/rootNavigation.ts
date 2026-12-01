@@ -1,5 +1,6 @@
 import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
 import { createNavigationContainerRef } from '@react-navigation/native';
+import { Alert } from 'react-native';
 
 /** Navigation ref for code that runs outside screens (push taps). */
 export const rootNavigationRef = createNavigationContainerRef<any>();
@@ -17,7 +18,17 @@ export function routeForNotification(
   data: Record<string, unknown> | null | undefined,
 ): NotificationRoute | null {
   if (!data) return null;
-  if (data.type === 'new_message' && typeof data.channelId === 'string') {
+  if (data.type === 'new_message' && data.kind === 'group_unavailable') {
+    return { screen: 'Inbox' };
+  }
+  if (data.type === 'new_message' && data.kind === 'group_message') {
+    const profile = data.viewerProfile as { id?: unknown; type?: unknown } | undefined;
+    if (fitnessUuid(data.conversationId) && fitnessUuid(profile?.id) && (profile.type === 'personal' || profile.type === 'business')) {
+      return { screen: 'GroupThread', params: { conversationId: data.conversationId, viewerProfile: { id: profile.id, type: profile.type } } };
+    }
+    return null;
+  }
+  if (data.type === 'new_message' && typeof data.channelId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(data.channelId)) {
     return { screen: 'Thread', params: { conversationId: data.channelId, channelId: data.channelId } };
   }
   if (data.type === 'follow_request' || data.type === 'new_follower' || data.type === 'follow_accepted') {
@@ -93,12 +104,13 @@ function routeForFitnessNotification(data: Record<string, unknown>): Notificatio
 
 export function navigateFromNotification(
   data: Record<string, unknown> | null | undefined,
-  openInbox = false,
+  openNotifications = false,
 ) {
-  const route = routeForNotification(data) ?? (openInbox
-    ? { screen: 'Inbox', params: { initialTab: 'notifications' } }
+  const route = routeForNotification(data) ?? (openNotifications
+    ? { screen: 'Notifications' }
     : null);
   if (!route || !rootNavigationRef.isReady()) return false;
   rootNavigationRef.navigate(route.screen, route.params);
+  if (data?.type === 'new_message' && data.kind === 'group_unavailable') Alert.alert('This group is no longer available');
   return true;
 }

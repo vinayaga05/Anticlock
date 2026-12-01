@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, lt, or, sql } from 'drizzle-orm';
 import type {
   Community,
   CommunityDetail,
@@ -7,7 +7,9 @@ import type {
   UpdateCommunityRequest,
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
+import { parseCursorDate } from '../lib/cursor.js';
 import {
+  auditLogs,
   communities,
   communityMembers,
   mobileUsers,
@@ -165,6 +167,7 @@ export class CommunityService {
     if (options.status) {
       conditions.push(eq(communities.status, options.status));
     }
+    if (options.cursor) conditions.push(lt(communities.createdAt, parseCursorDate(options.cursor)));
 
     if (options.search) {
       conditions.push(
@@ -288,23 +291,18 @@ export class CommunityService {
     await db.delete(communities).where(eq(communities.id, communityId));
   }
 
-  async suspendCommunity(communityId: string): Promise<Community> {
-    const [row] = await db
-      .update(communities)
-      .set({
-        status: 'archived',
-        suspendedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(communities.id, communityId))
-      .returning();
-
-    if (!row) {
-      throw Object.assign(new Error('Community not found'), {
-        code: 'not_found',
-        status: 404,
+  async suspendCommunity(communityId: string, actor: { id: string; email: string }, reason: string): Promise<Community> {
+    await db.transaction(async tx => {
+      const now = new Date();
+      const [row] = await tx.update(communities).set({
+        status: 'archived', suspendedAt: now, updatedAt: now,
+      }).where(eq(communities.id, communityId)).returning({ id: communities.id });
+      if (!row) throw Object.assign(new Error('Community not found'), { code: 'not_found', status: 404 });
+      await tx.insert(auditLogs).values({
+        actorId: actor.id, actorEmail: actor.email, action: 'community.suspend',
+        entityType: 'community', entityId: communityId, metadata: { reason },
       });
-    }
+    });
 
     const community = await this.getCommunity(communityId);
     if (!community) {

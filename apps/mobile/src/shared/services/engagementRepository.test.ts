@@ -9,6 +9,7 @@ import {
   fetchContentComments,
 } from '@/shared/api/contentEngagement';
 import { useEngagementStore } from './engagementRepository';
+import { seedFlashPosts } from '@/shared/data/flash/posts';
 
 const createComment = createContentComment as jest.MockedFunction<
   typeof createContentComment
@@ -101,4 +102,40 @@ describe('server-backed Clip comments', () => {
     expect(useEngagementStore.getState().getComments(postId)).toEqual([]);
     expect(useEngagementStore.getState().commentCounts[postId]).toBe(3);
   });
+});
+
+it('clears the Flash bookmark after removal in Settings and after feed hydration', () => {
+  const post = { ...seedFlashPosts[0]!, id: 'bookmark-fixture', source: 'api' as const, saved: false, media: [] };
+  const original = useEngagementStore.getState();
+  try {
+    useEngagementStore.setState({ saved: [], posts: [post] });
+    const { toggleSavePost, unsaveContent, getPost, upsertApiPosts } = useEngagementStore.getState();
+    toggleSavePost(post.id);
+    expect(getPost(post.id)?.saved).toBe(true);
+    const saved = useEngagementStore.getState().saved;
+    expect(saved).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'flash', refId: post.id })]));
+    unsaveContent(saved.find(item => item.kind === 'flash')!.id);
+    expect(getPost(post.id)?.saved).toBe(false);
+    upsertApiPosts([{ ...post, saved: true }]);
+    expect(getPost(post.id)?.saved).toBe(false);
+  } finally {
+    useEngagementStore.setState(original, true);
+  }
+});
+
+it('toggles the bookmark on a shared Flash post before the feed has loaded', () => {
+  const post = { ...seedFlashPosts[0]!, id: 'shared-flash-bookmark', source: 'api' as const, media: [] };
+  const original = useEngagementStore.getState();
+  try {
+    useEngagementStore.setState({ saved: [], posts: [] });
+    const { toggleSavePost } = useEngagementStore.getState();
+    toggleSavePost(post.id, post);
+    expect(useEngagementStore.getState().saved).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'flash', refId: post.id }),
+    ]));
+    toggleSavePost(post.id);
+    expect(useEngagementStore.getState().saved.some(item => item.kind === 'flash' && item.refId === post.id)).toBe(false);
+  } finally {
+    useEngagementStore.setState(original, true);
+  }
 });

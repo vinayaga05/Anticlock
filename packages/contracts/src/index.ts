@@ -9,6 +9,7 @@ export * from './assistant.js';
 export * from './interests.js';
 export * from './publishing.js';
 export * from './profile-follows.js';
+export * from './follow-suggestions.js';
 export * from './payment.js';
 export * from './moderation.js';
 export * from './notifications.js';
@@ -30,3 +31,9 @@ export * from './play-edition.js';
 export * from './username.js';
 
 export * from './provider-registration.js';
+
+export * from './group-chat.js';
+export * from './chat-sharing.js';
+export * from './chat-location.js';
+export * from './chat-rich-content.js';
+export * from './chat-location.js';

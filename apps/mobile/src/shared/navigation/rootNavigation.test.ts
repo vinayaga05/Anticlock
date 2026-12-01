@@ -50,6 +50,18 @@ it('opens the Stream conversation from a message', () => {
   });
 });
 
+it('routes an authenticated group notification to the exact participant profile', () => {
+  const conversationId = '11111111-1111-4111-8111-111111111111';
+  const viewerProfile = { id: '22222222-2222-4222-8222-222222222222', type: 'business' };
+  expect(routeForNotification({ type: 'new_message', kind: 'group_message', conversationId, viewerProfile })).toEqual({
+    screen: 'GroupThread', params: { conversationId, viewerProfile },
+  });
+  expect(routeForNotification({ type: 'new_message', kind: 'group_message', conversationId })).toBeNull();
+  expect(routeForNotification({ type: 'new_message', kind: 'group_unavailable' })).toEqual({
+    screen: 'Inbox',
+  });
+});
+
 it('opens follow requests for the receiving profile', () => {
   expect(routeForNotification({
     type: 'follow_request', followedProfile: { type: 'business', id: 'business-id' },

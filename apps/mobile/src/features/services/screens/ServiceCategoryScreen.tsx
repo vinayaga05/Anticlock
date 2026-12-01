@@ -42,7 +42,7 @@ function matchesQuery(query: string, ...values: Array<string | undefined>) {
 }
 
 export function ServiceCategoryScreen() {
-  const catalogSnapshot = useCatalogSnapshot();
+  useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ServiceCategory'>>();
@@ -84,20 +84,11 @@ export function ServiceCategoryScreen() {
     () => providersQuery.data ?? [],
     [providersQuery.data],
   );
-  const events = useMemo(() => getEventsForCategory(categoryId), [categoryId, catalogSnapshot]);
-  const courses = useMemo(
-    () => getCoursesForCategory(categoryId),
-    [categoryId, catalogSnapshot],
-  );
-  const products = useMemo(
-    () => getProductsForCategory(categoryId),
-    [categoryId, catalogSnapshot],
-  );
+  const events = getEventsForCategory(categoryId);
+  const courses = getCoursesForCategory(categoryId);
+  const products = getProductsForCategory(categoryId);
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const childCategories = useMemo(
-    () => getChildCategories(categoryId),
-    [categoryId, catalogSnapshot],
-  );
+  const childCategories = getChildCategories(categoryId);
   const filteredChildCategories = useMemo(
     () =>
       childCategories.filter(child =>
@@ -233,8 +224,10 @@ export function ServiceCategoryScreen() {
     message:metadataUnavailable ? 'The current API doesn’t provide the data needed for that filter.' : undefined,
     partial:isProviderList && providers.length === 50,rows:resultRows,
   }, next=>{
-    const {q,categoryId: _categoryId,treeId: _treeId,...rest}=next;
-    setFilters(rest);
+    const { q, ...filtersForCategory } = next;
+    delete filtersForCategory.categoryId;
+    delete filtersForCategory.treeId;
+    setFilters(filtersForCategory);
     onChangeText(q ?? '');
     if (isProviderList && providersQuery.error) void providersQuery.refetch();
     if (next.availability === 'today' && availability.isError) void availability.refetch();

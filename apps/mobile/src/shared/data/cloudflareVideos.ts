@@ -151,10 +151,7 @@ export async function loadClipsReels(
 
 function normalizePlaybackUrl(url: string) {
   try {
-    const parsed = new URL(url);
-    parsed.hash = '';
-    parsed.search = '';
-    return parsed.toString();
+    return new URL(url).toString().replace(/[?#].*$/, '');
   } catch {
     return url;
   }

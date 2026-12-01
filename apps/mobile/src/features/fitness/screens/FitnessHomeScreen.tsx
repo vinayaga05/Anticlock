@@ -2,7 +2,6 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
-  ArrowUpRight,
   ChevronRight,
   Clock3,
   Droplets,
@@ -72,10 +71,12 @@ export function FitnessHomeScreen() {
     waterRequest.current = null;
     setWaterError(null);
   }, [user?.id]);
+  const refetchHome = query.refetch;
+  const viewerId = user?.id;
   useFocusEffect(
     React.useCallback(() => {
-      if (user && user.id !== 'temporary-guest') void query.refetch();
-    }, [user?.id, date]),
+      if (viewerId && viewerId !== 'temporary-guest' && date === localFitnessDate()) void refetchHome();
+    }, [viewerId, date, refetchHome]),
   );
   const route = (name: string, params?: any) => nav.navigate(name, params);
   const data = query.data;
@@ -121,7 +122,8 @@ export function FitnessHomeScreen() {
           };
     waterRequest.current = attempt;
     try {
-      const { owner: _, ...body } = attempt;
+      const { date: logDate, clientRequestId, data: water } = attempt;
+      const body = { date: logDate, clientRequestId, data: water };
       await mutation.mutateAsync({ path: '/logs/water', body });
       if (waterRequest.current === attempt) waterRequest.current = null;
     } catch (error) {

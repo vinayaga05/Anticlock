@@ -16,6 +16,9 @@ jest.mock('@/features/video/components/VideoPlayer', () => ({
   VideoPlayer: (props: any) =>
     require('react').createElement('test-media-player', props),
 }));
+jest.mock('@/features/video/components/MediaTapArea', () => ({
+  MediaTapArea: (props: any) => require('react').createElement('test-media-tap', props),
+}));
 jest.mock('react-native/Libraries/Lists/FlatList', () => ({
   __esModule: true,
   default: (props: any) =>
@@ -61,6 +64,28 @@ const update = (postId: string, media: PostMedia[], playbackActive = true) =>
   });
 beforeEach(() => feedMediaMemory.clear());
 afterEach(() => Renderer.act(() => tree?.unmount()));
+
+it('routes double-taps through the visible Flash photo or through the existing video player', () => {
+  const photo: PostMedia = { id: 'photo', type: 'image', url: 'https://cdn.example/photo.jpg' };
+  const movie = video('video');
+  const onMediaDoubleTap = jest.fn();
+  const carousel = <FlashMediaCarousel postId="post" media={[photo, movie]} playbackActive onMediaDoubleTap={onMediaDoubleTap} />;
+  Renderer.act(() => { tree = Renderer.create(carousel); });
+  const tapAreas = () => tree.root.findAllByType('test-media-tap' as any);
+  expect(tapAreas()).toHaveLength(1);
+  Renderer.act(() => tapAreas()[0].props.onDoubleTap());
+  Renderer.act(() => list().props.onScrollBeginDrag());
+  expect(tapAreas()).toHaveLength(0);
+  Renderer.act(() => {
+    list().props.onViewableItemsChanged({ viewableItems: [{ item: movie, index: 1, isViewable: true }] });
+    list().props.onMomentumScrollEnd();
+  });
+  const decoder = players()[0];
+  expect(tapAreas()).toHaveLength(0);
+  Renderer.act(() => decoder.props.onMediaDoubleTap());
+  expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
+  expect(players()[0]).toBe(decoder);
+});
 
 it('never mounts a playable native surface for an inactive vertical post or still image', () => {
   render('post', [video('one')], false);

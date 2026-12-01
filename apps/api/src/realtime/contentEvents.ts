@@ -13,7 +13,9 @@ import Redis from "ioredis";
  * failure falls back to local delivery so the single-VPS setup keeps working.
  */
 export type ContentEvent =
-  | { type: "social.changed"; postId: string; format: string; publisherProfileType: string; publisherProfileId: string; at: string; affectedUserIds?: string[] }
+  | { type: 'group.changed'; accounts: GroupEventTarget[]; revoked?: GroupRevocation[] }
+  | { type: "social.changed"; postId: string; format: string; publisherProfileType: string; publisherProfileId: string; at: string; affectedUserIds?: string[];
+      relationshipChange?: { follower: { id: string; type: string }; followed: { id: string; type: string }; revoked: boolean; privateProfile: boolean } }
   | {
       type: "post.published";
       postId: string;
@@ -30,6 +32,9 @@ export type ContentEvent =
       publisherProfileId: string;
       at: string;
     };
+
+export type GroupEventTarget = { userId: string; profileId: string; profileType: 'personal' | 'business' };
+export type GroupRevocation = GroupEventTarget & { groupId: string };
 
 export const CONTENT_EVENTS_CHANNEL = "anticlock:content-events:v1";
 
@@ -52,6 +57,9 @@ function deliver(event: ContentEvent) {
 function parseEvent(raw: string): ContentEvent | null {
   try {
     const value = JSON.parse(raw) as Partial<ContentEvent>;
+    if (value.type === 'group.changed' && Array.isArray(value.accounts)) {
+      return { type: value.type, accounts: value.accounts, revoked: Array.isArray(value.revoked) ? value.revoked : undefined };
+    }
     if (
       (value.type === "post.published" || value.type === "post.removed" || value.type === "social.changed") &&
       typeof value.postId === "string" &&
@@ -136,14 +144,14 @@ export function subscribeContentEvents(
 }
 
 export function postEvent(
-  type: ContentEvent["type"],
+  type: Exclude<ContentEvent['type'], 'group.changed'>,
   post: {
     id: string;
     format: string;
     publisherProfileType: string | null;
     publisherProfileId: string | null;
   },
-): ContentEvent {
+): Exclude<ContentEvent, { type: 'group.changed' }> {
   return {
     type,
     postId: post.id,

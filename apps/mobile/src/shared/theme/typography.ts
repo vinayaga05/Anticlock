@@ -1,3 +1,10 @@
+const body = {
+  fontSize: 15,
+  fontWeight: '400' as const,
+  letterSpacing: -0.1,
+  lineHeight: 22,
+};
+
 export const typography = {
   hero: {
     fontSize: 34,
@@ -29,12 +36,8 @@ export const typography = {
     letterSpacing: -0.2,
     lineHeight: 24,
   },
-  body: {
-    fontSize: 15,
-    fontWeight: '400' as const,
-    letterSpacing: -0.1,
-    lineHeight: 22,
-  },
+  body,
+  bodyBold: { ...body, fontWeight: '600' as const },
   bodySmall: {
     fontSize: 13,
     fontWeight: '400' as const,

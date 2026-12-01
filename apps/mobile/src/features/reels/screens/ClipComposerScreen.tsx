@@ -3,12 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

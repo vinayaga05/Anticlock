@@ -65,6 +65,7 @@ export type ApiContentPost = {
   commentCount?: number;
   shareCount?: number;
   viewerHasLiked?: boolean;
+  viewerHasSaved?: boolean;
   viewerCanManage?: boolean;
   createdAt: string;
   publishedAt?: string;

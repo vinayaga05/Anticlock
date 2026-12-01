@@ -202,10 +202,10 @@ export function useManageUserProductMutation() {
   });
 }
 
-export function useSaveProductMutation(id: string, viewer?: Viewer) {
+export function useSaveProductMutation(viewer?: Viewer) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (saved: boolean) => {
+    mutationFn: async ({ id, saved }: { id: string; saved: boolean }) => {
       const params = new URLSearchParams();
       if (viewer) {
         params.set('viewerProfileId', viewer.id);
@@ -213,14 +213,30 @@ export function useSaveProductMutation(id: string, viewer?: Viewer) {
       }
       const response = await apiRequest<{ product: Product }>(
         `/v1/shop/products/${id}/save${params.toString() ? `?${params}` : ''}`,
-        { method: saved ? 'DELETE' : 'POST' },
+        { method: saved ? 'POST' : 'DELETE' },
       );
       return response.product;
     },
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ['products', id] });
+    onSuccess: product => {
+      const detailKey = ['products', product.id];
+      const savedKey = ['products', 'saved'];
+      client.setQueriesData<Product>({ queryKey: detailKey }, current =>
+        current?.id === product.id ? { ...current, viewerHasSaved: product.viewerHasSaved } : current,
+      );
+      const withoutProduct = (current: ProductListResponse) =>
+        current.products.filter(item => item.id !== product.id);
+      if (product.viewerHasSaved) {
+        client.setQueryData<ProductListResponse>([...savedKey, viewer], current =>
+          current ? { ...current, products: [product, ...withoutProduct(current)] } : undefined,
+        );
+      } else {
+        client.setQueriesData<ProductListResponse>({ queryKey: savedKey }, current =>
+          current ? { ...current, products: withoutProduct(current) } : undefined,
+        );
+      }
+      client.invalidateQueries({ queryKey: detailKey });
       client.invalidateQueries({ queryKey: ['products', 'explore'] });
-      client.invalidateQueries({ queryKey: ['products', 'saved'] });
+      client.invalidateQueries({ queryKey: savedKey });
     },
   });
 }

@@ -1,13 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiRequest } from './client';
-import { useProductsQuery } from './shopHooks';
+import { useProductsQuery, useSaveProductMutation } from './shopHooks';
 
-jest.mock('@tanstack/react-query', () => ({ useQuery: jest.fn(options => options) }));
+jest.mock('@tanstack/react-query', () => ({
+  useQuery: jest.fn(options => options),
+  useMutation: jest.fn(options => options),
+  useQueryClient: () => mockQueryClient,
+}));
 jest.mock('./client', () => ({ apiRequest: jest.fn() }));
+const { QueryClient } = jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
+const mockQueryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
 const request = apiRequest as jest.Mock;
 const queryOptions = () => (useQuery as jest.Mock).mock.calls.at(-1)![0];
 const product = (id: string, price = 10000) => ({ id, price });
-beforeEach(() => { request.mockReset(); (useQuery as jest.Mock).mockClear(); });
+beforeEach(() => {
+  request.mockReset();
+  (useQuery as jest.Mock).mockClear();
+  (useMutation as jest.Mock).mockClear();
+  mockQueryClient.clear();
+});
 
 test('loads all pages with category and encoded cursor, deduplicating overlap before local sorting', async () => {
   request.mockResolvedValueOnce({
@@ -59,4 +70,30 @@ test('does not issue any request when the query is already cancelled', async () 
   expect(queryOptions().enabled).toBe(false);
   await expect(queryOptions().queryFn({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
   expect(request).not.toHaveBeenCalled();
+});
+
+test('product save and removal update open details and the Saved list from the server result', async () => {
+  const viewer = { id: 'business-1', type: 'business' } as const;
+  const detailKey = ['products', 'product-1', viewer];
+  const savedKey = ['products', 'saved', viewer];
+  const entry = { ...product('product-1'), viewerHasSaved: false };
+  mockQueryClient.setQueryData(detailKey, entry);
+  mockQueryClient.setQueryData(savedKey, { products: [], nextCursor: null });
+  useSaveProductMutation(viewer);
+  const options = (useMutation as jest.Mock).mock.calls[0][0];
+
+  request.mockResolvedValueOnce({ product: { ...entry, viewerHasSaved: true } });
+  options.onSuccess(await options.mutationFn({ id: entry.id, saved: true }));
+  expect(request).toHaveBeenLastCalledWith(
+    '/v1/shop/products/product-1/save?viewerProfileId=business-1&viewerProfileType=business',
+    { method: 'POST' },
+  );
+  expect(mockQueryClient.getQueryData(detailKey)).toMatchObject({ viewerHasSaved: true });
+  expect(mockQueryClient.getQueryData(savedKey)).toMatchObject({ products: [{ id: entry.id }] });
+
+  request.mockResolvedValueOnce({ product: entry });
+  options.onSuccess(await options.mutationFn({ id: entry.id, saved: false }));
+  expect(request).toHaveBeenLastCalledWith(expect.any(String), { method: 'DELETE' });
+  expect(mockQueryClient.getQueryData(detailKey)).toMatchObject({ viewerHasSaved: false });
+  expect(mockQueryClient.getQueryData(savedKey)).toMatchObject({ products: [] });
 });

@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { messagingUnavailableReason } from '@/features/messages/profileMessaging';
@@ -6,6 +7,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -15,6 +17,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { IconButton } from '@/shared/components/IconButton';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { createOrGetChannel } from '@/shared/api/messagesClient';
@@ -38,6 +41,7 @@ import {
 } from '@/shared/api/profileFollows';
 import { UserCallActions } from '@/features/calls/components/UserCallActions';
 import { softFill } from '@/shared/theme/colors';
+import { FollowSuggestionsSection } from './FollowSuggestionsSection';
 
 type Tab = 'flash' | 'clip';
 
@@ -159,6 +163,10 @@ export function PublisherProfileView({
     : isDisplayedFollowing
       ? 'Following'
       : 'Follow';
+  const followSelected = isDisplayedFollowing || isDisplayedRequested;
+  const followDisabled = followMutation.isPending || !relationship?.canFollow || !displayedFollowStatus;
+  const followColor = followSelected ? theme.colors.textPrimary : '#fff';
+  const messageDisabled = openingChat || !publisher || relationship?.canMessage !== true;
   const ownedTarget = activeRef
     ? identities.some(item => item.id === activeRef.id)
     : false;
@@ -301,15 +309,7 @@ export function PublisherProfileView({
         />
       ) : null}
       <View style={styles.statsRow}>
-        {publisher?.avatarUrl ? (
-          <Image source={{ uri: publisher.avatarUrl }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: theme.colors.primarySoft }]}>
-            <Text style={[theme.typography.title, { color: theme.colors.primary }]}>
-              {publisher?.displayName.charAt(0).toUpperCase() ?? ''}
-            </Text>
-          </View>
-        )}
+        <ProfileAvatar plain name={publisher?.displayName ?? ''} uri={publisher?.avatarUrl} size={86} business={publisher?.type === 'business'} onImageError={() => void profileQuery.refetch()} />
         <View style={styles.stats}>
           {(
             [
@@ -388,36 +388,46 @@ export function PublisherProfileView({
         <View style={styles.socialActions}>
           <PressableScale
             accessibilityLabel={followLabel}
-            accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow || !displayedFollowStatus }}
+            accessibilityState={{ disabled: followDisabled, busy: followMutation.isPending, selected: followSelected }}
             onPress={onFollowPress}
-            disabled={followMutation.isPending || !relationship?.canFollow || !displayedFollowStatus}
+            disabled={followDisabled}
             style={[
               styles.followButton,
               {
                 borderColor: theme.colors.border,
-                backgroundColor: isDisplayedFollowing || isDisplayedRequested ? theme.colors.surface : theme.colors.primary,
+                backgroundColor: followSelected ? theme.colors.surface : theme.colors.primary,
                 opacity: relationship?.isBlocked ? 0.55 : 1,
               },
             ]}>
-            {followMutation.isPending ? <ActivityIndicator size="small" color={isDisplayedFollowing || isDisplayedRequested ? theme.colors.textPrimary : '#fff'} /> : null}
-            <AppIcon
-              name={isDisplayedFollowing ? 'follow' : 'user'}
-              size={16}
-              color={isDisplayedFollowing || isDisplayedRequested ? theme.colors.textPrimary : '#fff'}
-              strokeWidth={2}
-            />
-            <Text style={[styles.followButtonText, { color: isDisplayedFollowing || isDisplayedRequested ? theme.colors.textPrimary : '#fff' }]}>
+            <View style={styles.socialActionIcon}>
+              {followMutation.isPending ? (
+                <ActivityIndicator size="small" color={followColor} />
+              ) : (
+                <AppIcon
+                  name={isDisplayedRequested ? 'clock' : isDisplayedFollowing ? 'check' : 'follow'}
+                  size={18}
+                  color={followColor}
+                />
+              )}
+            </View>
+            <Text style={[styles.followButtonText, { color: followColor }]}>
               {followLabel}
             </Text>
           </PressableScale>
           <PressableScale
             accessibilityLabel="Message profile"
-            accessibilityState={{ disabled: openingChat || !publisher || relationship?.canMessage !== true }}
+            accessibilityState={{ disabled: messageDisabled, busy: openingChat }}
             onPress={() => void onMessagePress()}
-            disabled={openingChat || !publisher || relationship?.canMessage !== true}
-            style={[styles.messageButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, opacity: openingChat || relationship?.canMessage !== true ? 0.55 : 1 }]}>
-            {openingChat ? <ActivityIndicator size="small" color={theme.colors.textPrimary} /> : <AppIcon name="message-circle" size={17} color={theme.colors.textPrimary} strokeWidth={2} />}
-            <Text style={[styles.messageButtonText, { color: theme.colors.textPrimary }]}>{openingChat ? 'Opening' : 'Message'}</Text>
+            disabled={messageDisabled}
+            style={[styles.messageButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, opacity: messageDisabled ? 0.55 : 1 }]}>
+            <View style={styles.socialActionIcon}>
+              {openingChat ? (
+                <ActivityIndicator size="small" color={theme.colors.textPrimary} />
+              ) : (
+                <AppIcon name="message-circle" size={18} color={theme.colors.textPrimary} />
+              )}
+            </View>
+            <Text style={[styles.messageButtonText, { color: theme.colors.textPrimary }]}>Message</Text>
           </PressableScale>
           <UserCallActions
             name={publisher?.displayName ?? 'User'}
@@ -431,6 +441,9 @@ export function PublisherProfileView({
         <Text style={[theme.typography.caption, { color: theme.colors.textSecondary, paddingHorizontal: 16 }]}>
           {messagingUnavailableReason(relationship)}
         </Text>
+      ) : null}
+      {showSocialActions && followedRef && relationship?.isFollowing && isDisplayedFollowing ? (
+        <FollowSuggestionsSection surface="similar" anchor={followedRef} horizontalInset={16} />
       ) : null}
 
       {isOwner && inProgress.length > 0 ? (
@@ -487,6 +500,7 @@ export function PublisherProfileView({
             <PressableScale
               key={item.id}
               accessibilityLabel={item.id === 'flash' ? 'Posts' : 'Clips'}
+              accessibilityState={{ selected: active }}
               onPress={() => setTab(item.id)}
               style={[styles.tabItem, { borderBottomColor: active ? theme.colors.textPrimary : 'transparent' }]}>
               <AppIcon
@@ -509,13 +523,11 @@ export function PublisherProfileView({
           styles.topBar,
           { paddingTop: insets.top + 4, borderBottomColor: theme.colors.borderSoft },
         ]}>
-        <PressableScale onPress={() => navigation.goBack()} style={styles.topHit} accessibilityLabel="Back">
-          <AppIcon name="back" size={26} color={theme.colors.textPrimary} strokeWidth={2} />
-        </PressableScale>
+        <IconButton name="back" onPress={() => navigation.goBack()} accessibilityLabel="Back" variant="plain" />
         <Text numberOfLines={1} style={[styles.title, { color: theme.colors.textPrimary }]}>
           {publisher?.handle ?? publisher?.displayName ?? ''}
         </Text>
-        <View style={styles.topHit} />
+        <View style={styles.topSpacer} />
       </View>
       <FlatList
         data={posts}
@@ -612,7 +624,7 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  topHit: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  topSpacer: { width: Platform.OS === 'android' ? 48 : 44 },
   title: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700' },
   header: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 28 },
@@ -627,10 +639,10 @@ const styles = StyleSheet.create({
   productActions: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 12, gap: 8 },
   addProductButton: { minHeight: 44, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   addProductLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  socialActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  socialActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   followButton: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 48,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 9,
     flexDirection: 'row',
@@ -638,7 +650,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
   },
-  messageButton: { minHeight: 40, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  messageButton: { minHeight: 48, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  socialActionIcon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   messageButtonText: { fontSize: 14, fontWeight: '700' },
   followButtonText: { fontSize: 14, fontWeight: '700' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -649,6 +662,7 @@ const styles = StyleSheet.create({
   tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, marginTop: 4 },
   tabItem: {
     flex: 1,
+    minHeight: 48,
     alignItems: 'center',
     paddingVertical: 12,
     borderBottomWidth: 1,

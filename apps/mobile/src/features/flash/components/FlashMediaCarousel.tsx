@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
+import { MediaTapArea } from '@/features/video/components/MediaTapArea';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -20,6 +21,7 @@ type Props = {
   media: PostMedia[];
   playbackActive?: boolean;
   preparationEnabled?: boolean;
+  onMediaDoubleTap?: () => void;
 };
 
 function ActiveMedia({
@@ -27,11 +29,13 @@ function ActiveMedia({
   memoryKey,
   postKey,
   active,
+  onMediaDoubleTap,
 }: {
   item: PostMedia;
   memoryKey: string;
   postKey: string;
   active: boolean;
+  onMediaDoubleTap?: () => void;
 }) {
   const [intent, setIntent] = useState(() => ({
     ...feedMediaMemory.get(memoryKey),
@@ -50,6 +54,7 @@ function ActiveMedia({
       muteControlStyle={styles.muteControl}
       paused={intent.paused}
       initialPositionSeconds={initialPosition}
+      onMediaDoubleTap={onMediaDoubleTap}
       onMutedChange={muted => {
         feedMediaMemory.update(memoryKey, { muted });
         feedMediaMemory.update(postKey, { muted });
@@ -75,15 +80,18 @@ function MediaSlide({
   width,
   active,
   prepare = false,
+  onMediaDoubleTap,
 }: {
   item: PostMedia;
   postId: string;
   width: number;
   active: boolean;
   prepare?: boolean;
+  onMediaDoubleTap?: () => void;
 }) {
   const theme = useTheme();
   const playable = item.type === 'video' || item.type === 'audio';
+  const hasPlayer = playable && (active || prepare);
   return (
     <View
       style={[
@@ -95,13 +103,14 @@ function MediaSlide({
         },
       ]}
     >
-      {playable && (active || prepare) ? (
+      {hasPlayer ? (
         <ActiveMedia
           key={`${postId}:${item.id}`}
           item={item}
           active={active}
           memoryKey={`flash:${postId}:${item.id}`}
           postKey={`flash:${postId}:sound`}
+          onMediaDoubleTap={onMediaDoubleTap}
         />
       ) : item.type === 'image' || item.posterUrl ? (
         <Image
@@ -132,6 +141,7 @@ function MediaSlide({
           <AppIcon name="play" size={20} color="#fff" fill="#fff" />
         </View>
       ) : null}
+      {!hasPlayer && onMediaDoubleTap ? <MediaTapArea onDoubleTap={onMediaDoubleTap} /> : null}
     </View>
   );
 }
@@ -141,6 +151,7 @@ export function FlashMediaCarousel({
   media,
   playbackActive = false,
   preparationEnabled = false,
+  onMediaDoubleTap,
 }: Props) {
   const { width } = useWindowDimensions();
   const [activeId, setActiveId] = useState<string | null>(media[0]?.id ?? null);
@@ -186,6 +197,7 @@ export function FlashMediaCarousel({
         width={width}
         prepare={preparationEnabled}
         active={playbackActive}
+        onMediaDoubleTap={onMediaDoubleTap}
       />
     );
   return (
@@ -223,6 +235,7 @@ export function FlashMediaCarousel({
             width={width}
             prepare={preparationEnabled && !moving && item.id === currentId}
             active={playbackActive && !moving && item.id === currentId}
+            onMediaDoubleTap={!moving && item.id === currentId ? onMediaDoubleTap : undefined}
           />
         )}
       />

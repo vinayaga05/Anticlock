@@ -377,9 +377,26 @@ export type ProviderApplicationDetail = z.infer<
   typeof ProviderApplicationDetailSchema
 >;
 
+export const ProviderApplicationReviewActionSchema = z.enum([
+  'approve',
+  'reject',
+  'request_changes',
+]);
+export type ProviderApplicationReviewAction = z.infer<
+  typeof ProviderApplicationReviewActionSchema
+>;
+
+export const ProviderApplicationDecisionSchema = z.object({
+  id: z.string().uuid(),
+  action: ProviderApplicationReviewActionSchema,
+  decidedAt: z.string().datetime(),
+  reviewer: z.string().nullable(),
+  message: z.string().nullable(),
+});
+
 export const ProviderApplicationAdminDetailSchema =
   ProviderApplicationDetailSchema.extend({
-    allowedActions: z.array(z.lazy(() => ProviderApplicationReviewActionSchema)),
+    allowedActions: z.array(ProviderApplicationReviewActionSchema),
     applicantName: z.string(),
     applicantPhone: z.string(),
     documents: z.array(
@@ -388,18 +405,10 @@ export const ProviderApplicationAdminDetailSchema =
       }),
     ),
     aadhaarMasked: z.string().nullable(),
+    decisions: z.array(ProviderApplicationDecisionSchema).optional(),
   });
 export type ProviderApplicationAdminDetail = z.infer<
   typeof ProviderApplicationAdminDetailSchema
->;
-
-export const ProviderApplicationReviewActionSchema = z.enum([
-  'approve',
-  'reject',
-  'request_changes',
-]);
-export type ProviderApplicationReviewAction = z.infer<
-  typeof ProviderApplicationReviewActionSchema
 >;
 
 /**

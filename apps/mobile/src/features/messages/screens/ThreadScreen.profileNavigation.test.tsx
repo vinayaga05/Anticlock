@@ -1,3 +1,4 @@
+jest.mock('@/shared/api/storyHooks', () => ({ useContentProfileQuery: () => ({}) }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Text } from 'react-native';
@@ -34,6 +35,8 @@ jest.mock('@/shared/components/PressableScale', () => require('@/test/componentM
 jest.mock('@/shared/components/IconButton', () => ({ IconButton: () => null }));
 jest.mock('@/shared/api/profileFollows', () => ({ blockProfile: jest.fn() }));
 jest.mock('@/shared/api/messagesClient', () => ({ reportConversation: jest.fn() }));
+jest.mock('../useConversationReadReceipt', () => ({ useConversationReadReceipt: () => ({ visible: true, markRead: jest.fn() }) }));
+jest.mock('../components/DirectChatContent', () => ({ DirectChatContent: () => null }));
 
 test.each(['business', 'personal'] as const)('opens the channel peer’s %s identity from the chat header', async type => {
   mockNavigate.mockClear(); mockPeerType = type;

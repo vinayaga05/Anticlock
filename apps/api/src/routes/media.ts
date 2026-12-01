@@ -14,6 +14,7 @@ import {
 import { mediaService } from '../media/MediaService.js';
 import { mediaAccessPolicy } from '../media/MediaAccessPolicy.js';
 import { httpError } from '../lib/httpError.js';
+import { mediaFileResponse } from '../lib/mediaFileResponse.js';
 
 export const mediaAdminRoutes = new Hono<AppEnv>();
 
@@ -196,11 +197,9 @@ mediaAdminRoutes.get(
         );
       }
       const buf = await mediaService.getFileBuffer(bucket, key);
-      return new Response(new Uint8Array(buf), {
-        headers: {
-          'Content-Type': asset.mimeType ?? 'application/octet-stream',
-          'Cache-Control': 'private, max-age=60',
-        },
+      return mediaFileResponse(new Uint8Array(buf), c.req.raw, {
+        'Content-Type': asset.mimeType ?? 'application/octet-stream',
+        'Cache-Control': 'private, max-age=60',
       });
     } catch (err) {
       const { status, body } = httpError(err, 'media');
@@ -293,11 +292,9 @@ mediaPublicRoutes.get('/file/:bucket/:key{.+}', async c => {
       );
     }
     const buf = await mediaService.getFileBuffer(bucket, key);
-    return new Response(new Uint8Array(buf), {
-      headers: {
-        'Content-Type': asset.mimeType ?? 'application/octet-stream',
-        'Cache-Control': 'public, max-age=300',
-      },
+    return mediaFileResponse(new Uint8Array(buf), c.req.raw, {
+      'Content-Type': asset.mimeType ?? 'application/octet-stream',
+      'Cache-Control': 'public, max-age=300',
     });
   } catch (err) {
     const { status, body } = httpError(err, 'media');

@@ -63,7 +63,6 @@ export function NeedsScreen() {
         <View style={styles.padded}>
           <AppHeader title="Needs" />
           <SearchBar
-            showFilter
             value={searchQuery}
             onChangeText={onChangeText}
             onVoicePress={() =>

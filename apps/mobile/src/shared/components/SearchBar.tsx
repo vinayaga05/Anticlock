@@ -14,6 +14,7 @@ export function SearchBar({
   value,
   onChangeText,
   onVoicePress,
+  inputRef,
 }: {
   placeholder?: string;
   showFilter?: boolean;
@@ -24,6 +25,7 @@ export function SearchBar({
   value?: string;
   onChangeText?: (value: string) => void;
   onVoicePress?: () => void;
+  inputRef?: React.Ref<TextInput>;
 }) {
   const theme = useTheme();
   const [uncontrolledValue, setUncontrolledValue] = useState('');
@@ -57,6 +59,7 @@ export function SearchBar({
       >
         <AppIcon name="search" size={20} color={theme.colors.primary} />
         <TextInput
+          ref={inputRef}
           value={searchValue}
           onChangeText={updateValue}
           placeholder={placeholder}

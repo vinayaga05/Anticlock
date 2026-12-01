@@ -14,6 +14,13 @@ export const contentQueryKeys = {
   mine: ['content', 'mine'] as const,
 };
 
+export function storyTrayQueryKey(
+  apiEnabled: boolean,
+  viewer?: { type: PublisherProfileType; id: string } | null,
+) {
+  return [...contentQueryKeys.storyTray, apiEnabled ? 'api' : 'local', viewer?.type ?? 'personal', viewer?.id ?? ''] as const;
+}
+
 export type InvalidateAfterPublishInput = {
   format: PublishFormat;
   publisherProfileId: string;

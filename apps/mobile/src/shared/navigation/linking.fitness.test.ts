@@ -18,11 +18,17 @@ test("preserves exact plan versions and dates from private deep links", () => {
     params: { kind: "water", date: "2026-11-14" },
   });
 });
-test("keeps Knock primary tabs unchanged", () => {
-  expect(parse("knock/chat")).toMatchObject({
+test.each(["knock", "knock/chat"])("opens Knock Messages from %s", (path) => {
+  expect(parse(path)).toMatchObject({
     name: "Main",
-    state: { routes: [{ name: "Knock", params: { initialTab: "chat" } }] },
+    state: { routes: [{ name: "Knock" }] },
   });
+});
+test.each(["notifications", "knock/notifications"])("opens standalone Notifications from %s", (path) => {
+  expect(parse(path)).toMatchObject({ name: "Notifications" });
+});
+test.each(["settings/bookings", "bookings", "knock/bookings"])("opens standalone My Bookings from %s", (path) => {
+  expect(parse(path)).toMatchObject({ name: "MyBookings" });
 });
 
 test.each(["needs/fitness", "services/fitness"])(

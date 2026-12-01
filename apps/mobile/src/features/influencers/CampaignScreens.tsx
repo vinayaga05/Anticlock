@@ -73,7 +73,7 @@ export function InfluencerKnockTab() {
         ))}
       </Section>
       <Button title="Approval and payout notifications" variant="secondary"
-        onPress={() => navigation.navigate('Main', { screen: 'Knock', params: { initialTab: 'notifications' } })} />
+        onPress={() => navigation.navigate('Notifications')} />
     </Page>
   );
 }

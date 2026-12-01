@@ -349,6 +349,9 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     const like = await call("B", "PUT", `/v1/content/posts/${image.postId}/like`, { liked: true });
     assert.equal(like.status, 200, JSON.stringify(like.json));
     assert.equal(like.json.data.likeCount, 1);
+    const repeatedLike = await call("B", "PUT", `/v1/content/posts/${image.postId}/like`, { liked: true });
+    assert.equal(repeatedLike.status, 200);
+    assert.deepEqual(repeatedLike.json.data, { liked: true, changed: false, likeCount: 1 });
     const report = await call("B", "POST", `/v1/content/posts/${text.postId}/reports`, { reason: "spam" });
     assert.equal(report.status, 201, JSON.stringify(report.json));
   });
@@ -565,6 +568,29 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
       verified: false,
       businessCategory: null,
     });
+  });
+
+  it("uses the current business logo media for old content and honors logo removal", async () => {
+    const { eq } = await import("drizzle-orm");
+    const [{ publicProfile }] = await db.select({ publicProfile: schema.providers.publicProfile }).from(schema.providers).where(eq(schema.providers.id, BIZ1));
+    const firstLogo = await readyAsset(A, "image");
+    const secondLogo = await readyAsset(A, "image");
+    const { mediaService } = await import("../media/MediaService.js");
+    const { postId } = await publish("A", { contentType: "flash", publisherProfileId: BIZ1, caption: "Existing content follows current logo" });
+    try {
+      for (const logoMediaId of [firstLogo, secondLogo, null]) {
+        await db.update(schema.providers).set({ publicProfile: {
+          ...publicProfile, common: { ...publicProfile.common, profile: { ...publicProfile.common?.profile, logoMediaId } },
+        } }).where(eq(schema.providers.id, BIZ1));
+        const expected = logoMediaId ? await mediaService.getPublicContentDeliveryUrl(logoMediaId, "image") : null;
+        const feed = await call("B", "GET", "/v1/content/posts?format=flash&limit=50");
+        assert.equal(feed.json.items.find((item: Json) => item.id === postId).publisher.avatarUrl, expected);
+        const profile = await call("B", "GET", `/v1/content/profiles/business/${BIZ1}`);
+        assert.equal(profile.json.profile.publisher.avatarUrl, expected);
+      }
+    } finally {
+      await db.update(schema.providers).set({ publicProfile }).where(eq(schema.providers.id, BIZ1));
+    }
   });
 
   it("supports the real upload-session flow into a draft and keeps the selected business through publish", async () => {
@@ -1191,4 +1217,55 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
       ),
     );
   });
+  it("persists account-owned saved Clips once, orders by saved time, and hides inaccessible items", async () => {
+    const first = await publish("A", { contentType: "clip", publisherProfileId: BIZ1, publisherProfileType: "business", mediaType: "video", media: ["video"] });
+    const second = await publish("A", { contentType: "clip", publisherProfileId: BIZ1, publisherProfileType: "business", mediaType: "video", media: ["video"] });
+    const third = await publish("A", { contentType: "clip", publisherProfileId: BIZ1, publisherProfileType: "business", mediaType: "video", media: ["video"] });
+    const save = (id: string, saved: boolean) => call("B", "PUT", `/v1/content/posts/${id}/save`, { saved });
+    const concurrent = await Promise.all([save(first.postId, true), save(first.postId, true)]);
+    assert.ok(concurrent.every(result => result.status === 200), JSON.stringify(concurrent));
+    await save(second.postId, true);
+    await save(third.postId, true);
+    const { and, eq, sql } = await import("drizzle-orm");
+    const records = await db.select().from(schema.exploreSaves).where(and(eq(schema.exploreSaves.mobileUserId, B), eq(schema.exploreSaves.entityType, "clip"), eq(schema.exploreSaves.entityId, first.postId)));
+    assert.equal(records.length, 1);
+    for (const [index, id] of [first.postId, second.postId, third.postId].entries()) {
+      // Different saves in the same millisecond must survive keyset pagination.
+      await db.update(schema.exploreSaves).set({ createdAt: sql`${`2026-11-01T10:00:00.00000${index + 1}Z`}::timestamptz` }).where(and(eq(schema.exploreSaves.mobileUserId, B), eq(schema.exploreSaves.entityId, id)));
+    }
+    const newest = await call("B", "GET", "/v1/content/posts/saved/clips?limit=1");
+    assert.equal(newest.status, 200, JSON.stringify(newest.json));
+    assert.deepEqual(ids(newest.json.items), [third.postId]);
+    assert.equal(newest.json.items[0].viewerHasSaved, true);
+    assert.ok(newest.json.nextCursor);
+    const next = await call("B", "GET", `/v1/content/posts/saved/clips?limit=1&cursor=${encodeURIComponent(newest.json.nextCursor)}`);
+    assert.deepEqual(ids(next.json.items), [second.postId]);
+    const anotherSession = await call("B", "GET", "/v1/content/posts/saved/clips?limit=100");
+    assert.deepEqual(ids(anotherSession.json.items).slice(0, 3), [third.postId, second.postId, first.postId]);
+    const notSavedByOtherAccount = await call("C", "GET", "/v1/content/posts/saved/clips");
+    assert.ok(!ids(notSavedByOtherAccount.json.items).includes(first.postId));
+    const status = await call("B", "GET", `/v1/content/posts/${first.postId}/save`);
+    assert.equal(status.json.saved, true);
+    const profile = await call("B", "GET", `/v1/content/profiles/business/${BIZ1}/posts?format=clip&limit=50`);
+    assert.equal(profile.status, 200, JSON.stringify(profile.json));
+    assert.equal(profile.json.items.find((item: Json) => item.id === first.postId)?.viewerHasSaved, true);
+    // A later privacy change must apply to saved content too.
+    await db.update(schema.contentPosts).set({ visibility: "only_me" }).where(eq(schema.contentPosts.id, second.postId));
+    const hidden = await call("B", "GET", "/v1/content/posts/saved/clips?limit=100");
+    assert.ok(!ids(hidden.json.items).includes(second.postId));
+    assert.equal((await save(second.postId, true)).status, 404);
+    assert.equal((await save(second.postId, false)).status, 200);
+    await call("A", "DELETE", `/v1/content/posts/${third.postId}`);
+    const afterDelete = await call("B", "GET", "/v1/content/posts/saved/clips?limit=1");
+    assert.equal(afterDelete.status, 200);
+    assert.equal(afterDelete.json.items.length, 0);
+    assert.ok(afterDelete.json.nextCursor, "an unavailable row must not prevent loading the next page");
+    assert.equal((await save(third.postId, false)).status, 200);
+    await save(first.postId, false);
+    await save(first.postId, false);
+    const cleared = await call("B", "GET", "/v1/content/posts/saved/clips?limit=100");
+    assert.ok(!ids(cleared.json.items).includes(first.postId));
+    assert.equal((await call("B", "GET", "/v1/content/posts/saved/clips?cursor=invalid")).status, 400);
+  });
+
 });

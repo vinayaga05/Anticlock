@@ -6,6 +6,21 @@ import { VideoPlayer } from './VideoPlayer';
 let mockFocused = true;
 const mockSeek = jest.fn();
 const mockPause = jest.fn();
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Tap: () => ({
+      numberOfTaps(this: any, count: number) { this.taps = count; return this; },
+      maxDelay() { return this; },
+      maxDistance() { return this; },
+      runOnJS() { return this; },
+      onEnd(this: any, callback: () => void) { this.end = callback; return this; },
+    }),
+    Exclusive: (...gestures: unknown[]) => gestures,
+  },
+  GestureDetector: ({ children, gesture }: any) =>
+    require('react').createElement('media-gesture', { gesture }, children),
+}));
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
 }));
@@ -13,6 +28,8 @@ jest.mock(
   '@/shared/components/AppIcon',
   () => require('@/test/componentMocks').appIconModule,
 );
+jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
+jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('react-native-video', () => {
   const ReactModule = require('react');
   const { View } = require('react-native');
@@ -35,7 +52,7 @@ const removed = jest.fn();
 const video = () => renderer.root.findByProps({ testID: 'native-video' });
 const playback = () =>
   renderer.root.findByProps({ testID: 'video-playback-toggle' });
-const mute = () => renderer.root.findByProps({ testID: 'media-mute-toggle' });
+const mute = () => renderer.root.findAllByProps({ testID: 'media-mute-toggle' })[0];
 const render = (element: React.ReactElement) =>
   ReactTestRenderer.act(() => {
     renderer = ReactTestRenderer.create(element);
@@ -76,6 +93,48 @@ it('pauses and resumes on surface press without hiding the speaker during playba
   expect(video().props.paused).toBe(true);
   expect(playback().props.accessibilityLabel).toBe('Play video');
   ReactTestRenderer.act(() => playback().props.onPress());
+  expect(video().props.paused).toBe(false);
+});
+
+it('keeps the same playing video through repeated double-taps and clears the heart', () => {
+  const onMediaDoubleTap = jest.fn();
+  const animateHeart = jest.spyOn(require('react-native-reanimated'), 'withSequence');
+  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" onMediaDoubleTap={onMediaDoubleTap} muted={false} initialPositionSeconds={7} />);
+  const decoder = video();
+  const source = decoder.props.source;
+  const [doubleTap, singleTap] = renderer.root.findByType('media-gesture' as any).props.gesture;
+  const heart = () => renderer.root.findAllByProps({ testID: 'media-like-heart' });
+  expect(doubleTap.taps).toBe(2);
+  expect(heart()).toHaveLength(0);
+  ReactTestRenderer.act(() => decoder.props.onLoad({ duration: 30 }));
+
+  ReactTestRenderer.act(() => {
+    doubleTap.end({}, true);
+    singleTap.end({}, false);
+  });
+  expect(heart().length).toBeGreaterThan(0);
+  expect(animateHeart).toHaveBeenCalledWith('system', 1.15, 1);
+  ReactTestRenderer.act(() => jest.advanceTimersByTime(400));
+  ReactTestRenderer.act(() => doubleTap.end({}, true));
+  ReactTestRenderer.act(() => jest.advanceTimersByTime(200));
+  expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
+  expect(heart().length).toBeGreaterThan(0);
+  expect(video()).toBe(decoder);
+  expect(video().props.source).toBe(source);
+  expect(video().props.paused).toBe(false);
+  expect(video().props.muted).toBe(false);
+  expect(mockSeek).toHaveBeenCalledTimes(1);
+  expect(mockPause).not.toHaveBeenCalled();
+
+  ReactTestRenderer.act(() => jest.advanceTimersByTime(350));
+  expect(heart()).toHaveLength(0);
+  ReactTestRenderer.act(() => {
+    doubleTap.end({}, false);
+    singleTap.end({}, true);
+  });
+  expect(video().props.paused).toBe(true);
+  expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
+  ReactTestRenderer.act(() => playback().props.onAccessibilityTap());
   expect(video().props.paused).toBe(false);
 });
 

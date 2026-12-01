@@ -183,6 +183,9 @@ describe('profile connection lists and privacy (database integration)', { skip: 
     const event = { type: 'social.changed' as const, postId: B, format: '', publisherProfileType: 'personal', publisherProfileId: B, at: new Date().toISOString(), affectedUserIds: [A, B] };
     assert.deepEqual(await viewerEventPayload(A, ref(A) as any, event), { type: 'social.changed' });
     assert.equal(await viewerEventPayload(C, ref(C) as any, event), null);
+    const relationshipChange = { follower: ref(A), followed: ref(B), revoked: false, privateProfile: false };
+    assert.deepEqual(await viewerEventPayload(A, ref(A) as any, { ...event, relationshipChange }), { type: 'social.changed', relationshipChange });
+    assert.equal(await viewerEventPayload(C, ref(C) as any, { ...event, relationshipChange }), null);
     assert.deepEqual(await viewerEventPayload(C, ref(C) as any, { ...event, affectedUserIds: undefined }), { type: 'social.changed' });
   });
   it('stores unique usernames and returns a safe conflict instead of taking another account’s handle', async () => {

@@ -1,79 +1,251 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ExploreReviewRequest, Product } from '@anticlock/contracts';
-import { useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import type { ProductCategory, ProductListResponse } from '@anticlock/contracts';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
-import { CatalogManager } from './CatalogManager';
 import { useAuth } from '@/lib/auth';
+import { ProductThumbnail } from './ReviewMedia';
+import {
+  audienceLabel,
+  formatPrice,
+  REVIEW_FILTERS,
+  reviewQuery,
+  STATUS_LABELS,
+  statusFilter,
+} from './productReview';
+import styles from './review.module.css';
 
-const FILTERS = ['pending_review', 'changes_requested', 'approved', 'rejected', 'suspended', 'archived'] as const;
-type Action = ExploreReviewRequest['action'];
-type ReviewProduct = Product & { publisher?: { displayName: string } | null };
+function ProductQueue() {
+  const { hasPermission } = useAuth();
+  const router = useRouter();
+  const params = useSearchParams();
+  const status = statusFilter(params.get('status'));
+  const search = (params.get('q') ?? '').trim();
+  const listQuery = reviewQuery(status, search);
+  const canRead = hasPermission('catalog.read');
 
-function actionsFor(status: string): Action[] {
-  if (status === 'pending_review') return ['approve', 'request_changes', 'reject'];
-  if (status === 'approved') return ['suspend', 'archive'];
-  if (status === 'suspended') return ['restore', 'archive'];
-  return [];
+  const query = useInfiniteQuery({
+    queryKey: ['admin', 'shop', 'products', 'review', status, search],
+    enabled: canRead,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const filters = new URLSearchParams({ sellerOnly: 'true', limit: '25' });
+      if (status !== 'all') filters.set('reviewStatus', status);
+      if (search) filters.set('search', search);
+      if (pageParam) filters.set('cursor', pageParam);
+      return apiFetch<ProductListResponse>(`/admin/shop/products?${filters}`, { signal });
+    },
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+
+  const categories = useQuery({
+    queryKey: ['admin', 'shop', 'categories'],
+    enabled: canRead,
+    queryFn: () => apiFetch<{ categories: ProductCategory[] }>('/admin/shop/categories'),
+  });
+
+  const rows = query.data?.pages.flatMap((page) => page.products) ?? [];
+  const categoryNames = new Map(categories.data?.categories.map((item) => [item.id, item.name]));
+
+  return (
+    <>
+      <div className="page-header">
+        <h1 className="page-title">Products</h1>
+        {canRead ? (
+          <Link href="/shop/catalog" className="btn secondary">
+            <Icon name="layers" /> Shop catalog
+          </Link>
+        ) : null}
+      </div>
+      {!canRead ? (
+        <p className="notice error" role="alert">
+          You don’t have access to product review.
+        </p>
+      ) : (
+        <section className="card" aria-label="Seller products">
+          <ProductFilters
+            key={listQuery}
+            status={status}
+            search={search}
+            onApply={(nextStatus, nextSearch) => {
+              router.replace(`/shop/products?${reviewQuery(nextStatus, nextSearch)}`, { scroll: false });
+            }}
+          />
+          {query.isPending ? (
+            <p className="muted" role="status">
+              Loading products…
+            </p>
+          ) : null}
+          {query.error ? (
+            <div className="notice error" role="alert">
+              Couldn’t load products. {query.error.message}{' '}
+              <button type="button" className="btn secondary small" onClick={() => void query.refetch()}>
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {query.isSuccess && rows.length === 0 ? (
+            <p className={styles.empty}>
+              {search
+                ? 'No products match your search and status.'
+                : status === 'pending_review'
+                ? 'No products are waiting for review.'
+                : 'No products with this status.'}
+            </p>
+          ) : null}
+          {rows.length > 0 ? (
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Product review table">
+              <table className={`table ${styles.productTable}`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Product</th>
+                    <th scope="col">Seller</th>
+                    <th scope="col">Price</th>
+                    <th scope="col">Audience</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">
+                      <span className={styles.srOnly}>Review</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((product) => {
+                    const href = `/shop/products/${product.id}?${listQuery}`;
+                    const category = categoryNames.get(product.categoryId);
+                    return (
+                      <tr key={product.id}>
+                        <td>
+                          <div className={styles.productCell}>
+                            <ProductThumbnail item={product.images[0]} />
+                            <div>
+                              <Link className={styles.recordLink} href={href}>
+                                {product.name}
+                              </Link>
+                              {category ? <div className="muted">{category}</div> : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td>{product.publisher?.displayName ?? 'Seller unavailable'}</td>
+                        <td>{formatPrice(product.price)}</td>
+                        <td>{audienceLabel(product)}</td>
+                        <td>
+                          <span
+                            className="badge"
+                            data-tone={product.reviewStatus === 'pending_review' ? 'warning' : undefined}
+                          >
+                            {STATUS_LABELS[product.reviewStatus]}
+                          </span>
+                        </td>
+                        <td>
+                          <Link
+                            className="btn secondary small"
+                            href={href}
+                            aria-label={`View ${product.name}`}
+                          >
+                            <Icon name="eye" /> View
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {query.hasNextPage ? (
+            <div className={styles.more}>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                {query.isFetchingNextPage ? 'Loading…' : 'Load more products'}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      )}
+    </>
+  );
+}
+
+function ProductFilters({
+  status,
+  search,
+  onApply,
+}: {
+  status: ReturnType<typeof statusFilter>;
+  search: string;
+  onApply: (status: ReturnType<typeof statusFilter>, search: string) => void;
+}) {
+  const [draft, setDraft] = useState(search);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    onApply(status, draft.trim());
+  }
+
+  return (
+    <form className={styles.filters} onSubmit={submit} role="search" aria-label="Filter seller products">
+      <div className="field">
+        <label htmlFor="product-filter">Status</label>
+        <select
+          id="product-filter"
+          value={status}
+          onChange={(event) => onApply(statusFilter(event.target.value), draft.trim())}
+        >
+          {REVIEW_FILTERS.map((value) => (
+            <option key={value} value={value}>
+              {value === 'all' ? 'All statuses' : STATUS_LABELS[value]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className={`field ${styles.search}`}>
+        <label htmlFor="product-search">Search products</label>
+        <div className={styles.searchControl}>
+          <Icon name="search" />
+          <input
+            id="product-search"
+            type="search"
+            name="q"
+            placeholder="Product name or description"
+            value={draft}
+            maxLength={120}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </div>
+      </div>
+      <button type="submit" className="btn secondary">
+        Search
+      </button>
+      {search ? (
+        <button type="button" className="btn secondary" onClick={() => onApply(status, '')}>
+          Clear search
+        </button>
+      ) : null}
+    </form>
+  );
 }
 
 export default function ProductsPage() {
-  const { hasPermission } = useAuth();
-  const qc = useQueryClient();
-  const [status, setStatus] = useState('pending_review');
-  const [selected, setSelected] = useState<ReviewProduct | null>(null);
-  const [action, setAction] = useState<Action>('approve');
-  const [reason, setReason] = useState('');
-  const query = useQuery({
-    queryKey: ['admin', 'shop', 'products', status],
-    queryFn: () => apiFetch<{ products: ReviewProduct[] }>(`/admin/shop/products?reviewStatus=${status}&limit=100`),
-  });
-  const review = useMutation({
-    mutationFn: (input: { id: string; body: ExploreReviewRequest }) => apiFetch(`/admin/shop/products/${input.id}/review`, {
-      method: 'POST', body: JSON.stringify(input.body),
-    }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['admin', 'shop', 'products'] });
-      setSelected(null); setReason('');
-    },
-  });
-  const open = (product: ReviewProduct) => {
-    const first = actionsFor(product.reviewStatus)[0];
-    if (!first) return;
-    setSelected(product); setAction(first); setReason('');
-  };
-  const needsReason = ['request_changes', 'reject', 'suspend'].includes(action);
-
   return (
     <AdminShell>
-      <h1 className="page-title">Shop products & categories</h1>
-      <CatalogManager canWrite={hasPermission('catalog.write')} />
-      <h2>Product review</h2>
-      <p className="page-sub">Review products submitted from the mobile app. Approval updates Explore and search immediately; the creator is notified.</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        {FILTERS.map(item => <button key={item} type="button" className={status === item ? 'btn' : 'btn secondary'} onClick={() => setStatus(item)}>{item.replaceAll('_', ' ')}</button>)}
-      </div>
-      <div className="card">
-        {query.isLoading ? <p className="muted">Loading products…</p> : null}
-        {query.error ? <p className="error">{(query.error as Error).message}</p> : null}
-        {query.data?.products.length === 0 ? <p className="muted">No products in this queue.</p> : null}
-        {query.data?.products.length ? <table className="table"><thead><tr><th>Product</th><th>Seller</th><th>Price</th><th>Stock</th><th>Visibility</th><th /></tr></thead><tbody>
-          {query.data.products.map(product => <tr key={product.id}>
-            <td><div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>{product.images[0]?.url ? <img src={product.images[0].url} alt="" style={{ width: 56, height: 48, borderRadius: 8, objectFit: 'cover' }} /> : null}<div><strong>{product.name}</strong><div className="muted">{product.categoryId}</div></div></div></td>
-            <td>{product.publisher?.displayName ?? 'Operator catalog'}</td><td>₹{(product.price / 100).toFixed(2)}</td><td>{product.inventory}</td><td>{product.requestedVisibility.replaceAll('_', ' ')}</td>
-            <td>{hasPermission('moderation.act') && product.ownerMobileUserId && actionsFor(product.reviewStatus).length ? <button type="button" className="btn secondary small" onClick={() => open(product)}>Review</button> : null}</td>
-          </tr>)}
-        </tbody></table> : null}
-      </div>
-      {selected ? <div className="modal-overlay" onClick={() => setSelected(null)}><div className="modal-content" onClick={e => e.stopPropagation()}>
-        <h2>Review {selected.name}</h2>
-        <div className="form-group"><label htmlFor="action">Action</label><select id="action" className="form-input" value={action} onChange={e => setAction(e.target.value as Action)}>{actionsFor(selected.reviewStatus).map(item => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="reason">Reason {needsReason ? '(required)' : '(optional)'}</label><textarea id="reason" className="form-input" rows={4} value={reason} onChange={e => setReason(e.target.value)} /></div>
-        {review.error ? <p className="error">{(review.error as Error).message}</p> : null}
-        <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setSelected(null)}>Cancel</button><button type="button" className="btn primary" disabled={review.isPending || (needsReason && !reason.trim())} onClick={() => review.mutate({ id: selected.id, body: { action, ...(reason.trim() ? { reason: reason.trim() } : {}) } })}>{review.isPending ? 'Saving…' : 'Confirm'}</button></div>
-      </div></div> : null}
+      <Suspense
+        fallback={
+          <p className="muted" role="status">
+            Loading products…
+          </p>
+        }
+      >
+        <ProductQueue />
+      </Suspense>
     </AdminShell>
   );
 }

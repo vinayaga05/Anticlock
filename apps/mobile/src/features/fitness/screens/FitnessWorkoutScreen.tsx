@@ -48,6 +48,12 @@ type WorkoutData = z.infer<typeof FitnessWorkoutDataSchema>;
 type Exercise = WorkoutData['exercises'][number];
 const optionalNumber = (value: string) =>
   value.trim() === '' ? undefined : Number(value);
+const blankEditor = {
+  exerciseName: '',
+  sets: [{ reps: '', weightKg: '', durationSeconds: '', distanceMetres: '' }],
+  exerciseNotes: '',
+};
+
 export function FitnessWorkoutScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
@@ -96,11 +102,6 @@ export function FitnessWorkoutScreen() {
     exerciseNotes,
   });
   const savedSnapshot = useRef(snapshot);
-  const blankEditor = {
-    exerciseName: '',
-    sets: [{ reps: '', weightKg: '', durationSeconds: '', distanceMetres: '' }],
-    exerciseNotes: '',
-  };
   const linkedPlanId = currentId ? draft.planId : params.planId;
   const plan = linkedPlanId
     ? plans.data?.plans.find(p => p.id === linkedPlanId)
@@ -179,7 +180,7 @@ export function FitnessWorkoutScreen() {
       setSessionMode(data.planId ? 'planned' : 'manual');
       hydrated.current = saved.id;
     }
-  }, [saved]);
+  }, [saved, currentId, params.workoutId, snapshot]);
   useEffect(() => {
     if (
       !currentId &&
@@ -791,8 +792,10 @@ export function FitnessWorkoutScreen() {
                     secondary
                     onPress={() =>
                       setDraft(d => {
-                        const { calories, durationMinutes, ...rest } = d;
-                        return rest;
+                        const next = { ...d };
+                        delete next.calories;
+                        delete next.durationMinutes;
+                        return next;
                       })
                     }
                   />

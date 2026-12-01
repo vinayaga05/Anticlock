@@ -119,6 +119,9 @@ services:
       # GetStream Chat (1:1 messaging) - separate from Cloudflare Stream video
       STREAM_API_KEY: ${STREAM_API_KEY:-}
       STREAM_API_SECRET: ${STREAM_API_SECRET:-}
+      KNOCK_GROUP_CHAT_CREATE_ALLOWLIST: ${KNOCK_GROUP_CHAT_CREATE_ALLOWLIST:-}
+      KNOCK_GROUP_CHAT_CREATE_ENABLED: ${KNOCK_GROUP_CHAT_CREATE_ENABLED:-false}
+      KNOCK_GROUP_CHAT_MEMBER_LIMIT: ${KNOCK_GROUP_CHAT_MEMBER_LIMIT:-50}
       # Only real BulkBlaster delivery is allowed in production.
       SMS_PROVIDER: bulkblaster
       BULKBLASTER_API_KEY: ${BULKBLASTER_API_KEY:-}

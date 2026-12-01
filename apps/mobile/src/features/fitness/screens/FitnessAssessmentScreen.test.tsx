@@ -29,7 +29,6 @@ let mockToken = 'token-a';
 let mockEpoch = 0;
 let mockProfiles: Record<string, any>;
 let mockPatchError: Error | null = null;
-let mockPrevention: any;
 const mockEvents: string[] = [];
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({
@@ -39,9 +38,7 @@ jest.mock('@react-navigation/native', () => ({
     navigate: mockNavigate,
     canGoBack: () => true,
   }),
-  usePreventRemove: (prevent: boolean, callback: unknown) => {
-    mockPrevention = { prevent, callback };
-  },
+  usePreventRemove: jest.fn(),
 }));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => mockClient,

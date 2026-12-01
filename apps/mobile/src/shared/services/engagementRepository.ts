@@ -1,10 +1,11 @@
+import { Image } from 'react-native';
 import { create } from 'zustand';
 import {
   CURRENT_USER,
   seedClipComments,
   seedFlashComments,
   seedFlashPosts,
-} from '@/shared/data/flash';
+} from '@/shared/data/flash/posts';
 import {
   FeedTab,
   FlashComment,
@@ -19,10 +20,10 @@ import {
 import {
   createContentComment,
   fetchContentComments,
-  setContentPostLike,
   type ApiContentComment,
   type ContentViewerProfile,
 } from '@/shared/api/contentEngagement';
+import { contentLikeTarget, currentContentReaction, requestContentReaction } from './contentLikeCoordinator';
 
 export type ActiveCommentPublisher = ContentViewerProfile & {
   name: string;
@@ -91,7 +92,7 @@ type EngagementState = {
 
   saveContent: (item: Omit<SavedContent, 'savedAt'>) => void;
   unsaveContent: (id: string) => void;
-  toggleSavePost: (postId: string) => void;
+  toggleSavePost: (postId: string, fallbackPost?: FlashPost) => void;
   isSaved: (id: string) => boolean;
 
   shareContent: (postId: string, opts?: { quote?: string; toFlash?: boolean }) => void;
@@ -181,16 +182,17 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
       const previous = new Map(
         state.posts.filter(p => p.source === 'api').map(p => [p.id, p]),
       );
+      const savedPostIds = new Set(state.saved.filter(item => item.kind === 'flash').map(item => item.refId));
       const fresh = apiPosts.map(post => {
         const prev = previous.get(post.id);
-        if (!prev) return post;
+        if (!prev) return { ...post, saved: savedPostIds.has(post.id) };
         return {
           ...post,
           // Keep a richer local reaction type while the server says liked.
           viewerReaction: post.viewerReaction
             ? prev.viewerReaction ?? post.viewerReaction
             : null,
-          saved: prev.saved,
+          saved: savedPostIds.has(post.id),
           hidden: prev.hidden,
           pinned: prev.pinned,
         };
@@ -244,36 +246,12 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
   setReaction: (postId, reaction, viewer) => {
     const before = get().getPost(postId);
     if (before?.source === 'api') {
-      const wasLiked = Boolean(before.viewerReaction);
-      if (wasLiked !== Boolean(reaction)) {
-        // The API stores a per-account like; reaction kinds stay local.
-        setContentPostLike(postId, Boolean(reaction), viewer).catch(() => {
-          const current = get().getPost(postId);
-          if (!current) return;
-          const counts = { ...current.reactionCounts };
-          if (current.viewerReaction) {
-            counts[current.viewerReaction] = Math.max(
-              0,
-              (counts[current.viewerReaction] ?? 0) - 1,
-            );
-          }
-          if (before.viewerReaction) {
-            counts[before.viewerReaction] =
-              (counts[before.viewerReaction] ?? 0) + 1;
-          }
-          set(state => ({
-            posts: state.posts.map(p =>
-              p.id === postId
-                ? {
-                    ...p,
-                    viewerReaction: before.viewerReaction ?? null,
-                    reactionCounts: counts,
-                  }
-                : p,
-            ),
-          }));
-        });
-      }
+      requestContentReaction(
+        contentLikeTarget(postId, viewer),
+        { reaction: before.viewerReaction ?? null, count: totalReactions(before.reactionCounts) },
+        reaction,
+      );
+      return;
     }
     set(state => ({
       posts: state.posts.map(p => {
@@ -294,11 +272,8 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
   toggleLike: (postId, viewer) => {
     const post = get().getPost(postId);
     if (!post) return;
-    if (post.viewerReaction === 'like') {
-      get().setReaction(postId, null, viewer);
-    } else {
-      get().setReaction(postId, 'like', viewer);
-    }
+    const override = post.source === 'api' ? currentContentReaction(contentLikeTarget(postId, viewer)) : undefined;
+    get().setReaction(postId, (override ? override.reaction : post.viewerReaction) ? null : 'like', viewer);
   },
 
   createComment: async (postId, text, publisher, forceApi = false) => {
@@ -436,31 +411,33 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
   },
 
   unsaveContent: id => {
-    set(state => ({ saved: state.saved.filter(s => s.id !== id) }));
+    set(state => {
+      const removed = state.saved.find(item => item.id === id);
+      if (!removed) return state;
+      const saved = state.saved.filter(item => item.id !== id);
+      if (removed.kind !== 'flash' || saved.some(item => item.kind === 'flash' && item.refId === removed.refId)) return { saved };
+      return { saved, posts: state.posts.map(post => post.id === removed.refId ? { ...post, saved: false } : post) };
+    });
   },
 
   isSaved: id => get().saved.some(s => s.id === id),
 
-  toggleSavePost: postId => {
-    const post = get().getPost(postId);
-    if (!post) return;
-    const savedId = `saved-flash-${postId}`;
-    const exists = get().saved.some(s => s.id === savedId);
-    if (exists) {
-      get().unsaveContent(savedId);
-      set(state => ({
-        posts: state.posts.map(p =>
-          p.id === postId ? { ...p, saved: false } : p,
-        ),
-      }));
+  toggleSavePost: (postId, fallbackPost) => {
+    const saved = get().saved.find(item => item.kind === 'flash' && item.refId === postId);
+    if (saved) {
+      get().unsaveContent(saved.id);
       return;
     }
+    const post = get().getPost(postId) ?? fallbackPost;
+    if (!post) return;
+    const mediaUrl = post.media[0]?.url;
+    const imageUrl = typeof mediaUrl === 'number' ? Image.resolveAssetSource(mediaUrl)?.uri : mediaUrl;
     get().saveContent({
-      id: savedId,
+      id: `saved-flash-${postId}`,
       kind: 'flash',
       title: post.text?.slice(0, 80) || post.attachment?.title || 'Flash post',
       subtitle: post.author.name,
-      imageUrl: post.media[0]?.url ?? post.attachment?.imageUrl,
+      imageUrl: imageUrl ?? post.attachment?.imageUrl,
       refId: postId,
     });
     const att = attachmentToSaved(post);

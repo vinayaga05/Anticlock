@@ -12,6 +12,7 @@ const theme = {
   spacing: new Proxy({}, { get: () => 8 }),
   shadows: new Proxy({}, { get: () => ({}) }),
   motion: { pressScale: 0.97, fast: 120 },
+  icons: { stroke: 1.8 },
   mode: 'light',
 };
 
@@ -37,6 +38,11 @@ export const pressableScaleModule = {
 export const reanimatedModule = {
   __esModule: true,
   default: { View: ({ children, ...rest }: any) => <View {...rest}>{children}</View> },
+  ReduceMotion: { System: 'system' },
+  useAnimatedStyle: (factory: () => unknown) => factory(),
+  useSharedValue: (value: unknown) => ({ value }),
+  withSequence: (...values: unknown[]) => values[values.length - 1],
+  withTiming: (value: unknown) => value,
   SlideInDown: { duration: () => ({}) },
 };
 

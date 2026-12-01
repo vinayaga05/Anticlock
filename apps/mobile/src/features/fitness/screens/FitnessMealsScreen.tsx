@@ -6,10 +6,7 @@ import {
   Sun,
   Utensils,
   Apple,
-  Leaf,
-  Wheat,
   Milk,
-  Bean,
 } from 'lucide-react-native';
 import {
   FitnessChoiceCards,
@@ -169,7 +166,7 @@ export function FitnessMealsScreen() {
       const log = existing.data.log;
       const data = log.data as any;
       savedSnapshot.current = JSON.stringify({
-        ...draftState,
+        ...JSON.parse(snapshot),
         date: log.date,
         mealType: data.mealType,
         entries: data.foods,
@@ -186,7 +183,7 @@ export function FitnessMealsScreen() {
       setEstimate(Boolean(data.estimate));
       hydrated.current = true;
     }
-  }, [existing.data]);
+  }, [existing.data, snapshot]);
   const totals = entries.reduce(
     (sum, entry) =>
       Object.fromEntries(

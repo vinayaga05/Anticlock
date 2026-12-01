@@ -121,7 +121,10 @@ function stringField(value: unknown): string | null {
 function businessProfileFields(publicProfile: Record<string, unknown> | null) {
   const common = (publicProfile?.common ?? {}) as Record<string, unknown>;
   const basic = (common.basic ?? {}) as Record<string, unknown>;
+  const profile = (common.profile ?? {}) as Record<string, unknown>;
   return {
+    hasCurrentLogo: Object.prototype.hasOwnProperty.call(profile, "logoMediaId"),
+    logoMediaId: stringField(profile.logoMediaId),
     avatarUrl:
       httpUrl(basic.logoUrl) ??
       httpUrl(basic.avatarUrl) ??
@@ -216,19 +219,23 @@ export async function loadPublishers(
       businessCategory: null,
     });
   }
-  for (const business of businesses) {
+  await Promise.all(businesses.map(async business => {
     const fields = businessProfileFields(business.publicProfile ?? null);
     result.set(publisherKey({ type: "business", id: business.id }), {
       id: business.id,
       type: "business",
       displayName: business.name,
       handle: fields.handle,
-      avatarUrl: fields.avatarUrl,
+      avatarUrl: fields.hasCurrentLogo
+        ? fields.logoMediaId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fields.logoMediaId)
+          ? await mediaService.getPublicContentDeliveryUrl(fields.logoMediaId, "image")
+          : null
+        : fields.avatarUrl,
       // Business profiles only exist after an approved provider application.
       verified: true,
       businessCategory: categoryByProvider.get(business.id) ?? null,
     });
-  }
+  }));
   await Promise.all(influencers.map(async ({ profile }) => {
     const avatarUrl = profile.photoMediaId
       ? await mediaService.getPublicContentDeliveryUrl(profile.photoMediaId, "image")

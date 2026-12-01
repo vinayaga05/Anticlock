@@ -19,6 +19,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { IconButton } from '@/shared/components/IconButton';
 import Video, {
   ViewType,
   OnLoadData,
@@ -26,6 +27,7 @@ import Video, {
   VideoRef,
 } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { MediaTapArea } from './MediaTapArea';
 
 export type VideoSource = string | number;
 
@@ -61,6 +63,7 @@ interface VideoPlayerProps {
   /** Time from native load start until the first decoded frame. */
   onPlaybackReady?: (startupMs: number) => void;
   onBufferingChange?: (isBuffering: boolean) => void;
+  onMediaDoubleTap?: () => void;
 }
 
 /** Metro serves assets on the host; emulator localhost ≠ host without adb reverse. */
@@ -130,6 +133,7 @@ export function VideoPlayer({
   preloading = false,
   onPlaybackReady,
   onBufferingChange,
+  onMediaDoubleTap,
 }: VideoPlayerProps) {
   const ref = useRef<VideoRef>(null);
   const durationRef = useRef(0);
@@ -321,6 +325,20 @@ export function VideoPlayer({
     return () => onSeekControllerChange(seekControllerId, null);
   }, [duration, onSeekControllerChange, seekControllerId, seekToTime]);
 
+  const togglePlayback = () => {
+    if (failed || preloading) return;
+    // Permanent Android focus loss requires an explicit Play to request focus again.
+    if (interrupted) {
+      setInterrupted(false);
+      if (onPausedChange) onPausedChange(false);
+      else setLocalPaused(false);
+      return;
+    }
+    if (onPausedChange) onPausedChange(!userPaused);
+    else setLocalPaused(value => !value);
+  };
+  const playbackLabel = `${isPaused ? 'Play' : 'Pause'} ${mediaKind}`;
+
   return (
     <View style={[styles.container, poster ? styles.transparent : null]}>
       {source && !failed ? (
@@ -409,26 +427,22 @@ export function VideoPlayer({
           <Text style={styles.audioLabel}>Audio</Text>
         </View>
       ) : null}
-      <Pressable
-        testID="video-playback-toggle"
-        style={styles.playbackToggle}
-        onPress={() => {
-          if (failed || preloading) return;
-          // Permanent Android focus loss abandons its request, so it may not
-          // emit a future gain event. An explicit Play can request focus again.
-          if (interrupted) {
-            setInterrupted(false);
-            if (onPausedChange) onPausedChange(false);
-            else setLocalPaused(false);
-            return;
-          }
-          if (onPausedChange) onPausedChange(!userPaused);
-          else setLocalPaused(value => !value);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`${isPaused ? 'Play' : 'Pause'} ${mediaKind}`}
-        accessibilityState={{ disabled: failed || preloading }}
-      />
+      {onMediaDoubleTap && !failed ? (
+        <MediaTapArea
+          onDoubleTap={onMediaDoubleTap}
+          onSingleTap={preloading ? undefined : togglePlayback}
+          accessibilityLabel={preloading ? undefined : playbackLabel}
+        />
+      ) : (
+        <Pressable
+          testID="video-playback-toggle"
+          style={styles.playbackToggle}
+          onPress={togglePlayback}
+          accessibilityRole="button"
+          accessibilityLabel={playbackLabel}
+          accessibilityState={{ disabled: failed || preloading }}
+        />
+      )}
       {showLoading && !ready && !failed ? (
         <View style={styles.loadingBadge} pointerEvents="none">
           <ActivityIndicator color="#fff" />
@@ -467,26 +481,21 @@ export function VideoPlayer({
         </View>
       ) : null}
       {!preloading && source && !failed ? (
-        <Pressable
-          testID="media-mute-toggle"
-          style={[styles.muteButton, muteControlStyle]}
-          onPress={event => {
-            event.stopPropagation?.();
-            if (onMutedChange) onMutedChange(!isMuted);
-            else setLocalMuted(value => !value);
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
-          accessibilityState={{ selected: isMuted }}
-        >
-          <AppIcon
+        <View style={[styles.muteButton, muteControlStyle]} pointerEvents="box-none">
+          <IconButton
+            testID="media-mute-toggle"
             name={isMuted ? 'mute' : 'volume'}
-            size={20}
-            color="#fff"
-            strokeWidth={2.1}
+            variant="media"
+            accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
+            active={isMuted}
+            hitSlop={8}
+            onPress={event => {
+              event.stopPropagation();
+              if (onMutedChange) onMutedChange(!isMuted);
+              else setLocalMuted(value => !value);
+            }}
           />
-        </Pressable>
+        </View>
       ) : null}
     </View>
   );
@@ -566,14 +575,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 12,
     bottom: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.28)',
   },
   audioPresentation: {
     ...StyleSheet.absoluteFill,

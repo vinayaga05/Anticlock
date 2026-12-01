@@ -1,4 +1,5 @@
 import { useNotificationSetup } from '@/shared/hooks/useNotificationSetup';
+import { GroupMessageBanner } from '@/features/messages/components/GroupMessageBanner';
 import { needsUsernameSetup } from '@/shared/services/auth/types';
 import { UsernameOnboardingScreen } from '@/features/auth/screens/UsernameOnboardingScreen';
 import { useQueryClient } from '@tanstack/react-query';
@@ -38,6 +39,8 @@ import { InterestSelectionScreen } from '@/features/interests/screens/InterestSe
 import { SearchScreen } from '@/features/booking/screens/SearchScreen';
 import { AccountSettingsScreen } from '@/features/settings/screens/AccountSettingsScreen';
 import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
+import { FollowSuggestionsScreen } from '@/features/profile/screens/FollowSuggestionsScreen';
+import { followSuggestionsTitle } from '@/features/profile/components/FollowSuggestionsSection';
 import { ProfileRouteScreen, UniversalDetailRouteScreen } from '@/shared/navigation/businessRouteScreens';
 import { BusinessProfileScreen } from '@/features/business-profile/screens/BusinessProfileScreen';
 import { BusinessBookingScreen } from '@/features/business-profile/screens/BusinessBookingScreen';
@@ -71,7 +74,13 @@ import { ClubJoinRequestsScreen } from '@/features/community/screens/ClubJoinReq
 import { ChallengeDetailScreen } from '@/features/community/screens/ChallengeDetailScreen';
 import { ChallengeParticipateScreen } from '@/features/community/screens/ChallengeParticipateScreen';
 import { InboxScreen } from '@/features/messages/screens/InboxScreen';
+import { NotificationsScreen } from '@/features/messages/screens/NotificationsScreen';
 import { ThreadScreen } from '@/features/messages/screens/ThreadScreen';
+import { NewGroupScreen } from '@/features/messages/screens/NewGroupScreen';
+import { GroupRequestsScreen } from '@/features/messages/screens/GroupRequestsScreen';
+import { GroupThreadScreen } from '@/features/messages/screens/GroupThreadScreen';
+import { GroupDetailsScreen } from '@/features/messages/screens/GroupDetailsScreen';
+import { ChatSharedMediaScreen } from '@/features/messages/screens/ChatSharedMediaScreen';
 import { CallScreen } from '@/features/calls/screens/CallScreen';
 import { ServiceTreeScreen } from '@/features/services/screens/ServiceTreeScreen';
 import { ServiceCategoryScreen } from '@/features/services/screens/ServiceCategoryScreen';
@@ -89,6 +98,7 @@ import { FlashComposerScreen } from '@/features/flash/screens/FlashComposerScree
 import { ClipComposerScreen } from '@/features/reels/screens/ClipComposerScreen';
 import { ReelFeedScreen } from '@/features/reels/screens/ReelFeedScreen';
 import { FlashCommentsScreen } from '@/features/flash/screens/FlashCommentsScreen';
+import { SharedFlashPostScreen } from '@/features/flash/screens/SharedFlashPostScreen';
 import { StoryViewerScreen } from '@/features/flash/screens/StoryViewerScreen';
 import { StoryCreatorScreen } from '@/features/flash/screens/StoryCreatorScreen';
 import { SavedHubScreen } from '@/features/flash/screens/SavedHubScreen';
@@ -136,7 +146,7 @@ export function RootNavigator() {
     !(shouldLoadInterests && interestsLoading));
   usePendingDeepLink(isAuthenticated);
   const notificationUserId = !needsUsername && user?.id !== 'temporary-guest' ? user?.id : undefined;
-  useNotificationSetup(notificationUserId, isAuthenticated);
+  const foregroundGroupMessage = useNotificationSetup(notificationUserId, isAuthenticated);
 
   // Store deep links when unauthenticated
   useEffect(() => {
@@ -260,6 +270,7 @@ export function RootNavigator() {
             />
             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} options={{ headerShown: false }} />
             <Stack.Screen name="ProfileConnections" component={ProfileConnectionsScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsTitle(route.params.surface) })} />
             <Stack.Screen name="BusinessBooking" component={BusinessBookingScreen} options={{ headerShown: false }} />
             <Stack.Screen name="BusinessManage" component={BusinessManageScreen} options={{ headerShown: false }} />
             <Stack.Screen
@@ -344,7 +355,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="MyBookings"
               component={MyBookingsScreen}
-              options={{ headerShown: false }}
+              options={{ title: 'My Bookings', headerBackTitle: 'Back' }}
             />
             <Stack.Screen
               name="BookingDetail"
@@ -361,11 +372,17 @@ export function RootNavigator() {
               component={InboxScreen}
               options={{ title: 'Knock', headerShown: false }}
             />
+            <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifications', headerBackTitle: 'Back' }} />
             <Stack.Screen
               name="Thread"
               component={ThreadScreen}
               options={{ headerShown: false }}
             />
+            <Stack.Screen name="NewGroup" component={NewGroupScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="GroupRequests" component={GroupRequestsScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="GroupThread" component={GroupThreadScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="GroupDetails" component={GroupDetailsScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ChatSharedMedia" component={ChatSharedMediaScreen} options={{ headerShown: false }} />
             <Stack.Screen
               name="Call"
               component={CallScreen}
@@ -404,7 +421,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="ProductDetail"
               component={ProductDetailScreen}
-              options={{ title: 'Product' }}
+              options={{ headerShown: false }}
             />
             <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
             <Stack.Screen name="InfluencerPublic" component={PublicInfluencerScreen} options={{ title: 'Influencer profile' }} />
@@ -472,6 +489,7 @@ export function RootNavigator() {
               component={FlashCommentsScreen}
               options={{ title: 'Comments' }}
             />
+            <Stack.Screen name="SharedFlashPost" component={SharedFlashPostScreen} options={{ headerShown: false }} />
             <Stack.Screen
               name="StoryViewer"
               component={StoryViewerScreen}
@@ -590,6 +608,7 @@ export function RootNavigator() {
           </>
         )}
       </Stack.Navigator>
+      {foregroundGroupMessage ? <GroupMessageBanner {...foregroundGroupMessage} /> : null}
       {user && !needsUsername && !needsNameOnboarding && !needsInterestOnboarding ? (
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, {zIndex:120,elevation:120}]}>
           <AssistantBottomSheetHost key={user.id} />

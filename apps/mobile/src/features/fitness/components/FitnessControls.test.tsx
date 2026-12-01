@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Platform, Pressable } from 'react-native';
+import { Platform } from 'react-native';
 import {
   FitnessDatePicker,
   FitnessDisclosure,

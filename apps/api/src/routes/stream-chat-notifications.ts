@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { mobileUsers } from '../db/schema.js';
 import { getStreamClient, isStreamConfigured } from '../lib/stream.js';
-import { notificationService } from '../notifications/NotificationService.js';
+import { notificationChatPreview, notificationService } from '../notifications/NotificationService.js';
 
 const messageEvent = z.object({
   cid: z.string().regex(/^messaging:[A-Za-z0-9_-]+$/),
@@ -18,6 +18,7 @@ const messageEvent = z.object({
     show_in_channel: z.boolean().optional(),
     shadowed: z.boolean().optional(),
     restricted_visibility: z.array(z.string()).nullish(),
+    knock_share_preview: z.unknown().optional(),
   }),
   members: z.array(z.object({
     user_id: z.string().uuid().optional(),
@@ -60,11 +61,12 @@ streamChatNotificationRoutes.post('/', bodyLimit({ maxSize: 512 * 1024 }), async
   const recipients = await db.select({ id: mobileUsers.id }).from(mobileUsers)
     .where(and(inArray(mobileUsers.id, recipientIds), eq(mobileUsers.isActive, true)));
   const channelId = cid.slice('messaging:'.length);
+  const preview = notificationChatPreview(message.knock_share_preview);
   await Promise.all(recipients.map(({ id }) => notificationService.notifyUser(id, {
     type: 'new_message',
     title: 'New message',
-    body: 'Open the conversation to read your message.',
-    data: { kind: 'message', channelId },
+    body: preview ?? 'Open the conversation to read your message.',
+    data: { kind: 'message', channelId, messageId: message.id },
     idempotencyKey: `stream-chat:${cid}:${message.id}`,
   })));
 

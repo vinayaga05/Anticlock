@@ -1,0 +1,74 @@
+import type { Permission } from '@anticlock/contracts';
+import type { IconName } from '@/components/Icon';
+
+export type NavItem = {
+  href: string;
+  label: string;
+  permission?: Permission;
+  anyOf?: Permission[];
+  match?: string[];
+};
+
+export type NavGroup = {
+  id: string;
+  label: string;
+  icon: IconName;
+  items: NavItem[];
+};
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'people', label: 'People & Providers', icon: 'users', items: [
+      { href: '/providers', label: 'Providers', permission: 'provider.read' },
+      { href: '/app-users', label: 'App users', permission: 'users.read' },
+    ],
+  },
+  {
+    id: 'services', label: 'Services', icon: 'layers', items: [
+      { href: '/catalog/categories', label: 'Service categories', permission: 'catalog.read' },
+      { href: '/provider/form-schemas', label: 'Listing fields', permission: 'catalog.read' },
+      { href: '/cms', label: 'Service banners', permission: 'cms.read' },
+      { href: '/bookings', label: 'Service bookings', permission: 'catalog.read' },
+      { href: '/trips', label: 'Trips', permission: 'catalog.read', match: ['/trips'] },
+      { href: '/trips/bookings', label: 'Trip bookings', permission: 'catalog.read' },
+      { href: '/courses', label: 'Courses', permission: 'catalog.read', match: ['/courses'] },
+      { href: '/courses/enrollments', label: 'Course enrollments', permission: 'catalog.read' },
+    ],
+  },
+  {
+    id: 'content', label: 'Content & Community', icon: 'film', items: [
+      { href: '/reels', label: 'Clips', permission: 'cms.read' },
+      { href: '/moderation', label: 'Moderation', permission: 'moderation.act' },
+      { href: '/communities', label: 'Communities', permission: 'catalog.read' },
+      { href: '/explore/events', label: 'Event review', permission: 'catalog.read' },
+      { href: '/media', label: 'Media library', permission: 'media.read' },
+    ],
+  },
+  {
+    id: 'shop', label: 'Shop & Promotions', icon: 'shopping-bag', items: [
+      { href: '/shop/products', label: 'Products', permission: 'catalog.read' },
+      { href: '/shop/catalog', label: 'Shop catalog', permission: 'catalog.read' },
+      { href: '/shop/orders', label: 'Orders', permission: 'orders.manage' },
+      { href: '/influencers', label: 'Influencers', anyOf: ['catalog.read', 'orders.manage'] },
+    ],
+  },
+  {
+    id: 'settings', label: 'Settings', icon: 'settings', items: [
+      { href: '/users', label: 'Admin roles', permission: 'users.read' },
+      { href: '/audit', label: 'Audit log', permission: 'audit.read' },
+      { href: '/interests', label: 'App interests', permission: 'catalog.read' },
+      { href: '/notifications', label: 'Test notifications', permission: 'catalog.read' },
+    ],
+  },
+];
+
+export function canSeeNav(item: NavItem, permissions: Permission[]) {
+  if (item.permission) return permissions.includes(item.permission);
+  if (item.anyOf) return item.anyOf.some(permission => permissions.includes(permission));
+  return true;
+}
+
+export function isNavActive(item: NavItem, path: string) {
+  if (item.match) return item.match.includes(path);
+  return path === item.href || path.startsWith(item.href + '/');
+}

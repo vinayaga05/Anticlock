@@ -160,6 +160,10 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    implementation("com.facebook.fresco:animated-gif:3.6.0")
+    // Match the Firebase BoM used by @react-native-firebase/app.
+    implementation platform("com.google.firebase:firebase-bom:34.18.0")
+    implementation("com.google.firebase:firebase-config")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

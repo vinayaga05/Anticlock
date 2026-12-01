@@ -9,7 +9,6 @@ import {
 } from '../components/FitnessControls';
 import {
   FitnessAction,
-  FitnessChoices,
   FitnessField,
 } from '../components/FitnessUI';
 

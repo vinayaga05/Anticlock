@@ -1,3 +1,4 @@
+import { clipSaved, savedClips, setClipSaved } from '../content/ClipSaveService.js';
 import {
   and,
   asc,
@@ -27,6 +28,8 @@ import {
 } from "@anticlock/contracts";
 import { ZodError } from "zod";
 import { db } from "../db/client.js";
+import { isMobileSessionActive } from '../lib/mobileSessions.js';
+import { groupEventForViewer } from '../realtime/groupEvents.js';
 import { influencerProfiles } from "../db/influencerSchema.js";
 import { promotionCardsForClips } from "../influencers/InfluencerService.js";
 import {
@@ -447,9 +450,12 @@ export async function viewerEventPayload(
   viewerProfile: Awaited<ReturnType<typeof clipViewerProfile>> | undefined,
   event: ContentEvent,
 ) {
+  if (event.type === 'group.changed') {
+    return groupEventForViewer(mobileUserId, viewerProfile, event);
+  }
   if (event.type === 'social.changed') {
     return !event.affectedUserIds || event.affectedUserIds.includes(mobileUserId)
-      ? { type: 'social.changed' as const } : null;
+      ? { type: 'social.changed' as const, ...(event.relationshipChange ? { relationshipChange: event.relationshipChange } : {}) } : null;
   }
   const base = {
     id: event.postId,
@@ -485,6 +491,36 @@ contentMobileRoutes.use("/drafts", requireAuth);
 contentMobileRoutes.use("/drafts/*", requireAuth);
 contentMobileRoutes.use("/profiles/*", requireAuth);
 contentMobileRoutes.use("/mine", requireAuth);
+
+/** Saved Clips belong to the signed-in account; active-profile privacy is still enforced. */
+contentMobileRoutes.get('/posts/saved/clips', async c => {
+  try {
+    const userId = await requireActiveMobile(c.get('auth'));
+    const viewer = await clipViewerProfile(c, userId);
+    const limit = Number(c.req.query('limit') ?? 20);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ZodError([{ code: 'custom', path: ['limit'], message: 'Invalid limit' }]);
+    return c.json(await savedClips(userId, limit, c.req.query('cursor'), viewer));
+  } catch (error) { const { status, body } = errorResponse(error); return c.json(body, status); }
+});
+contentMobileRoutes.get('/posts/:id/save', async c => {
+  try {
+    const userId = await requireActiveMobile(c.get('auth'));
+    const viewer = await clipViewerProfile(c, userId);
+    const { post } = await requireVisiblePost(userId, c.req.param('id'), viewer);
+    if (post.format !== 'clip') return c.json({ error: { code: 'not_found', message: 'Clip not found' } }, 404);
+    return c.json({ saved: await clipSaved(userId, post.id) });
+  } catch (error) { const { status, body } = errorResponse(error); return c.json(body, status); }
+});
+contentMobileRoutes.put('/posts/:id/save', async c => {
+  try {
+    const userId = await requireActiveMobile(c.get('auth'));
+    const viewer = await clipViewerProfile(c, userId);
+    const id = c.req.param('id');
+    const body = await c.req.json();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || typeof body?.saved !== 'boolean') throw new ZodError([{ code: 'custom', path: ['saved'], message: 'Invalid save request' }]);
+    return c.json(await setClipSaved(userId, id, body.saved, viewer));
+  } catch (error) { const { status, body } = errorResponse(error); return c.json(body, status); }
+});
 
 /**
  * Server-managed music for the Clip editor. Returns only tracks an operator
@@ -983,10 +1019,11 @@ const STREAM_HEARTBEAT_MS = Number(process.env.CONTENT_STREAM_HEARTBEAT_MS ?? 25
  * up with `GET /feeds/clip?since=`.
  */
 contentMobileRoutes.get("/stream", requireAuth, async (c) => {
+  const auth = c.get('auth');
   let mobileUserId: string;
   let viewerProfile: Awaited<ReturnType<typeof clipViewerProfile>>;
   try {
-    mobileUserId = await requireActiveMobile(c.get("auth"));
+    mobileUserId = await requireActiveMobile(auth);
     viewerProfile = await clipViewerProfile(c, mobileUserId);
   } catch (error) {
     const { status, body } = errorResponse(error);
@@ -1024,9 +1061,10 @@ contentMobileRoutes.get("/stream", requireAuth, async (c) => {
         }
         const payload = await viewerEventPayload(mobileUserId, viewerProfile, event);
         if (!payload) continue;
+        if (event.type === 'group.changed' && auth.sid && !await isMobileSessionActive(mobileUserId, auth.sid)) break;
         await stream.writeSSE({
           event: payload.type,
-          id: event.type === "social.changed" ? `${event.at}|social` : `${event.at}|${event.postId}`,
+          id: event.type === 'group.changed' ? undefined : event.type === 'social.changed' ? `${event.at}|social` : `${event.at}|${event.postId}`,
           data: JSON.stringify(payload),
         });
       }
@@ -1496,13 +1534,20 @@ contentMobileRoutes.put("/posts/:id/like", async (c) => {
         .limit(1);
       if (block) throw clipNotFoundError();
 
+      const unchanged = async (liked: boolean) => {
+        const [current] = await tx.select({ likeCount: contentPosts.likeCount })
+          .from(contentPosts).where(updateCondition).limit(1);
+        if (!current) throw clipNotFoundError();
+        return { liked, changed: false, likeCount: current.likeCount };
+      };
+
       if (body.liked) {
         const [like] = await tx
           .insert(contentPostLikes)
           .values({ contentPostId: post.id, mobileUserId })
           .onConflictDoNothing()
           .returning({ contentPostId: contentPostLikes.contentPostId });
-        if (!like) return { liked: true, changed: false };
+        if (!like) return unchanged(true);
 
         const [updated] = await tx
           .update(contentPosts)
@@ -1522,7 +1567,7 @@ contentMobileRoutes.put("/posts/:id/like", async (c) => {
           )
         )
         .returning({ contentPostId: contentPostLikes.contentPostId });
-      if (!removed) return { liked: false, changed: false };
+      if (!removed) return unchanged(false);
 
       const [updated] = await tx
         .update(contentPosts)

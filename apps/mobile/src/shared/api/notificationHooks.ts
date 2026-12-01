@@ -13,11 +13,12 @@ import type {
 import { readStoredSession } from '@/shared/services/auth/authService';
 
 export type { Notification };
+export type NotificationUnreadCounts = { unreadCount: number; messageUnreadCount?: number; activityUnreadCount?: number };
 
 export function useNotifications(options?: { unreadOnly?: boolean }) {
   const canFetch = isApiEnabled && Boolean(readStoredSession()?.token);
   return useInfiniteQuery({
-    queryKey: ['notifications', options?.unreadOnly ? 'unread' : 'all'],
+    queryKey: ['notifications', readStoredSession()?.user.id, options?.unreadOnly ? 'unread' : 'all'],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams();
@@ -41,19 +42,20 @@ export function useNotifications(options?: { unreadOnly?: boolean }) {
 export function useUnreadCount() {
   const canFetch = isApiEnabled && Boolean(readStoredSession()?.token);
   return useQuery({
-    queryKey: ['notifications', 'unread-count'],
+    queryKey: ['notifications', 'unread-count', readStoredSession()?.user.id],
     queryFn: async () => {
       if (!isApiEnabled) {
         return { unreadCount: 0 };
       }
 
-      const response = await apiRequest<{ unreadCount: number }>(
+      const response = await apiRequest<NotificationUnreadCounts>(
         '/v1/notifications/unread-count'
       );
       return response;
     },
     enabled: canFetch,
     staleTime: 30000,
+    refetchInterval: 30_000,
   });
 }
 

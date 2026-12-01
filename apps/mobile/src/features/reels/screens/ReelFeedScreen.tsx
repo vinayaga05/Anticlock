@@ -1,3 +1,5 @@
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { useClipSaveStatus, useSetClipSavedMutation } from '@/shared/api/clipSaves';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import React, {
@@ -49,6 +51,8 @@ import {
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { IconButton } from '@/shared/components/IconButton';
+import { ActionFeedback } from '@/shared/components/ActionFeedback';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { useClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
@@ -62,6 +66,7 @@ import {
 import { evictDeletedClipFromCaches } from '@/shared/api/clipCacheEviction';
 import { useLivePendingClips } from '@/shared/realtime/useLiveContent';
 import { clipShareUrl } from '@/features/reels/feed/clipShare';
+import { chooseKnockShare } from '@/features/messages/shareToKnock';
 import { canDeleteClip, withoutHiddenClips } from './clipOwnership';
 import { useContentProfileQuery } from '@/shared/api/storyHooks';
 import { useProfileFollowMutation } from '@/shared/api/profileFollows';
@@ -72,10 +77,14 @@ import {
   recordClipPlaybackPerformance,
   recordReelAnalyticsEvent,
 } from '@/shared/api/reelAnalytics';
+import { recordContentClipView } from '@/shared/api/contentEngagement';
 import {
-  recordContentClipView,
-  setContentClipLike,
-} from '@/shared/api/contentEngagement';
+  contentLikeTarget,
+  currentContentReaction,
+  requestContentReaction,
+  unchangedReaction,
+  useContentLikes,
+} from '@/shared/services/contentLikeCoordinator';
 import { useTabBarBottomInset } from '@/shared/navigation/tabBarInset';
 import type {
   MainTabParamList,
@@ -92,8 +101,6 @@ import {
   type LoopedClipFeedEntry,
 } from './clipFeedLoop';
 
-const DEFAULT_AUTHOR_AVATAR =
-  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&h=200&q=80';
 const MINIMUM_VIEW_WATCH_MS = 2_000;
 const EMPTY_REELS: ReelItem[] = [];
 
@@ -101,48 +108,10 @@ function profileKey(profile: NonNullable<ReelItem['authorProfile']>) {
   return `${profile.type}:${profile.id}`;
 }
 
-function getAuthorAvatar(item: ReelItem) {
-  return item.authorAvatarUrl ?? DEFAULT_AUTHOR_AVATAR;
-}
-
 function formatCount(n: number) {
   if (!Number.isFinite(n) || n < 0) return '0';
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
-}
-
-function SideAction({
-  icon,
-  label,
-  active,
-  activeColor,
-  onPress,
-  accessibilityLabel,
-}: {
-  icon: IconName;
-  label?: string;
-  active?: boolean;
-  activeColor?: string;
-  onPress?: () => void;
-  accessibilityLabel: string;
-}) {
-  return (
-    <PressableScale onPress={onPress} accessibilityLabel={accessibilityLabel}>
-      <View style={styles.sideAction}>
-        <View style={styles.sideIconCircle}>
-          <AppIcon
-            name={icon}
-            size={24}
-            color={active ? activeColor ?? '#FB7185' : '#FFFFFF'}
-            strokeWidth={active ? 2.2 : 1.85}
-          />
-        </View>
-        {label != null && label !== '' ? (
-          <Text style={styles.sideLabel}>{String(label)}</Text>
-        ) : null}
-      </View>
-    </PressableScale>
-  );
 }
 
 function TopChromeButton({
@@ -154,13 +123,41 @@ function TopChromeButton({
   onPress?: () => void;
   accessibilityLabel: string;
 }) {
-  return (
-    <PressableScale onPress={onPress} accessibilityLabel={accessibilityLabel}>
-      <View style={styles.topBtn}>
-        <AppIcon name={icon} size={22} color="#fff" strokeWidth={1.85} />
-      </View>
-    </PressableScale>
-  );
+  return <IconButton name={icon} onPress={onPress} accessibilityLabel={accessibilityLabel} variant="media" />;
+}
+
+function ClipBookmarkAction({
+  id, fallback, viewer, pending, onChange,
+}: {
+  id: string;
+  fallback: boolean;
+  viewer: Parameters<typeof useClipSaveStatus>[2];
+  pending: boolean;
+  onChange: (saved: boolean) => void;
+}) {
+  const status = useClipSaveStatus(id, fallback, viewer);
+  const saved = status.data?.saved ?? fallback;
+  return <IconButton name="bookmark" variant="media" layout="column"
+    accessibilityLabel={saved ? 'Remove from saved Clips' : 'Save Clip'}
+    active={saved} filled={saved} animateSelection disabled={pending}
+    onPress={() => onChange(!saved)} />;
+}
+
+/** Uses the same current publisher query as the relationship buttons. */
+function ClipCreatorIdentity({ item }: { item: ReelItem }) {
+  const { active } = useActiveProfile();
+  const target = item.authorProfile;
+  const viewer = active ? { id: active.id, type: identityProfileType(active) } : null;
+  const query = useContentProfileQuery(target?.type === 'business' ? 'business' : target ? 'personal' : undefined, target?.id, viewer);
+  const publisher = query.data?.publisher;
+  // A returned null means the photo was removed; do not revive an old feed URL.
+  const uri = publisher ? publisher.avatarUrl : item.authorAvatarUrl;
+  const name = publisher?.displayName ?? item.author;
+  const handle = publisher ? publisher.handle : item.authorHandle;
+  return <>
+    <ProfileAvatar plain name={name} uri={uri} size={36} business={target?.type === 'business'} onImageError={() => void query.refetch?.()} />
+    <Text style={styles.creator}>{handle ? `@${handle}` : name}</Text>
+  </>;
 }
 
 /**
@@ -240,22 +237,24 @@ function ClipCreatorActions({
     <View style={styles.creatorActions}>
       <PressableScale
         accessibilityLabel={`${label} ${item.author}`}
-        accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow }}
+        accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow, busy: followMutation.isPending, selected: status === 'following' || status === 'requested' }}
         disabled={followMutation.isPending || !relationship?.canFollow}
         onPress={onFollowPress}
         style={[styles.creatorActionButton, status === 'following' || status === 'requested' ? styles.creatorActionSecondary : styles.creatorActionPrimary]}>
-        {followMutation.isPending ? <ActivityIndicator size="small" color="#fff" /> : <AppIcon name={status === 'following' ? 'follow' : 'user'} size={15} color="#fff" strokeWidth={2} />}
+        <View style={styles.creatorActionIcon}>
+          {followMutation.isPending ? <ActivityIndicator size="small" color="#fff" /> : <AppIcon name={status === 'following' ? 'follow' : 'user'} size={15} color="#fff" strokeWidth={2} />}
+        </View>
         <Text style={styles.creatorActionText}>{label}</Text>
       </PressableScale>
-      <PressableScale
+      <IconButton
+        name="messages"
+        variant="media"
         accessibilityLabel={`Message ${item.author}`}
-        accessibilityState={{ disabled: !canMessage || openingChat }}
-        disabled={!canMessage || openingChat}
+        disabled={!canMessage}
+        loading={openingChat}
         onPress={() => void onMessagePress()}
-        style={[styles.creatorActionButton, styles.creatorActionSecondary, (!canMessage || openingChat) ? styles.creatorActionDisabled : {}]}>
-        {openingChat ? <ActivityIndicator size="small" color="#fff" /> : <AppIcon name="message-circle" size={15} color="#fff" strokeWidth={2} />}
-        <Text style={styles.creatorActionText}>Message</Text>
-      </PressableScale>
+        style={!canMessage ? styles.creatorActionDisabled : undefined}
+      />
     </View>
   );
 }
@@ -381,9 +380,7 @@ export function ReelFeedScreen() {
     });
     return () => subscription.remove();
   }, []);
-  const [liked, setLiked] = useState<Record<string, boolean>>({});
-  const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
-  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const likeStates = useContentLikes(state => state);
   const [menuReelId, setMenuReelId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<NonNullable<
     ReelItem['reportTarget']
@@ -407,9 +404,6 @@ export function ReelFeedScreen() {
   const viewedReelIds = useRef(new Set<string>());
   const completedReelIds = useRef(new Set<string>());
   const bufferingStartedAtRef = useRef<Record<string, number>>({});
-  const likedByIdRef = useRef<Record<string, boolean>>({});
-  const likeCountByIdRef = useRef<Record<string, number>>({});
-  const likeRequestVersions = useRef<Record<string, number>>({});
   const listRef = useRef<FlatList<LoopedClipFeedEntry>>(null);
   const currentIndexRef = useRef(currentIndex);
   const loopedFeedRef = useRef<LoopedClipFeedEntry[]>([]);
@@ -773,71 +767,21 @@ export function ReelFeedScreen() {
     [],
   );
 
-  const toggleLike = useCallback((item: ReelItem) => {
-    const isCurrentlyLiked = likedByIdRef.current[item.id] ?? !!item.liked;
-    const nextLiked = !isCurrentlyLiked;
-    const contentPostId =
-      item.reportTarget?.kind === 'content_post' ? item.reportTarget.id : null;
-    const previousLikeCount =
-      likeCountByIdRef.current[item.id] ?? item.likeCount;
-    const requestVersion = (likeRequestVersions.current[item.id] ?? 0) + 1;
-    likeRequestVersions.current[item.id] = requestVersion;
-    likedByIdRef.current[item.id] = nextLiked;
-    const nextLikeCount = Math.max(0, previousLikeCount + (nextLiked ? 1 : -1));
-    likeCountByIdRef.current[item.id] = nextLikeCount;
-
-    setLiked(previous => ({ ...previous, [item.id]: nextLiked }));
-    setLikeCounts(previous => ({
-      ...previous,
-      [item.id]: nextLikeCount,
-    }));
-
-    if (!contentPostId) return;
-
-    setContentClipLike(contentPostId, nextLiked, activeViewer)
-      .then(result => {
-        // A quick double-tap can cause responses to arrive out of order.
-        // Only the latest set-state response may reconcile the UI.
-        if (likeRequestVersions.current[item.id] !== requestVersion) {
-          return;
-        }
-        // The engagement helper returns null for a handled network/API error.
-        // Treat it like a rejected request so an unsaved like never remains
-        // visible as though it reached the server.
-        if (!result) {
-          likedByIdRef.current[item.id] = isCurrentlyLiked;
-          likeCountByIdRef.current[item.id] = previousLikeCount;
-          setLiked(previous => ({ ...previous, [item.id]: isCurrentlyLiked }));
-          setLikeCounts(previous => ({
-            ...previous,
-            [item.id]: previousLikeCount,
-          }));
-          return;
-        }
-        likedByIdRef.current[item.id] = result.liked;
-        setLiked(previous => ({ ...previous, [item.id]: result.liked }));
-        const likeCount = result.likeCount;
-        if (typeof likeCount === 'number') {
-          likeCountByIdRef.current[item.id] = likeCount;
-          setLikeCounts(previous => ({
-            ...previous,
-            [item.id]: likeCount,
-          }));
-        }
-      })
-      .catch(() => {
-        // Keep optimistic state correct if the latest request was rejected;
-        // stale requests must never overwrite a newer user choice.
-        if (likeRequestVersions.current[item.id] !== requestVersion) return;
-        likedByIdRef.current[item.id] = isCurrentlyLiked;
-        likeCountByIdRef.current[item.id] = previousLikeCount;
-        setLiked(previous => ({ ...previous, [item.id]: isCurrentlyLiked }));
-        setLikeCounts(previous => ({
-          ...previous,
-          [item.id]: previousLikeCount,
-        }));
-      });
+  const clipLikeTarget = useCallback((item: ReelItem) => {
+    const contentPostId = item.reportTarget?.kind === 'content_post' ? item.reportTarget.id : undefined;
+    return contentLikeTarget(contentPostId ?? item.id, activeViewer, Boolean(contentPostId));
   }, [activeViewer]);
+  const clipLikeBaseline = (item: ReelItem) => ({ reaction: item.liked ? 'like' as const : null, count: item.likeCount });
+  const clipLikeState = (item: ReelItem) =>
+    likeStates[clipLikeTarget(item).key] ?? unchangedReaction(clipLikeBaseline(item));
+  const toggleLike = (item: ReelItem) => {
+    const target = clipLikeTarget(item);
+    const current = currentContentReaction(target);
+    requestContentReaction(target, clipLikeBaseline(item), (current?.liked ?? item.liked) ? null : 'like');
+  };
+  const likeClip = (item: ReelItem) => {
+    requestContentReaction(clipLikeTarget(item), clipLikeBaseline(item), 'like');
+  };
 
   const fetchNextServerPage = useCallback(() => {
     if (
@@ -920,21 +864,17 @@ export function ReelFeedScreen() {
     }
   }, [refetch, updateVisibleEntryKey]);
 
-  const shareClip = useCallback(async (item: ReelItem) => {
+  const shareClip = useCallback((item: ReelItem) => {
     const url = item.promotion?.shareUrl || clipShareUrl(item.id);
     setShareOpen(true);
-    try {
+    chooseKnockShare(navigation, { kind: 'clip', id: item.id }, async () => {
       await Share.share(
         Platform.OS === 'ios'
           ? { url, message: item.caption || item.author }
           : { message: url, title: item.author },
       );
-    } catch {
-      // Dismissing the platform share sheet does not change playback intent.
-    } finally {
-      setShareOpen(false);
-    }
-  }, []);
+    }, () => setShareOpen(false));
+  }, [navigation]);
 
   const showNewClips = useCallback(() => {
     if (!live.showPending().length) return;
@@ -978,6 +918,11 @@ export function ReelFeedScreen() {
     [menuReelId, reels],
   );
 
+  const [bookmarkFailedId, setBookmarkFailedId] = useState<string | null>(null);
+  const saveClip = useSetClipSavedMutation(activeViewer);
+  const saveStatus = useClipSaveStatus(menuReel?.id ?? null, menuReel?.saved === true, activeViewer);
+  const menuSaved = saveStatus.data?.saved ?? menuReel?.saved === true;
+
   const handleMoreAction = useCallback(
     (action: ClipMoreAction) => {
       const reelId = menuReelId;
@@ -986,8 +931,11 @@ export function ReelFeedScreen() {
 
       switch (action) {
         case 'save':
-          setSaved(prev => ({ ...prev, [reelId]: !prev[reelId] }));
+          if (saveClip.isPending) break;
           setMenuReelId(null);
+          saveClip.mutate({ id: reelId, saved: !menuSaved, previousSaved: menuSaved }, {
+            onError: error => showBlockingAlert('Couldn’t update saved Clip', error instanceof Error ? error.message : 'Please try again.'),
+          });
           break;
         case 'interested':
           setMenuReelId(null);
@@ -1065,7 +1013,7 @@ export function ReelFeedScreen() {
           break;
       }
     },
-    [blockClipAuthor, hideReel, menuReelId, reels, showBlockingAlert],
+    [blockClipAuthor, hideReel, menuReelId, reels, showBlockingAlert, menuSaved, saveClip],
   );
 
   const goToNextReel = useCallback(() => {
@@ -1086,7 +1034,9 @@ export function ReelFeedScreen() {
     const isCurrentPlayback = () => playbackAllowedRef.current &&
       visibleEntryKeyRef.current === entry.key &&
       loopedFeedRef.current[currentIndexRef.current]?.reel.videoUrl === item.videoUrl;
-    const isLiked = liked[item.id] ?? !!item.liked;
+    const itemLike = clipLikeState(item);
+    const isLiked = itemLike.liked;
+    const contentPostId = item.reportTarget?.kind === 'content_post' ? item.reportTarget.id : undefined;
     const action = resolveClipCommerceAction(item);
     const musicLabel = item.title ? `♪ ${item.title}` : '♪ Original audio';
 
@@ -1102,6 +1052,9 @@ export function ReelFeedScreen() {
             muteControlStyle={{ top: insets.top + 80, bottom: undefined }}
             paused={!isActivePlayer || mediaState.paused}
             initialPositionSeconds={mediaState.position}
+            onMediaDoubleTap={isActivePlayer ? () => {
+              if (isCurrentPlayback()) likeClip(item);
+            } : undefined}
             onMutedChange={muted => {
               feedMediaMemory.update(mediaKey, { muted });
               setMediaStateVersion(version => version + 1);
@@ -1218,30 +1171,32 @@ export function ReelFeedScreen() {
                 accessibilityLabel="Create"
                 onPress={() => navigation.navigate('ClipComposer')}
               />
-              <TopChromeButton
-                icon="profile"
-                accessibilityLabel="Profile"
-                onPress={() => navigation.navigate('Profile')}
-              />
             </View>
           )}
         </View>
 
         {/* Right engagement */}
         <View style={[styles.sideActions, { bottom: bottomSafe + 72 }]}>
-          <SideAction
-            icon="heart"
-            label={formatCount(likeCounts[item.id] ?? item.likeCount)}
+          <IconButton
+            name="heart"
+            variant="media"
+            layout="column"
+            count={formatCount(itemLike.count)}
             active={isLiked}
-            accessibilityLabel="Like"
+            filled={isLiked}
+            busy={itemLike.pending}
+            animateSelection
+            accessibilityLabel={`${isLiked ? 'Unlike' : 'Like'}, ${formatCount(itemLike.count)} ${itemLike.count === 1 ? 'like' : 'likes'}`}
             onPress={() => toggleLike(item)}
           />
-          <SideAction
-            icon="comment"
-            label={formatCount(
+          <IconButton
+            name="comment"
+            variant="media"
+            layout="column"
+            count={formatCount(
               Math.max(item.commentCount, commentCounts[item.id] ?? 0),
             )}
-            accessibilityLabel="Comments"
+            accessibilityLabel={`Comments, ${formatCount(Math.max(item.commentCount, commentCounts[item.id] ?? 0))}`}
             onPress={() =>
               openComments({
                 sourceType: 'clip',
@@ -1253,15 +1208,22 @@ export function ReelFeedScreen() {
               })
             }
           />
-          <SideAction
-            icon="share"
-            accessibilityLabel="Share"
-            onPress={() => shareClip(item)}
-          />
-          <SideAction
-            icon="more"
-            accessibilityLabel="More options"
-            onPress={() => setMenuReelId(item.id)}
+          {contentPostId ? (
+            <ClipBookmarkAction id={contentPostId} fallback={item.saved === true} viewer={activeViewer}
+              pending={saveClip.isPending}
+              onChange={saved => {
+                setBookmarkFailedId(null);
+                saveClip.mutate({ id: contentPostId, saved, previousSaved: !saved }, {
+                  onError: () => setBookmarkFailedId(item.id),
+                });
+              }}
+            />
+          ) : null}
+          <IconButton name="share" variant="media" layout="column" accessibilityLabel="Share" onPress={() => shareClip(item)} />
+          <IconButton name="more" variant="media" layout="column" accessibilityLabel="More options" onPress={() => setMenuReelId(item.id)} />
+          <ActionFeedback
+            message={itemLike.failed ? 'Couldn’t update Like. Try again.' : bookmarkFailedId === item.id ? 'Couldn’t update saved Clip. Try again.' : undefined}
+            style={styles.actionFeedback}
           />
         </View>
 
@@ -1291,11 +1253,7 @@ export function ReelFeedScreen() {
             }
             style={styles.creatorRow}
           >
-            <Image
-              source={{ uri: getAuthorAvatar(item) }}
-              style={styles.creatorAvatar}
-            />
-            <Text style={styles.creator}>{item.authorHandle ? `@${item.authorHandle}` : item.author}</Text>
+            <ClipCreatorIdentity item={item} />
           </PressableScale>
           <ClipCreatorActions item={item} showAlert={showBlockingAlert} />
           <Text style={styles.caption} numberOfLines={3}>
@@ -1485,13 +1443,7 @@ export function ReelFeedScreen() {
           >
             <AppIcon name="arrow-up" size={16} color="#FFFFFF" strokeWidth={2.4} />
             {live.pending.slice(0, 3).map((clip, index) =>
-              clip.authorAvatarUrl ? (
-                <Image
-                  key={clip.id}
-                  source={{ uri: clip.authorAvatarUrl }}
-                  style={index > 0 ? [styles.newClipsAvatar, styles.newClipsAvatarStacked] : styles.newClipsAvatar}
-                />
-              ) : null,
+              <ProfileAvatar plain key={clip.id} name={clip.author} uri={clip.authorAvatarUrl} size={24} business={clip.authorProfile?.type === 'business'} style={index > 0 ? styles.newClipsAvatarStacked : undefined} />,
             )}
             <Text style={styles.newClipsText}>
               {live.pending.length === 1
@@ -1503,7 +1455,7 @@ export function ReelFeedScreen() {
       ) : null}
       <ClipMoreSheet
         visible={Boolean(menuReel)}
-        saved={menuReel ? Boolean(saved[menuReel.id] ?? menuReel.saved) : false}
+        saved={Boolean(menuReel && menuSaved)}
         autoScroll={autoScroll}
         blockTarget={
           menuReel?.authorProfile
@@ -1638,14 +1590,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingRight: 40,
   },
-  topBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
-  },
   coinsChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1664,8 +1608,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 10,
     alignItems: 'center',
-    gap: 16,
+    gap: 8,
   },
+  actionFeedback: { position: 'absolute', right: 56, top: 6, width: 155 },
   meta: {
     position: 'absolute',
     left: 16,
@@ -1705,7 +1650,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   creatorActionButton: {
-    minHeight: 34,
+    minHeight: 44,
+    minWidth: 104,
     paddingHorizontal: 11,
     borderRadius: 17,
     flexDirection: 'row',
@@ -1720,32 +1666,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.72)',
   },
   creatorActionDisabled: { opacity: 0.55 },
+  creatorActionIcon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   creatorActionText: { color: '#fff', fontSize: 13, fontWeight: '800' },
-  sideAction: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  sideIconCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
-    shadowColor: '#000',
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  sideLabel: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-    textAlign: 'center',
-    textShadowColor: 'rgba(0,0,0,0.65)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
   caption: {
     color: 'rgba(255,255,255,0.92)',
     fontSize: 14,

@@ -1,0 +1,18 @@
+.back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.back:hover { text-decoration: underline; }
+.fields { min-width: 0; padding: 0; margin: 0; border: 0; }
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(104px, .6fr) auto;
+  gap: 12px;
+  align-items: flex-end;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.fieldRow:last-child { padding-bottom: 0; }
+.fieldRow label { margin: 0; color: var(--muted); font-weight: 600; font-size: .8rem; }
+.fieldRow input, .fieldRow select { min-width: 0; color: var(--ink); font-weight: 400; }
+.required { display: flex; align-items: center; gap: 5px; min-height: 44px; }
+@media (max-width: 700px) {
+  .fieldRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

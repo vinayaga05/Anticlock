@@ -74,10 +74,7 @@ export default function TripsPage() {
 
   return (
     <AdminShell>
-      <h1 className="page-title">Trips</h1>
-      <p className="page-sub">
-        Manage trip catalog. View and update trip details, itineraries, and availability.
-      </p>
+      <div className="page-header"><h1 className="page-title">Trips</h1></div>
 
       <div className="card">
         {isLoading ? <p className="muted">Loading trips…</p> : null}

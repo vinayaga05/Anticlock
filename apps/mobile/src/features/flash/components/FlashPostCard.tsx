@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import {
@@ -12,15 +13,17 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
-import { FlashPost, PostVisibility } from '@/shared/data/flash/types';
+import { FlashPost, PostVisibility, type ReactionType } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
+import { contentLikeTarget, currentContentReaction, requestContentReaction, useContentLikes } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
 import { FlashMediaCarousel } from '@/features/flash/components/FlashMediaCarousel';
 import { PostEndDivider } from '@/features/flash/components/PostEndDivider';
 import { ReactionPicker } from '@/features/flash/components/ReactionPicker';
 import { FlashShareSheet } from '@/features/flash/components/FlashShareSheet';
-import { conversations } from '@/shared/data/mocks';
+import { openKnockShare } from '@/features/messages/shareToKnock';
 import { UserCallActions } from '@/features/calls/components/UserCallActions';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -59,6 +62,7 @@ export function FlashPostCard({
   const toggleLike = useEngagementStore(s => s.toggleLike);
   const setReaction = useEngagementStore(s => s.setReaction);
   const toggleSavePost = useEngagementStore(s => s.toggleSavePost);
+  const saved = useEngagementStore(s => s.saved.some(item => item.kind === 'flash' && item.refId === post.id));
   const hidePost = useEngagementStore(s => s.hidePost);
   const deletePost = useEngagementStore(s => s.deletePost);
   const setPostVisibility = useEngagementStore(s => s.setPostVisibility);
@@ -70,6 +74,9 @@ export function FlashPostCard({
   const viewer = active
     ? { id: active.id, type: identityProfileType(active) }
     : undefined;
+  const likeTarget = post.source === 'api' ? contentLikeTarget(post.id, viewer) : null;
+  const likeState = useContentLikes(state => likeTarget ? state[likeTarget.key] : undefined);
+  const viewerReaction = likeState ? likeState.reaction : post.viewerReaction;
 
   const [expanded, setExpanded] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
@@ -113,11 +120,27 @@ export function FlashPostCard({
     (a, b) => a + (b ?? 0),
     0,
   );
+  const chooseReaction = (reaction: ReactionType | null) => {
+    if (!likeTarget) setReaction(post.id, reaction, viewer);
+    else requestContentReaction(likeTarget, { reaction: post.viewerReaction ?? null, count: total }, reaction);
+  };
+  const togglePostLike = () => {
+    if (!likeTarget) return toggleLike(post.id, viewer);
+    const current = currentContentReaction(likeTarget);
+    chooseReaction((current ? current.reaction : post.viewerReaction) ? null : 'like');
+  };
+  const likePost = () => {
+    const current = likeTarget ? currentContentReaction(likeTarget) : undefined;
+    const latestPost = likeTarget ? post : useEngagementStore.getState().getPost(post.id) ?? post;
+    if (!(current ? current.liked : latestPost.viewerReaction)) chooseReaction('like');
+  };
   const longText = (post.text?.length ?? 0) > 160;
   const displayText =
     longText && !expanded ? `${post.text!.slice(0, 160)}…` : post.text;
+  const togglePostSave = () => toggleSavePost(post.id, post);
 
   const openMenu = () => {
+    const saveOption = { text: saved ? 'Remove from Saved' : 'Save post', onPress: togglePostSave };
     if (post.isOwn) {
       showPostAlert('Post options', undefined, [
         {
@@ -150,7 +173,7 @@ export function FlashPostCard({
               : 'Turn comments off',
           onPress: () => toggleComments(post.id),
         },
-        { text: 'Save post', onPress: () => toggleSavePost(post.id) },
+        saveOption,
         {
           text: post.pinned ? 'Unpin post' : 'Pin post',
           onPress: () => pinPost(post.id),
@@ -164,7 +187,7 @@ export function FlashPostCard({
       ]);
     } else {
       showPostAlert('Post options', undefined, [
-        { text: 'Save post', onPress: () => toggleSavePost(post.id) },
+        saveOption,
         { text: 'Hide post', onPress: () => hidePost(post.id) },
         {
           text: post.author.followed ? 'Following' : 'Follow',
@@ -219,10 +242,7 @@ export function FlashPostCard({
             onPress={openAuthorProfile}
             accessibilityLabel={`Open ${post.author.name} profile`}
           >
-            <Image
-              source={{ uri: post.author.avatarUrl }}
-              style={styles.avatar}
-            />
+            <ProfileAvatar plain name={post.author.name} uri={post.author.avatarUrl} size={40} business={post.author.isProvider} />
           </PressableScale>
           <View style={styles.headerMeta}>
             <PressableScale
@@ -303,19 +323,12 @@ export function FlashPostCard({
               avatarUrl={post.author.avatarUrl}
             />
           )}
-          <PressableScale
+          <IconButton
+            name="more"
+            variant="plain"
             onPress={openMenu}
-            accessibilityLabel="Post menu"
-            scaleTo={0.96}
-            style={styles.menuHit}
-          >
-            <AppIcon
-              name="more"
-              size={20}
-              color={theme.colors.textTertiary}
-              strokeWidth={2}
-            />
-          </PressableScale>
+            accessibilityLabel="Post options"
+          />
         </View>
 
         {displayText ? (
@@ -377,6 +390,7 @@ export function FlashPostCard({
             preparationEnabled={preparationEnabled && !overlayOpen}
             media={post.media}
             playbackActive={playbackActive && !overlayOpen}
+            onMediaDoubleTap={overlayOpen ? undefined : likePost}
           />
         </View>
       ) : null}
@@ -419,12 +433,14 @@ export function FlashPostCard({
       ) : null}
 
       <FlashActionRow
-        viewerReaction={post.viewerReaction}
-        saved={post.saved}
-        likeCount={total}
+        viewerReaction={viewerReaction}
+        saved={saved}
+        likeCount={likeState?.count ?? total}
+        likeFailed={likeState?.failed}
+        likePending={likeState?.pending}
         commentCount={post.commentCount}
         shareCount={post.shareCount}
-        onLikePress={() => toggleLike(post.id, viewer)}
+        onLikePress={togglePostLike}
         onLikeLongPress={() => setReactionsOpen(true)}
         onComment={() =>
           openComments({
@@ -435,7 +451,7 @@ export function FlashPostCard({
           })
         }
         onShare={() => setShareOpen(true)}
-        onSave={() => toggleSavePost(post.id)}
+        onSave={togglePostSave}
       />
 
       <PostEndDivider id={post.id} />
@@ -443,19 +459,15 @@ export function FlashPostCard({
       <ReactionPicker
         visible={reactionsOpen}
         onClose={() => setReactionsOpen(false)}
-        selected={post.viewerReaction}
-        onSelect={r => setReaction(post.id, r, viewer)}
+        selected={viewerReaction}
+        onSelect={chooseReaction}
       />
       <FlashShareSheet
         postId={post.id}
         visible={shareOpen}
         showAlert={showPostAlert}
         onClose={() => setShareOpen(false)}
-        onSendKnock={() =>
-          navigation.navigate('Thread', {
-            conversationId: conversations[0]?.id ?? 'msg-1',
-          })
-        }
+        onSendKnock={caption => openKnockShare(navigation, { kind: 'flash', id: post.id }, caption)}
       />
     </View>
   );
@@ -509,12 +521,6 @@ const styles = StyleSheet.create({
   followLabel: {
     fontSize: 12,
     fontWeight: '600',
-  },
-  menuHit: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   bodyBlock: {
     gap: 2,

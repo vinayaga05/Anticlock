@@ -1,0 +1,29 @@
+'use client';
+
+import Link from 'next/link';
+import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
+import { useAuth } from '@/lib/auth';
+import { CatalogManager } from './CatalogManager';
+
+export default function ShopCatalogPage() {
+  const { hasPermission } = useAuth();
+
+  return (
+    <AdminShell>
+      <div className="page-header">
+        <h1 className="page-title">Shop catalog</h1>
+        <Link className="btn secondary" href="/shop/products">
+          <Icon name="arrow-left" /> Product review
+        </Link>
+      </div>
+      {hasPermission('catalog.read') ? (
+        <CatalogManager canWrite={hasPermission('catalog.write')} />
+      ) : (
+        <p className="notice error" role="alert">
+          You don’t have access to the Shop catalog.
+        </p>
+      )}
+    </AdminShell>
+  );
+}

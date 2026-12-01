@@ -11,6 +11,8 @@ describe('evictDeletedClipFromCaches', () => {
     const profileKey = ['reels', 'profile', 'personal', 'u1'];
     client.setQueryData(feedKey, [reel('a'), reel('b')]);
     client.setQueryData(profileKey, [reel('b'), reel('c')]);
+    const savedKey = ['saved-clips', 'u1', 'personal', 'u1'];
+    client.setQueryData(savedKey, { pages: [{ items: [{ id: 'b' }, { id: 'c' }], nextCursor: 'next' }], pageParams: [undefined] });
     client.setQueryData(['cms', 'banners', 'api'], [{ id: 'b' }]);
 
     await evictDeletedClipFromCaches(client, 'b');
@@ -19,6 +21,7 @@ describe('evictDeletedClipFromCaches', () => {
     expect(client.getQueryData<ReelItem[]>(profileKey)?.map(r => r.id)).toEqual(['c']);
     expect(client.getQueryData(['cms', 'banners', 'api'])).toEqual([{ id: 'b' }]);
     expect(client.getQueryState(profileKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryData<any>(savedKey).pages[0]).toEqual({ items: [{ id: 'c' }], nextCursor: 'next' });
     client.clear();
   });
 });

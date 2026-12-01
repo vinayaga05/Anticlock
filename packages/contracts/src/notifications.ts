@@ -70,6 +70,7 @@ export const RegisterDeviceRequestSchema = z.object({
   token: z.string().min(1).max(4096),
   platform: PlatformSchema,
   previousToken: z.string().min(1).max(4096).optional(),
+  supportsGroupChat: z.boolean().default(false),
 });
 export type RegisterDeviceRequest = z.infer<typeof RegisterDeviceRequestSchema>;
 

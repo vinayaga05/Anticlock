@@ -19,7 +19,7 @@ const TAX_RATE = 0.18;
 export function CheckoutScreen() {
   const theme = useTheme();
   const navigation = useNavigation<any>();
-  const { count, items, clear, getTotal } = useCartStore();
+  const { count, items, clear, getTotal, removeTestItems } = useCartStore();
   const createOrderMutation = useCreateOrderMutation();
   const { user } = useAuth();
   const checkoutInProgress = useRef(false);
@@ -51,9 +51,11 @@ export function CheckoutScreen() {
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
   const tax = Math.round(subtotal * 100 * TAX_RATE) / 100;
   const total = Math.round((subtotal + shipping + tax) * 100) / 100;
+  const hasTestItems = items.some(item => item.isTestProduct);
+  const hasRegularItems = hasTestItems && items.some(item => !item.isTestProduct);
 
   const handlePlaceOrder = async () => {
-    if (checkoutInProgress.current) return;
+    if (checkoutInProgress.current || hasTestItems) return;
     if (!isApiEnabled) {
       clear();
       Alert.alert('Order placed', 'Track it under My Orders.', [
@@ -123,6 +125,19 @@ export function CheckoutScreen() {
 
   return (
     <ScreenContainer scrollable tabAware={false}>
+      {hasTestItems ? (
+        <Card style={{ gap: 8 }}>
+          <Text accessibilityRole="header" style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
+            Checkout preview
+          </Text>
+          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+            {hasRegularItems
+              ? 'Demo items have no fulfillment. Remove them to order the other items in your cart.'
+              : 'Demo items have no fulfillment. You can preview checkout here.'}
+          </Text>
+          <Button title="Remove demo items" variant="secondary" onPress={removeTestItems} />
+        </Card>
+      ) : null}
       <Card style={{ gap: 8 }}>
         <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
           Order Summary
@@ -130,14 +145,16 @@ export function CheckoutScreen() {
         {isApiEnabled ? (
           items.map(item => (
             <View key={item.productId} style={{ flexDirection: 'row', gap: 8 }}>
-              <Text
-                style={[
-                  theme.typography.bodySmall,
-                  { color: theme.colors.textPrimary, flex: 1 },
-                ]}
-              >
-                {item.name} × {item.quantity}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary }]}>
+                  {item.name} × {item.quantity}
+                </Text>
+                {item.isTestProduct ? (
+                  <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+                    Demo item
+                  </Text>
+                ) : null}
+              </View>
               <Text
                 style={[
                   theme.typography.bodySmall,
@@ -316,7 +333,7 @@ export function CheckoutScreen() {
       )}
 
       <View style={{ gap: 10, marginTop: 8 }}>
-        {isApiEnabled ? (
+        {isApiEnabled && !hasTestItems ? (
           <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
             Knock Shop saves an unpaid order. Track payment confirmation in My Orders.
           </Text>
@@ -324,7 +341,7 @@ export function CheckoutScreen() {
         <Button
           title={createOrderMutation.isPending ? 'Creating order…' : 'Create order'}
           icon="shopping-bag"
-          disabled={createOrderMutation.isPending}
+          disabled={hasTestItems || createOrderMutation.isPending}
           onPress={handlePlaceOrder}
         />
         {createOrderMutation.isPending && (

@@ -1,6 +1,11 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { ChatRichPayload, FollowSuggestionsSurface, GroupProfile } from '@anticlock/contracts';
 
-export type KnockTab = 'notifications' | 'bookings' | 'chat';
+type GroupViewer = Pick<GroupProfile, 'id' | 'type'>;
+export type KnockShareDraft = {
+  sharePayload?: ChatRichPayload;
+  shareCaption?: string;
+};
 
 export type MainTabParamList = {
   Flash: undefined;
@@ -15,7 +20,7 @@ export type MainTabParamList = {
     | undefined;
   Needs: undefined;
   Community: undefined;
-  Knock: { initialTab?: KnockTab } | undefined;
+  Knock: undefined;
   Shop: { q?: string; categoryId?: string } | undefined;
 };
 
@@ -36,6 +41,7 @@ export type RootStackParamList = {
       }
     | undefined;
   ProfileConnections: { profileId: string; profileType: 'personal' | 'business'; direction: 'followers' | 'following'; displayName?: string };
+  FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
   BusinessProfile: { providerId: string; categoryId?: string };
   BusinessBooking: { providerId: string; categoryId?: string };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };
@@ -82,7 +88,13 @@ export type RootStackParamList = {
   MyBookings: undefined;
   BookingDetail: { bookingId: string };
   Communities: undefined;
-  Inbox: { initialTab?: KnockTab } | undefined;
+  Inbox: KnockShareDraft | undefined;
+  Notifications: undefined;
+  NewGroup: ({ recentProfiles?: GroupProfile[] } & KnockShareDraft) | undefined;
+  GroupRequests: { viewerProfile?: GroupViewer } | undefined;
+  GroupThread: { conversationId: string; viewerProfile?: GroupViewer } & KnockShareDraft;
+  GroupDetails: { conversationId: string; viewerProfile?: GroupViewer };
+  ChatSharedMedia: { type: 'direct' | 'group'; conversationId: string; viewerProfile: GroupViewer };
   Call: {
     mode: 'audio' | 'video';
     name: string;
@@ -94,7 +106,7 @@ export type RootStackParamList = {
     incoming?: boolean;
     bookingId?: string;
   };
-  Thread: {
+  Thread: KnockShareDraft & {
     conversationId: string;
     channelId?: string;
     channelType?: string;
@@ -155,6 +167,7 @@ export type RootStackParamList = {
     providerHasClips?: boolean;
   };
   FlashComments: { postId: string };
+  SharedFlashPost: { postId: string; viewer: GroupViewer };
   StoryViewer: { authorId: string };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   SavedHub: undefined;

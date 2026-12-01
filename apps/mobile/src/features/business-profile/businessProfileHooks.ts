@@ -1,3 +1,4 @@
+import { updateCachedPublisherAvatar } from '@/shared/publishing/profileAvatarCache';
 import {
   useInfiniteQuery,
   useMutation,
@@ -335,7 +336,9 @@ export function useUpdateBusinessProfileMutation(providerId: string) {
         method: 'PATCH',
         body: JSON.stringify(body),
       }),
-    () => {
+    ({ business }) => {
+      updateCachedPublisherAvatar(client, { id: providerId, type: 'business', displayName: business.name, avatarUrl: business.avatarUrl });
+      void client.invalidateQueries({ queryKey: ['publishing', 'identities'] });
       void client.invalidateQueries({
         queryKey: ['business-profile', providerId],
       });

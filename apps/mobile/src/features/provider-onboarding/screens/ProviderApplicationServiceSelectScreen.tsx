@@ -54,13 +54,15 @@ export function ProviderApplicationServiceSelectScreen() {
     application?.categoryIds[0] ?? null,
   );
 
+  const applicationId = application?.id;
+  const applicationCategory = application?.categoryIds[0] ?? null;
+  const applicationTree = application?.categories?.[0]?.treeId
+    ?? (applicationCategory ? serviceTrees.find(item => getCategoriesByTree(item.id).some(category => category.id === applicationCategory))?.id : undefined);
   useEffect(() => {
-    if (application) {
-      setSelectedCategoryId(application.categoryIds[0] ?? null);
-      const tree = application.categories?.[0]?.treeId ?? serviceTrees.find(item => getCategoriesByTree(item.id).some(category => category.id === application.categoryIds[0]))?.id;
-      if (tree) setSelectedTree(tree);
-    }
-  }, [application?.id, application?.categoryIds.join('|')]);
+    if (!applicationId) return;
+    setSelectedCategoryId(applicationCategory);
+    if (applicationTree) setSelectedTree(applicationTree);
+  }, [applicationId, applicationCategory, applicationTree]);
 
   const categoriesQuery = useServiceCategoriesQuery(
     selectedTree ?? undefined,

@@ -7,25 +7,33 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		AD91F0C233AB430900899111 /* GenieSpeech.m in Sources */ = {isa = PBXBuildFile; fileRef = AD91F0C233AB430900899110 /* GenieSpeech.m */; };
+		027ADA531C5E4E0ABA7DA011 /* KnockChatLocation.m in Sources */ = {isa = PBXBuildFile; fileRef = 027ADA531C5E4E0ABA7DA010 /* KnockChatLocation.m */; };
 		0C80B921A6F3F58F76C31292 /* libPods-AnticlockTemp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-AnticlockTemp.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
+		2AF348879C0B4ABAA8740E01 /* KnockVoiceNotes.m in Sources */ = {isa = PBXBuildFile; fileRef = 2AF348879C0B4ABAA8740E00 /* KnockVoiceNotes.m */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		AD91F0C233AB430900899111 /* GenieSpeech.m in Sources */ = {isa = PBXBuildFile; fileRef = AD91F0C233AB430900899110 /* GenieSpeech.m */; };
+		AD91F0C233AB430900899113 /* KnockGroupDocuments.m in Sources */ = {isa = PBXBuildFile; fileRef = AD91F0C233AB430900899112 /* KnockGroupDocuments.m */; };
+		BC801CC644CB520900898321 /* KnockChatContacts.m in Sources */ = {isa = PBXBuildFile; fileRef = BC801CC644CB520900898320 /* KnockChatContacts.m */; };
 		DA02F5B70EAE639F584476AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AD91F0C233AB430900899110 /* GenieSpeech.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = GenieSpeech.m; path = AnticlockTemp/GenieSpeech.m; sourceTree = "<group>"; };
+		027ADA531C5E4E0ABA7DA010 /* KnockChatLocation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockChatLocation.m; path = AnticlockTemp/KnockChatLocation.m; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* AnticlockTemp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AnticlockTemp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = AnticlockTemp/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = AnticlockTemp/Info.plist; sourceTree = "<group>"; };
 		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = AnticlockTemp/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		2AF348879C0B4ABAA8740E00 /* KnockVoiceNotes.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockVoiceNotes.m; path = AnticlockTemp/KnockVoiceNotes.m; sourceTree = "<group>"; };
 		3B4392A12AC88292D35C810B /* Pods-AnticlockTemp.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnticlockTemp.debug.xcconfig"; path = "Target Support Files/Pods-AnticlockTemp/Pods-AnticlockTemp.debug.xcconfig"; sourceTree = "<group>"; };
 		5709B34CF0A7D63546082F79 /* Pods-AnticlockTemp.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnticlockTemp.release.xcconfig"; path = "Target Support Files/Pods-AnticlockTemp/Pods-AnticlockTemp.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-AnticlockTemp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-AnticlockTemp.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = AnticlockTemp/AppDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = AnticlockTemp/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		AD91F0C233AB430900899110 /* GenieSpeech.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = GenieSpeech.m; path = AnticlockTemp/GenieSpeech.m; sourceTree = "<group>"; };
+		AD91F0C233AB430900899112 /* KnockGroupDocuments.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockGroupDocuments.m; path = AnticlockTemp/KnockGroupDocuments.m; sourceTree = "<group>"; };
+		BC801CC644CB520900898320 /* KnockChatContacts.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockChatContacts.m; path = AnticlockTemp/KnockChatContacts.m; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -47,6 +55,10 @@
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
 				AD91F0C233AB430900899110 /* GenieSpeech.m */,
+				2AF348879C0B4ABAA8740E00 /* KnockVoiceNotes.m */,
+				AD91F0C233AB430900899112 /* KnockGroupDocuments.m */,
+				BC801CC644CB520900898320 /* KnockChatContacts.m */,
+				027ADA531C5E4E0ABA7DA010 /* KnockChatLocation.m */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -265,6 +277,10 @@
 			files = (
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				AD91F0C233AB430900899111 /* GenieSpeech.m in Sources */,
+				2AF348879C0B4ABAA8740E01 /* KnockVoiceNotes.m in Sources */,
+				AD91F0C233AB430900899113 /* KnockGroupDocuments.m in Sources */,
+				BC801CC644CB520900898321 /* KnockChatContacts.m in Sources */,
+				027ADA531C5E4E0ABA7DA011 /* KnockChatLocation.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

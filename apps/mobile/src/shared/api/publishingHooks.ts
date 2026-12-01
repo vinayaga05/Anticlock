@@ -149,6 +149,7 @@ function putNativeMediaFile(
     signal?.addEventListener('abort', onAbortSignal);
     const done = () => signal?.removeEventListener('abort', onAbortSignal);
     request.open('PUT', uploadUrl);
+    request.timeout = 120_000;
     headers.forEach((value, name) => request.setRequestHeader(name, value));
     if (onProgress && request.upload) {
       request.upload.onprogress = event => {
@@ -206,6 +207,7 @@ function postNativeMediaFile(
     signal?.addEventListener('abort', onAbortSignal);
     const done = () => signal?.removeEventListener('abort', onAbortSignal);
     request.open('POST', uploadUrl);
+    request.timeout = 120_000;
     // Let React Native set the multipart boundary itself.
     headers.forEach((value, name) => {
       if (name.toLowerCase() !== 'content-type') {
@@ -482,7 +484,7 @@ export async function discardContentDraft(
   );
 }
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export type PublishContentInput = ContentContainerInput & {
   /** Draft created by `ensureContentDraft` before uploading media. */
@@ -545,12 +547,14 @@ export function usePublishContentMutation() {
       if (!isApiEnabled) return null;
       return publishViaDraft(input);
     },
-    onSuccess: async (_result, input) => {
-      await invalidateAfterPublish(queryClient, {
+    onSuccess: (_result, input) => {
+      // Publication is acknowledged by the server. Feed refresh must not hold
+      // the composer open or turn a successful publish into a failed retry.
+      void invalidateAfterPublish(queryClient, {
         format: input.format,
         publisherProfileId: input.identity.id,
         publisherProfileType: identityProfileType(input.identity),
-      });
+      }).catch(() => undefined);
     },
   });
 }

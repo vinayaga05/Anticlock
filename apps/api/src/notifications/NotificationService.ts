@@ -1,9 +1,9 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { cert, initializeApp, type App } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { db } from '../db/client.js';
-import { notifications, deviceTokens, mobileAuthSessions, mobileUsers } from '../db/schema.js';
+import { notifications, messageNotificationReads, deviceTokens, mobileAuthSessions, mobileUsers } from '../db/schema.js';
 import type { NotificationType } from '@anticlock/contracts';
 import { ApiError } from '../lib/httpError.js';
 import { parseCursorIso } from '../lib/cursor.js';
@@ -38,6 +38,13 @@ function errorCode(error: unknown) {
 
 const invalidTokens = new Set(['messaging/invalid-registration-token', 'messaging/registration-token-not-registered']);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Group receipts follow the profile membership cursor and are excluded from the legacy account notification lists and counts.
+const legacyNotification = sql`${notifications.data}->>'kind' IS DISTINCT FROM 'group_message'`;
+
+export function notificationIdForEvent(userId: string, eventKey: string) {
+  const digest = createHash('sha256').update(`${userId}:${eventKey}`).digest('hex').slice(0, 32);
+  return `${digest.slice(0,8)}-${digest.slice(8,12)}-4${digest.slice(13,16)}-a${digest.slice(17,20)}-${digest.slice(20)}`;
+}
 
 export interface NotifyUserPayload {
   type: NotificationType;
@@ -46,6 +53,15 @@ export interface NotifyUserPayload {
   data?: Record<string, unknown>;
   /** Server-owned event identity; retries must not create duplicate pushes. */
   idempotencyKey?: string;
+}
+
+const chatPreviewLabels = new Set([
+  'Photo', 'Video', 'Audio', 'Voice message', 'Document', 'Album', 'Attachments',
+  'Shared a location', 'Shared live location', 'Contact', 'Poll', 'GIF', 'Sticker', 'Shared Knock content',
+]);
+
+export function notificationChatPreview(value: unknown) {
+  return typeof value === 'string' && chatPreviewLabels.has(value) ? value : undefined;
 }
 
 class NotificationService {
@@ -58,10 +74,19 @@ class NotificationService {
     userId: string,
     payload: NotifyUserPayload
   ): Promise<{ notificationId: string; pushSent: boolean }> {
-    const digest = payload.idempotencyKey ? createHash('sha256').update(`${userId}:${payload.idempotencyKey}`).digest('hex').slice(0,32) : null;
-    const eventId = digest ? `${digest.slice(0,8)}-${digest.slice(8,12)}-4${digest.slice(13,16)}-a${digest.slice(17,20)}-${digest.slice(20)}` : undefined;
-    // Create notification record
-    const [notification] = await db
+    const eventId = payload.idempotencyKey ? notificationIdForEvent(userId, payload.idempotencyKey) : undefined;
+    const channelId = typeof payload.data?.channelId === 'string' ? payload.data.channelId : null;
+    const messageId = typeof payload.data?.messageId === 'string' ? payload.data.messageId : null;
+    // An exact-message receipt can arrive before its signed webhook.
+    const notification = await db.transaction(async transaction => {
+      let readAt: Date | null = null;
+      if (payload.type === 'new_message' && channelId && messageId) {
+        await transaction.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${userId}:${channelId}:${messageId}`}, 0))`);
+        const [receipt] = await transaction.select({ readAt: messageNotificationReads.readAt }).from(messageNotificationReads)
+          .where(and(eq(messageNotificationReads.mobileUserId, userId), eq(messageNotificationReads.channelId, channelId), eq(messageNotificationReads.messageId, messageId)));
+        readAt = receipt?.readAt ?? null;
+      }
+      const [record] = await transaction
       .insert(notifications)
       .values({
         ...(eventId ? { id: eventId } : {}),
@@ -70,27 +95,42 @@ class NotificationService {
         title: payload.title,
         body: payload.body,
         data: payload.data ?? null,
+        readAt,
         pushDelivery: { status: 'pending' },
       })
       .onConflictDoNothing({ target: notifications.id })
-      .returning({ id: notifications.id });
+      .returning({ id: notifications.id, readAt: notifications.readAt });
+      return record;
+    });
 
     if (!notification) {
       if (eventId) return { notificationId: eventId, pushSent: false };
       throw new Error("Failed to create notification record");
     }
+    if (notification.readAt) return { notificationId: notification.id, pushSent: false };
 
+    return this.deliverPush(notification.id, userId, payload);
+  }
+
+  async deliverGroupMessagePush(notificationId: string, userId: string, preview: string, mayDeliver: () => Promise<boolean>) {
+    return this.deliverPush(notificationId, userId, { type: 'new_message', body: preview }, mayDeliver);
+  }
+
+  private async deliverPush(notificationId: string, userId: string, payload: Pick<NotifyUserPayload, 'type' | 'data' | 'body'>, mayDeliver?: () => Promise<boolean>) {
     let accepted = 0;
     try {
-      const tokens = await this.getUserDeviceTokens(userId);
+      const tokens = await this.getUserDeviceTokens(userId, Boolean(mayDeliver));
       const fcm = tokens.length ? messaging() : null;
       let failed = 0;
+      let suppressed = false;
       const errors = new Set<string>();
       const attemptedAt = new Date().toISOString();
       const channel = channelFor(payload.type, payload.data);
+      const messagePreview = payload.type === 'new_message' ? notificationChatPreview(payload.body) : undefined;
       const relatedId = channel === 'bookings' ? payload.data?.bookingId
         : channel === 'messages' ? payload.data?.channelId : undefined;
-      const pushData = { notificationId: notification.id, type: payload.type } as Record<string, string>;
+      const pushData = { notificationId, type: payload.type } as Record<string, string>;
+      if (mayDeliver) pushData.kind = 'group_message';
       if (typeof relatedId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(relatedId)) {
         pushData.entityId = relatedId;
       }
@@ -98,18 +138,22 @@ class NotificationService {
 
       if (fcm) {
         for (let offset = 0; offset < tokens.length; offset += 500) {
+          if (mayDeliver && !await mayDeliver()) {
+            suppressed = true;
+            break;
+          }
           const batch = tokens.slice(offset, offset + 500);
           try {
             const result = await fcm.sendEach(batch.map(device => ({
               token: device.token,
               notification: {
                 title: 'Anticlock',
-                body: channel === 'messages' ? 'You have a new message.'
+                body: channel === 'messages' ? (messagePreview ?? 'You have a new message.')
                   : channel === 'bookings' ? 'You have a booking update.' : 'You have a new notification.',
               },
               data: pushData,
-              android: { priority: 'high', notification: { channelId: channel, tag: notification.id } },
-              apns: { payload: { aps: { sound: 'default' } } },
+              android: { priority: 'high', notification: { channelId: channel, tag: notificationId } },
+              apns: { ...(mayDeliver ? { headers: { 'apns-collapse-id': notificationId } } : {}), payload: { aps: { sound: 'default' } } },
             })));
             accepted += result.successCount;
             failed += result.failureCount;
@@ -134,17 +178,17 @@ class NotificationService {
         }
       }
 
-      const status = !tokens.length ? 'no_devices' : !fcm ? 'not_configured'
+      const status = suppressed ? 'suppressed' : !tokens.length ? 'no_devices' : !fcm ? 'not_configured'
         : !failed ? 'accepted' : accepted ? 'partial' : 'failed';
       const delivery = { status, accepted, failed, errors: [...errors], attemptedAt };
-      await db.update(notifications).set({ pushDelivery: delivery }).where(eq(notifications.id, notification.id));
-      if (status !== 'no_devices' && status !== 'accepted') {
-        console.warn('[Notifications] Push delivery', notification.id, delivery);
+      await db.update(notifications).set({ pushDelivery: delivery }).where(eq(notifications.id, notificationId));
+      if (status !== 'no_devices' && status !== 'accepted' && status !== 'suppressed') {
+        console.warn('[Notifications] Push delivery', notificationId, delivery);
       }
-      return { notificationId: notification.id, pushSent: accepted > 0 };
+      return { notificationId, pushSent: accepted > 0 };
     } catch (error) {
-      console.error('[Notifications] Delivery could not be recorded', notification.id, errorCode(error));
-      return { notificationId: notification.id, pushSent: accepted > 0 };
+      console.error('[Notifications] Delivery could not be recorded', notificationId, errorCode(error));
+      return { notificationId, pushSent: accepted > 0 };
     }
   }
 
@@ -161,7 +205,7 @@ class NotificationService {
     options: { limit?: number; cursor?: string; unreadOnly?: boolean; includeDelivery?: boolean } = {}
   ) {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
-    const conditions = [eq(notifications.mobileUserId, userId)];
+    const conditions = [eq(notifications.mobileUserId, userId), legacyNotification];
 
     if (options.cursor) {
       const [timestamp, id] = options.cursor.split('|');
@@ -196,7 +240,7 @@ class NotificationService {
       .where(
         and(
           eq(notifications.mobileUserId, userId),
-          isNull(notifications.readAt)
+          isNull(notifications.readAt), legacyNotification
         )
       );
 
@@ -224,10 +268,37 @@ class NotificationService {
       .where(
         and(
           eq(notifications.mobileUserId, userId),
-          isNull(notifications.readAt)
+          isNull(notifications.readAt), legacyNotification
         )
       );
     return count;
+  }
+
+  async getUnreadCounts(userId: string) {
+    const [counts] = await db.select({
+      unreadCount: sql<number>`count(*)::int`,
+      messageUnreadCount: sql<number>`count(*) filter (where ${notifications.type} = 'new_message')::int`,
+      activityUnreadCount: sql<number>`count(*) filter (where ${notifications.type} <> 'new_message')::int`,
+    }).from(notifications).where(and(eq(notifications.mobileUserId, userId), isNull(notifications.readAt), legacyNotification));
+    return counts;
+  }
+
+  async markChatMessagesRead(userId: string, channelId: string, messageIds: string[]) {
+    const ids = [...new Set(messageIds)].sort();
+    return db.transaction(async transaction => {
+      for (const messageId of ids) {
+        await transaction.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${userId}:${channelId}:${messageId}`}, 0))`);
+      }
+      await transaction.insert(messageNotificationReads).values(ids.map(messageId => ({ mobileUserId: userId, channelId, messageId }))).onConflictDoNothing();
+      const legacyIds = ids.map(messageId => notificationIdForEvent(userId, `stream-chat:messaging:${channelId}:${messageId}`));
+      const result = await transaction.update(notifications).set({ readAt: sql`coalesce(${notifications.readAt}, now())` })
+        .where(and(eq(notifications.mobileUserId, userId), eq(notifications.type, 'new_message'),
+          sql`${notifications.data}->>'channelId' = ${channelId}`,
+          sql`(${inArray(sql`${notifications.data}->>'messageId'`, ids)} OR ${inArray(notifications.id, legacyIds)})`,
+          isNull(notifications.readAt)))
+        .returning({ id: notifications.id });
+      return result.length;
+    });
   }
 
   async markRead(notificationId: string, userId: string): Promise<boolean> {
@@ -238,7 +309,7 @@ class NotificationService {
       .where(
         and(
           eq(notifications.id, notificationId),
-          eq(notifications.mobileUserId, userId)
+          eq(notifications.mobileUserId, userId), legacyNotification
         )
       )
       .returning({ id: notifications.id });
@@ -253,7 +324,7 @@ class NotificationService {
       .where(
         and(
           eq(notifications.mobileUserId, userId),
-          isNull(notifications.readAt)
+          isNull(notifications.readAt), legacyNotification
         )
       )
       .returning({ id: notifications.id });
@@ -282,6 +353,7 @@ class NotificationService {
     platform: "android" | "ios",
     sessionId: string,
     previousToken?: string,
+    supportsGroupChat = false,
   ): Promise<void> {
     const lastSeenAt = new Date();
     await db.transaction(async tx => {
@@ -297,10 +369,10 @@ class NotificationService {
         ));
       }
       await tx.insert(deviceTokens)
-        .values({ mobileUserId: userId, token, platform, sessionId, lastSeenAt })
+        .values({ mobileUserId: userId, token, platform, sessionId, lastSeenAt, supportsGroupChat })
         .onConflictDoUpdate({
           target: deviceTokens.token,
-          set: { mobileUserId: userId, platform, sessionId, lastSeenAt },
+          set: { mobileUserId: userId, platform, sessionId, lastSeenAt, supportsGroupChat },
         });
     });
   }
@@ -319,7 +391,7 @@ class NotificationService {
     return result.length > 0;
   }
 
-  async getUserDeviceTokens(userId: string) {
+  async getUserDeviceTokens(userId: string, requiresGroupSupport = false) {
     const rows = await db.select({ device: deviceTokens }).from(deviceTokens)
       .innerJoin(mobileAuthSessions, and(
         eq(deviceTokens.sessionId, mobileAuthSessions.id),
@@ -328,7 +400,8 @@ class NotificationService {
         sql`${mobileAuthSessions.expiresAt} > now()`,
       ))
       .innerJoin(mobileUsers, eq(deviceTokens.mobileUserId, mobileUsers.id))
-      .where(and(eq(deviceTokens.mobileUserId, userId), eq(mobileUsers.isActive, true)));
+      .where(and(eq(deviceTokens.mobileUserId, userId), eq(mobileUsers.isActive, true),
+        requiresGroupSupport ? eq(deviceTokens.supportsGroupChat, true) : undefined));
     return rows.map(({ device }) => device);
   }
 }

@@ -8,6 +8,7 @@ import { apiRequest } from './client';
 import {
   createContentComment,
   fetchContentComments,
+  fetchContentPostLike,
   setContentClipLike,
 } from './contentEngagement';
 
@@ -41,6 +42,12 @@ describe('content engagement API', () => {
     expect(request).toHaveBeenCalledWith(
       `/v1/content/posts/post-1/comments?viewerProfileId=${business.id}&viewerProfileType=business`,
     );
+  });
+
+  it('reads the authoritative reaction for the active profile after an uncertain write', async () => {
+    request.mockResolvedValue({ post: { viewerHasLiked: true, likeCount: 9 } });
+    await expect(fetchContentPostLike('post/id', business)).resolves.toEqual({ liked: true, likeCount: 9 });
+    expect(request).toHaveBeenCalledWith(`/v1/content/posts/post%2Fid?viewerProfileId=${business.id}&viewerProfileType=business`);
   });
 
   it('publishes a comment as the selected business', async () => {

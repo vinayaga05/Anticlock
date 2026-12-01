@@ -113,7 +113,7 @@ export function BookingsTimeline({
       return;
     }
     if (action === 'book_again') {
-      navigation.navigate('Needs');
+      navigation.navigate('Main', { screen: 'Needs' });
       return;
     }
     if (action === 'cancel') {
@@ -223,7 +223,7 @@ export function BookingsTimeline({
           title="No bookings in this filter"
           description="Try All to see everything, or book a new session."
           actionLabel="Find services"
-          onAction={() => navigation.navigate('Needs')}
+          onAction={() => navigation.navigate('Main', { screen: 'Needs' })}
         />
       ) : (
         <View style={styles.timeline}>

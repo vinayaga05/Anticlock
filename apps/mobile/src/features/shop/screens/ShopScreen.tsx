@@ -31,6 +31,7 @@ import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { IconButton } from '@/shared/components/IconButton';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
   getEcommerceCategories,
@@ -222,32 +223,28 @@ export function ShopScreen() {
         <View style={styles.headerBrand}>
           <AppHeader title="Shop" showActions={false} />
         </View>
-        <PressableScale
+        <IconButton
+          name="shopping-bag"
           accessibilityLabel="My orders"
           onPress={() => navigation.navigate('MyOrders')}
-          style={styles.headerAction}
-        >
-          <AppIcon
-            name="shopping-bag"
-            size={23}
-            color={theme.colors.textPrimary}
+          variant="plain"
+        />
+        <View>
+          <IconButton
+            name="cart"
+            accessibilityLabel={`Cart, ${count} ${
+              count === 1 ? 'item' : 'items'
+            }`}
+            onPress={() => navigation.navigate('Checkout')}
+            color={theme.colors.primary}
+            style={{ backgroundColor: theme.colors.primarySoft }}
           />
-        </PressableScale>
-        <PressableScale
-          accessibilityLabel={`Cart, ${count} ${
-            count === 1 ? 'item' : 'items'
-          }`}
-          onPress={() => navigation.navigate('Checkout')}
-          style={[
-            styles.cartButton,
-            { backgroundColor: theme.colors.primarySoft },
-          ]}
-        >
-          <AppIcon name="cart" size={24} color={theme.colors.primary} />
           {count > 0 ? (
             <View
               testID="shop-cart-badge"
               pointerEvents="none"
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
               style={[
                 styles.cartBadge,
                 { backgroundColor: theme.colors.primary },
@@ -258,7 +255,7 @@ export function ShopScreen() {
               </Text>
             </View>
           ) : null}
-        </PressableScale>
+        </View>
       </View>
       <View
         style={[styles.searchBand, { backgroundColor: theme.colors.primary }]}
@@ -731,19 +728,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerBrand: { flex: 1 },
-  headerAction: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cartButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   cartBadge: {
     position: 'absolute',
     top: -3,

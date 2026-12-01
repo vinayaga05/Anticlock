@@ -16,6 +16,7 @@ jest.mock('@/features/community/components/ExploreCards', () => {
   const card = (kind: string) => ({ item, onPress }: any) => <Pressable testID={`${kind}-${item.id}`} onPress={onPress}><Text>{item.title}</Text></Pressable>;
   return { ExploreEventCard: card('event'), ExploreProductCard: card('product') };
 });
+jest.mock('@/features/shop/components/ShopProductCard', () => ({ ShopProductCard: ({ product, onPress }: any) => { const { Pressable, Text } = require('react-native'); return <Pressable testID={`product-${product.id}`} onPress={onPress}><Text>{product.name}</Text></Pressable>; } }));
 jest.mock('@/features/community/components/ClubChallengeCards', () => ({ ChallengeCard: () => null, DiscoverTeamCard: () => null, TeamCard: () => null }));
 jest.mock('@/features/community/components/ComplaintsPanel', () => ({ ComplaintsPanel: () => { const { Text } = require('react-native'); return <Text>Shared complaints panel</Text>; } }));
 const mockNavigate = jest.fn();
@@ -27,7 +28,7 @@ jest.mock('@/shared/data/community', () => ({
 }));
 let mockEventQuery: any; let mockProductQuery: any;
 jest.mock('@/shared/api/exploreHooks', () => ({ useExploreEventsQuery: () => mockEventQuery, useMyExploreEventsQuery: () => ({ data: { events: [] } }) }));
-jest.mock('@/shared/api/shopHooks', () => ({ useExploreProductsQuery: () => mockProductQuery, useMyProductsQuery: () => ({ data: { products: [] } }) }));
+jest.mock('@/shared/api/shopHooks', () => ({ useProductCategoriesQuery: () => ({ data: [] }), useExploreProductsQuery: () => mockProductQuery, useMyProductsQuery: () => ({ data: { products: [] } }) }));
 function render() { let renderer!: ReactTestRenderer.ReactTestRenderer; ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<CommunitiesScreen />); }); return renderer; }
 function action(renderer: ReactTestRenderer.ReactTestRenderer, label: string) { return renderer.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0]; }
 beforeEach(() => {
@@ -68,7 +69,7 @@ test('Used products is a top tab with its own catalog, creation and product deta
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
   expect(action(renderer, 'Used products').props.accessibilityState.selected).toBe(true);
   expect(action(renderer, 'All')).toBeUndefined();
-  const create = renderer.root.findAll(node => node.props.title === 'Create used product' && node.props.onPress)[0];
+  const create = action(renderer, 'Create used product');
   ReactTestRenderer.act(() => create.props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
   expect(renderer.root.findAll(node => node.props.testID === 'event-event-1')).toHaveLength(0);
@@ -107,5 +108,21 @@ test.each(['loading', 'error'])('Used products is not blocked by an inactive Eve
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
   expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Exercise bike')).toBe(true);
   expect(action(renderer, 'Create event')).toBeUndefined();
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
+test('Used products uses the Shop grid and sorts paise prices without losing decimal amounts', () => {
+  mockProductQuery.data.products = [
+    { id: 'expensive', name: 'Bike', images: [], price: 120099, reviewStatus: 'approved' },
+    { id: 'affordable', name: 'Helmet', images: [], price: 49950, reviewStatus: 'approved' },
+  ];
+  const renderer = render();
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(renderer.root.findAll(node => node.props.testID === 'nexus-used-marketplace').length).toBeGreaterThan(0);
+  ReactTestRenderer.act(() => action(renderer, 'Sort used products: recent').props.onPress());
+  const cards = renderer.root.findAll(node => typeof node.type === 'function' && node.props.product);
+  expect(cards.map(node => node.props.product.id)).toEqual(['affordable', 'expensive']);
+  expect(cards[0].props.product.price).toBe(499.5);
+  expect(action(renderer, 'Create used product')).toBeDefined();
   ReactTestRenderer.act(() => renderer.unmount());
 });

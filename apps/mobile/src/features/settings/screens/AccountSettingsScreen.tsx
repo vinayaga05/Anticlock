@@ -14,10 +14,12 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { chooseKnockShare } from '@/features/messages/shareToKnock';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useThemeStore } from '@/shared/store/themeStore';
@@ -31,6 +33,7 @@ import {
   useFollowRequestAction,
   useFollowRequestsQuery,
   useProfilePrivacyMutation,
+  type ProfilePrivacy,
 } from '@/shared/api/profileFollows';
 import type { PublishingIdentity } from '@/shared/api/publishingHooks';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -82,6 +85,7 @@ export function AccountSettingsScreen() {
   const { identities, active, setActive } = useActiveProfile();
   const { data: applications = [] } = useProviderApplicationsQuery();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [profilePrivacyOpen, setProfilePrivacyOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [closingAccount, setClosingAccount] = useState(false);
   const accountClosing = useRef(false);
@@ -118,6 +122,8 @@ export function AccountSettingsScreen() {
   const followRequests = followRequestsQuery.data ?? [];
   const profileIsPrivate = activeProfileQuery.data?.isPrivate === true;
   const profileAllowsMessages = activeProfileQuery.data?.allowMessages !== false;
+  const showsInSuggestions = activeProfileQuery.data?.showInFollowSuggestions ?? !profileIsPrivate;
+  const canEditPrivacy = Boolean(activeRef && activeProfileQuery.data) && !isGuest && !privacyMutation.isPending;
   const isBusiness = activeType === 'business';
 
   const card: ActiveProfileCardData = active
@@ -162,35 +168,23 @@ export function AccountSettingsScreen() {
 
   const selectProfile = (identity: PublishingIdentity) => setActive(identity);
 
-  const openPreview = () =>
-    navigateToProfile(navigation, { type: card.type, id: card.id });
-
-  const shareProfile = () => {
-    Share.share({ message: profileShareMessage(card) }).catch(() => undefined);
+  const openProfile = () => {
+    if (isGuest) navigation.navigate('Profile');
+    else navigateToProfile(navigation, { type: card.type, id: card.id });
   };
 
-  const chooseProfilePrivacy = () =>
-    Alert.alert('Profile privacy', `Applies to ${card.name}`, [
-      {
-        text: 'Public',
-        onPress: () => privacyMutation.mutate({
-          isPrivate: false,
-          allowFollowRequests: true,
-          showFollowerLists: true,
-          allowMessages: profileAllowsMessages,
-        }),
-      },
-      {
-        text: 'Private',
-        onPress: () => privacyMutation.mutate({
-          isPrivate: true,
-          allowFollowRequests: true,
-          showFollowerLists: true,
-          allowMessages: profileAllowsMessages,
-        }),
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  const shareProfile = () => {
+    chooseKnockShare(navigation, { kind: 'profile', id: card.id, profileType: card.type }, async () => {
+      await Share.share({ message: profileShareMessage(card) });
+    });
+  };
+
+  const saveProfilePrivacy = (settings: Partial<ProfilePrivacy>) => {
+    if (!canEditPrivacy) return;
+    privacyMutation.mutate(settings, {
+      onError: () => Alert.alert('Couldn’t save privacy settings', 'Please try again.'),
+    });
+  };
 
   const confirmLogout = () =>
     Alert.alert('Log out?', undefined, [
@@ -213,12 +207,12 @@ export function AccountSettingsScreen() {
 
   const activityTiles: Tile[] = [
     { id: 'saved', label: 'Saved', icon: 'bookmark', tint: tint(palette.amberDeep, palette.amberSoft), onPress: () => navigation.navigate('SavedHub') },
-    { id: 'bookings', label: 'Bookings', icon: 'calendar', tint: tint(palette.aquaDeep, palette.aquaSoft), onPress: () => navigation.navigate('MyBookings') },
+    { id: 'bookings', label: 'My Bookings', icon: 'calendar', tint: tint(palette.aquaDeep, palette.aquaSoft), onPress: () => navigation.navigate('MyBookings') },
     { id: 'orders', label: 'Orders', icon: 'package', tint: tint(palette.coralDeep, palette.coralSoft), onPress: () => navigation.navigate('MyOrders') },
     { id: 'trips', label: 'Trips', icon: 'globe', tint: tint(palette.skyDeep, palette.skySoft), onPress: () => navigation.navigate('MyTrips') },
     { id: 'courses', label: 'Courses', icon: 'graduation-cap', tint: tint(palette.indigoDeep, palette.indigoSoft), onPress: () => navigation.navigate('MyLearning') },
     { id: 'requests', label: 'Requests', icon: 'clipboard-list', tint: tint(palette.limeDeep, palette.limeSoft), onPress: () => navigation.navigate('MyServiceRequests') },
-    { id: 'messages', label: 'Messages', icon: 'messages', tint: tint(palette.pinkDeep, palette.pinkSoft), onPress: () => navigation.navigate('Main', { screen: 'Knock', params: { initialTab: 'chat' } }) },
+    { id: 'messages', label: 'Messages', icon: 'messages', tint: tint(palette.pinkDeep, palette.pinkSoft), onPress: () => navigation.navigate('Main', { screen: 'Knock' }) },
     { id: 'genie', label: 'Genie', icon: 'sparkles', tint: tint(palette.lavenderDeep, palette.lavenderSoft), onPress: () => useAssistantStore.getState().openAssistant() },
   ];
 
@@ -253,6 +247,13 @@ export function AccountSettingsScreen() {
         ) : null}
 
         <SettingsSection label="Profile" testID="section-profile">
+          <SettingsRow
+            testID="row-view-profile"
+            icon="user"
+            label="View profile"
+            iconTint={tint(palette.skyDeep, palette.skySoft)}
+            onPress={openProfile}
+          />
           {!isBusiness && !isGuest ? (
             <SettingsRow
               testID="row-edit-profile"
@@ -262,13 +263,6 @@ export function AccountSettingsScreen() {
               onPress={() => navigation.navigate('EditProfile')}
             />
           ) : null}
-          <SettingsRow
-            testID="row-profile-preview"
-            icon="eye"
-            label="Profile preview"
-            iconTint={tint(palette.skyDeep, palette.skySoft)}
-            onPress={openPreview}
-          />
           <SettingsRow
             testID="row-share-profile"
             icon="share"
@@ -382,12 +376,7 @@ export function AccountSettingsScreen() {
             testID="row-notifications"
             icon="bell"
             label="Notifications"
-            onPress={() =>
-              navigation.navigate('Main', {
-                screen: 'Knock',
-                params: { initialTab: 'notifications' },
-              })
-            }
+            onPress={() => navigation.navigate('Notifications')}
           />
           {Platform.OS === 'android' && !isGuest && isApiEnabled ? (
             <SettingsRow
@@ -414,7 +403,7 @@ export function AccountSettingsScreen() {
             icon="lock"
             label="Privacy"
             value={privacyMutation.isPending ? 'Saving…' : profileIsPrivate ? 'Private' : 'Public'}
-            onPress={chooseProfilePrivacy}
+            onPress={() => setProfilePrivacyOpen(true)}
           />
           <SettingsRow
             testID="row-messaging-privacy"
@@ -499,6 +488,56 @@ export function AccountSettingsScreen() {
       />
 
       <Modal
+        visible={profilePrivacyOpen}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => setProfilePrivacyOpen(false)}>
+        <View style={[styles.modalFill, { height: modalHeight }]}>
+          <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]}
+            onPress={() => setProfilePrivacyOpen(false)} accessible={false} />
+          <View accessibilityViewIsModal style={[styles.privacySheet, styles.profilePrivacySheet, {
+            backgroundColor: theme.colors.backgroundElevated, paddingBottom: insets.bottom + 20,
+          }]}>
+            <ScrollView contentContainerStyle={styles.privacyContent}>
+              <View style={styles.privacyHeading}>
+                <Text accessibilityRole="header" style={[theme.typography.section, styles.privacyLabel, { color: theme.colors.textPrimary }]}>
+                  Profile privacy
+                </Text>
+                <PressableScale accessibilityLabel="Close profile privacy" style={styles.privacyClose}
+                  onPress={() => setProfilePrivacyOpen(false)}>
+                  <AppIcon name="x" size={22} color={theme.colors.textPrimary} />
+                </PressableScale>
+              </View>
+              {([false, true] as const).map(isPrivate => {
+                const selected = profileIsPrivate === isPrivate;
+                return <Pressable key={String(isPrivate)} accessibilityRole="radio"
+                  accessibilityState={{ checked: selected, disabled: !canEditPrivacy }} disabled={!canEditPrivacy}
+                  onPress={() => saveProfilePrivacy({ isPrivate, allowFollowRequests: true, showFollowerLists: true, allowMessages: profileAllowsMessages })}
+                  style={[styles.privacyChoice, { borderColor: selected ? theme.colors.primary : theme.colors.border }]}>
+                  <Text style={[theme.typography.body, styles.privacyLabel, { color: theme.colors.textPrimary }]}>
+                    {isPrivate ? 'Private profile' : 'Public profile'}
+                  </Text>
+                  {selected ? <AppIcon name="check" size={18} color={theme.colors.primary} /> : null}
+                </Pressable>;
+              })}
+              <View style={[styles.privacyToggle, { borderTopColor: theme.colors.border }]}>
+                <Text style={[theme.typography.body, styles.privacyLabel, { color: theme.colors.textPrimary }]}>
+                  Show my profile in suggestions
+                </Text>
+                <Switch accessibilityLabel="Show my profile in suggestions" disabled={!canEditPrivacy}
+                  value={showsInSuggestions} onValueChange={showInFollowSuggestions => saveProfilePrivacy({ showInFollowSuggestions })} />
+              </View>
+              {privacyMutation.isPending ? <Text accessibilityLiveRegion="polite" style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+                Saving privacy settings…
+              </Text> : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
         visible={privacyOpen}
         transparent
         animationType="slide"
@@ -575,4 +614,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, marginBottom: 12 },
+  profilePrivacySheet: { maxHeight: '85%' },
+  privacyContent: { gap: 10 },
+  privacyHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  privacyLabel: { flex: 1 },
+  privacyClose: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  privacyChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, borderRadius: 12 },
+  privacyToggle: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, marginTop: 8 },
 });

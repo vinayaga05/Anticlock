@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
+import { test } from 'node:test';
+import { Hono } from 'hono';
+
+const enabled = Boolean(process.env.TEST_DATABASE_URL);
+if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+test('private group lifecycle, membership boundaries, concurrency, attachments, and push records', { skip: !enabled, timeout: 60_000 }, async t => {
+  const storage = await mkdtemp(joinPath(tmpdir(), 'knock-group-chat-test-'));
+  process.env.MEDIA_STORAGE = 'local';
+  process.env.MEDIA_LOCAL_DIR = storage;
+  t.after(() => rm(storage, { recursive: true, force: true }));
+  const [{ sql }, { signToken }, { groupChatRoutes }, { subscribeContentEvents }, { groupNotificationDataForViewer }, { chatSharingRoutes }] = await Promise.all([
+    import('../db/client.js'),
+    import('../lib/auth.js'),
+    import('./group-chat.js'),
+    import('../realtime/contentEvents.js'),
+    import('../notifications/groupMessagePush.js'),
+    import('./chat-sharing.js'),
+  ]);
+  const app = new Hono().route('/v1/messages/groups', groupChatRoutes).route('/v1/messages/sharing', chatSharingRoutes);
+  const [owner, peer, invitee, outsider, extra] = Array.from({ length: 5 }, () => randomUUID()) as [string, string, string, string, string];
+  const ids = [owner, peer, invitee, outsider, extra];
+  const businessId = randomUUID();
+  const groupPrefix = '/v1/messages/groups';
+  const oldLimit = process.env.KNOCK_GROUP_CHAT_MEMBER_LIMIT;
+  const oldCreation = process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED;
+  const oldAllowlist = process.env.KNOCK_GROUP_CHAT_CREATE_ALLOWLIST;
+  delete process.env.KNOCK_GROUP_CHAT_CREATE_ENABLED;
+  process.env.KNOCK_GROUP_CHAT_CREATE_ALLOWLIST = owner;
+  process.env.KNOCK_GROUP_CHAT_MEMBER_LIMIT = '4';
+  const events: Parameters<Parameters<typeof subscribeContentEvents>[0]>[0][] = [];
+  const unsubscribe = subscribeContentEvents(event => events.push(event));
+
+  t.after(async () => {
+    unsubscribe();
+    for (const [key, value] of Object.entries({
+      KNOCK_GROUP_CHAT_CREATE_ENABLED: oldCreation,
+      KNOCK_GROUP_CHAT_CREATE_ALLOWLIST: oldAllowlist,
+      KNOCK_GROUP_CHAT_MEMBER_LIMIT: oldLimit,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await sql`DELETE FROM group_conversations WHERE creator_profile_id IN ${sql([...ids, businessId])}`;
+    await sql`DELETE FROM group_attachments WHERE owner_user_id IN ${sql(ids)}`;
+    await sql`DELETE FROM profile_follows WHERE follower_profile_id IN ${sql([...ids, businessId])} OR followed_profile_id IN ${sql([...ids, businessId])}`;
+    await sql`DELETE FROM profile_blocks WHERE blocker_profile_id IN ${sql(ids)} OR blocked_profile_id IN ${sql(ids)}`;
+    await sql`DELETE FROM mobile_users WHERE id IN ${sql(ids)}`;
+    await sql.end();
+  });
+
+  const profile = (id: string, type: 'personal' | 'business' = 'personal') => ({ id, type });
+  const business = profile(businessId, 'business');
+  const tokens = new Map<string, string>();
+  for (const [index, id] of ids.entries()) {
+    const session = randomUUID();
+    await sql`INSERT INTO mobile_users(id, phone, display_name) VALUES (${id}, ${id}, ${`Knock test ${index}`})`;
+    await sql`INSERT INTO mobile_auth_sessions(id, user_id, expires_at) VALUES (${session}, ${id}, now() + interval '1 hour')`;
+    tokens.set(id, await signToken({ sub: id, sid: session, name: 'Knock QA', email: '', roles: [], kind: 'mobile' }));
+  }
+  await sql`INSERT INTO providers(id, mobile_user_id, name) VALUES (${business.id}, ${owner}, 'Knock QA Store')`;
+  await sql`INSERT INTO provider_memberships(provider_id, mobile_user_id, role) VALUES (${business.id}, ${owner}, 'owner'), (${business.id}, ${outsider}, 'content_creator')`;
+  await sql`INSERT INTO profile_follows(follower_profile_id, follower_profile_type, followed_profile_id, followed_profile_type, status, accepted_at)
+    VALUES (${owner}, 'personal', ${peer}, 'personal', 'accepted', now()), (${business.id}, 'business', ${peer}, 'personal', 'accepted', now())`;
+
+  const auth = (id: string) => ({ Authorization: `Bearer ${tokens.get(id)}` });
+  const get = (id: string, path = '', ref = profile(id), query = '') =>
+    app.request(`${groupPrefix}${path}?profileId=${ref.id}&profileType=${ref.type}${query}`, { headers: auth(id) });
+  const post = (id: string, path: string, input: object, ref = profile(id)) => app.request(groupPrefix + path, {
+    method: 'POST', headers: { ...auth(id), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...input, viewerProfile: ref }),
+  });
+  const data = async (request: Promise<Response>, status = 200) => {
+    const response = await request;
+    const payload = await response.json();
+    assert.equal(response.status, status, JSON.stringify(payload));
+    return payload;
+  };
+  const draft = (name: string) => ({
+    requestId: randomUUID(), participants: [profile(peer), profile(invitee)],
+    name, message: { clientMessageId: randomUUID(), text: 'Private first message' },
+  });
+  const upload = async (id: string, file: File) => {
+    const form = new FormData();
+    form.set('profileId', id); form.set('profileType', 'personal'); form.set('file', file);
+    return (await data(app.request(groupPrefix + '/uploads', { method: 'POST', body: form, headers: auth(id) }), 201)).attachment;
+  };
+
+  assert.equal((await data(get(owner))).canCreate, true);
+  assert.equal((await data(get(outsider))).canCreate, false);
+  await data(post(outsider, '', draft('Denied')), 403);
+  await data(get(outsider, '', profile(owner)), 403);
+  await sql`INSERT INTO profile_blocks(blocker_profile_id, blocker_profile_type, blocked_profile_id, blocked_profile_type) VALUES (${invitee}, 'personal', ${owner}, 'personal')`;
+  await data(post(owner, '', draft('Blocked')), 403);
+  await sql`DELETE FROM profile_blocks WHERE blocker_profile_id = ${invitee} AND blocked_profile_id = ${owner}`;
+  await sql`INSERT INTO mobile_user_blocks(blocker_mobile_user_id, blocked_mobile_user_id) VALUES (${invitee}, ${peer})`;
+  await data(post(owner, '', draft('Cannot add a blocked pair')), 403);
+  await sql`DELETE FROM mobile_user_blocks WHERE blocker_mobile_user_id = ${invitee} AND blocked_mobile_user_id = ${peer}`;
+  await sql`UPDATE mobile_users SET allow_follow_requests = false WHERE id = ${invitee}`;
+  await data(post(owner, '', draft('Requests disabled')), 403);
+  await sql`UPDATE mobile_users SET allow_follow_requests = true WHERE id = ${invitee}`;
+  assert.deepEqual((await data(get(owner))).groups, []);
+
+  const photo = await upload(owner, new File([
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=', 'base64'),
+  ], 'group.png', { type: 'image/png' }));
+  const attachment = await upload(owner, new File(['private attachment'], 'private.txt', { type: 'text/plain' }));
+  const albumFile = new File([
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=', 'base64'),
+  ], 'album.png', { type: 'image/png' });
+  const albumRequest = { uploadId: randomUUID(), viewerProfile: profile(owner), name: albumFile.name, mimeType: albumFile.type, size: albumFile.size, kind: 'image' };
+  const allocateUpload = () => data(app.request('/v1/messages/sharing/uploads', {
+    method: 'POST', headers: { ...auth(owner), 'Content-Type': 'application/json' }, body: JSON.stringify(albumRequest),
+  }));
+  const albumUpload = await allocateUpload();
+  assert.deepEqual(await allocateUpload(), albumUpload, 'retry reserves the same staged file');
+  assert.equal(albumUpload.attachment, null);
+  const uploadBody = new FormData();
+  uploadBody.set('file', albumFile);
+  const uploadPath = `/v1/messages/sharing/uploads/${albumUpload.id}/content?profileId=${owner}&profileType=personal`;
+  await data(app.request(uploadPath, { method: 'PUT', headers: auth(outsider), body: uploadBody }), 403);
+  const albumPart = (await data(app.request(uploadPath, { method: 'PUT', headers: auth(owner), body: uploadBody }))).attachment;
+  assert.equal((await allocateUpload()).attachment.id, albumPart.id, 'finalized upload can be recovered without transferring bytes again');
+  const creation = draft('Private workshop');
+  Object.assign(creation.message, {
+    attachmentIds: [albumPart.id, attachment.id], attachmentCaptions: { [albumPart.id]: 'First group photo' },
+  });
+  const createPayload = { ...creation, photoId: photo.id };
+  const [first, retry] = await Promise.all([data(post(owner, '', createPayload)), data(post(owner, '', createPayload))]);
+  assert.equal(retry.group.id, first.group.id);
+  assert.equal(retry.message.id, first.message.id);
+  assert.equal(first.group.role, 'admin');
+  assert.equal(first.group.members.length, 2);
+  assert.equal(first.group.pendingInvites.length, 1);
+  assert.equal(first.group.photo.id, photo.id);
+  assert.deepEqual(first.message.attachments.map((file: { id: string }) => file.id), [albumPart.id, attachment.id]);
+  assert.equal(first.message.attachments[0].caption, 'First group photo');
+  const id = '/' + first.group.id;
+  const groupId = first.group.id as string;
+  const notifications = await sql`SELECT mobile_user_id, data FROM notifications WHERE data->>'conversationId' = ${groupId}`;
+  assert.deepEqual(notifications.map(row => row.mobile_user_id), [peer], 'only the active non-sender is queued');
+  assert.equal((await data(get(peer, id + '/messages'))).messages[0].id, first.message.id);
+  assert.equal((await data(get(peer, id + '/shared'))).items[0].attachments[0].id, albumPart.id);
+  await data(get(invitee, id + '/shared'), 404);
+  const albumBytes = await get(peer, id + '/media/' + albumPart.id);
+  assert.equal(albumBytes.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(Buffer.from(await albumBytes.arrayBuffer()), Buffer.from(await albumFile.arrayBuffer()));
+  await data(get(outsider, id + '/media/' + albumPart.id), 404);
+  assert.equal((await data(get(peer, '/unread'))).unreadCount, 1);
+  await data(get(invitee, id + '/messages'), 404);
+  await data(get(outsider, id), 404);
+  assert.equal((await get(peer, id + '/media/' + attachment.id)).headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(await (await get(peer, id + '/media/' + attachment.id)).text(), 'private attachment');
+  assert.equal((await get(invitee, id + '/media/' + photo.id)).status, 404);
+  assert.equal((await get(outsider, id + '/media/' + attachment.id)).status, 404);
+  assert.equal((await data(get(owner, '', business))).groups.length, 0, 'personal conversation is hidden when switched to a business profile');
+
+  const [request] = (await data(get(invitee))).requests;
+  assert.equal(request.groupId, groupId);
+  const management = (actor: string, input: object) => post(actor, id + '/manage', input);
+  const join = async (actor: string, invitationId: string, action: 'accept' | 'decline') => data(post(actor, '/requests/' + invitationId, { action }));
+  await data(management(peer, { action: 'edit', name: 'Unauthorized' }), 403);
+  const concurrentInvites = await Promise.all([
+    management(owner, { action: 'invite', participants: [profile(outsider)] }),
+    management(owner, { action: 'invite', participants: [profile(extra)] }),
+  ]);
+  assert.deepEqual(concurrentInvites.map(result => result.status).sort(), [200, 409]);
+  const winner = concurrentInvites[0]!.status === 200 ? outsider : extra;
+  const loser = winner === outsider ? extra : outsider;
+  const [reserved] = (await data(get(winner))).requests;
+  assert.ok(reserved);
+  assert.deepEqual((await data(get(loser))).requests, []);
+
+  const accepted = await join(invitee, request.id, 'accept');
+  assert.equal(accepted.group.joinedSequence, 2);
+  assert.equal((await join(invitee, request.id, 'accept')).group.joinedSequence, 2);
+  const joined = await data(get(invitee, id + '/messages', profile(invitee), '&after=0'));
+  assert.deepEqual(joined.messages.map((message: { kind: string }) => message.kind), ['system']);
+  assert.equal(joined.joinedSequence, 2);
+  assert.equal((await get(invitee, id + '/media/' + photo.id)).status, 200);
+  assert.equal((await get(invitee, id + '/media/' + attachment.id)).status, 404);
+  await join(winner, reserved.id, 'decline');
+  assert.deepEqual((await data(get(winner))).requests, []);
+
+  const send = (actor: string, text: string, clientMessageId = randomUUID(), replyToId?: string) =>
+    data(post(actor, id + '/messages', { text, clientMessageId, replyToId }));
+  await data(management(invitee, { action: 'mute', muted: true }));
+  const clientId = randomUUID();
+  const [sent, resent] = await Promise.all([send(owner, 'Reply', clientId, first.message.id), send(owner, 'Reply', clientId, first.message.id)]);
+  assert.equal(sent.message.id, resent.message.id);
+  assert.equal(sent.message.replyTo.id, first.message.id);
+  assert.equal((await data(get(invitee, id + '/messages'))).messages.at(-1).replyTo, null, 'join boundary also applies to reply previews');
+  assert.equal((await data(get(invitee, '/unread'))).unreadCount, 1, 'mute preserves unread');
+  let queued = await sql`SELECT mobile_user_id FROM notifications WHERE data->>'conversationId' = ${groupId} AND (data->>'sequence')::int = ${sent.message.sequence}`;
+  assert.deepEqual(queued.map(row => row.mobile_user_id), [peer], 'muted members are skipped by the queue');
+  const recent = await data(get(peer, id + '/messages', profile(peer), '&limit=1'));
+  assert.equal(recent.hasMore, true);
+  assert.equal(recent.messages[0].id, sent.message.id);
+  assert.equal((await data(get(peer, id + '/messages', profile(peer), '&before=' + sent.message.sequence))).messages.length, 2);
+
+  const second = await data(post(owner, '', draft('Other group, same people')));
+  assert.notEqual(second.group.id, first.group.id);
+  const newer = await send(owner, 'Newer message');
+  assert.equal((await data(post(peer, id + '/read', { sequence: first.message.sequence }))).unreadCount, 2);
+  assert.equal((await data(post(peer, id + '/read', { sequence: sent.message.sequence }))).unreadCount, 1);
+  await data(post(peer, id + '/read', { sequence: newer.message.sequence + 1 }), 409);
+  assert.equal((await data(get(peer, '/unread'))).unreadCount, 2, 'the concurrent later message and the other group remain unread');
+
+  const [obsoleteNotification] = await sql`SELECT data FROM notifications WHERE mobile_user_id = ${peer} AND data->>'conversationId' = ${groupId} LIMIT 1`;
+  assert.equal((await groupNotificationDataForViewer(peer, obsoleteNotification!.data)).kind, 'group_message');
+  const remove = management(owner, { action: 'remove', profile: profile(peer) });
+  const racingSend = post(peer, id + '/messages', { clientMessageId: randomUUID(), text: 'Racing removal' });
+  const [removed, raced] = await Promise.all([data(remove), racingSend]);
+  assert.ok([200, 404].includes(raced.status));
+  assert.ok(!removed.group.members.some((item: { profile: { id: string } }) => item.profile.id === peer));
+  const [latestInterval] = await sql`SELECT leave_sequence FROM group_memberships WHERE group_id = ${groupId} AND profile_id = ${peer}`;
+  const racingSequence = raced.status === 200 ? (await raced.json()).message.sequence : null;
+  if (racingSequence !== null) assert.ok(racingSequence <= latestInterval!.leave_sequence);
+  assert.equal((await data(get(peer, '/unread'))).unreadCount, 1);
+  await data(get(peer, id + '/messages'), 404);
+  assert.equal((await get(peer, id + '/media/' + attachment.id)).status, 404);
+  assert.deepEqual(await groupNotificationDataForViewer(peer, obsoleteNotification!.data), { kind: 'group_unavailable' });
+  if (!process.env.REDIS_URL) assert.ok(events.some(event => event.type === 'group.changed' && event.revoked?.some(target => target.userId === peer && target.groupId === groupId)));
+
+  await data(management(owner, { action: 'invite', participants: [profile(peer)] }));
+  const rejoined = await data(get(peer, id + '/messages', profile(peer), '&after=0'));
+  assert.ok(rejoined.joinedSequence > newer.message.sequence);
+  assert.ok(rejoined.messages.every((message: { sequence: number }) => message.sequence >= rejoined.joinedSequence));
+  assert.equal((await get(peer, id + '/media/' + attachment.id)).status, 404);
+  assert.deepEqual(await groupNotificationDataForViewer(peer, obsoleteNotification!.data), { kind: 'group_unavailable' });
+  await data(management(peer, { action: 'report', reason: 'spam' }));
+  const [report] = await sql`SELECT conversation_type, reason FROM direct_message_reports WHERE channel_id = ${groupId} AND reporter_user_id = ${peer}`;
+  assert.equal(report!.conversation_type, 'group');
+  assert.equal(report!.reason, 'spam');
+  await data(management(owner, { action: 'invite', participants: [profile(winner)] }));
+  assert.equal((await data(management(owner, { action: 'leave' }))).group, null);
+  const asPeer = (await data(get(peer, id))).group;
+  const asInvitee = (await data(get(invitee, id))).group;
+  assert.equal([asPeer.role, asInvitee.role].filter(role => role === 'admin').length, 1);
+  await data(management(peer, { action: 'leave' }));
+  await data(management(invitee, { action: 'leave' }));
+  await data(get(owner, id), 404);
+  assert.deepEqual((await data(get(winner))).requests, []);
+  const [archived] = await sql`SELECT status FROM group_conversations WHERE id = ${groupId}`;
+  assert.equal(archived!.status, 'archived');
+
+  const businessCreated = await data(post(owner, '', draft('Business group'), business));
+  const businessGroupId = businessCreated.group.id as string;
+  await data(get(outsider, '/' + businessGroupId), 404);
+  assert.equal((await data(get(outsider, '/' + businessGroupId, business))).group.role, 'admin');
+  await data(post(outsider, '/' + businessGroupId + '/messages', { clientMessageId: randomUUID(), text: 'Sent for business' }, business));
+  queued = await sql`SELECT mobile_user_id FROM notifications WHERE data->>'conversationId' = ${businessGroupId}`;
+  assert.deepEqual(queued.map(row => row.mobile_user_id), [peer, peer], 'business owner and delegated sender are excluded from pushes');
+});

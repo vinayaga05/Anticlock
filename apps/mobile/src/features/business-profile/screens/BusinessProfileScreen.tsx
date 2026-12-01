@@ -9,13 +9,13 @@ import {
   Modal,
   Platform,
   RefreshControl,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import {
   useFocusEffect,
   useNavigation,
@@ -38,7 +38,9 @@ import { Skeleton } from '@/shared/components/Skeleton';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
+import { chooseKnockShare } from '@/features/messages/shareToKnock';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 import { contentQueryKeys } from '@/shared/publishing/contentQueryKeys';
 import {
   useProfileFollowMutation,
@@ -385,10 +387,12 @@ export function BusinessProfileScreen() {
     reportOperation.current = null;
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [providerId, user?.id, viewer?.type, viewer?.id]);
+  const refetchBusiness = query.refetch;
+  const profileScope = interactionScope.current;
   useFocusEffect(
     React.useCallback(() => {
-      void query.refetch();
-    }, [providerId, viewer?.type, viewer?.id]),
+      if (interactionScope.current === profileScope) void refetchBusiness();
+    }, [profileScope, refetchBusiness]),
   );
   const brand = businessBrand(
     providerId,
@@ -433,13 +437,14 @@ export function BusinessProfileScreen() {
       });
   };
   const doShare = () => {
-    if (business)
-      void Share.share({
+    if (business) chooseKnockShare(navigation, { kind: 'profile', id: providerId, profileType: 'business' }, async () => {
+      await Share.share({
         title: business.name,
         message: `${business.name} on Knock\n${businessProfileLink(
           providerId,
         )}`,
       }).catch(showError);
+    });
   };
   const doFollow = async () => {
     const scope = interactionScope.current;
@@ -832,6 +837,9 @@ export function BusinessProfileScreen() {
           <Text style={{ color: colors.muted, paddingHorizontal: 16, paddingVertical: 8 }}>
             {messagingUnavailableReason(relationship)}
           </Text>
+        ) : null}
+        {!isMember && relationship?.isFollowing ? (
+          <FollowSuggestionsSection surface="similar" anchor={target} horizontalInset={16} />
         ) : null}
         <View style={[styles.stats, { backgroundColor: colors.surface }]}>
           {[

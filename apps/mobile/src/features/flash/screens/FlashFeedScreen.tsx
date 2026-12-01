@@ -11,7 +11,9 @@ import React, {
   useState,
 } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useFlashPostsQuery } from '@/shared/api/storyHooks';
+import { followSuggestionsQueryKey } from '@/shared/api/followSuggestionCache';
 import { isApiEnabled } from '@/shared/api/config';
 import {
   AppState,
@@ -34,7 +36,9 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { FeedTab } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { FlashComposerBar } from '@/features/flash/components/FlashComposerBar';
+import { FlashProfileSearch } from '@/features/flash/components/FlashProfileSearch';
 import { StoryTray } from '@/features/flash/components/StoryTray';
+import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 import { FlashPostCard } from '@/features/flash/components/FlashPostCard';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -75,6 +79,7 @@ function FeedCell({
 
 export function FlashFeedScreen() {
   const theme = useTheme();
+  const queryClient = useQueryClient();
   const focused = useIsFocused();
   const assistantOpen = useAssistantStore(s => Boolean(s.open || s.speaking));
   const [appActive, setAppActive] = useState(
@@ -97,6 +102,7 @@ export function FlashFeedScreen() {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
+  const [searchingPeople, setSearchingPeople] = useState(false);
   const listRef = useRef<FlatList<FlashPost>>(null);
   const { active: activeViewerProfile } = useActiveProfile();
   const viewerProfile = activeViewerProfile
@@ -163,6 +169,7 @@ export function FlashFeedScreen() {
     appActive &&
     !isRefetching &&
     !commentsOpen &&
+    !searchingPeople &&
     !assistantOpen &&
     overlays.size === 0;
   const tabClearance = TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8;
@@ -236,6 +243,7 @@ export function FlashFeedScreen() {
     appActive,
     isRefetching,
     commentsOpen,
+    searchingPeople,
     assistantOpen,
     overlays,
   ]);
@@ -245,11 +253,21 @@ export function FlashFeedScreen() {
     appActive &&
     !isRefetching &&
     !commentsOpen &&
+    !searchingPeople &&
     !assistantOpen &&
     overlays.size === 0;
 
   const bottomPad =
     TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8 + 24;
+  const refreshFeed = () => {
+    void refetch();
+    void queryClient.invalidateQueries({
+      queryKey: [...followSuggestionsQueryKey, 'flash'],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: [...followSuggestionsQueryKey, 'search'],
+    });
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
@@ -276,16 +294,21 @@ export function FlashFeedScreen() {
           keyExtractor={item => item.id}
           scrollEnabled={!commentsOpen}
           refreshing={isApiEnabled ? isRefetching : false}
-          onRefresh={isApiEnabled ? () => refetch() : undefined}
+          onRefresh={isApiEnabled ? refreshFeed : undefined}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{
             paddingTop: insets.top + 10,
             paddingBottom: bottomPad,
           }}
+          keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
             <View style={styles.headerBlock}>
               <AppHeader title="Flash" />
+              <FlashProfileSearch onActiveChange={setSearchingPeople} />
               <StoryTray />
+              {!searchingPeople ? (
+                <FollowSuggestionsSection surface="flash" />
+              ) : null}
               <FilterPills
                 activeId={tab}
                 onChange={id => setTab(id as FeedTab)}

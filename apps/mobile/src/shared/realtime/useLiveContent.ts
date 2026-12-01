@@ -1,5 +1,9 @@
+import { reconcileRelationshipChange } from '@/shared/api/relationshipCache';
+import { evictSavedClipFromCaches } from '@/shared/api/clipCacheEviction';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { GroupInbox } from '@anticlock/contracts';
+import { groupChatKeys } from '@/features/messages/groupInbox';
 import { reconcileSocialState } from '@/shared/api/profileFollows';
 import { apiRequest } from '@/shared/api/client';
 import {
@@ -36,6 +40,7 @@ export function liveClipItem(raw: unknown): ReelItem | null {
 }
 
 function dropRemovedClip(queryClient: QueryClient, id: string) {
+  void evictSavedClipFromCaches(queryClient, id).catch(() => undefined);
   queryClient.setQueriesData<ClipFeedData>({ queryKey: CLIP_FEED_KEY }, data =>
     data && Array.isArray(data.pages) ? removeClipFromPages(data, id) : data,
   );
@@ -68,7 +73,27 @@ export function useLiveContentSync(
     if (!enabled) return;
     const stop = startLiveContent();
     const unsubscribe = subscribeLiveContent(event => {
+      if (event.type === 'group.changed') {
+        const { groupProfile, revokedGroupId } = event;
+        if (revokedGroupId) {
+          const queryKey = groupChatKeys.inbox(groupProfile);
+          void queryClient.cancelQueries({ queryKey, exact: true }, { revert: false }).catch(() => undefined);
+          queryClient.setQueryData<GroupInbox>(queryKey, inbox => inbox && {
+            ...inbox,
+            groups: inbox.groups.filter(group => group.id !== revokedGroupId),
+            requests: inbox.requests.filter(request => request.groupId !== revokedGroupId),
+          });
+        }
+        void queryClient.invalidateQueries({ queryKey: groupChatKeys.profile(groupProfile) }).catch(() => undefined);
+        return;
+      }
+      if (event.type === 'social.changed' && event.relationshipChange) {
+        const change = event.relationshipChange;
+        void reconcileRelationshipChange(queryClient, change).catch(() => undefined);
+        return;
+      }
       if (event.type === 'resync' || event.type === 'social.changed') {
+        if (event.type === 'resync') void queryClient.invalidateQueries({ queryKey: ['group-chat'] }).catch(() => undefined);
         void reconcileSocialState(queryClient).catch(() => undefined);
         return;
       }
@@ -98,7 +123,7 @@ export function useLiveContentSync(
       unsubscribe();
       stop();
     };
-  }, [enabled, queryClient]);
+  }, [enabled, queryClient, viewerId, viewerType]);
 }
 
 /**
@@ -154,7 +179,8 @@ export function useLivePendingClips(options: {
         catchUp().catch(() => undefined);
         return;
       }
-      if (event.type === 'social.changed') { setPending([]); return; }
+      if (event.type === 'social.changed') { if (!event.relationshipChange || event.relationshipChange.revoked) setPending([]); return; }
+      if (event.type === 'group.changed') return;
       if (event.format !== 'clip') return;
       if (event.type === 'post.removed') {
         setPending(previous => withoutPending(previous, event.id));

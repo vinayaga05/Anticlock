@@ -23,6 +23,11 @@ if linkage != nil
 end
 
 target 'AnticlockTemp' do
+  # Select the Google subspec before autolinking can add the default subspec.
+  # Autolinking still discovers the map library's Fabric components.
+  rn_maps_path = File.dirname(`node --print "require.resolve('react-native-maps/package.json')"` .strip)
+  pod 'react-native-maps/Google', :path => rn_maps_path
+
   config = use_native_modules!
 
   # Firebase's Swift pods import these Obj-C pods; with static libraries they
@@ -31,10 +36,6 @@ target 'AnticlockTemp' do
      GoogleDataTransport nanopb].each do |name|
     pod name, :modular_headers => true
   end
-
-  # Google Maps provider for react-native-maps (business location picker).
-  rn_maps_path = File.dirname(`node --print "require.resolve('react-native-maps/package.json')"` .strip)
-  pod 'react-native-maps/Google', :path => rn_maps_path
 
   use_react_native!(
     :path => config[:reactNativePath],

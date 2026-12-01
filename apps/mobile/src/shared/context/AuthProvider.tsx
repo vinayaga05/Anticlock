@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { updateCachedPublisherAvatar } from '@/shared/publishing/profileAvatarCache';
 import React, {
   createContext,
   useCallback,
@@ -42,6 +44,7 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<MobileUser | null>(null);
   const [loading, setLoading] = useState(true);
   const authGeneration = useRef(0);
@@ -147,7 +150,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Your account changed. Reopen Edit profile to try again.');
     }
     setUser(current => current?.id === expectedSession.user.id ? updatedUser : current);
-  }, []);
+    updateCachedPublisherAvatar(queryClient, { ...updatedUser, type: 'personal', avatarUrl: updatedUser.avatarUrl ?? null });
+  }, [queryClient]);
 
   const claimUsername = useCallback(async (username: string) => {
     const expected = readStoredSession();

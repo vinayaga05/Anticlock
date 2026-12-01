@@ -2,12 +2,12 @@ import React, { PropsWithChildren } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
-  ScrollView,
   StyleSheet,
   View,
   ViewStyle,
   type LayoutChangeEvent,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import {
   SafeAreaView,
   Edge,

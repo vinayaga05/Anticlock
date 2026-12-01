@@ -1,31 +1,20 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { BrandLogo } from '@/shared/components/BrandLogo';
 import { IconButton } from '@/shared/components/IconButton';
-import { AppIcon } from '@/shared/components/AppIcon';
-import { PressableScale } from '@/shared/components/PressableScale';
 import { APP_NAME } from '@/shared/constants';
-import { useAuth } from '@/shared/context/AuthProvider';
-import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
-import { identityAvatarUrl } from '@/shared/publishing/ProfileSwitcherSheet';
-import { identityProfileType } from '@/shared/publishing/publisherSelection';
-import { navigateToProfile } from '@/shared/navigation/businessNavigation';
+import { useUnreadCount } from '@/shared/api/notificationHooks';
 
 type AppHeaderProps = {
   showBrand?: boolean;
   showActions?: boolean;
-  showNotificationsAction?: boolean;
-  showMessagesAction?: boolean;
-  showSettingsAction?: boolean;
   title?: string;
   greeting?: boolean;
   subtitle?: string;
   name?: string;
-  onNotificationsPress?: () => void;
-  onMessagesPress?: () => void;
-  onSettingsPress?: () => void;
+  onBack?: () => void;
 };
 
 function getGreeting() {
@@ -38,50 +27,18 @@ function getGreeting() {
 export function AppHeader({
   showBrand = true,
   showActions = true,
-  showNotificationsAction = true,
-  showMessagesAction = true,
-  showSettingsAction = true,
   title,
   greeting,
   subtitle,
   name = 'there',
-  onNotificationsPress,
-  onMessagesPress,
-  onSettingsPress,
+  onBack,
 }: AppHeaderProps) {
   const theme = useTheme();
-  const navigation = useNavigation<any>();
-  const { user } = useAuth();
-  // The header avatar follows the app-wide active profile (Settings switcher).
-  const { active } = useActiveProfile();
-  const headerAvatarUrl = active ? identityAvatarUrl(active) : user?.avatarUrl;
-  const openActiveProfile = () =>
-    active
-      ? navigateToProfile(navigation, { type: identityProfileType(active), id: active.id })
-      : navigation.navigate('Profile');
-
-  const openNotifications =
-    onNotificationsPress ??
-    (() =>
-      navigation.navigate('Main', {
-        screen: 'Knock',
-        params: { initialTab: 'notifications' },
-      }));
-
-  const openMessages =
-    onMessagesPress ??
-    (() =>
-      navigation.navigate('Main', {
-        screen: 'Knock',
-        params: { initialTab: 'chat' },
-      }));
-
-  const openSettings =
-    onSettingsPress ?? (() => navigation.navigate('AccountSettings'));
 
   return (
     <View style={[styles.wrap, { marginBottom: theme.spacing.sm }]}>
       <View style={styles.row}>
+        {onBack ? <IconButton name="back" accessibilityLabel="Back" glass={false} onPress={onBack} /> : null}
         <View style={styles.lead}>
           {greeting ? (
             <>
@@ -102,52 +59,38 @@ export function AppHeader({
           )}
         </View>
 
-        {showActions ? (
-          <View style={styles.actions}>
-            <PressableScale
-              onPress={openActiveProfile}
-              accessibilityLabel={active ? `Open profile, ${active.name}` : 'Open profile'}
-              style={[styles.profileButton, { borderColor: theme.colors.primary }]}>
-              {headerAvatarUrl ? (
-                <Image source={{ uri: headerAvatarUrl }} style={styles.profileImage} />
-              ) : (
-                <View style={[styles.profileFallback, { backgroundColor: theme.colors.surfaceMuted }]}>
-                  <AppIcon name="profile" size={19} color={theme.colors.primary} />
-                </View>
-              )}
-            </PressableScale>
-            {showNotificationsAction ? (
-              <IconButton
-                name="bell"
-                accessibilityLabel="Open notifications"
-                onPress={openNotifications}
-                glass={false}
-              />
-            ) : null}
-            {showMessagesAction ? (
-              <IconButton
-                name="messages"
-                accessibilityLabel="Open messages"
-                onPress={openMessages}
-                glass={false}
-              />
-            ) : null}
-            {showSettingsAction ? (
-              <IconButton
-                name="settings"
-                accessibilityLabel="Open app settings"
-                onPress={openSettings}
-                glass={false}
-              />
-            ) : null}
-          </View>
-        ) : null}
+        {showActions ? <NotificationBell /> : null}
       </View>
     </View>
   );
 }
 
+export function NotificationBell() {
+  const theme = useTheme();
+  const navigation = useNavigation<any>();
+  const { data } = useUnreadCount();
+  const unread = data?.unreadCount ?? 0;
+
+  return (
+    <View>
+      <IconButton
+        name="bell"
+        accessibilityLabel={unread > 0 ? `Open notifications, ${unread} unread` : 'Open notifications'}
+        onPress={() => navigation.navigate('Notifications')}
+      />
+      {unread > 0 ? (
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={[styles.unreadBadge, { backgroundColor: theme.colors.like }]}>
+          <Text style={styles.unreadText}>{unread > 99 ? '99+' : unread}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  unreadBadge: { position: 'absolute', right: 1, top: 1, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' },
+  unreadText: { color: '#fff', fontSize: 9, fontWeight: '800' },
   wrap: {},
   row: {
     flexDirection: 'row',
@@ -160,28 +103,5 @@ const styles = StyleSheet.create({
     gap: 4,
     justifyContent: 'center',
     minHeight: 40,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
-  profileButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    padding: 2,
-    borderWidth: 2,
-  },
-  profileImage: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 18,
-  },
-  profileFallback: {
-    flex: 1,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

@@ -36,7 +36,7 @@ import { ApiError } from "../lib/httpError.js";
 import { managedAvatarReference, validateAvatarUpload } from "./validateAvatarUpload.js";
 import type { db as DatabaseClient } from "../db/client.js";
 
-function createStorage(): ObjectStorageProvider {
+export function createStorage(): ObjectStorageProvider {
   const mode = (process.env.MEDIA_STORAGE ?? "local").toLowerCase();
   if (mode === "r2") {
     const hasR2Credentials =

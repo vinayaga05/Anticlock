@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { AuthProvider, useAuth } from './AuthProvider';
@@ -21,9 +22,11 @@ jest.mock('@/shared/api/client', () => ({ setUnauthorizedHandler: jest.fn() }));
 let current: ReturnType<typeof useAuth>;
 function Probe() { current = useAuth(); return null; }
 let renderer: ReactTestRenderer.ReactTestRenderer;
+let queryClient: QueryClient;
 beforeEach(async () => {
+  queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   mockStored = session(); mockSave.mockReset(); mockLogout.mockReset().mockResolvedValue(undefined);
-  await ReactTestRenderer.act(async () => { renderer = ReactTestRenderer.create(<AuthProvider><Probe /></AuthProvider>); });
+  await ReactTestRenderer.act(async () => { renderer = ReactTestRenderer.create(<QueryClientProvider client={queryClient}><AuthProvider><Probe /></AuthProvider></QueryClientProvider>); });
 });
 
 test('logout clears local access immediately and its delayed response cannot clear a new login', async () => {
@@ -37,7 +40,7 @@ test('logout clears local access immediately and its delayed response cannot cle
   await ReactTestRenderer.act(async () => { finish(); await result; });
   expect(current.user?.id).toBe(second.id); expect(mockStored.token).toBe('second-token');
 });
-afterEach(() => { ReactTestRenderer.act(() => renderer.unmount()); });
+afterEach(() => { ReactTestRenderer.act(() => renderer.unmount()); queryClient.clear(); });
 
 test.each(['logout', 'different-account'])('the auth context ignores a late save after %s', async change => {
   let resolve!: (value: any) => void;
@@ -55,4 +58,15 @@ test.each(['logout', 'different-account'])('the auth context ignores a late save
   });
   expect(current.user).toBe(expected);
   expect(current.user?.id ?? null).toBe(change === 'logout' ? null : second.id);
+});
+
+
+test('a saved photo immediately updates old Clips publisher cards without replacing their video', async () => {
+  const clip = { id: 'clip', author: first.displayName, authorProfile: { type: 'user', id: first.id }, authorAvatarUrl: 'old', videoUrl: 'same-signed-video' };
+  queryClient.setQueryData(['reels', 'feed'], { pages: [{ items: [clip] }] });
+  mockSave.mockResolvedValue({ ...first, avatarUrl: 'https://cdn/new.jpg' });
+  await ReactTestRenderer.act(async () => { await current.updateProfile({ avatarUrl: 'https://cdn/new.jpg' } as any); });
+  const result = queryClient.getQueryData<any>(['reels', 'feed']).pages[0].items[0];
+  expect(result.authorAvatarUrl).toBe('https://cdn/new.jpg');
+  expect(result.videoUrl).toBe(clip.videoUrl);
 });

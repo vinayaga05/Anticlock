@@ -1,3 +1,4 @@
+import { isRelationshipViewer, reconcileRelationshipChange } from './relationshipCache';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery, type QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 import { contentQueryKeys } from '@/shared/publishing/contentQueryKeys';
@@ -17,6 +18,7 @@ export type ProfileRelationship = {
 
 export type ProfilePrivacy = {
   isPrivate: boolean;
+  showInFollowSuggestions: boolean;
   allowFollowRequests: boolean;
   showFollowerLists: boolean;
   allowMessages: boolean;
@@ -50,9 +52,9 @@ export type ProfileFollowMutationResponse = {
   followerCounts: ProfileSocialCounts;
 };
 
-export async function followProfile(follower: ProfileRef, followed: ProfileRef) {
+export async function followProfile(follower: ProfileRef, followed: ProfileRef, options?: { source: 'suggestion' }) {
   return apiRequest<{ data: ProfileFollowMutationResponse }>('/v1/profile-follows', {
-    method: 'POST', body: JSON.stringify(followPayload(follower, followed)),
+    method: 'POST', body: JSON.stringify({ ...followPayload(follower, followed), ...options }),
   });
 }
 
@@ -124,64 +126,65 @@ export function useProfilePrivacyMutation(profile: ProfileRef | null) {
       if (!profile) throw new Error('Profile identity unavailable');
       return updateProfilePrivacy(profile, privacy);
     },
-    onSuccess: async () => { await reconcileSocialState(client); },
+    onSuccess: async ({ data }) => {
+      if (profile) {
+        client.setQueriesData<{ viewerCanManage?: boolean }>({
+          queryKey: contentQueryKeys.profile(profile.type, profile.id),
+          predicate: query => !query.queryKey.includes('posts'),
+        }, current => current?.viewerCanManage ? {
+          ...current,
+          isPrivate: data.isPrivate,
+          allowMessages: data.allowMessages,
+          showInFollowSuggestions: data.showInFollowSuggestions,
+        } : current);
+      }
+      await Promise.all([
+        reconcileSocialState(client),
+        client.invalidateQueries({ queryKey: ['follow-suggestions'] }),
+      ]);
+    },
   });
 }
 
 /** Reconciles profile header and content against server responses after mutations. */
 export function useProfileFollowMutation(follower: ProfileRef | null, followed: ProfileRef | null) {
   const client = useQueryClient();
-  const invalidate = async () => {
-    if (!followed) return;
-    await Promise.all([
-      client.invalidateQueries({ queryKey: contentQueryKeys.profile(followed.type, followed.id) }),
-      ...(follower
-        ? [client.invalidateQueries({ queryKey: contentQueryKeys.profile(follower.type, follower.id) })]
-        : []),
-      client.invalidateQueries({ queryKey: contentQueryKeys.profilePosts(followed.type, followed.id, 'clip') }),
-      client.invalidateQueries({ queryKey: contentQueryKeys.profilePosts(followed.type, followed.id, 'flash') }),
-      client.invalidateQueries({ queryKey: contentQueryKeys.clipsFeed }),
-      client.invalidateQueries({ queryKey: contentQueryKeys.flashFeed }),
-      client.invalidateQueries({ queryKey: contentQueryKeys.storyTray }),
-      client.invalidateQueries({ queryKey: ['profile-follows', 'connections'] }),
-    ]);
-  };
   return useMutation({
     mutationFn: async (next: 'follow' | 'unfollow') => {
       if (!follower || !followed) throw new Error('Profile identity unavailable');
       return next === 'follow' ? followProfile(follower, followed) : unfollowProfile(follower, followed);
     },
-    onSuccess: async response => {
-      if (followed) {
-        client.setQueriesData(
-          { queryKey: contentQueryKeys.profile(followed.type, followed.id) },
-          (current: any) => current
-            ? {
-                ...current,
-                relationship: response.data.relationship,
-                socialCounts: response.data.followedCounts,
-              }
-            : current,
-        );
-      }
-      if (follower) {
-        client.setQueriesData(
-          { queryKey: contentQueryKeys.profile(follower.type, follower.id) },
-          (current: any) => current
-            ? { ...current, socialCounts: response.data.followerCounts }
-            : current,
-        );
-      }
-      await invalidate();
-      await reconcileSocialState(client);
-    },
+    onSuccess: (response, action) => follower && followed
+      ? reconcileProfileFollowResult(client, follower, followed, response.data, action === 'unfollow')
+      : undefined,
   });
+}
+
+export async function reconcileProfileFollowResult(
+  client: QueryClient,
+  follower: ProfileRef,
+  followed: ProfileRef,
+  result: ProfileFollowMutationResponse,
+  revoked = false,
+) {
+  client.setQueriesData<Record<string, unknown>>(
+    { queryKey: contentQueryKeys.profile(followed.type, followed.id), predicate: query => !query.queryKey.includes('posts') && isRelationshipViewer(query.queryKey, follower) },
+    current => current ? { ...current, relationship: result.relationship, socialCounts: result.followedCounts } : current,
+  );
+  client.setQueriesData<Record<string, unknown>>(
+    { queryKey: contentQueryKeys.profile(follower.type, follower.id), predicate: query => !query.queryKey.includes('posts') },
+    current => current ? { ...current, socialCounts: result.followerCounts } : current,
+  );
+  await reconcileRelationshipChange(client, {
+    follower, followed, revoked,
+    privateProfile: result.relationship.canViewContent === false,
+  }, result.relationship);
 }
 
 /** Clear restricted content before refetching: invalidation alone leaves old
  * private posts visible while a revoked relationship is being refreshed. */
 export async function reconcileSocialState(client: QueryClient) {
-  const keys = [['content'], ['reels'], ['profile-follows'], ['business-profile'], ['search'], ['people']];
+  const keys = [['content'], ['reels'], ['saved-clips'], ['profile-follows'], ['business-profile'], ['search'], ['people'], ['follow-suggestions']];
   await Promise.all(keys.map(queryKey => client.cancelQueries({ queryKey })));
   await Promise.all(keys.map(queryKey => client.resetQueries({ queryKey })));
 }

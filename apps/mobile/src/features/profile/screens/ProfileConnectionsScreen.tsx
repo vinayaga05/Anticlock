@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, {
   useCallback,
   useMemo,
@@ -9,7 +10,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   StyleSheet,
   Text,
   View,
@@ -39,7 +39,6 @@ import {
   usePagedFollowRequests,
   useFollowRequestAction,
   useRemoveFollower,
-  type ProfileRef,
 } from '@/shared/api/profileFollows';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -97,11 +96,14 @@ export function ProfileConnectionsScreen() {
       return true;
     });
   }, [list.data]);
+  const refetchList = list.refetch;
+  const refetchRequests = requests.refetch;
   useFocusEffect(
     useCallback(() => {
-      void list.refetch();
-      if (owner && direction === 'followers') void requests.refetch();
-    }, [scope, owner, list.refetch, requests.refetch]),
+      if (currentScope.current !== scope) return;
+      void refetchList();
+      if (owner && direction === 'followers') void refetchRequests();
+    }, [scope, owner, direction, refetchList, refetchRequests]),
   );
 
   const run = async (key: string, action: () => Promise<unknown>) => {
@@ -128,21 +130,7 @@ export function ProfileConnectionsScreen() {
       accessibilityLabel={`Open ${profile.displayName} profile`}
       onPress={() => navigateToProfile(navigation, profile)}
     >
-      {profile.avatarUrl ? (
-        <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
-      ) : (
-        <View
-          style={[
-            styles.avatar,
-            styles.fallback,
-            { backgroundColor: theme.colors.primarySoft },
-          ]}
-        >
-          <Text style={{ color: theme.colors.primary }}>
-            {profile.displayName.charAt(0).toUpperCase()}
-          </Text>
-        </View>
-      )}
+      <ProfileAvatar plain name={profile.displayName} uri={profile.avatarUrl} size={46} business={profile.type === 'business'} />
       <View style={styles.name}>
         <Text
           numberOfLines={1}

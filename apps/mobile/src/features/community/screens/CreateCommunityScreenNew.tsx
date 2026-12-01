@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View, Alert } from 'react-native';
+import {  StyleSheet, Text, TextInput, View, Alert } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
@@ -45,7 +46,6 @@ export function CreateCommunityScreen() {
         <View style={[styles.padded, { paddingTop: theme.spacing.sm, gap: 12 }]}>
           <AppHeader
             title="Create Community"
-            showBack
             onBack={() => navigation.goBack()}
           />
         </View>

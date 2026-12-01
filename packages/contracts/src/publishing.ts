@@ -462,6 +462,7 @@ export const ContentFeedItemSchema = ContentPostSchema.extend({
   trendingScore: z.number(),
   /** Current viewer state is returned with the personalized feed item. */
   viewerHasLiked: z.boolean(),
+  viewerHasSaved: z.boolean().optional(),
   /** The viewer created this post or manages its business (can delete it). */
   viewerCanManage: z.boolean().optional(),
   /** Music mixed into the Clip on-device, when the creator added any. */
@@ -586,6 +587,7 @@ export const ContentPostViewSchema = z.object({
   commentCount: z.number().int(),
   shareCount: z.number().int(),
   viewerHasLiked: z.boolean(),
+  viewerHasSaved: z.boolean().optional(),
   /** True when the viewer owns or manages this publisher. */
   viewerCanManage: z.boolean(),
   createdAt: z.string().datetime(),

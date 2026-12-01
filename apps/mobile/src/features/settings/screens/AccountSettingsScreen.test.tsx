@@ -1,7 +1,7 @@
 jest.mock('@tanstack/react-query', () => ({ ...jest.requireActual('@tanstack/react-query'), useQueryClient: () => ({ clear: jest.fn() }) }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, Linking, Text } from 'react-native';
+import { Alert, Linking, Switch, Text } from 'react-native';
 import { byTestId, countTestId } from '@/test/componentMocks';
 import { AccountSettingsScreen } from './AccountSettingsScreen';
 
@@ -78,6 +78,8 @@ const mockApplications = [
 
 let mockActive: typeof personal | typeof lotus = personal;
 const mockSetActive = jest.fn();
+const mockUpdatePrivacy = jest.fn();
+const mockProfilePrivacy = { isPrivate: false, showInFollowSuggestions: true };
 jest.mock('@/shared/publishing/useActiveProfile', () => ({
   useActiveProfile: () => ({
     identities: [personal, lotus],
@@ -89,10 +91,10 @@ jest.mock('@/shared/api/providerHooks', () => ({
   useProviderApplicationsQuery: () => ({ data: mockApplications }),
 }));
 jest.mock('@/shared/api/storyHooks', () => ({
-  useContentProfileQuery: () => ({ data: { isPrivate: false } }),
+  useContentProfileQuery: () => ({ data: mockProfilePrivacy }),
 }));
 jest.mock('@/shared/api/profileFollows', () => ({
-  useProfilePrivacyMutation: () => ({ mutate: jest.fn(), isPending: false }),
+  useProfilePrivacyMutation: (profile: unknown) => ({ mutate: (settings: unknown) => mockUpdatePrivacy(profile, settings), isPending: false }),
   useFollowRequestsQuery: () => ({ data: [] }),
   useFollowRequestAction: () => ({ mutate: jest.fn(), isPending: false }),
 }));
@@ -112,6 +114,8 @@ function render() {
 beforeEach(() => {
   mockNavigate.mockClear();
   mockSetActive.mockClear();
+  mockUpdatePrivacy.mockClear();
+  mockProfilePrivacy.showInFollowSuggestions = true;
   mockActive = personal;
 });
 
@@ -121,11 +125,30 @@ afterEach(() => {
 });
 
 describe('AccountSettingsScreen (profile hub)', () => {
+  it('opens My Bookings and Notifications directly from their Settings shortcuts', () => {
+    const { renderer } = render();
+    const bookings = byTestId(renderer, 'tile-bookings');
+    expect(bookings.props.accessibilityLabel).toBe('My Bookings');
+    ReactTestRenderer.act(() => bookings.props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'row-notifications').props.onPress());
+    expect(mockNavigate.mock.calls).toEqual([['MyBookings'], ['Notifications']]);
+  });
+
+  it('edits suggestion eligibility for the active profile from Privacy', () => {
+    mockActive = lotus;
+    const { renderer } = render();
+    ReactTestRenderer.act(() => byTestId(renderer, 'row-privacy').props.onPress());
+    const toggle = renderer.root.findByType(Switch);
+    expect(toggle.props.accessibilityLabel).toBe('Show my profile in suggestions');
+    expect(toggle.props.value).toBe(true);
+    ReactTestRenderer.act(() => toggle.props.onValueChange(false));
+    expect(mockUpdatePrivacy).toHaveBeenCalledWith({ id: 'b1', type: 'business' }, { showInFollowSuggestions: false });
+  });
   it('personal active: provider CTA, personal actions, no business section', () => {
     const { renderer, texts } = render();
     expect(byTestId(renderer, 'active-profile-name').props.children).toBe('Arjun Mehta');
     expect(texts()).toEqual(
-      expect.arrayContaining(['Personal', 'Edit profile', 'Profile preview', 'Share profile', 'Become a Service Provider']),
+      expect.arrayContaining(['Personal', 'View profile', 'Edit profile', 'Share profile', 'Become a Service Provider']),
     );
     expect(countTestId(renderer, 'section-business')).toBe(0);
     expect(countTestId(renderer, 'become-provider-card')).toBeGreaterThan(0);
@@ -137,7 +160,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
 
     ReactTestRenderer.act(() => byTestId(renderer, 'become-provider-action').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationStart');
-    ReactTestRenderer.act(() => byTestId(renderer, 'row-profile-preview').props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'row-view-profile').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('Profile', { profileType: 'personal', profileId: 'u1' });
   });
 
@@ -154,7 +177,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
 
     ReactTestRenderer.act(() => byTestId(renderer, 'row-business-details').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationStatus', { applicationId: 'app-1' });
-    ReactTestRenderer.act(() => byTestId(renderer, 'row-profile-preview').props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'row-view-profile').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('BusinessProfile', { providerId: 'b1' });
   });
 

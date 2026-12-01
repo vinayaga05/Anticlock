@@ -1,8 +1,7 @@
 import React from 'react';
 import { useNavigation } from '@react-navigation/native';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { HealthScreenShell } from '@/shared/components/HealthScreenShell';
-import { Glass } from '@/shared/components/Glass';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { LocationBar } from '@/shared/components/LocationBar';
 import { PartnerLogoRow } from '@/shared/components/PartnerLogoRow';
@@ -59,7 +58,3 @@ export function DiagnosticsHubScreen() {
     </HealthScreenShell>
   );
 }
-
-const styles = StyleSheet.create({
-  heading: { fontSize: 16, fontWeight: '700' },
-});

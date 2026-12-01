@@ -131,7 +131,7 @@ test('account closure needs explicit confirmation and then clears private caches
   await ReactTestRenderer.act(async () =>
     renderer.root
       .findAllByType(FitnessAction)
-      .find(action => action.props.label === 'Close my Anticlock account')!
+      .find(action => action.props.label === 'Close my Knock account')!
       .props.onPress(),
   );
   expect(mockClose).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ test('closure failure leaves reminder edits and the signed in session available 
   await ReactTestRenderer.act(async () =>
     renderer.root
       .findAllByType(FitnessAction)
-      .find(action => action.props.label === 'Close my Anticlock account')!
+      .find(action => action.props.label === 'Close my Knock account')!
       .props.onPress(),
   );
   await ReactTestRenderer.act(async () => {

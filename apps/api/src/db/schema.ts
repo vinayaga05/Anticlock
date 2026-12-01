@@ -14,7 +14,7 @@ import {
   doublePrecision,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ContentEditMetadata } from "@anticlock/contracts";
+import type { ContentEditMetadata, FollowSuggestionsSurface, ProfileRef } from "@anticlock/contracts";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -144,6 +144,7 @@ export const mobileUsers = pgTable("mobile_users", {
   website: text("website"),
   /** Privacy is profile-scoped: a personal profile can differ from its businesses. */
   isPrivate: boolean("is_private").notNull().default(false),
+  showInFollowSuggestions: boolean("show_in_follow_suggestions"),
   allowFollowRequests: boolean("allow_follow_requests").notNull().default(true),
   showFollowerLists: boolean("show_follower_lists").notNull().default(true),
   allowMessages: boolean("allow_messages").notNull().default(true),
@@ -476,6 +477,7 @@ export const providers = pgTable("providers", {
   publicProfile: jsonb("public_profile").$type<Record<string, unknown>>(),
   /** Privacy is independent for each business profile. */
   isPrivate: boolean("is_private").notNull().default(false),
+  showInFollowSuggestions: boolean("show_in_follow_suggestions"),
   allowFollowRequests: boolean("allow_follow_requests").notNull().default(true),
   showFollowerLists: boolean("show_follower_lists").notNull().default(true),
   allowMessages: boolean("allow_messages").notNull().default(true),
@@ -585,7 +587,31 @@ export const profileBlocks = pgTable(
   ],
 );
 
-/** User reports for durable Stream direct conversations. */
+/** Visibility-safe discovery state, scoped to an exact viewer profile. */
+export const followSuggestionDismissals = pgTable("follow_suggestion_dismissals", {
+  viewerProfileType: text("viewer_profile_type").$type<ProfileRef["type"]>().notNull(),
+  viewerProfileId: uuid("viewer_profile_id").notNull(),
+  targetProfileType: text("target_profile_type").$type<ProfileRef["type"]>().notNull(),
+  targetProfileId: uuid("target_profile_id").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.viewerProfileType, table.viewerProfileId, table.targetProfileType, table.targetProfileId] }),
+  index("follow_suggestion_dismissals_expiry_idx").on(table.expiresAt),
+]);
+
+export const followSuggestionPages = pgTable("follow_suggestion_pages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  viewerUserId: uuid("viewer_user_id").notNull().references(() => mobileUsers.id, { onDelete: "cascade" }),
+  viewerProfileType: text("viewer_profile_type").$type<ProfileRef["type"]>().notNull(),
+  viewerProfileId: uuid("viewer_profile_id").notNull(),
+  surface: text("surface").$type<FollowSuggestionsSurface>().notNull(),
+  seedProfileType: text("seed_profile_type").$type<ProfileRef["type"]>(),
+  seedProfileId: uuid("seed_profile_id"),
+  items: jsonb("items").$type<ProfileRef[]>().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [index("follow_suggestion_pages_expiry_idx").on(table.expiresAt)]);
+
+/** User reports for direct and group conversations. */
 export const directMessageReports = pgTable(
   "direct_message_reports",
   {
@@ -596,8 +622,9 @@ export const directMessageReports = pgTable(
       .references(() => mobileUsers.id, { onDelete: "cascade" }),
     reporterProfileId: uuid("reporter_profile_id").notNull(),
     reporterProfileType: text("reporter_profile_type").notNull(),
-    reportedProfileId: uuid("reported_profile_id").notNull(),
-    reportedProfileType: text("reported_profile_type").notNull(),
+    conversationType: text("conversation_type").$type<"direct" | "group">().notNull().default("direct"),
+    reportedProfileId: uuid("reported_profile_id"),
+    reportedProfileType: text("reported_profile_type"),
     reason: text("reason").notNull(),
     details: text("details"),
     status: text("status").notNull().default("open"),
@@ -1578,6 +1605,7 @@ export const exploreSaves = pgTable(
   (table) => [
     unique("explore_save_user_entity_uidx").on(table.mobileUserId, table.entityType, table.entityId),
     index("explore_save_user_created_idx").on(table.mobileUserId, table.createdAt),
+    check("explore_saves_entity_type_check", sql`${table.entityType} IN ('event', 'product', 'clip')`),
   ],
 );
 
@@ -1644,8 +1672,19 @@ export const notifications = pgTable(
       table.mobileUserId,
       table.readAt,
     ),
+    index('notifications_group_push_queue_idx').on(table.createdAt).where(
+      sql`${table.data}->>'kind' = 'group_message' AND ${table.pushDelivery}->>'status' IN ('queued', 'sending')`,
+    ),
   ],
 );
+
+// Retain exact-message receipts even when the signed Stream webhook arrives later.
+export const messageNotificationReads = pgTable('message_notification_reads', {
+  mobileUserId: uuid('mobile_user_id').notNull().references(() => mobileUsers.id, { onDelete: 'cascade' }),
+  channelId: text('channel_id').notNull(),
+  messageId: text('message_id').notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.mobileUserId, table.channelId, table.messageId] })]);
 
 export const deviceTokens = pgTable(
   "device_tokens",
@@ -1657,6 +1696,7 @@ export const deviceTokens = pgTable(
     token: text("token").notNull(),
     sessionId: uuid("session_id"),
     platform: text("platform").notNull(),
+    supportsGroupChat: boolean("supports_group_chat").notNull().default(false),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2339,3 +2379,7 @@ export const progressMedia = pgTable(
 export const fitnessCatalogLimits = pgTable('fitness_catalog_limits', {
   id:text('id').primaryKey(), count:integer('count').notNull(), resetAt:timestamp('reset_at',{withTimezone:true}).notNull(),
 });
+
+export * from "./groupChatSchema.js";
+export * from "./chatPollSchema.js";
+export * from "./chatLocationSchema.js";

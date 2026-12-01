@@ -18,6 +18,11 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           // Packages that cannot be autolinked yet can be added manually here, for example:
           add(GenieSpeechPackage())
+          add(KnockVoiceNotesPackage())
+          add(KnockUpdatePackage())
+          add(KnockChatLocationPackage())
+          add(KnockGroupDocumentsPackage())
+          add(KnockChatContactsPackage())
         },
     )
   }

@@ -3,9 +3,11 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Alert } from 'react-native';
 import { PublisherProfileView } from './PublisherProfileView';
 
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
+jest.mock('./FollowSuggestionsSection', () => ({ FollowSuggestionsSection: 'FollowSuggestionsSection' }));
 jest.mock('@/shared/services/storage', () => ({ storage: { getString: jest.fn(), set: jest.fn(), remove: jest.fn() } }));
 const mockFollowMutate = jest.fn();
 const mockCreateOrGetChannel = jest.fn();
@@ -311,10 +313,18 @@ describe('PublisherProfileView', () => {
     );
     ReactTestRenderer.act(() => follow.props.onPress());
     expect(mockFollowMutate.mock.calls.at(-1)?.[0]).toBe('follow');
+    expect(renderer.root.findAll(node => node.props.surface === 'similar')).toHaveLength(0);
     expect(mockFollowRefs).toEqual([
       { id: 'profile-1', type: 'personal' },
       { id, type },
     ]);
+    const relationship = { ...mockProfileSummary.relationship, isFollowing: true, followStatus: 'following' };
+    ReactTestRenderer.act(() => {
+      mockProfileSummary = { ...mockProfileSummary, relationship };
+      mockFollowMutate.mock.calls.at(-1)?.[1].onSuccess({ data: { relationship } });
+      renderer.update(<PublisherProfileView profileType={type} profileId={id} />);
+    });
+    expect(renderer.root.find(node => node.props.surface === 'similar').props.anchor).toEqual({ id, type });
   });
 
   it.each([true, false])('opens chat for the displayed business and active viewer when SDK ready=%s', async ready => {

@@ -440,7 +440,8 @@ export function interpretSearch(
   const previousFilters = domain === previous?.domain ? previous.filters : {};
   const changingCategory =
     base.categoryId != null && base.categoryId !== previousFilters.categoryId;
-  const { q: _previousQuery, ...otherFilters } = previousFilters;
+  const otherFilters = { ...previousFilters };
+  delete otherFilters.q;
   const compatibleFilters = changingCategory
     ? validateSearch(domain, { ...otherFilters, ...base })?.filters
     : previousFilters;

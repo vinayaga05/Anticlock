@@ -158,11 +158,13 @@ export class R2ObjectStorageProvider implements ObjectStorageProvider {
   async getObjectBuffer(input: {
     bucket: StorageBucket;
     key: string;
+    range?: { start: number; end: number };
   }): Promise<Buffer> {
     const res = await this.client.send(
       new GetObjectCommand({
         Bucket: bucketName(input.bucket),
         Key: input.key,
+        Range: input.range ? `bytes=${input.range.start}-${input.range.end}` : undefined,
       }),
     );
     const bytes = await res.Body?.transformToByteArray();
@@ -175,16 +177,9 @@ export class R2ObjectStorageProvider implements ObjectStorageProvider {
     key: string;
     byteLength: number;
   }): Promise<Buffer> {
-    const res = await this.client.send(
-      new GetObjectCommand({
-        Bucket: bucketName(input.bucket),
-        Key: input.key,
-        Range: `bytes=0-${Math.max(0, input.byteLength - 1)}`,
-      }),
-    );
-    const bytes = await res.Body?.transformToByteArray();
-    if (!bytes) throw new Error('Empty object body');
-    return Buffer.from(bytes);
+    return input.byteLength > 0
+      ? this.getObjectBuffer({ ...input, range: { start: 0, end: input.byteLength - 1 } })
+      : Buffer.alloc(0);
   }
 
   async finalizeUpload(input: {

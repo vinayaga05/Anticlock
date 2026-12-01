@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/shared/components/Button';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { KeyboardAwareScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { ApiError } from '@/shared/api/client';
 
 export function NameOnboardingScreen() {
@@ -62,8 +63,8 @@ export function NameOnboardingScreen() {
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View
-        style={[
+      <KeyboardAwareScrollView
+        contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24 },
         ]}>
@@ -104,7 +105,7 @@ export function NameOnboardingScreen() {
             loading={saving}
           />
         </View>
-      </View>
+      </KeyboardAwareScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -112,7 +113,7 @@ export function NameOnboardingScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   content: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 24,
     gap: 12,
   },

@@ -70,6 +70,9 @@ jest.mock('@/shared/api/profileFollows', () => ({
 jest.mock('@/shared/api/messagesClient', () => ({
   createOrGetChannel: (...args: any[]) => mockMessage(...args),
 }));
+jest.mock('@/features/profile/components/FollowSuggestionsSection', () => ({
+  FollowSuggestionsSection: () => null,
+}));
 jest.mock('@/shared/providers/StreamChatProvider', () => ({
   useStreamChat: () => ({ isReady: mockChatReady }),
 }));
@@ -367,6 +370,9 @@ test('copy/share and blocking work from the more menu with this profile identity
   const alert = jest.spyOn(Alert, 'alert');
   render();
   await press('Share business profile');
+  expect(share).not.toHaveBeenCalled();
+  const externalShare = alert.mock.calls.at(-1)?.[2]?.find(item => item.text === 'Share externally');
+  await ReactTestRenderer.act(async () => externalShare?.onPress?.());
   expect(share).toHaveBeenCalledWith(
     expect.objectContaining({
       message: expect.stringContaining(`/business/${mockBusinessId}`),

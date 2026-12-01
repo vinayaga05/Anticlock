@@ -18,6 +18,7 @@ const BUTTON_SIZE = 52;
 const DEFAULT_RIGHT = 16;
 const DEFAULT_BOTTOM = 88;
 const DRAG_HOLD_MS = 260;
+const CHAT_SCREENS = new Set(['Thread', 'NewGroup', 'GroupRequests', 'GroupThread', 'GroupDetails', 'ChatSharedMedia']);
 
 type Position = { x: number; y: number };
 type PositionRatio = { x: number; y: number };
@@ -79,7 +80,7 @@ export function FloatingAssistantButton() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const enabled = useAssistantStore(s => s.enabled);
+  const enabled = useAssistantStore(s => s.enabled && !CHAT_SCREENS.has(s.currentScreen ?? ''));
   const open = useAssistantStore(s => s.open);
   const speaking = useAssistantStore(s => s.speaking);
   const openAssistant = useAssistantStore(s => s.openAssistant);

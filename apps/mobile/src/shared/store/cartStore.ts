@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  cartTestProductFlag,
   getStoredCartItems,
   setStoredCartItems,
   type StoredCartItem,
@@ -15,9 +16,11 @@ interface CartState {
     name: string,
     price: number,
     imageUrl?: string,
+    isTestProduct?: boolean,
   ) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
+  removeTestItems: () => void;
   clear: () => void;
   getTotal: () => number;
 }
@@ -32,23 +35,25 @@ function saveCart(items: CartItem[]) {
 export const useCartStore = create<CartState>((set, get) => ({
   count: itemCount(initialItems),
   items: initialItems,
-  addProduct: (productId, name, price, imageUrl) =>
+  addProduct: (productId, name, price, imageUrl, testProductFlag) =>
     set(state => {
       if (!productId.trim() || !name.trim() || !Number.isFinite(price) || price < 0) return state;
       const existing = state.items.find(item => item.productId === productId);
       if (existing && !Number.isSafeInteger(existing.quantity + 1)) return state;
+      const isTestProduct = cartTestProductFlag(name, testProductFlag ?? existing?.isTestProduct);
+      const testMetadata = isTestProduct === undefined ? {} : { isTestProduct };
       let newItems: CartItem[];
 
       if (existing) {
         newItems = state.items.map(item =>
           item.productId === productId
-            ? { ...item, quantity: item.quantity + 1 }
+            ? { ...item, ...testMetadata, quantity: item.quantity + 1 }
             : item,
         );
       } else {
         newItems = [
           ...state.items,
-          { productId, name, price, quantity: 1, imageUrl },
+          { productId, name, price, quantity: 1, imageUrl, ...testMetadata },
         ];
       }
 
@@ -71,6 +76,8 @@ export const useCartStore = create<CartState>((set, get) => ({
       const newItems = state.items.filter(item => item.productId !== productId);
       return saveCart(newItems);
     }),
+  removeTestItems: () =>
+    set(state => saveCart(state.items.filter(item => !item.isTestProduct))),
   clear: () => {
     set(saveCart([]));
   },

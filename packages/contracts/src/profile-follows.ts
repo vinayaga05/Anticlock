@@ -20,6 +20,7 @@ export const CreateProfileFollowRequestSchema = z
     followerProfileType: PublisherProfileTypeSchema,
     followedProfileId: z.string().uuid(),
     followedProfileType: PublisherProfileTypeSchema,
+    source: z.literal('suggestion').optional(),
   })
   .strict();
 export type CreateProfileFollowRequest = z.infer<typeof CreateProfileFollowRequestSchema>;
@@ -35,6 +36,7 @@ export type ProfileFollowTarget = z.infer<typeof ProfileFollowTargetSchema>;
 export const ProfilePrivacyUpdateSchema = z
   .object({
     isPrivate: z.boolean().optional(),
+    showInFollowSuggestions: z.boolean().optional(),
     allowFollowRequests: z.boolean().optional(),
     showFollowerLists: z.boolean().optional(),
     allowMessages: z.boolean().optional(),

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View, RefreshControl } from 'react-native';
+import {  StyleSheet, Text, TextInput, View, RefreshControl } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
@@ -215,7 +216,7 @@ function CommunityCard({
         },
       ]}>
       <View style={{ gap: 8 }}>
-        <Text style={[theme.typography.h3, { color: theme.colors.textPrimary }]}>
+        <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
           {community.name}
         </Text>
         {community.description ? (
@@ -259,7 +260,7 @@ function CommunityCard({
       ) : (
         <Button
           title="Join"
-          size="sm"
+          style={styles.joinButton}
           onPress={(e) => {
             e.stopPropagation();
             onJoin();
@@ -292,6 +293,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 15, padding: 0 },
   notice: { padding: 12 },
   card: { padding: 16, gap: 12 },
+  joinButton: { minHeight: 44 },
   stats: { flexDirection: 'row', alignItems: 'center' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { paddingHorizontal: 10, paddingVertical: 4 },

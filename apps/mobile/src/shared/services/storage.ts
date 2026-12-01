@@ -25,9 +25,15 @@ export interface StoredCartItem {
   price: number;
   quantity: number;
   imageUrl?: string;
+  isTestProduct?: boolean;
 }
 
 const CART_ITEMS_KEY = 'cart_items_v1';
+
+export function cartTestProductFlag(name: string, flag?: boolean): boolean | undefined {
+  // The Shop test seed used this prefix before the cart stored its metadata flag.
+  return flag ?? (name.startsWith('[TEST] ') ? true : undefined);
+}
 
 export function getStoredCartItems(): StoredCartItem[] {
   // A legacy count alone cannot reconstruct checkout lines. Never display a
@@ -39,15 +45,22 @@ export function getStoredCartItems(): StoredCartItem[] {
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
     const ids = new Set<string>();
-    return value.filter((item): item is StoredCartItem => {
-      if (!item || typeof item !== 'object' || typeof item.productId !== 'string' ||
-          !item.productId.trim() || typeof item.name !== 'string' || !item.name.trim() ||
-          !Number.isFinite(item.price) || item.price < 0 ||
-          !Number.isSafeInteger(item.quantity) || item.quantity <= 0 ||
-          (item.imageUrl !== undefined && typeof item.imageUrl !== 'string') || ids.has(item.productId)) return false;
-      ids.add(item.productId);
-      return true;
-    });
+    return value
+      .filter((item): item is StoredCartItem => {
+        if (!item || typeof item !== 'object' || typeof item.productId !== 'string' ||
+            !item.productId.trim() || typeof item.name !== 'string' || !item.name.trim() ||
+            !Number.isFinite(item.price) || item.price < 0 ||
+            !Number.isSafeInteger(item.quantity) || item.quantity <= 0 ||
+            (item.imageUrl !== undefined && typeof item.imageUrl !== 'string') ||
+            (item.isTestProduct !== undefined && typeof item.isTestProduct !== 'boolean') ||
+            ids.has(item.productId)) return false;
+        ids.add(item.productId);
+        return true;
+      })
+      .map(item => {
+        const isTestProduct = cartTestProductFlag(item.name, item.isTestProduct);
+        return isTestProduct === undefined ? item : { ...item, isTestProduct };
+      });
   } catch {
     return [];
   }

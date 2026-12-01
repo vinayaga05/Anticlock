@@ -5,12 +5,12 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CreateBusinessReviewRequest } from '@anticlock/contracts';
 import { AppIcon } from '@/shared/components/AppIcon';

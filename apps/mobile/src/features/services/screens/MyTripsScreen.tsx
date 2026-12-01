@@ -48,7 +48,7 @@ export function MyTripsScreen() {
     return (
       <ScreenContainer tabAware={false}>
         <EmptyState 
-          icon="alert-circle" 
+          icon="alert"
           title="Error loading trips" 
           description={error instanceof Error ? error.message : 'Failed to load trips'} 
         />

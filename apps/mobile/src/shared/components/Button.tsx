@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  type PressableProps,
   StyleSheet,
   Text,
   View,
@@ -24,7 +25,7 @@ export type ButtonVariant =
 
 type Props = {
   title?: string;
-  onPress?: () => void;
+  onPress?: PressableProps['onPress'];
   loading?: boolean;
   disabled?: boolean;
   variant?: ButtonVariant;

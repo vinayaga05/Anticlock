@@ -211,7 +211,7 @@ export function InfluencerSettingsTab() {
       </Section>
       <Section title="Notifications and privacy">
         <Copy>Your Influencer profile and published promotions are public.</Copy>
-        <Button title="Knock notifications" variant="secondary" onPress={() => navigation.navigate('Main', { screen: 'Knock', params: { initialTab: 'notifications' } })} />
+        <Button title="Knock notifications" variant="secondary" onPress={() => navigation.navigate('Notifications')} />
         <Button title="Account privacy" variant="secondary" onPress={() => navigation.navigate('AccountSettings')} />
       </Section>
     </Page>

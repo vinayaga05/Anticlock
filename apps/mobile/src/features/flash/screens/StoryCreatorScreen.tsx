@@ -10,13 +10,13 @@ import {
   PanResponder,
   Platform,
   Pressable,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import {
   useNavigation,
   useRoute,
@@ -27,6 +27,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
+import { IconButton } from '@/shared/components/IconButton';
+import { PressableScale } from '@/shared/components/PressableScale';
 import { useStoryStore } from '@/shared/data/flash/storyStore';
 import type { StoryAudience } from '@/shared/data/flash/storyTypes';
 import type { RootStackParamList } from '@/shared/navigation/types';
@@ -71,6 +73,7 @@ type Segment = {
 type Filter = 'all' | 'photos' | 'videos';
 type Tool = 'text' | 'stickers' | 'location' | 'style' | null;
 const BLUE = '#063eea';
+const ACTION_SIZE = Platform.OS === 'android' ? 48 : 44;
 
 function IconAction({
   icon,
@@ -78,27 +81,25 @@ function IconAction({
   onPress,
   dark = false,
   disabled = false,
+  active,
 }: {
   icon: IconName;
   label: string;
   onPress: () => void;
   dark?: boolean;
   disabled?: boolean;
+  active?: boolean;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <IconButton
+      name={icon}
       accessibilityLabel={label}
       onPress={onPress}
       disabled={disabled}
-      style={[
-        styles.iconAction,
-        dark && styles.darkAction,
-        disabled && styles.disabled,
-      ]}
-    >
-      <AppIcon name={icon} size={23} color={dark ? '#fff' : '#111434'} />
-    </Pressable>
+      active={active}
+      variant={dark ? 'media' : 'plain'}
+      style={active ? styles.activeAction : undefined}
+    />
   );
 }
 
@@ -417,21 +418,25 @@ export function StoryCreatorScreen() {
           let draftId = cached?.draftId;
           let mediaId = cached?.mediaId;
           if (!draftId) {
+            setProgress(`Creating story ${count + 1} of ${snapshot.length}…`);
             draftId = await ensureContentDraft(input);
             uploaded.current.set(uploadKey, { draftId });
           }
           if (segment.media) {
             if (!mediaId) {
+              setProgress(`Preparing ${count + 1} of ${snapshot.length}…`);
               const file = await storyUploadFile(segment.media);
               mediaId = await uploadContentMedia(
                 identity!,
                 file,
                 selectedAudience.visibility,
                 draftId,
+                { onProgress: fraction => setProgress(`Uploading ${count + 1} of ${snapshot.length} · ${Math.round(fraction * 100)}%`) },
               );
               uploaded.current.set(uploadKey, { draftId: draftId!, mediaId });
             }
           }
+          setProgress(`Publishing ${count + 1} of ${snapshot.length}…`);
           const result = await publishContent.mutateAsync({
             ...input,
             ...(draftId ? { draftId } : {}),
@@ -538,7 +543,7 @@ export function StoryCreatorScreen() {
             <Text style={[styles.heading, { color: foreground }]}>
               Create story
             </Text>
-            <View style={styles.iconAction} />
+            <View style={styles.headerSpacer} />
           </View>
           <ScrollView contentContainerStyle={styles.chooseContent}>
             <Pressable
@@ -833,18 +838,19 @@ export function StoryCreatorScreen() {
               />
             </View>
             <View style={[styles.tools, { top: insets.top + 72 }]}>
-              <Pressable
-                accessibilityRole="button"
+              <PressableScale
                 accessibilityLabel="Edit story text"
+                accessibilityState={{ selected: tool === 'text', disabled: busy }}
                 onPress={() => setTool(tool === 'text' ? null : 'text')}
                 disabled={busy}
-                style={styles.darkAction}
+                style={[styles.darkAction, tool === 'text' && styles.activeAction]}
               >
                 <Text style={styles.textTool}>Aa</Text>
-              </Pressable>
+              </PressableScale>
               <IconAction
                 icon="heart"
                 label="Add sticker"
+                active={tool === 'stickers'}
                 dark
                 disabled={busy}
                 onPress={() => setTool(tool === 'stickers' ? null : 'stickers')}
@@ -852,6 +858,7 @@ export function StoryCreatorScreen() {
               <IconAction
                 icon="map-pin"
                 label="Add location label"
+                active={tool === 'location'}
                 dark
                 disabled={busy}
                 onPress={() => setTool(tool === 'location' ? null : 'location')}
@@ -859,6 +866,7 @@ export function StoryCreatorScreen() {
               <IconAction
                 icon="sparkles"
                 label="Change story style"
+                active={tool === 'style'}
                 dark
                 disabled={busy}
                 onPress={() => setTool(tool === 'style' ? null : 'style')}
@@ -1045,24 +1053,24 @@ export function StoryCreatorScreen() {
                   </Text>
                   <AppIcon name="chevron-down" size={17} color="#fff" />
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
+                <PressableScale
                   accessibilityLabel="Share story"
+                  accessibilityState={{ disabled: !canShare, busy }}
                   disabled={!canShare}
                   onPress={() => {
                     void share();
                   }}
                   style={[styles.shareButton, !canShare && styles.disabled]}
                 >
-                  {busy ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <>
-                      <Text style={styles.buttonLabel}>Share story</Text>
+                  <Text style={styles.buttonLabel}>Share story</Text>
+                  <View style={styles.shareIcon}>
+                    {busy ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
                       <AppIcon name="arrow-right" size={20} color="#fff" />
-                    </>
-                  )}
-                </Pressable>
+                    )}
+                  </View>
+                </PressableScale>
               </View>
               <Text accessibilityLiveRegion="polite" style={styles.visibility}>
                 {progress || 'Visible for 24h'}
@@ -1101,12 +1109,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 8,
   },
-  iconAction: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  headerSpacer: { width: ACTION_SIZE },
   heading: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
   chooseContent: { paddingHorizontal: 14, paddingBottom: 24, gap: 12 },
   profileRow: {
@@ -1253,15 +1256,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   editorTitle: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  tools: { position: 'absolute', right: 13, gap: 10 },
   darkAction: {
-    width: 44,
-    height: 44,
-    borderRadius: 24,
-    backgroundColor: '#17192399',
+    width: ACTION_SIZE,
+    height: ACTION_SIZE,
+    borderRadius: ACTION_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.64)',
   },
-  tools: { position: 'absolute', right: 13, gap: 10 },
+  activeAction: { borderColor: '#fff', borderWidth: StyleSheet.hairlineWidth },
   textTool: { fontSize: 23, color: '#fff', fontWeight: '600' },
   captionOverlay: { position: 'absolute', padding: 8 },
   canvasText: {
@@ -1323,6 +1327,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  shareIcon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   visibility: {
     textAlign: 'center',
     color: '#dedee5',

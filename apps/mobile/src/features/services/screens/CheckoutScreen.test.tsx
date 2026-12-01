@@ -2,12 +2,16 @@ import React from 'react';
 import Renderer from 'react-test-renderer';
 import { Alert, Text, TextInput } from 'react-native';
 import { Button } from '@/shared/components/Button';
+import type { CartItem } from '@/shared/store/cartStore';
 import { CheckoutScreen } from './CheckoutScreen';
 
 const mockCreateOrder = jest.fn();
 const mockClearCart = jest.fn();
 const mockReadReferralTokens = jest.fn();
 const mockCreateCheckoutKey = jest.fn();
+const regularItem = { name: 'Shop product', price: 100, quantity: 1, productId: 'product-1' };
+let mockCartItems: CartItem[];
+const mockRemoveTestItems = jest.fn();
 
 jest.mock('@/shared/api', () => ({
   isApiEnabled: true,
@@ -22,10 +26,11 @@ jest.mock('@/features/influencers/referrals', () => ({
 jest.mock('@/shared/context/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'buyer-1' } }) }));
 jest.mock('@/shared/store/cartStore', () => ({
   useCartStore: () => ({
-    count: 1,
-    items: [{ name: 'Shop product', price: 100, quantity: 1, productId: 'product-1' }],
+    count: mockCartItems.length,
+    items: mockCartItems,
     clear: mockClearCart,
-    getTotal: () => 100,
+    getTotal: () => mockCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    removeTestItems: mockRemoveTestItems,
   }),
 }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ replace: jest.fn(), navigate: jest.fn() }) }));
@@ -47,6 +52,10 @@ const shippingFields = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockCartItems = [regularItem];
+  mockRemoveTestItems.mockImplementation(() => {
+    mockCartItems = mockCartItems.filter(item => !item.isTestProduct);
+  });
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   mockCreateCheckoutKey.mockReturnValue('checkout-1');
   mockReadReferralTokens.mockReturnValue(['referral-1']);
@@ -70,6 +79,33 @@ async function createOrder() {
     await button?.props.onPress();
   });
 }
+
+test('previews demo checkout and enables ordering the remaining cart after removal', async () => {
+  const demoItem = { name: 'Demo bottle', price: 399, quantity: 1, productId: 'demo-1', isTestProduct: true };
+  mockCartItems = [regularItem, demoItem];
+  Renderer.act(() => tree.update(<CheckoutScreen />));
+
+  const copy = tree.root.findAllByType(Text).map(node => [node.props.children].flat().join('')).join(' ');
+  expect(copy).toContain('Checkout preview');
+  expect(copy).toContain('Demo item');
+  expect(copy).toContain('Shop product');
+  expect(tree.root.findAllByType(Button).find(node => node.props.title === 'Create order')?.props.disabled).toBe(true);
+  await createOrder();
+  expect(mockCreateOrder).not.toHaveBeenCalled();
+
+  const remove = tree.root.findAllByType(Button).find(node => node.props.title === 'Remove demo items');
+  Renderer.act(() => {
+    remove?.props.onPress();
+    tree.update(<CheckoutScreen />);
+  });
+  expect(mockRemoveTestItems).toHaveBeenCalledTimes(1);
+  expect(tree.root.findAllByType(Button).find(node => node.props.title === 'Create order')?.props.disabled).toBe(false);
+  mockCreateOrder.mockResolvedValueOnce({ orderNumber: 'K-102', paymentStatus: 'pending' });
+  await createOrder();
+  expect(mockCreateOrder).toHaveBeenCalledWith(expect.objectContaining({
+    items: [{ productId: 'product-1', quantity: 1 }],
+  }));
+});
 
 test('creates an unpaid attributed order and explains that payment confirmation is separate', async () => {
   mockCreateOrder.mockResolvedValueOnce({ orderNumber: 'K-100', paymentStatus: 'pending' });

@@ -10,7 +10,7 @@ import { navigateFromNotification } from '@/shared/navigation/rootNavigation';
 jest.mock('../api/config', () => ({ isApiEnabled: true }));
 jest.mock('../api/client', () => ({ apiRequest: jest.fn(), ApiError: class extends Error {
   status: number;
-  constructor(mockStatus: number) { super(); this.status = mockStatus; }
+  constructor(mockStatus: number, _code: string, message: string) { super(message); this.status = mockStatus; }
 } }));
 jest.mock('../services/auth/authService', () => ({ readStoredSession: jest.fn() }));
 jest.mock('../services/storage', () => ({ storage: { getString: jest.fn(), set: jest.fn() } }));
@@ -34,9 +34,10 @@ const readSession = jest.mocked(readStoredSession);
 const id = '11111111-1111-4111-8111-111111111111';
 let renderer: Renderer.ReactTestRenderer;
 let queryClient: QueryClient;
+let foregroundGroup: ReturnType<typeof useNotificationSetup>;
 
 function Probe({ user, ready }: { user?: string; ready: boolean }) {
-  useNotificationSetup(user, ready);
+  foregroundGroup = useNotificationSetup(user, ready);
   return null;
 }
 
@@ -72,7 +73,7 @@ afterEach(() => {
   queryClient.clear();
 });
 
-it('holds a cold-start tap through sign-in and onboarding, then loads and marks the owned record', async () => {
+it('holds a cold-start chat tap through sign-in and onboarding, then defers reading until the conversation loads', async () => {
   await render();
   await tap();
   signIn('owner');
@@ -85,7 +86,33 @@ it('holds a cold-start tap through sign-in and onboarding, then loads and marks 
     : {} as never);
   await render('owner', true);
   expect(navigateFromNotification).toHaveBeenCalledWith({ type: 'new_message', channelId: 'chat-1' }, true);
+  expect(request).not.toHaveBeenCalledWith(`/v1/notifications/${id}/read`, { method: 'POST' });
+});
+
+it('marks an ordinary notification read after routing its authenticated record', async () => {
+  signIn('owner');
+  await render('owner', true);
+  request.mockImplementation(async path => path === `/v1/notifications/${id}` ? { type: 'system', data: {} } as never : {} as never);
+  await tap();
   expect(request).toHaveBeenCalledWith(`/v1/notifications/${id}/read`, { method: 'POST' });
+});
+
+it('opens a foreground group from its verified record without marking it read', async () => {
+  signIn('owner');
+  const record = {
+    type: 'new_message',
+    data: { kind: 'group_message', conversationId: id, viewerProfile: { id, type: 'personal' } },
+  };
+  request.mockImplementation(async path => path === `/v1/notifications/${id}` ? record as never : {} as never);
+  await render('owner', true);
+  await Renderer.act(async () => notifications.setForegroundNotificationHandler.mock.calls[0][0]({
+    notificationId: id, kind: 'group_message', type: 'new_message', entityId: 'ignored',
+  }));
+  expect(navigateFromNotification).not.toHaveBeenCalled();
+  await Renderer.act(async () => foregroundGroup?.open());
+  expect(navigateFromNotification).toHaveBeenCalledWith({ ...record.data, type: record.type }, true);
+  expect(request).not.toHaveBeenCalledWith(`/v1/notifications/${id}/read`, expect.anything());
+  expect(foregroundGroup).toBeNull();
 });
 
 it('ignores an unowned notification and does not mark it read', async () => {
@@ -116,6 +143,6 @@ it('registers once across ordinary renders and updates the token on rotation', a
   await Renderer.act(async () => notifications.setTokenRefreshHandler.mock.calls[0][0]('rotated'));
   expect(request).toHaveBeenLastCalledWith('/v1/devices', {
     method: 'POST',
-    body: JSON.stringify({ token: 'rotated', platform: 'ios' }),
+    body: JSON.stringify({ token: 'rotated', platform: 'ios', supportsGroupChat: true }),
   });
 });

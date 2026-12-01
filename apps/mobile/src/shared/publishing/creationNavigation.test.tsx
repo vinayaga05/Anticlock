@@ -32,6 +32,7 @@ const mockNavigation = {
 const mockPublish = jest.fn();
 const mockEnsure = jest.fn();
 const mockRestore = jest.fn();
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
   useRoute: () => ({ params: mockParams }),

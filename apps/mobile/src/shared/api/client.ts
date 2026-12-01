@@ -69,12 +69,15 @@ export async function apiRequest<T>(
   const requestToken = bearerToken;
   const headers = new Headers(init.headers);
   if (!healthFeaturesEnabled) headers.set(PLAY_EDITION_HEADER, PERSONAL_PLAY_EDITION);
-  if (!headers.has('Content-Type') && !(init.body instanceof ArrayBuffer)) {
+  if (!headers.has('Content-Type') && !(init.body instanceof ArrayBuffer) && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
   if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
 
   const controller = new AbortController();
+  const cancelRequest = () => controller.abort();
+  if (init.signal?.aborted) cancelRequest();
+  else init.signal?.addEventListener('abort', cancelRequest, { once: true });
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   let res: Response;
@@ -82,7 +85,7 @@ export async function apiRequest<T>(
     res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...init,
       headers,
-      signal: init.signal ?? controller.signal,
+      signal: controller.signal,
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -99,6 +102,7 @@ export async function apiRequest<T>(
     );
   } finally {
     clearTimeout(timeout);
+    init.signal?.removeEventListener('abort', cancelRequest);
   }
 
   if (!res.ok) {

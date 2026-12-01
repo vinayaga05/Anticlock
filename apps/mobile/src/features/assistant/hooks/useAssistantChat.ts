@@ -187,10 +187,11 @@ export function useAssistantChat(navigation: GenieNavigation) {
               categoryId: next.filters.categoryId,
               treeId: next.filters.treeId,
             });
+          else if (next.domain === 'knock')
+            navigation.navigate('MyBookings');
           else
             executeAssistantNavigation(navigation, 'Main', {
               screen: searchScreens[next.domain],
-              ...(next.domain === 'knock' ? { initialTab: 'bookings' } : {}),
             });
         }
         useAssistantStore.getState().setToolProgress({
@@ -408,7 +409,7 @@ export function useAssistantChat(navigation: GenieNavigation) {
             }
           }
           if (target.route === 'Main' && !params.reelId) {
-            const domain = (
+            const domain = params.screen === 'Knock' && params.initialTab === 'bookings' ? 'knock' : (
               Object.keys(searchScreens) as Array<keyof typeof searchScreens>
             ).find(domain => searchScreens[domain] === params.screen);
             const filters = Object.fromEntries(

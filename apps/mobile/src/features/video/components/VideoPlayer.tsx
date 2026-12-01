@@ -27,6 +27,7 @@ import Video, {
   VideoRef,
 } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { palette } from '@/shared/theme/colors';
 import { MediaTapArea } from './MediaTapArea';
 
 export type VideoSource = string | number;
@@ -44,6 +45,8 @@ interface VideoPlayerProps {
   /** When provided, muted is controlled by the caller. */
   onMutedChange?: (muted: boolean) => void;
   muteControlStyle?: StyleProp<ViewStyle>;
+  transparentControls?: boolean;
+  controlsBackdrop?: React.ReactNode;
   poster?: string;
   /** ID used by an external full-screen Clip playback controller. */
   seekControllerId?: string;
@@ -121,6 +124,8 @@ export function VideoPlayer({
   muted = true,
   onMutedChange,
   muteControlStyle,
+  transparentControls = false,
+  controlsBackdrop,
   onPausedChange,
   initialPositionSeconds = 0,
   mediaKind = 'video',
@@ -427,6 +432,7 @@ export function VideoPlayer({
           <Text style={styles.audioLabel}>Audio</Text>
         </View>
       ) : null}
+      {controlsBackdrop}
       {onMediaDoubleTap && !failed ? (
         <MediaTapArea
           onDoubleTap={onMediaDoubleTap}
@@ -469,12 +475,12 @@ export function VideoPlayer({
       ) : null}
       {!preloading && userPaused && ready ? (
         <View style={styles.pauseOverlay} pointerEvents="none">
-          <View style={styles.pauseButton}>
+          <View style={[styles.pauseButton, transparentControls && styles.lightPauseButton]}>
             <AppIcon
               name="play"
-              size={36}
-              color="#fff"
-              fill="#fff"
+              size={transparentControls ? 30 : 36}
+              color={transparentControls ? palette.black : palette.white}
+              fill={transparentControls ? palette.black : palette.white}
               strokeWidth={0}
             />
           </View>
@@ -485,10 +491,10 @@ export function VideoPlayer({
           <IconButton
             testID="media-mute-toggle"
             name={isMuted ? 'mute' : 'volume'}
-            variant="media"
+            variant={transparentControls ? 'over-media' : 'media'}
             accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
             active={isMuted}
-            hitSlop={8}
+            hitSlop={transparentControls ? undefined : 8}
             onPress={event => {
               event.stopPropagation();
               if (onMutedChange) onMutedChange(!isMuted);
@@ -570,6 +576,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     // Slight optical nudge so the play triangle reads centered
     paddingLeft: 4,
+  },
+  lightPauseButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255,255,255,0.90)',
   },
   muteButton: {
     position: 'absolute',

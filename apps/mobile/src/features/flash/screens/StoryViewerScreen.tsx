@@ -535,7 +535,8 @@ export function StoryViewerScreen() {
           >
             <Defs>
               <LinearGradient id="storyTop" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#000" stopOpacity={0.65} />
+                <Stop offset="0" stopColor="#000" stopOpacity={0.75} />
+                <Stop offset="0.68" stopColor="#000" stopOpacity={0.5} />
                 <Stop offset="1" stopColor="#000" stopOpacity={0} />
               </LinearGradient>
             </Defs>
@@ -558,7 +559,8 @@ export function StoryViewerScreen() {
             <Defs>
               <LinearGradient id="storyBottom" x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#000" stopOpacity={0} />
-                <Stop offset="1" stopColor="#000" stopOpacity={0.75} />
+                <Stop offset="0.54" stopColor="#000" stopOpacity={0.52} />
+                <Stop offset="1" stopColor="#000" stopOpacity={0.78} />
               </LinearGradient>
             </Defs>
             <Rect
@@ -632,7 +634,7 @@ export function StoryViewerScreen() {
                 {storyTimeLabel(item.createdAt)}
               </Text>
             </PressableScale>
-            <IconButton name="close" onPress={dismiss} accessibilityLabel="Close story" variant="media" />
+            <IconButton name="close" onPress={dismiss} accessibilityLabel="Close story" variant="over-media" />
           </View>
           {story.audience === 'close_friends' ? (
             <Text style={styles.closeFriends}>Close friends</Text>
@@ -701,7 +703,7 @@ export function StoryViewerScreen() {
                     ? 'Remove story reaction'
                     : 'React to story'
                 }
-                variant="media"
+                variant="over-media"
                 active={hasReply ? undefined : liked}
                 filled={liked && !hasReply}
                 animateSelection={!hasReply}
@@ -714,7 +716,7 @@ export function StoryViewerScreen() {
             name="share"
             onPress={() => void shareStory()}
             accessibilityLabel="Share story"
-            variant="media"
+            variant="over-media"
             disabled={working}
           />
         </View>

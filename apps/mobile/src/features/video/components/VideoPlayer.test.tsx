@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { VideoPlayer } from './VideoPlayer';
 
 let mockFocused = true;
@@ -32,7 +32,7 @@ jest.mock('@/shared/components/PressableScale', () => require('@/test/componentM
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('react-native-video', () => {
   const ReactModule = require('react');
-  const { View } = require('react-native');
+  const { View: MockVideoView } = require('react-native');
   return {
     __esModule: true,
     ViewType: { TEXTURE: 0 },
@@ -41,7 +41,7 @@ jest.mock('react-native-video', () => {
         seek: mockSeek,
         pause: mockPause,
       }));
-      return <View testID="native-video" {...props} />;
+      return <MockVideoView testID="native-video" {...props} />;
     }),
   };
 });
@@ -150,6 +150,20 @@ it('speaker matches actual native mute during buffering and toggles sound withou
   pressMute();
   expect(video().props.muted).toBe(false);
   expect(mute().props.accessibilityLabel).toBe('Mute audio');
+});
+
+it('keeps the overlay speaker transparent as mute changes without replacing the media', () => {
+  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" muted={false} transparentControls />);
+  const decoder = video();
+  const source = decoder.props.source;
+  expect(mute().props).toMatchObject({ name: 'volume', variant: 'over-media', accessibilityLabel: 'Mute audio' });
+  const targets = mute().findAllByType(View).map(view => StyleSheet.flatten(view.props.style));
+  expect(targets).toContainEqual(expect.objectContaining({ minWidth: 48, minHeight: 48, backgroundColor: undefined }));
+  pressMute();
+  expect(mute().props).toMatchObject({ name: 'mute', variant: 'over-media', accessibilityLabel: 'Unmute audio' });
+  expect(video()).toBe(decoder);
+  expect(video().props.source).toBe(source);
+  expect(video().props).toMatchObject({ muted: true, paused: false });
 });
 
 it('keeps an uncontrolled source mute choice across visibility changes and resets for a new source', () => {

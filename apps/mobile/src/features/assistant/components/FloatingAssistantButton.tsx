@@ -18,6 +18,7 @@ const BUTTON_SIZE = 52;
 const DEFAULT_RIGHT = 16;
 const DEFAULT_BOTTOM = 88;
 const DRAG_HOLD_MS = 260;
+const CLIP_ACTION_EDGE_WIDTH = 66;
 const CHAT_SCREENS = new Set(['Thread', 'NewGroup', 'GroupRequests', 'GroupThread', 'GroupDetails', 'ChatSharedMedia']);
 
 type Position = { x: number; y: number };
@@ -81,6 +82,7 @@ export function FloatingAssistantButton() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const enabled = useAssistantStore(s => s.enabled && !CHAT_SCREENS.has(s.currentScreen ?? ''));
+  const compact = useAssistantStore(s => s.currentScreen === 'PlayFeed' || s.currentScreen === 'ProviderClips');
   const open = useAssistantStore(s => s.open);
   const speaking = useAssistantStore(s => s.speaking);
   const openAssistant = useAssistantStore(s => s.openAssistant);
@@ -92,7 +94,15 @@ export function FloatingAssistantButton() {
   const [position, setPosition] = React.useState<Position>(() =>
     positionFromSaved(savedPosition, bounds),
   );
+  const dockPosition = positionFromSaved(null, bounds);
+  // A saved position can put Genie over the Clips action rail. Keep the
+  // saved coordinates for other screens and use the dock below the rail.
+  const visiblePosition = compact && position.x + BUTTON_SIZE > width - CLIP_ACTION_EDGE_WIDTH && position.y < dockPosition.y
+    ? dockPosition
+    : position;
   const positionRef = React.useRef(position);
+  const visiblePositionRef = React.useRef(visiblePosition);
+  visiblePositionRef.current = visiblePosition;
   const dragStarted = React.useRef(false);
   const holdTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPosition = React.useRef(position);
@@ -142,7 +152,7 @@ export function FloatingAssistantButton() {
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
           dragStarted.current = false;
-          startPosition.current = positionRef.current;
+          startPosition.current = visiblePositionRef.current;
           clearHoldTimer();
           holdTimer.current = setTimeout(() => {
             dragStarted.current = true;
@@ -176,7 +186,7 @@ export function FloatingAssistantButton() {
   if (speaking) return (
     <Text accessibilityRole="button" accessibilityLabel="Stop Genie reply"
       onPress={stopGenieSpeech}
-      style={[styles.wrap, {left:position.x,top:position.y,backgroundColor:theme.colors.primary,
+      style={[styles.wrap, {left:visiblePosition.x,top:visiblePosition.y,backgroundColor:theme.colors.primary,
         color:'#fff',textAlign:'center',textAlignVertical:'center',lineHeight:52,fontWeight:'700'}]}>
       Stop
     </Text>
@@ -193,14 +203,19 @@ export function FloatingAssistantButton() {
       style={[
         styles.wrap,
         {
-          left: position.x,
-          top: position.y,
-          backgroundColor: theme.colors.primary,
-          ...theme.shadows.float,
+          left: visiblePosition.x,
+          top: visiblePosition.y,
         },
+        !compact && { backgroundColor: theme.colors.primary, ...theme.shadows.float },
       ]}
     >
-      <AppIcon name="sparkles" size={22} color="#fff" />
+      {compact ? (
+        <View pointerEvents="none" style={[styles.compactAccent, { backgroundColor: theme.colors.primary }, theme.shadows.float]}>
+          <AppIcon name="sparkles" size={19} color="#fff" />
+        </View>
+      ) : (
+        <AppIcon name="sparkles" size={22} color="#fff" />
+      )}
     </View>
   );
 }
@@ -210,9 +225,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     zIndex: 120,
     elevation: 120,
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: BUTTON_SIZE,
+    height: BUTTON_SIZE,
+    borderRadius: BUTTON_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactAccent: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },

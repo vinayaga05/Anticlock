@@ -123,7 +123,7 @@ function TopChromeButton({
   onPress?: () => void;
   accessibilityLabel: string;
 }) {
-  return <IconButton name={icon} onPress={onPress} accessibilityLabel={accessibilityLabel} variant="media" />;
+  return <IconButton name={icon} onPress={onPress} accessibilityLabel={accessibilityLabel} variant="over-media" />;
 }
 
 function ClipBookmarkAction({
@@ -137,7 +137,7 @@ function ClipBookmarkAction({
 }) {
   const status = useClipSaveStatus(id, fallback, viewer);
   const saved = status.data?.saved ?? fallback;
-  return <IconButton name="bookmark" variant="media" layout="column"
+  return <IconButton name="bookmark" variant="over-media" layout="column"
     accessibilityLabel={saved ? 'Remove from saved Clips' : 'Save Clip'}
     active={saved} filled={saved} animateSelection disabled={pending}
     onPress={() => onChange(!saved)} />;
@@ -156,7 +156,7 @@ function ClipCreatorIdentity({ item }: { item: ReelItem }) {
   const handle = publisher ? publisher.handle : item.authorHandle;
   return <>
     <ProfileAvatar plain name={name} uri={uri} size={36} business={target?.type === 'business'} onImageError={() => void query.refetch?.()} />
-    <Text style={styles.creator}>{handle ? `@${handle}` : name}</Text>
+    <Text style={styles.creator} numberOfLines={1}>{handle ? `@${handle}` : name}</Text>
   </>;
 }
 
@@ -167,9 +167,11 @@ function ClipCreatorIdentity({ item }: { item: ReelItem }) {
 function ClipCreatorActions({
   item,
   showAlert,
+  followWidth,
 }: {
   item: ReelItem;
   showAlert: typeof Alert.alert;
+  followWidth: number;
 }) {
   const navigation = useNavigation<any>();
   const { active } = useActiveProfile();
@@ -240,62 +242,56 @@ function ClipCreatorActions({
         accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow, busy: followMutation.isPending, selected: status === 'following' || status === 'requested' }}
         disabled={followMutation.isPending || !relationship?.canFollow}
         onPress={onFollowPress}
-        style={[styles.creatorActionButton, status === 'following' || status === 'requested' ? styles.creatorActionSecondary : styles.creatorActionPrimary]}>
-        <View style={styles.creatorActionIcon}>
-          {followMutation.isPending ? <ActivityIndicator size="small" color="#fff" /> : <AppIcon name={status === 'following' ? 'follow' : 'user'} size={15} color="#fff" strokeWidth={2} />}
+        style={[styles.creatorActionButton, { minWidth: followWidth }]}>
+        <View style={styles.creatorActionOutline}>
+          <Text style={[styles.creatorActionText, followMutation.isPending && styles.followPending]}>{label}</Text>
         </View>
-        <Text style={styles.creatorActionText}>{label}</Text>
       </PressableScale>
       <IconButton
         name="messages"
-        variant="media"
+        variant="over-media"
         accessibilityLabel={`Message ${item.author}`}
         disabled={!canMessage}
         loading={openingChat}
         onPress={() => void onMessagePress()}
-        style={!canMessage ? styles.creatorActionDisabled : undefined}
       />
     </View>
   );
 }
 
-function VerticalFade({
+const CLIP_CONTRAST_STOPS = {
+  top: [[0, 0.76], [0.53, 0.56], [1, 0]],
+  bottom: [[0, 0], [0.36, 0.46], [1, 0.88]],
+  right: [[0, 0], [0.29, 0.11], [0.58, 0.55], [1, 0.65]],
+} as const;
+
+function ClipFade({
   width,
   height,
-  fromTop,
+  edge,
 }: {
   width: number;
   height: number;
-  fromTop: boolean;
+  edge: keyof typeof CLIP_CONTRAST_STOPS;
 }) {
-  const id = fromTop ? 'clipsTopFade' : 'clipsBottomFade';
-  const stops = fromTop
-    ? [
-        { offset: '0', opacity: '0.72' },
-        { offset: '0.55', opacity: '0.28' },
-        { offset: '1', opacity: '0' },
-      ]
-    : [
-        { offset: '0', opacity: '0' },
-        { offset: '0.35', opacity: '0.35' },
-        { offset: '1', opacity: '0.82' },
-      ];
+  const id = `clips-${edge}-fade`;
+  const horizontal = edge === 'right';
 
   return (
     <Svg
       width={width}
       height={height}
-      style={StyleSheet.absoluteFill}
+      style={[styles.fade, edge === 'bottom' ? styles.bottomFade : edge === 'right' ? styles.rightFade : styles.topFade]}
       pointerEvents="none"
     >
       <Defs>
-        <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          {stops.map(s => (
+        <LinearGradient id={id} x1="0%" y1="0%" x2={horizontal ? '100%' : '0%'} y2={horizontal ? '0%' : '100%'}>
+          {CLIP_CONTRAST_STOPS[edge].map(([offset, opacity]) => (
             <Stop
-              key={s.offset}
-              offset={s.offset}
+              key={offset}
+              offset={offset}
               stopColor="#000"
-              stopOpacity={parseFloat(s.opacity)}
+              stopOpacity={opacity}
             />
           ))}
         </LinearGradient>
@@ -329,7 +325,7 @@ export function ReelFeedScreen() {
       }
     | undefined;
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale = 1 } = useWindowDimensions();
   // Keep each page tied to the window, not to a descendant `onLayout` event.
   // AVPlayer can cause an otherwise harmless native relayout when it becomes
   // ready or changes playback state. Feeding that transient layout back into
@@ -694,8 +690,12 @@ export function ReelFeedScreen() {
   const bottomSafe = providerPlayback
     ? Math.max(insets.bottom, 8) + 20
     : tabBarBottomSafe;
-  const topFadeH = insets.top + 96;
-  const bottomFadeH = bottomSafe + 160;
+  const topFadeH = Math.min(pageHeight, insets.top + 112);
+  const bottomFadeH = Math.min(pageHeight, bottomSafe + 190);
+  // Reserve the floating Genie's default footprint on both Clips routes.
+  const railBottom = Math.max(bottomSafe + 54, Math.max(insets.bottom, 8) + 140);
+  const followWidth = Math.max(90, Math.ceil(88 * fontScale));
+  const stackCreatorControls = pageWidth < 350 || fontScale >= 1.3;
 
   // Device rotation, split-screen resizing, and Dynamic Type/window changes
   // are legitimate page-frame changes. Re-anchor the current page exactly
@@ -1038,17 +1038,27 @@ export function ReelFeedScreen() {
     const isLiked = itemLike.liked;
     const contentPostId = item.reportTarget?.kind === 'content_post' ? item.reportTarget.id : undefined;
     const action = resolveClipCommerceAction(item);
-    const musicLabel = item.title ? `♪ ${item.title}` : '♪ Original audio';
+    const musicLabel = item.title || 'Original audio';
+    const showPlayer = playerWindowState === 'active' && preparedEntryKey === entry.key;
+    const contrast = (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <ClipFade edge="top" width={pageWidth} height={topFadeH} />
+        <ClipFade edge="bottom" width={pageWidth} height={bottomFadeH} />
+        <ClipFade edge="right" width={Math.min(pageWidth, 98)} height={pageHeight} />
+      </View>
+    );
 
     return (
       <View style={[styles.reel, { height: pageHeight, width: pageWidth }]}>
         {item.posterUrl ? <Image source={{ uri: item.posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
-        {playerWindowState === 'active' && preparedEntryKey === entry.key ? (
+        {showPlayer ? (
           <VideoPlayer
             key={item.id}
             uri={item.videoUrl}
             poster={item.posterUrl || undefined}
             muted={mediaState.muted}
+            transparentControls
+            controlsBackdrop={contrast}
             muteControlStyle={{ top: insets.top + 80, bottom: undefined }}
             paused={!isActivePlayer || mediaState.paused}
             initialPositionSeconds={mediaState.position}
@@ -1128,16 +1138,9 @@ export function ReelFeedScreen() {
               }
             } : undefined}
           />
-        ) : null}
+        ) : contrast}
 
-        {/* Top fade + chrome */}
-        <View
-          style={[styles.topFade, { height: topFadeH }]}
-          pointerEvents="none"
-        >
-          <VerticalFade width={windowWidth} height={topFadeH} fromTop />
-        </View>
-        <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
+        <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
           <TopChromeButton
             icon={providerPlayback ? 'back' : 'search'}
             accessibilityLabel={providerPlayback ? 'Back to provider profile' : 'Search'}
@@ -1176,27 +1179,27 @@ export function ReelFeedScreen() {
         </View>
 
         {/* Right engagement */}
-        <View style={[styles.sideActions, { bottom: bottomSafe + 72 }]}>
+        <View style={[styles.sideActions, { bottom: railBottom }]} pointerEvents="box-none">
           <IconButton
             name="heart"
-            variant="media"
+            variant="over-media"
             layout="column"
             count={formatCount(itemLike.count)}
             active={isLiked}
             filled={isLiked}
             busy={itemLike.pending}
             animateSelection
-            accessibilityLabel={`${isLiked ? 'Unlike' : 'Like'}, ${formatCount(itemLike.count)} ${itemLike.count === 1 ? 'like' : 'likes'}`}
+            accessibilityLabel={`${isLiked ? 'Unlike' : 'Like'} clip, ${formatCount(itemLike.count)} ${itemLike.count === 1 ? 'like' : 'likes'}`}
             onPress={() => toggleLike(item)}
           />
           <IconButton
             name="comment"
-            variant="media"
+            variant="over-media"
             layout="column"
             count={formatCount(
               Math.max(item.commentCount, commentCounts[item.id] ?? 0),
             )}
-            accessibilityLabel={`Comments, ${formatCount(Math.max(item.commentCount, commentCounts[item.id] ?? 0))}`}
+            accessibilityLabel={`Clip comments, ${formatCount(Math.max(item.commentCount, commentCounts[item.id] ?? 0))}`}
             onPress={() =>
               openComments({
                 sourceType: 'clip',
@@ -1219,43 +1222,34 @@ export function ReelFeedScreen() {
               }}
             />
           ) : null}
-          <IconButton name="share" variant="media" layout="column" accessibilityLabel="Share" onPress={() => shareClip(item)} />
-          <IconButton name="more" variant="media" layout="column" accessibilityLabel="More options" onPress={() => setMenuReelId(item.id)} />
+          <IconButton name="share" variant="over-media" layout="column" accessibilityLabel="Share clip" onPress={() => shareClip(item)} />
+          <IconButton name="more" variant="over-media" layout="column" accessibilityLabel="More options" onPress={() => setMenuReelId(item.id)} />
           <ActionFeedback
             message={itemLike.failed ? 'Couldn’t update Like. Try again.' : bookmarkFailedId === item.id ? 'Couldn’t update saved Clip. Try again.' : undefined}
             style={styles.actionFeedback}
           />
         </View>
 
-        {/* Bottom fade + meta */}
-        <View
-          style={[styles.bottomFade, { height: bottomFadeH }]}
-          pointerEvents="none"
-        >
-          <VerticalFade
-            width={windowWidth}
-            height={bottomFadeH}
-            fromTop={false}
-          />
-        </View>
-        <View style={[styles.meta, { bottom: bottomSafe }, action && styles.metaWithCommerce]}>
+        <View style={[styles.meta, { bottom: bottomSafe }]} pointerEvents="box-none">
           {item.promotion ? (
             <Text style={styles.affiliate} accessibilityLabel={`Affiliate. ${item.promotion.disclosure}`}>Affiliate</Text>
           ) : null}
-          <PressableScale
-            accessibilityLabel={`Open ${item.author} profile`}
-            onPress={() =>
-              item.promotion
-                ? navigation.navigate('InfluencerPublic', { username: item.promotion.username })
-                : item.authorProfile
-                ? navigateToProfile(navigation, item.authorProfile)
-                : navigation.navigate('Profile')
-            }
-            style={styles.creatorRow}
-          >
-            <ClipCreatorIdentity item={item} />
-          </PressableScale>
-          <ClipCreatorActions item={item} showAlert={showBlockingAlert} />
+          <View style={[styles.creatorHeader, stackCreatorControls && styles.creatorHeaderStacked]} pointerEvents="box-none">
+            <PressableScale
+              accessibilityLabel={`Open ${item.author} profile`}
+              onPress={() =>
+                item.promotion
+                  ? navigation.navigate('InfluencerPublic', { username: item.promotion.username })
+                  : item.authorProfile
+                  ? navigateToProfile(navigation, item.authorProfile)
+                  : navigation.navigate('Profile')
+              }
+              style={styles.creatorRow}
+            >
+              <ClipCreatorIdentity item={item} />
+            </PressableScale>
+            <ClipCreatorActions item={item} showAlert={showBlockingAlert} followWidth={followWidth} />
+          </View>
           <Text style={styles.caption} numberOfLines={3}>
             {item.caption}
           </Text>
@@ -1265,31 +1259,17 @@ export function ReelFeedScreen() {
               {musicLabel}
             </Text>
           </View>
+          {action ? (
+            <PressableScale
+              onPress={() => navigation.navigate(action.destination.screen, action.destination.params)}
+              accessibilityLabel={action.label === 'Shop' ? 'Shop promoted product' : action.label === 'Buy' ? 'Buy product' : 'Book with business'}
+              style={[styles.cta, { backgroundColor: theme.colors.primary, borderRadius: theme.radius.pill }]}
+            >
+              <AppIcon name={action.icon} size={16} color="#042F2E" />
+              <Text style={styles.ctaLabel}>{action.label}</Text>
+            </PressableScale>
+          ) : null}
         </View>
-        {action ? (
-          <PressableScale
-            onPress={() => navigation.navigate(action.destination.screen, action.destination.params)}
-            accessibilityLabel={action.label === 'Shop' ? 'Shop promoted product' : action.label === 'Buy' ? 'Buy product' : 'Book with business'}
-            style={[
-              styles.cta,
-              styles.ctaCorner,
-              {
-                bottom: bottomSafe,
-                backgroundColor: theme.colors.primary,
-                borderRadius: theme.radius.pill,
-              },
-            ]}
-          >
-            <AppIcon
-              name={action.icon}
-              size={16}
-              color="#042F2E"
-            />
-            <Text style={styles.ctaLabel}>
-              {action.label}
-            </Text>
-          </PressableScale>
-        ) : null}
       </View>
     );
   };
@@ -1556,18 +1536,10 @@ const styles = StyleSheet.create({
   newClipsAvatarStacked: { marginLeft: -12 },
   newClipsText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   reel: { backgroundColor: '#000' },
-  topFade: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  bottomFade: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-  },
+  fade: { position: 'absolute' },
+  topFade: { top: 0, left: 0 },
+  bottomFade: { bottom: 0, left: 0 },
+  rightFade: { right: 0, top: 0 },
   topBar: {
     position: 'absolute',
     top: 0,
@@ -1608,34 +1580,28 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 10,
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
   actionFeedback: { position: 'absolute', right: 56, top: 6, width: 155 },
   meta: {
     position: 'absolute',
     left: 16,
-    paddingRight: 78,
+    right: 72,
     gap: 6,
   },
-  metaWithCommerce: {
-    right: 116,
-    paddingRight: 0,
-  },
+  creatorHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  creatorHeaderStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: 2 },
   creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    alignSelf: 'flex-start',
-  },
-  creatorAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.9)',
-    backgroundColor: 'rgba(0,0,0,0.25)',
+    gap: 8,
+    minHeight: 48,
+    minWidth: 0,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   creator: {
+    flexShrink: 1,
     color: '#fff',
     fontSize: 16,
     fontWeight: '800',
@@ -1646,28 +1612,24 @@ const styles = StyleSheet.create({
   creatorActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    alignSelf: 'flex-start',
+    gap: 4,
   },
   creatorActionButton: {
-    minHeight: 44,
-    minWidth: 104,
-    paddingHorizontal: 11,
-    borderRadius: 17,
-    flexDirection: 'row',
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  creatorActionOutline: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.80)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  creatorActionPrimary: { backgroundColor: '#0047AB' },
-  creatorActionSecondary: {
-    backgroundColor: 'rgba(0,0,0,0.40)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.72)',
-  },
-  creatorActionDisabled: { opacity: 0.55 },
-  creatorActionIcon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
-  creatorActionText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  creatorActionText: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  followPending: { opacity: 0.68 },
   caption: {
     color: 'rgba(255,255,255,0.92)',
     fontSize: 14,
@@ -1690,6 +1652,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   cta: {
+    alignSelf: 'flex-start',
     flexShrink: 0,
     minHeight: 44,
     minWidth: 92,
@@ -1699,10 +1662,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  ctaCorner: {
-    position: 'absolute',
-    right: 12,
   },
   ctaLabel: {
     color: '#042F2E',

@@ -19,6 +19,10 @@ jest.mock('@/features/video/components/VideoPlayer', () => ({
 jest.mock('@/features/video/components/MediaTapArea', () => ({
   MediaTapArea: (props: any) => require('react').createElement('test-media-tap', props),
 }));
+jest.mock('react-native-svg', () => {
+  const { View } = require('react-native');
+  return { __esModule: true, default: View, Defs: View, LinearGradient: View, Rect: View, Stop: View };
+});
 jest.mock('react-native/Libraries/Lists/FlatList', () => ({
   __esModule: true,
   default: (props: any) =>
@@ -81,6 +85,8 @@ it('routes double-taps through the visible Flash photo or through the existing v
     list().props.onMomentumScrollEnd();
   });
   const decoder = players()[0];
+  expect(decoder.props.transparentControls).toBe(true);
+  expect(decoder.props.controlsBackdrop.props.pointerEvents).toBe('none');
   expect(tapAreas()).toHaveLength(0);
   Renderer.act(() => decoder.props.onMediaDoubleTap());
   expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
@@ -236,6 +242,8 @@ it('ignores stale horizontal callbacks after media removal and renders audio wit
   );
   expect(players()).toHaveLength(1);
   expect(players()[0].props.mediaKind).toBe('audio');
+  expect(players()[0].props.transparentControls).toBe(false);
+  expect(players()[0].props.controlsBackdrop).toBeUndefined();
   expect(players()[0].props.muted).toBe(false);
 });
 

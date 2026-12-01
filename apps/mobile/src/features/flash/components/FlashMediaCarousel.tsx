@@ -8,6 +8,7 @@ import {
   type ViewToken,
   useWindowDimensions,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { MediaTapArea } from '@/features/video/components/MediaTapArea';
@@ -43,6 +44,7 @@ function ActiveMedia({
   }));
   // VideoPlayer restores only once per source load, including URL refreshes.
   const initialPosition = feedMediaMemory.get(memoryKey).position;
+  const isVideo = item.type === 'video';
   return (
     <VideoPlayer
       key={item.url}
@@ -52,6 +54,21 @@ function ActiveMedia({
       mediaKind={item.type === 'audio' ? 'audio' : 'video'}
       muted={intent.muted}
       muteControlStyle={styles.muteControl}
+      transparentControls={isVideo}
+      controlsBackdrop={isVideo && active ? (
+        <View style={styles.controlFade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="flashControls" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0" stopColor="#000" stopOpacity={0} />
+                <Stop offset="0.48" stopColor="#000" stopOpacity={0.5} />
+                <Stop offset="1" stopColor="#000" stopOpacity={0.74} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#flashControls)" />
+          </Svg>
+        </View>
+      ) : undefined}
       paused={intent.paused}
       initialPositionSeconds={initialPosition}
       onMediaDoubleTap={onMediaDoubleTap}
@@ -255,6 +272,7 @@ export function FlashMediaCarousel({
 }
 const styles = StyleSheet.create({
   muteControl: { right: 12, bottom: 16 },
+  controlFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 94 },
   wrap: { width: '100%' },
   list: { flexGrow: 0 },
   slide: { overflow: 'hidden' },

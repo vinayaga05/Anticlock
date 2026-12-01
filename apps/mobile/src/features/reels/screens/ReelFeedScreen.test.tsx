@@ -196,7 +196,7 @@ it('coalesces double-tap Likes and retains the active player, source, mute and p
   await Renderer.act(async () => { confirm({ liked: true, likeCount: 1 }); });
   Renderer.act(() => decoder.props.onMediaDoubleTap());
   expect(mockSetContentPostLike).toHaveBeenCalledTimes(1);
-  expect(tree.root.findAllByProps({ accessibilityLabel: 'Unlike, 1 like' }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Unlike clip, 1 like' }).length).toBeGreaterThan(0);
   expect(players()[0]).toBe(decoder);
   press('Save Clip');
   expect(mockSaveClip).toHaveBeenCalledWith({ id: 'like-playback-one', saved: true, previousSaved: false }, expect.any(Object));
@@ -273,7 +273,7 @@ it('pauses during native sharing and resumes the same visible clip on dismissal'
   }));
   await render();
   view(0);
-  press('Share');
+  press('Share clip');
   expect(players()).toHaveLength(1);
   expect(players()[0].props.paused).toBe(true);
   await Renderer.act(async () => {

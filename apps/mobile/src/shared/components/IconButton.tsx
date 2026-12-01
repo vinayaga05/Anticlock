@@ -21,7 +21,7 @@ type Props = {
   busy?: boolean;
   disabled?: boolean;
   glass?: boolean;
-  variant?: 'surface' | 'plain' | 'media';
+  variant?: 'surface' | 'plain' | 'media' | 'over-media';
   layout?: 'row' | 'column';
   count?: string | number;
   label?: string;
@@ -32,15 +32,17 @@ type Props = {
 };
 
 export function IconButton({
-  name, onPress, onLongPress, delayLongPress, size = 22, color, active,
+  name, onPress, onLongPress, delayLongPress, size, color, active,
   filled = false, animateSelection = false, loading = false, busy = false,
   disabled = false, glass = false, variant = 'surface', layout = 'row',
   count, label, accessibilityLabel, style, testID, hitSlop,
 }: Props) {
   const theme = useTheme();
   const media = variant === 'media';
+  const overMedia = variant === 'over-media';
   const column = layout === 'column';
-  const iconColor = color ?? (media ? palette.white : active ? theme.colors.primary : theme.colors.textPrimary);
+  const iconSize = size ?? (overMedia ? 24 : 22);
+  const iconColor = color ?? (media || overMedia ? palette.white : active ? theme.colors.primary : theme.colors.textPrimary);
   const off = disabled || loading;
   const copy = count ?? label;
   const iconScale = useSharedValue(1);
@@ -58,7 +60,14 @@ export function IconButton({
   const icon = (
     <Animated.View style={[styles.icon, iconMotion]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       {loading ? <ActivityIndicator size="small" color={iconColor} /> : (
-        <AppIcon name={name} size={size} color={iconColor} strokeWidth={theme.icons.stroke} fill={filled ? iconColor : 'none'} />
+        <>
+          {overMedia ? (
+            <View style={styles.glyphShadow}>
+              <AppIcon name={name} size={iconSize} color={mediaShadow} strokeWidth={theme.icons.stroke + 1.8} />
+            </View>
+          ) : null}
+          <AppIcon name={name} size={iconSize} color={iconColor} strokeWidth={theme.icons.stroke} fill={filled ? iconColor : 'none'} />
+        </>
       )}
     </Animated.View>
   );
@@ -67,7 +76,7 @@ export function IconButton({
       {copy}
     </Text>
   ) : null;
-  const content = column ? (
+  const content = column && !overMedia ? (
     <View style={styles.column}>
       <View style={[styles.target, media && styles.scrim, style]}>{icon}</View>
       {text}
@@ -75,7 +84,9 @@ export function IconButton({
   ) : (
     <View style={[
       styles.target,
-      copy != null && styles.withCopy,
+      overMedia && styles.overMediaTarget,
+      column && styles.overMediaColumn,
+      copy != null && (column ? styles.overMediaWithCount : styles.withCopy),
       { borderRadius: theme.radius.pill, backgroundColor: variant === 'surface' && !glass ? theme.colors.surfaceMuted : undefined },
       media && styles.scrim,
       style,
@@ -97,17 +108,22 @@ export function IconButton({
       testID={testID}
       hitSlop={hitSlop}
     >
-      {glass ? <Glass intensity="light" radius={theme.radius.pill} blur={false}>{content}</Glass> : content}
+      {glass && !overMedia ? <Glass intensity="light" radius={theme.radius.pill} blur={false}>{content}</Glass> : content}
     </PressableScale>
   );
 }
 
 const touchSize = Platform.OS === 'android' ? 48 : 44;
+const mediaShadow = 'rgba(0,0,0,0.5)';
 
 const styles = StyleSheet.create({
   target: { minWidth: touchSize, minHeight: touchSize, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
   icon: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  glyphShadow: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', transform: [{ translateY: 0.6 }] },
   column: { width: 50, alignItems: 'center', gap: 2 },
+  overMediaTarget: { minWidth: 48, minHeight: 48 },
+  overMediaColumn: { width: 50, flexDirection: 'column' },
+  overMediaWithCount: { gap: 2, paddingVertical: 3 },
   withCopy: { gap: 4, paddingHorizontal: 4 },
   scrim: { backgroundColor: 'rgba(0,0,0,0.64)', borderRadius: touchSize / 2 },
   disabled: { opacity: 0.55 },

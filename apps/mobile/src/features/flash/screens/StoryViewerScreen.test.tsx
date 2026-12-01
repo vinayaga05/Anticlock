@@ -277,6 +277,8 @@ test('reacting uses the viewer identity and leaves story progress running', asyn
   advance(1000);
   let confirm!: (result: { liked: boolean }) => void;
   mockLike.mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+  expect(control('React to story').props.variant).toBe('over-media');
+  expect(control('Share story').props.variant).toBe('over-media');
   await Renderer.act(async () => { control('React to story').props.onPress(); });
   expect(mockLike).toHaveBeenCalledWith('a-0', true, {
     id: 'me',
@@ -331,6 +333,7 @@ test('published caption uses the measured canvas and saved position, color, and 
 test('closing a viewer opened directly returns to the Flash tray when there is no back history', () => {
   mockCanGoBack.mockReturnValue(false);
   mount();
+  expect(control('Close story').props.variant).toBe('over-media');
   Renderer.act(() => control('Close story').props.onPress());
   expect(mockBack).not.toHaveBeenCalled();
   expect(mockReset).toHaveBeenCalledWith({

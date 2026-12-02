@@ -1,4 +1,5 @@
 import { getCatalogSnapshot } from './catalogState';
+import { treeColors, type TreeColorId } from '@/shared/theme/colors';
 import { serviceCategories } from './serviceCategories';
 import { serviceTrees } from './serviceTrees';
 import {
@@ -52,8 +53,14 @@ export function getTrees(): ServiceTree[] {
     }));
   return treeCache;
 }
-export function getTree(treeId: ServiceTreeId): ServiceTree | undefined {
+export function getTree(treeId: string): ServiceTree | undefined {
   return getTrees().find(t => t.id === treeId);
+}
+export function getTreeAccent(treeId: string): string | undefined {
+  if (Object.hasOwn(treeColors, treeId)) {
+    return treeColors[treeId as TreeColorId].accent;
+  }
+  return getTree(treeId)?.accent;
 }
 export function getCategoriesByTree(treeId: ServiceTreeId): ServiceCategory[] {
   if (!getCatalogSnapshot().trees.some(t => t.id === treeId && t.status === 'published')) return [];

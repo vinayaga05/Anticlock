@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
   getCategoryImage,
+  getTreeAccent,
   ServiceCategory,
   ServiceTreeId,
 } from '@/shared/data/services';
@@ -12,7 +13,7 @@ import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { IconBadge } from '@/shared/components/IconBadge';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { Glass } from '@/shared/components/Glass';
-import { softFill, treeColors, TreeColorId } from '@/shared/theme/colors';
+import { softFill } from '@/shared/theme/colors';
 import { healthTheme } from '@/shared/theme/healthTheme';
 
 function CategoryVisual({
@@ -71,8 +72,7 @@ export function ServiceCategoryCard({
 }) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
-  const treeKey = (treeId in treeColors ? treeId : 'health') as TreeColorId;
-  const accent = treeColors[treeKey].accent;
+  const accent = getTreeAccent(treeId) ?? theme.colors.primary;
   const isHealth = treeId === 'health';
 
   if (compact) {

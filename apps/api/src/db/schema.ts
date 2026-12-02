@@ -1134,6 +1134,7 @@ export const providerApplications = pgTable("provider_applications", {
   status: text("status").notNull().default("draft"),
   commonPayload: jsonb("common_payload").$type<Record<string, unknown>>(),
   dynamicPayload: jsonb("dynamic_payload").$type<Record<string, unknown>>(),
+  workflowSnapshot: jsonb("workflow_snapshot").$type<import("@anticlock/contracts").ProviderServiceWorkflowSnapshot>(),
   reviewNotes: text("review_notes"),
   infoRequestMessage: text("info_request_message"),
   providerId: uuid("provider_id").references(() => providers.id, {

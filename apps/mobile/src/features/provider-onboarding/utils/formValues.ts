@@ -1,3 +1,4 @@
+import { applyPilotServiceVisibility, type ServiceMode } from '@anticlock/contracts';
 import { effectiveLocationFields } from '@anticlock/contracts/provider-registration';
 import type {
   FormFieldDefinition,
@@ -66,6 +67,41 @@ export const FORM_FIELD_ALIASES: Record<string, string> = {
 };
 
 export const AADHAAR_FIELD_KEY = 'identity.aadhaarNumber';
+
+const SERVICE_MODE_KEYS = {
+  'services.atLocation': 'center',
+  'services.homeVisit': 'home',
+  'services.online': 'online',
+} as const;
+const MODE_FIELD_KEYS = Object.keys(SERVICE_MODE_KEYS);
+
+export function selectedPilotServiceModes(
+  schema: ResolvedProviderFormSchema,
+  values: Record<string, unknown>,
+): ServiceMode[] {
+  return Object.entries(SERVICE_MODE_KEYS)
+    .filter(([key]) => values[key] === true && schema.fields.some(field => field.key === key))
+    .map(([, mode]) => mode);
+}
+
+export function visibleProviderForm(
+  schema: ResolvedProviderFormSchema,
+  values: Record<string, unknown>,
+  pilot: boolean,
+): ResolvedProviderFormSchema {
+  if (pilot) return applyPilotServiceVisibility(schema, values);
+  const services = {
+    atLocation: values['services.atLocation'],
+    online: values['services.online'],
+    homeVisit: values['services.homeVisit'],
+  };
+  return { ...schema, fields: effectiveLocationFields(schema.fields, schema.categoryIds, services) };
+}
+
+export function requiredProviderFields(fields: FormFieldDefinition[], pilot: boolean) {
+  const modeField = pilot ? fields.find(field => MODE_FIELD_KEYS.includes(field.key)) : undefined;
+  return fields.filter(field => field.required || field === modeField);
+}
 
 /** Field types that are stored as documents, never in the payload. */
 const DOCUMENT_TYPES = new Set(['document', 'aadhaar']);
@@ -244,7 +280,10 @@ export function buildApplicationPayload(
         value = undefined;
       } else {
         const n = parseNumberInput(raw);
-        if (n === null) {
+          const validity = field.sectionId === 'serviceDetails'
+            ? validateField(field, raw, { pilot: true })
+            : null;
+          if (n === null || validity) {
           if (isCommon) {
             const previous = getNestedValue(savedCommon, targetKey);
             if (typeof previous === 'number') {
@@ -287,7 +326,7 @@ export function buildApplicationPayload(
 export function validateField(
   field: FormFieldDefinition,
   value: unknown,
-  opts: { hasDocument?: boolean; aadhaarSaved?: boolean } = {},
+  opts: { hasDocument?: boolean; aadhaarSaved?: boolean; pilot?: boolean } = {},
 ): string | null {
   if (field.type === 'document') {
     return field.required && !opts.hasDocument
@@ -317,6 +356,7 @@ export function validateField(
       const n = parseNumberInput(value);
       if (n === null) return `${field.label} must be a number`;
       if (n < 0) return `${field.label} cannot be negative`;
+      if (opts.pilot && !Number.isInteger(n)) return `${field.label} must be a whole number`;
       if (v.min !== undefined && n < v.min)
         return `${field.label} must be at least ${v.min}`;
       if (v.max !== undefined && n > v.max)
@@ -333,9 +373,23 @@ export function validateField(
         ? null
         : 'Enter a valid email address';
     case 'phone':
-      return typeof value === 'string' && value.replace(/\D/g, '').length >= 8
-        ? null
-        : 'Enter a valid phone number';
+      if (typeof value !== 'string' || value.replace(/\D/g, '').length < 8) {
+        return 'Enter a valid phone number';
+      }
+      if (!opts.pilot) return null;
+      break;
+    case 'dropdown':
+      if (opts.pilot && field.options && !field.options.some(option => option.value === value)) {
+        return `Choose a valid option for ${field.label.toLowerCase()}`;
+      }
+      break;
+    case 'multiselect':
+      if (opts.pilot && field.options && (
+        !Array.isArray(value) || value.some(item => !field.options?.some(option => option.value === item))
+      )) {
+        return `Choose valid options for ${field.label.toLowerCase()}`;
+      }
+      break;
     case 'date':
       return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
         ? null
@@ -368,29 +422,41 @@ export function validateField(
   return null;
 }
 
+type CompletionOptions = {
+  documentKeys?: Iterable<string>;
+  aadhaarSaved?: boolean;
+  pilot?: boolean;
+};
+
 export function validateFormValues(
   schema: ResolvedProviderFormSchema,
   values: Record<string, unknown>,
-  opts: { documentKeys?: Iterable<string>; aadhaarSaved?: boolean } = {},
+  opts: CompletionOptions = {},
 ): Record<string, string> {
   const docs = new Set(opts.documentKeys ?? []);
   const errors: Record<string, string> = {};
-  const services = { atLocation: values['services.atLocation'], online: values['services.online'], homeVisit: values['services.homeVisit'] };
-  for (const field of effectiveLocationFields(schema.fields, schema.categoryIds, services)) {
+  const { fields } = visibleProviderForm(schema, values, Boolean(opts.pilot));
+  for (const field of fields) {
     const error = validateField(field, values[field.key], {
       hasDocument: docs.has(field.key),
       aadhaarSaved: opts.aadhaarSaved,
+      pilot: opts.pilot,
     });
     if (error) errors[field.key] = error;
   }
-  const modeKeys = ['services.atLocation', 'services.homeVisit', 'services.online'];
-  const hasModeField = schema.fields.some(field => modeKeys.includes(field.key));
-  if (hasModeField && !modeKeys.some(key => values[key] === true)) {
-    errors['services.atLocation'] = 'Choose at least one way customers can book you';
+  const modeField = fields.find(field => MODE_FIELD_KEYS.includes(field.key));
+  const hasMode = opts.pilot
+    ? selectedPilotServiceModes(schema, values).length > 0
+    : MODE_FIELD_KEYS.some(key => values[key] === true);
+  if (modeField && !hasMode) {
+    errors[opts.pilot ? modeField.key : 'services.atLocation'] = opts.pilot
+      ? 'Choose at least one way to offer this service'
+      : 'Choose at least one way customers can book you';
   }
   const opening = values['availability.openingTime'];
   const closing = values['availability.closingTime'];
   if (
+    (!opts.pilot || fields.some(field => field.key === 'availability.closingTime')) &&
     typeof opening === 'string' &&
     typeof closing === 'string' &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(opening) &&
@@ -406,10 +472,11 @@ export function validateFormValues(
 export function computeCompletion(
   schema: ResolvedProviderFormSchema,
   values: Record<string, unknown>,
-  opts: { documentKeys?: Iterable<string>; aadhaarSaved?: boolean } = {},
+  opts: CompletionOptions = {},
 ) {
   const errors = validateFormValues(schema, values, opts);
-  const required = effectiveLocationFields(schema.fields, schema.categoryIds, { atLocation: values['services.atLocation'], online: values['services.online'], homeVisit: values['services.homeVisit'] }).filter(f => f.required);
+  const { fields } = visibleProviderForm(schema, values, Boolean(opts.pilot));
+  const required = requiredProviderFields(fields, Boolean(opts.pilot));
   const done = required.filter(f => !errors[f.key]).length;
   return { required: required.length, done, errors };
 }

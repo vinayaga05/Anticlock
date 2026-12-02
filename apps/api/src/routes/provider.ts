@@ -11,6 +11,7 @@ import {
   ProviderBookingActionRequestSchema,
   ResolveFormSchemaQuerySchema,
   SetProviderApplicationServicesRequestSchema,
+  SubmitProviderApplicationRequestSchema,
   UpdateProviderApplicationRequestSchema,
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
@@ -264,9 +265,20 @@ providerMobileRoutes.post('/businesses/:providerId/bookings/:bookingId/action', 
 providerMobileRoutes.post('/applications/:id/submit', async c => {
   try {
     const auth = requireMobileAuth(c);
+    const raw = (await c.req.text()).trim();
+    let input: unknown = {};
+    if (raw) {
+      try {
+        input = JSON.parse(raw);
+      } catch {
+        return c.json({ error: { code: 'validation_error', message: 'Invalid JSON body' } }, 400);
+      }
+    }
+    const { workflowRevision } = SubmitProviderApplicationRequestSchema.parse(input);
     const application = await providerApplicationService.submitApplication(
       auth.sub,
       c.req.param('id'),
+      workflowRevision,
     );
     return c.json({ application });
   } catch (err) {

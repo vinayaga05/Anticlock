@@ -1,9 +1,12 @@
 import { applyProviderRegistrationPolicy } from '@anticlock/contracts/provider-registration';
+import { randomUUID } from 'node:crypto';
+import { pilotTemplateIdForCategory, resolvePilotServiceTemplate } from '@anticlock/contracts';
 import type {
   FormFieldDefinition,
   FormSection,
   ProviderFormSchemaBody,
   ProviderKind,
+  ProviderServiceWorkflowSnapshot,
   ResolvedProviderFormSchema,
 } from '@anticlock/contracts';
 import { eq, inArray, and } from 'drizzle-orm';
@@ -15,6 +18,28 @@ import {
   categoryFormSchema,
   providerKindsForCategory,
 } from '../seed/providerFormSchemas.js';
+
+type SchemaReader = Pick<typeof db, 'select' | 'insert'>;
+
+export function enabledPilotServiceCategoryIds(): string[] {
+  const categories = (process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES ?? '')
+    .split(',')
+    .map(id => id.trim())
+    .filter(id => id && pilotTemplateIdForCategory(id));
+  return [...new Set(categories)];
+}
+
+export async function pinPilotServiceWorkflow(
+  categoryId: string,
+  optedIn: boolean,
+): Promise<ProviderServiceWorkflowSnapshot | null> {
+  if (!optedIn || !enabledPilotServiceCategoryIds().includes(categoryId)) return null;
+  const templateId = pilotTemplateIdForCategory(categoryId);
+  if (!templateId) return null;
+  const base = await resolveFormSchema('business', [categoryId]);
+  const schema = resolvePilotServiceTemplate(categoryId, base);
+  return schema ? { categoryId, templateId, version: 1, revision: randomUUID(), schema } : null;
+}
 
 function fieldVisible(field: FormFieldDefinition, providerKind: ProviderKind) {
   if (!field.visibleWhen?.providerKind) return true;
@@ -61,8 +86,8 @@ export function mergeFormSchemas(
   return applyProviderRegistrationPolicy({ sections, fields, categoryIds });
 }
 
-export async function loadPublishedSchemas(categoryIds: string[]) {
-  const [globalRow] = await db
+export async function loadPublishedSchemas(categoryIds: string[], executor: SchemaReader = db) {
+  const [globalRow] = await executor
     .select()
     .from(providerFormSchemas)
     .where(
@@ -75,7 +100,7 @@ export async function loadPublishedSchemas(categoryIds: string[]) {
 
   const categoryRows =
     categoryIds.length > 0
-      ? await db
+      ? await executor
           .select()
           .from(providerFormSchemas)
           .where(
@@ -116,8 +141,8 @@ export async function loadPublishedSchemas(categoryIds: string[]) {
  * may intentionally start with RUN_SEED=false. Bootstrap only the published
  * global default in that case; admins can still replace it in the CMS.
  */
-async function ensureDefaultGlobalSchema() {
-  await db
+async function ensureDefaultGlobalSchema(executor: SchemaReader) {
+  await executor
     .insert(providerFormSchemas)
     .values({
       scope: GLOBAL_PROVIDER_FORM_SCHEMA.scope,
@@ -134,11 +159,12 @@ async function ensureDefaultGlobalSchema() {
 export async function resolveFormSchema(
   providerKind: ProviderKind,
   categoryIds: string[],
+  executor: SchemaReader = db,
 ): Promise<ResolvedProviderFormSchema> {
-  let { global, categories } = await loadPublishedSchemas(categoryIds);
+  let { global, categories } = await loadPublishedSchemas(categoryIds, executor);
   if (!global) {
-    await ensureDefaultGlobalSchema();
-    ({ global, categories } = await loadPublishedSchemas(categoryIds));
+    await ensureDefaultGlobalSchema(executor);
+    ({ global, categories } = await loadPublishedSchemas(categoryIds, executor));
   }
   if (!global) {
     throw Object.assign(new Error('Global provider form schema is not configured'), {

@@ -21,6 +21,7 @@ import {
   WorkspaceMessage,
 } from '../components/BusinessWorkspace';
 import { businessPrice } from '../businessProfileModel';
+import { pilotServicePriceLabel } from '../components/PilotServicePresentation';
 import { businessToday } from '../businessWorkspaceForms';
 import {
   useBusinessAvailabilityQuery,
@@ -57,9 +58,15 @@ export function BusinessBookingScreen() {
   const mounted = useRef(true);
   const ownerRef = useRef(user?.id);
   ownerRef.current = user?.id;
-  const service = business?.services.find(
+  const bookableServices = business?.services.filter(
+    item => item.serviceDetails?.action !== 'contact',
+  );
+  const service = bookableServices?.find(
     item => item.categoryId === categoryId,
   );
+  const firstAvailableCategory = bookableServices?.find(
+    item => item.available,
+  )?.categoryId;
   const duration = service?.durationMinutes ?? 60;
   const availability = useBusinessAvailabilityQuery(
     providerId,
@@ -91,11 +98,8 @@ export function BusinessBookingScreen() {
     setAddress('');
   }, [providerId, params.categoryId, user?.id]);
   useEffect(() => {
-    if (!categoryId && business)
-      setCategoryId(
-        business.services.find(item => item.available)?.categoryId ?? '',
-      );
-  }, [business, categoryId]);
+    if (!categoryId && firstAvailableCategory) setCategoryId(firstAvailableCategory);
+  }, [categoryId, firstAvailableCategory]);
   const firstMode = service?.modes[0] ?? null;
   const modeIsSupported = Boolean(mode && service?.modes.includes(mode));
   const modeOptions = service?.modes.join(',');
@@ -277,8 +281,8 @@ export function BusinessBookingScreen() {
       ) : (
         <>
           <WorkspaceCard title="Choose a service">
-            {business.services.length ? (
-              business.services.map(item => (
+            {bookableServices?.length ? (
+              bookableServices.map(item => (
                 <PressableScale
                   key={item.categoryId}
                   accessibilityLabel={`Select ${item.title}`}
@@ -313,7 +317,7 @@ export function BusinessBookingScreen() {
                   <Text
                     style={{ color: theme.colors.textSecondary, fontSize: 12 }}
                   >
-                    {businessPrice(item.price)} · {item.durationMinutes ?? 60}{' '}
+                    {(item.serviceDetails && pilotServicePriceLabel(item.serviceDetails, item.price)) ?? businessPrice(item.price)} · {item.durationMinutes ?? 60}{' '}
                     min{item.available ? '' : ' · Unavailable'}
                   </Text>
                 </PressableScale>
@@ -324,7 +328,7 @@ export function BusinessBookingScreen() {
               </WorkspaceMessage>
             )}
           </WorkspaceCard>
-          {service ? (
+          {service?.available ? (
             <>
               <WorkspaceCard title="Where and when">
                 <View style={styles.row}>

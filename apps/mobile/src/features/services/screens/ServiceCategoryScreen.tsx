@@ -18,6 +18,7 @@ import {
   getCoursesForCategory,
   getEventsForCategory,
   getProductsForCategory,
+  getTreeAccent,
   matchesCategoryOffering,
 } from '@/shared/data/services';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
@@ -25,6 +26,7 @@ import { useGenieSearch, type SearchFilters } from '@/features/assistant/search/
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import { filterProviderResults, useProvidersAvailableToday } from '@/features/assistant/search/providerSearch';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
+import { pilotServicePriceLabel } from '@/features/business-profile/components/PilotServicePresentation';
 import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { useProviderListPreview } from '@/features/services/components/useProviderListPreview';
 import {
@@ -36,7 +38,6 @@ import { CourseCard } from '@/features/services/components/CourseCard';
 import { ProductCard } from '@/features/services/components/ProductCard';
 import { ServiceCategoryGrid } from '@/features/services/components/ServiceCategoryGrid';
 import { RootStackParamList } from '@/shared/navigation/types';
-import { treeColors, TreeColorId } from '@/shared/theme/colors';
 
 function matchesQuery(query: string, ...values: Array<string | undefined>) {
   return !query || values.some(value => value?.toLowerCase().includes(query));
@@ -63,12 +64,9 @@ export function ServiceCategoryScreen() {
   const sort = filters.sort === 'rating' || filters.sort === 'price' ? filters.sort : 'near';
   const { searchQuery, onChangeText, scrollRef, onScroll } =
     useSearchScrollRestoration(initialQ ?? '');
-  const treeKey = (
-    treeId in treeColors ? treeId : category?.treeId ?? 'health'
-  ) as TreeColorId;
+  const isHealth = treeId === 'health';
   const accent =
-    treeKey === 'health' ? healthTheme.navy : treeColors[treeKey].accent;
-  const isHealth = treeKey === 'health';
+    isHealth ? healthTheme.navy : getTreeAccent(treeId) ?? theme.colors.primary;
   const Shell = isHealth ? HealthScreenShell : ScreenContainer;
 
   useLayoutEffect(() => {
@@ -108,13 +106,14 @@ export function ServiceCategoryScreen() {
           provider.location.city,
           provider.location.area,
           ...(provider.tags ?? []),
+          ...Object.values(provider.serviceDetails?.facts ?? {}),
         ),
       ),
     [providers, normalizedQuery],
   );
   const candidates = useMemo(() => filterProviderResults(textMatches, filters, position), [textMatches, filters, position]);
   const availability = useProvidersAvailableToday(candidates, categoryId, filters.availability === 'today');
-  const checkingToday = filters.availability === 'today' && candidates.some(p => p.modes?.length && p.categoryIds.length);
+  const checkingToday = filters.availability === 'today' && candidates.some(p => p.serviceDetails?.action !== 'contact' && p.modes?.length && p.categoryIds.length);
   const availabilityError = checkingToday && availability.isError;
   const loadingResults = Boolean(providersQuery.isLoading || providersQuery.isFetching || (checkingToday && availability.isFetching));
   const failedResults = Boolean(providersQuery.error || availabilityError);
@@ -164,6 +163,10 @@ export function ServiceCategoryScreen() {
     actionType === 'event_booking' ||
     actionType === 'transport_booking';
   const isCourse = actionType === 'course_enrollment';
+  const isSchoolTuition = categoryId === 'course.school_tuition';
+  const tutors = isSchoolTuition
+    ? filteredProviders.filter(provider => provider.serviceDetails?.templateId === 'tuition')
+    : [];
   const isProduct =
     actionType === 'product_purchase' ||
     actionType === 'property_enquiry';
@@ -190,11 +193,41 @@ export function ServiceCategoryScreen() {
         return;
       }
     }
-    const offeringId = provider.categoryIds?.includes(categoryId)
+    const offeringId = provider.matchedCategoryId ?? (provider.categoryIds?.includes(categoryId)
       ? categoryId
-      : provider.categoryIds?.find(id => matchesCategoryOffering(categoryId, id));
+      : provider.categoryIds?.find(id => matchesCategoryOffering(categoryId, id)));
     navigateToProvider(navigation, provider.id, offeringId ?? categoryId);
   };
+  const renderProviders = (rows: typeof filteredProviders) => (
+    <View onLayout={preview.onGroupLayout} style={{ gap: theme.spacing.lg }}>
+      {rows.map(provider => (
+        <View key={provider.id} onLayout={event => preview.onRowLayout(provider.id, event)}>
+          <ProviderCard
+            provider={provider}
+            onPlayVideo={id => openProviderVideo(navigation, rows, id)}
+            previewActive={preview.activeId === provider.id}
+            onPreviewReady={preview.onPreviewReady}
+            onPreviewFailed={preview.onPreviewFailed}
+            health={isHealth}
+            onPress={() => openProvider(provider)}
+          />
+        </View>
+      ))}
+    </View>
+  );
+  const providerResult = (p: (typeof providers)[number]) => ({
+    id: p.id,
+    name: p.name,
+    detail: [
+      p.location.distanceKm != null ? `${p.location.distanceKm.toFixed(1)} km away` : p.location.area || p.location.city,
+      p.serviceDetails
+        ? pilotServicePriceLabel(p.serviceDetails, p.priceFrom ?? null)
+        : p.priceFrom != null ? `from ₹${p.priceFrom}` : undefined,
+      p.reviewCount ? `${p.rating.toFixed(1)} stars` : undefined,
+      filters.availability === 'today' ? 'has a slot today' : filters.availability === 'open_now' ? 'open now' : undefined,
+    ].filter(Boolean).join(', '),
+    open: () => openProvider(p),
+  });
   const metadataUnavailable = isProviderList && providers.length > 0 &&
     providers.every(provider => provider.searchMetadataAvailable === false) &&
     Boolean(filters.nearby || filters.sort === 'closest' || filters.sort === 'rating' || filters.minRating || filters.availability === 'open_now');
@@ -205,20 +238,12 @@ export function ServiceCategoryScreen() {
     ? filteredEvents.map(e=>({id:e.id,name:e.title,detail:e.destination,
         open:()=>navigation.navigate('EventDetail',{eventId:e.id})}))
     : isCourse
-    ? filteredCourses.map(c=>({id:c.id,name:c.title,detail:c.instructor,
-        open:()=>navigation.navigate('CourseDetail',{courseId:c.id})}))
+    ? [...tutors.map(providerResult), ...filteredCourses.map(c=>({id:c.id,name:c.title,detail:c.instructor,
+        open:()=>navigation.navigate('CourseDetail',{courseId:c.id})}))]
     : isProduct
     ? filteredProducts.map(p=>({id:p.id,name:p.name,detail:p.seller,
         open:()=>navigation.navigate('ProductDetail',{productId:p.id})}))
-    : filteredProviders.map(p=>({
-        id:p.id,name:p.name,
-        detail:[p.location.distanceKm != null ? `${p.location.distanceKm.toFixed(1)} km away` : p.location.area || p.location.city,
-          p.priceFrom != null ? `from ₹${p.priceFrom}` : undefined,
-          p.reviewCount ? `${p.rating.toFixed(1)} stars` : undefined,
-          filters.availability === 'today' ? 'has a slot today' : filters.availability === 'open_now' ? 'open now' : undefined,
-        ].filter(Boolean).join(', '),
-        open:()=>openProvider(p),
-      }));
+    : filteredProviders.map(providerResult);
   useGenieScreen({
     domain:'services', filters:{...filters,q:searchQuery.trim() || undefined,categoryId,treeId},
     status:isProviderList && loadingResults ? 'loading' : isProviderList && failedResults ? 'error' : metadataUnavailable ? 'unavailable' : 'ready',
@@ -350,22 +375,35 @@ export function ServiceCategoryScreen() {
           ))
         )
       ) : isCourse ? (
-        filteredCourses.length === 0 ? (
-          <EmptyState
-            icon="clipboard"
-            title={normalizedQuery ? 'No matching courses' : 'No courses'}
-          />
-        ) : (
-          filteredCourses.map(course => (
-            <CourseCard
-              key={course.id}
-              course={course}
-              onPress={() =>
-                navigation.navigate('CourseDetail', { courseId: course.id })
-              }
+        <>
+          {tutors.length ? (
+            <>
+              <SectionHeader title="Tuition providers" />
+              {renderProviders(tutors)}
+            </>
+          ) : isSchoolTuition && providersQuery.error ? (
+            <EmptyState icon="search" title="Could not load tutors" actionLabel="Retry"
+              onAction={() => { void providersQuery.refetch(); }} />
+          ) : isSchoolTuition && providersQuery.isLoading ? (
+            <Text style={{ color: theme.colors.textSecondary }}>Loading tutors…</Text>
+          ) : null}
+          {filteredCourses.length ? (
+            filteredCourses.map(course => (
+              <CourseCard
+                key={course.id}
+                course={course}
+                onPress={() =>
+                  navigation.navigate('CourseDetail', { courseId: course.id })
+                }
+              />
+            ))
+          ) : !tutors.length && !(isSchoolTuition && (providersQuery.isLoading || providersQuery.error)) ? (
+            <EmptyState
+              icon="clipboard"
+              title={normalizedQuery ? 'No matching results' : isSchoolTuition ? 'No tuition listings yet' : 'No courses'}
             />
-          ))
-        )
+          ) : null}
+        </>
       ) : isProduct ? (
         filteredProducts.length === 0 ? (
           <EmptyState
@@ -413,27 +451,7 @@ export function ServiceCategoryScreen() {
           }
         />
       ) : (
-        <View
-          onLayout={preview.onGroupLayout}
-          style={{ gap: theme.spacing.lg }}
-        >
-          {filteredProviders.map(provider => (
-            <View
-              key={provider.id}
-              onLayout={event => preview.onRowLayout(provider.id, event)}
-            >
-              <ProviderCard
-                provider={provider}
-                onPlayVideo={id => openProviderVideo(navigation, filteredProviders, id)}
-                previewActive={preview.activeId === provider.id}
-                onPreviewReady={preview.onPreviewReady}
-                onPreviewFailed={preview.onPreviewFailed}
-                health={isHealth}
-                onPress={() => openProvider(provider)}
-              />
-            </View>
-          ))}
-        </View>
+        renderProviders(filteredProviders)
       )}
     </Shell>
   );

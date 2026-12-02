@@ -9,6 +9,7 @@ import type {
 import { db } from '../db/client.js';
 import { mediaService } from '../media/MediaService.js';
 import { resolveMarketplaceMedia } from './marketplaceMedia.js';
+import { serviceOfferingView } from './serviceOfferingView.js';
 import {
   bookings,
   contentPosts,
@@ -94,21 +95,26 @@ export function publicProfileView(row: Pick<ProviderRow, 'publicProfile'>) {
   };
 }
 
-async function loadOfferings(providerIds: string[]) {
+async function loadOfferings(providerIds: string[], publishedOnly = false) {
   if (!providerIds.length) return [];
   return db
     .select({
       providerId: providerServiceOfferings.providerId,
       categoryId: providerServiceOfferings.categoryId,
       pricingStartsAt: providerServiceOfferings.pricingStartsAt,
+      metadata: providerServiceOfferings.metadata,
       name: serviceCategories.name,
       treeId: serviceCategories.treeId,
+      parentId: serviceCategories.parentId,
       actionType: serviceCategories.actionType,
     })
     .from(providerServiceOfferings)
     .innerJoin(serviceCategories, eq(providerServiceOfferings.categoryId, serviceCategories.id))
-    .where(inArray(providerServiceOfferings.providerId, providerIds))
-    .orderBy(asc(providerServiceOfferings.createdAt));
+    .where(and(
+      inArray(providerServiceOfferings.providerId, providerIds),
+      publishedOnly ? eq(serviceCategories.status, 'published') : undefined,
+    ))
+    .orderBy(asc(providerServiceOfferings.createdAt), asc(providerServiceOfferings.categoryId));
 }
 
 async function loadRatings(ids: string[]) {
@@ -146,12 +152,29 @@ function toCard(
   offerings: Awaited<ReturnType<typeof loadOfferings>>,
   stats: { rating: number; reviewCount: number } | undefined,
   media?: { avatarUrl: string | null; coverUrl: string | null; introVideoUrl: string | null },
+  query: Pick<MarketplaceProviderListQuery, 'categoryId' | 'treeId'> = {},
 ): MarketplaceProviderCard {
   const view = publicProfileView(row);
-  const mine = offerings.filter(o => o.providerId === row.id);
-  const offeringPrices = mine
-    .map(o => o.pricingStartsAt)
+  const mine = offerings.filter(o => o.providerId === row.id).map(offering => ({
+    ...offering,
+    ...serviceOfferingView(offering, view.modes),
+  }));
+  const scoped = query.treeId ? mine.filter(offering => offering.treeId === query.treeId) : mine;
+  const categoryId = query.categoryId;
+  const matched = categoryId
+    ? scoped.find(offering => offering.categoryId === categoryId)
+      ?? scoped.find(offering => offering.parentId === categoryId)
+      ?? scoped.find(offering => !offering.typed && offering.categoryId.startsWith(`${categoryId}.`))
+    : undefined;
+  const visible = matched ? [matched] : scoped;
+  const offeringPrices = visible
+    .map(offering => offering.publicTerms.price)
     .filter((p): p is number => typeof p === 'number');
+  const pilotOnly = visible.length > 0 && visible.every(offering => offering.typed);
+  const showAddress = !pilotOnly || visible.some(offering => offering.publicTerms.available && offering.publicTerms.modes.includes('center'));
+  const availableModes = [...new Set(visible.filter(offering => offering.publicTerms.available).flatMap(offering => offering.publicTerms.modes))];
+  const useOfferingTerms = !!matched || !!query.treeId || mine.some(offering => offering.typed);
+  const lowestPrice = offeringPrices.length ? Math.min(...offeringPrices) : null;
   return {
     id: row.id,
     name: row.name,
@@ -163,20 +186,22 @@ function toCard(
       treeId: o.treeId,
       actionType: o.actionType ?? null,
     })),
+    ...(matched ? { matchedCategoryId: matched.categoryId } : {}),
+    ...(matched?.publicTerms.serviceDetails ? { serviceDetails: matched.publicTerms.serviceDetails } : {}),
     city: view.city,
     area: view.area,
-    latitude: view.latitude,
-    longitude: view.longitude,
+    latitude: showAddress ? view.latitude : null,
+    longitude: showAddress ? view.longitude : null,
     pincode: view.pincode,
-    temporarilyUnavailable: view.temporarilyUnavailable,
+    temporarilyUnavailable: view.temporarilyUnavailable || (matched?.publicTerms.available === false),
     rating: stats?.rating ?? 0,
     reviewCount: stats?.reviewCount ?? 0,
     description: view.description,
-    priceFrom: view.pricingStartsAt ?? (offeringPrices.length ? Math.min(...offeringPrices) : null),
+    priceFrom: useOfferingTerms ? lowestPrice : view.pricingStartsAt ?? lowestPrice,
     avatarUrl: media?.avatarUrl ?? view.avatarUrl,
     coverUrl: media?.coverUrl ?? view.coverUrl,
     introVideoUrl: media?.introVideoUrl ?? null,
-    modes: view.modes,
+    modes: useOfferingTerms ? availableModes : view.modes,
     workingDays: view.workingDays,
     openingTime: view.openingTime,
     closingTime: view.closingTime,
@@ -200,7 +225,10 @@ export class ProviderBusinessService {
     const conditions: SQL[] = [
       eq(providers.status, 'active'),
       eq(mobileUsers.isActive, true),
-      sql`EXISTS (SELECT 1 FROM provider_service_offerings o WHERE o.provider_id = ${providers.id})`,
+      sql`EXISTS (
+        SELECT 1 FROM provider_service_offerings o JOIN service_categories c ON c.id = o.category_id
+        WHERE o.provider_id = ${providers.id} AND c.status = 'published'
+      )`,
     ];
     if (viewerUserId) {
       conditions.push(sql`NOT EXISTS (
@@ -210,25 +238,15 @@ export class ProviderBusinessService {
             OR b.blocked_mobile_user_id = ${providers.mobileUserId})
       )`);
     }
-    if (query.categoryId) {
-      const prefix = `${query.categoryId}.%`;
+    if (query.categoryId || query.treeId) {
       conditions.push(sql`EXISTS (
-        SELECT 1 FROM provider_service_offerings o
-        WHERE o.provider_id = ${providers.id}
-          AND (
-            o.category_id = ${query.categoryId} OR o.category_id LIKE ${prefix}
-            OR EXISTS (
-              SELECT 1 FROM service_categories child
-              WHERE child.id = o.category_id AND child.parent_id = ${query.categoryId}
-            )
-          )
-      )`);
-    }
-    if (query.treeId) {
-      conditions.push(sql`EXISTS (
-        SELECT 1 FROM provider_service_offerings o
-        JOIN service_categories c ON c.id = o.category_id
-        WHERE o.provider_id = ${providers.id} AND c.tree_id = ${query.treeId}
+        SELECT 1 FROM provider_service_offerings o JOIN service_categories c ON c.id = o.category_id
+        WHERE o.provider_id = ${providers.id} AND c.status = 'published'
+          ${query.categoryId ? sql`AND (
+            c.id = ${query.categoryId} OR c.parent_id = ${query.categoryId}
+            OR (NOT (coalesce(o.metadata, '{}'::jsonb) ? 'serviceDetails') AND starts_with(c.id, ${`${query.categoryId}.`}))
+          )` : sql.empty()}
+          ${query.treeId ? sql`AND c.tree_id = ${query.treeId}` : sql.empty()}
       )`);
     }
     if (query.city?.trim()) {
@@ -247,7 +265,8 @@ export class ProviderBusinessService {
         OR EXISTS (
           SELECT 1 FROM provider_service_offerings o
           JOIN service_categories c ON c.id = o.category_id
-          WHERE o.provider_id = ${providers.id} AND (c.name ILIKE ${like} OR c.id ILIKE ${like})
+          WHERE o.provider_id = ${providers.id} AND c.status = 'published'
+            AND (c.name ILIKE ${like} OR c.id ILIKE ${like})
         )
       )`);
     }
@@ -263,12 +282,12 @@ export class ProviderBusinessService {
 
     const page = rows.slice(0, limit).map(r => r.provider);
     const [offerings, ratings, media] = await Promise.all([
-      loadOfferings(page.map(p => p.id)),
+      loadOfferings(page.map(p => p.id), true),
       loadRatings(page.map(p => p.id)),
       loadMarketplaceMedia(page),
     ]);
     return {
-      data: page.map(p => toCard(p, offerings, ratings.get(p.id), media.get(p.id))),
+      data: page.map(p => toCard(p, offerings, ratings.get(p.id), media.get(p.id), query)),
       nextOffset: rows.length > limit ? offset + limit : null,
     };
   }
@@ -302,7 +321,7 @@ export class ProviderBusinessService {
       .limit(1);
     if (!row) throw appError('Provider not found', 'not_found', 404);
     const [offerings, ratings, media] = await Promise.all([
-      loadOfferings([providerId]),
+      loadOfferings([providerId], true),
       loadRatings([providerId]),
       loadMarketplaceMedia([row.provider]),
     ]);
@@ -438,34 +457,38 @@ export class ProviderBusinessService {
     providerId: string,
     body: UpdateProviderBusinessRequest,
   ): Promise<ProviderBusinessDetail> {
-    const { provider } = await this.requireMembership(mobileUserId, providerId, true);
-    const pp = obj(provider.publicProfile);
-    const common = obj(pp.common);
-    const basic = { ...obj(common.basic) };
-    const profile = { ...obj(common.profile) };
-    const services = { ...obj(common.services) };
-    const availability = { ...obj(common.availability) };
-    if (body.description !== undefined) profile.description = body.description;
-    if (body.contactPerson !== undefined) basic.contactPerson = body.contactPerson;
-    if (body.mobile !== undefined) basic.mobile = body.mobile;
-    if (body.email !== undefined) basic.email = body.email;
-    if (body.pricingStartsAt !== undefined) services.pricingStartsAt = body.pricingStartsAt;
-    if (body.openingTime !== undefined) availability.openingTime = body.openingTime;
-    if (body.closingTime !== undefined) availability.closingTime = body.closingTime;
+    await this.requireMembership(mobileUserId, providerId, true);
+    await db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
+      const [provider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
+      if (!provider) throw appError('Business not found', 'not_found', 404);
+      const pp = obj(provider.publicProfile);
+      const common = obj(pp.common);
+      const basic = { ...obj(common.basic) };
+      const profile = { ...obj(common.profile) };
+      const services = { ...obj(common.services) };
+      const availability = { ...obj(common.availability) };
+      if (body.description !== undefined) profile.description = body.description;
+      if (body.contactPerson !== undefined) basic.contactPerson = body.contactPerson;
+      if (body.mobile !== undefined) basic.mobile = body.mobile;
+      if (body.email !== undefined) basic.email = body.email;
+      if (body.pricingStartsAt !== undefined) services.pricingStartsAt = body.pricingStartsAt;
+      if (body.openingTime !== undefined) availability.openingTime = body.openingTime;
+      if (body.closingTime !== undefined) availability.closingTime = body.closingTime;
 
-    await db
-      .update(providers)
-      .set({
+      await tx.update(providers).set({
         publicProfile: { ...pp, common: { ...common, basic, profile, services, availability } },
         updatedAt: new Date(),
-      })
-      .where(eq(providers.id, providerId));
-    if (body.pricingStartsAt !== undefined) {
-      await db
-        .update(providerServiceOfferings)
-        .set({ pricingStartsAt: Math.round(body.pricingStartsAt) })
-        .where(eq(providerServiceOfferings.providerId, providerId));
-    }
+      }).where(eq(providers.id, providerId));
+      if (body.pricingStartsAt !== undefined) {
+        await tx.update(providerServiceOfferings)
+          .set({ pricingStartsAt: Math.round(body.pricingStartsAt) })
+          .where(and(
+            eq(providerServiceOfferings.providerId, providerId),
+            sql`NOT (coalesce(${providerServiceOfferings.metadata}, '{}'::jsonb) ? 'serviceDetails')`,
+          ));
+      }
+    });
     return this.getMyBusiness(mobileUserId, providerId);
   }
 }

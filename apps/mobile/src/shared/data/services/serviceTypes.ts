@@ -1,3 +1,5 @@
+import type { PilotServiceDetails } from '@anticlock/contracts';
+
 export type ServiceTreeId =
   | 'entertainment'
   | 'health'
@@ -90,6 +92,8 @@ export type MarketplaceProvider = {
   name: string;
   type: string;
   categoryIds: string[];
+  matchedCategoryId?: string;
+  serviceDetails?: PilotServiceDetails;
   actionType: ServiceActionType;
   imageUrl: string;
   introVideoUrl?: string;

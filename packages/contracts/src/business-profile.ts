@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ProfileRelationshipSchema } from './profile-follows.js';
 import { ServiceModeSchema } from './booking.js';
+import { PilotServiceDetailsSchema } from './pilot-service-workflow.js';
 
 const publicWebsite = z.string().url().refine(value => {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password; }
@@ -11,6 +12,7 @@ export const BusinessServiceSchema = z.object({
   id: z.string().uuid(), categoryId: z.string(), title: z.string(), description: z.string().nullable(),
   price: z.number().nonnegative().nullable(), durationMinutes: z.number().int().positive().nullable(),
   modes: z.array(ServiceModeSchema), available: z.boolean(),
+  serviceDetails: PilotServiceDetailsSchema.optional(),
 });
 export type BusinessService = z.infer<typeof BusinessServiceSchema>;
 export const BusinessReviewSchema = z.object({
@@ -27,6 +29,7 @@ export const BusinessProfileSchema = z.object({
   categories: z.array(z.object({ id: z.string(), name: z.string(), treeId: z.string() })),
   gallery: z.array(z.object({ id: z.string().uuid(), url: z.string(), kind: z.enum(['image', 'video']) })),
   services: z.array(BusinessServiceSchema),
+  pilotCategoryIds: z.array(z.string()).optional(),
   contact: z.object({ phone: z.string().nullable(), email: z.string().nullable(), website: z.string().nullable() }),
   location: z.object({ pinConfirmed: z.boolean().optional(), addressDetails: z.string().nullable().optional(), address: z.string().nullable(), city: z.string().nullable(), area: z.string().nullable(), pincode: z.string().nullable(), latitude: z.number().nullable(), longitude: z.number().nullable(), serviceRadiusKm: z.number().nullable() }),
   availability: z.object({ timeZone: z.literal('Asia/Kolkata'), workingDays: z.array(z.string()), openingTime: z.string().nullable(), closingTime: z.string().nullable(), temporarilyUnavailable: z.boolean(), operatingStatus: z.enum(['open', 'closed', 'temporarily_unavailable', 'fully_booked', 'unknown']), nextAvailableAt: z.string().datetime().nullable() }),
@@ -70,6 +73,7 @@ export type UpdateBusinessProfileRequest = z.infer<typeof UpdateBusinessProfileR
 export const UpdateBusinessServicesRequestSchema = z.object({ services: z.array(z.object({
   categoryId: z.string().min(1), description: z.string().trim().max(1000).nullable(), price: z.number().int().nonnegative().max(2147483647).nullable(),
   durationMinutes: z.number().int().min(5).max(480).nullable(), modes: z.array(ServiceModeSchema).min(1), available: z.boolean(),
+  serviceDetails: PilotServiceDetailsSchema.optional(),
 }).strict()).min(1).max(20) }).strict();
 export type UpdateBusinessServicesRequest = z.infer<typeof UpdateBusinessServicesRequestSchema>;
 export const CreateBusinessReviewRequestSchema = z.object({ bookingId: z.string().uuid(), rating: z.number().int().min(1).max(5), body: z.string().trim().min(10).max(2000).refine(value => [...value].length >= 10, 'Write at least 10 characters.'), photoMediaIds: z.array(z.string().uuid()).max(4).default([]) }).strict();

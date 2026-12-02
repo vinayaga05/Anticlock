@@ -58,6 +58,11 @@ import {
 } from '../components/BusinessMediaViewer';
 import { BusinessReviewComposer } from '../components/BusinessReviewComposer';
 import {
+  PilotServicePresentation,
+  pilotServiceActionLabel,
+  pilotServicePriceLabel,
+} from '../components/PilotServicePresentation';
+import {
   businessBrand,
   businessDistance,
   businessDistanceKm,
@@ -407,14 +412,21 @@ export function BusinessProfileScreen() {
     navigation.canGoBack()
       ? navigation.goBack()
       : navigation.navigate('Main', { screen: 'Needs' });
-  const openBooking = (service?: BusinessService) =>
+  const openBooking = (service: BusinessService) =>
     navigation.navigate('BusinessBooking', {
       providerId,
-      categoryId:
-        service?.categoryId ??
-        route.params.categoryId ??
-        business?.services.find(item => item.available)?.categoryId,
+      categoryId: service.categoryId,
     });
+  const openService = (service: BusinessService) => {
+    if (service.serviceDetails?.action === 'contact') {
+      const phone = service.serviceDetails.publicPhone;
+      if (phone) {
+        void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(
+          showError,
+        );
+      }
+    } else openBooking(service);
+  };
   const openClips = (reelId?: string, exploreSimilar = false) => {
     if (!business) return;
     const categoryId = route.params.categoryId ?? business.categories[0]?.id;
@@ -671,10 +683,45 @@ export function BusinessProfileScreen() {
         })
       : undefined;
   const availableServices = business.services.filter(item => item.available);
-  const canBook =
-    availableServices.length > 0 &&
-    !business.availability.temporarilyUnavailable &&
-    !isMember;
+  const selectedService = business.services.find(
+    item => item.categoryId === route.params.categoryId,
+  );
+  const listedServices = selectedService
+    ? [
+        selectedService,
+        ...business.services.filter(item => item !== selectedService),
+      ]
+    : business.services;
+  const hasOnlyLegacyOffers = availableServices.every(item => !item.serviceDetails);
+  const defaultService = !route.params.categoryId && (availableServices.length === 1 || hasOnlyLegacyOffers)
+    ? availableServices[0]
+    : undefined;
+  const activeService = selectedService ?? defaultService;
+  const serviceActionsEnabled =
+    !business.availability.temporarilyUnavailable && !isMember;
+  const activeDetails = activeService?.serviceDetails;
+  const serviceActionLabel = activeService
+    ? activeDetails
+      ? serviceActionsEnabled && activeService.available
+        ? pilotServiceActionLabel(activeDetails)
+        : 'Unavailable'
+      : 'Book now'
+    : 'View services';
+  const bookingService =
+    activeDetails?.action === 'contact' ? undefined : activeService;
+  const hasBookingServices = business.services.some(
+    item => item.serviceDetails?.action !== 'contact',
+  );
+  const showBookingHours = selectedService
+    ? selectedService.serviceDetails?.action !== 'contact'
+    : hasBookingServices || !business.services.length;
+  const canShowLocation = selectedService
+    ? !selectedService.serviceDetails ||
+      selectedService.modes.includes('center')
+    : !business.services.length ||
+      business.services.some(
+        item => !item.serviceDetails || item.modes.includes('center'),
+      );
   const locationLabel = [business.location.area, business.location.city]
     .filter(Boolean)
     .join(', ');
@@ -967,7 +1014,7 @@ export function BusinessProfileScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.jumpLinks}
         >
-          {['Services', 'Clips', 'About', 'Reviews', 'Location'].map(label => (
+          {['Services', 'Clips', 'About', 'Reviews', ...(canShowLocation ? ['Location'] : [])].map(label => (
             <PressableScale
               key={label}
               accessibilityLabel={`Go to ${label}`}
@@ -991,15 +1038,14 @@ export function BusinessProfileScreen() {
         >
           <Section
             number="01"
-            title="Made for you."
-            copy="Explore what this business does best."
+            title={selectedService?.serviceDetails ? selectedService.title : 'Services'}
             colors={colors}
             onLayout={y => {
               anchors.current.Services = y;
             }}
           >
             {business.services.length ? (
-              business.services.map(service => (
+              listedServices.map(service => (
                 <View
                   key={service.id}
                   style={[
@@ -1010,13 +1056,15 @@ export function BusinessProfileScreen() {
                     },
                   ]}
                 >
-                  <View style={styles.serviceTop}>
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[styles.serviceTitle, { color: colors.ink }]}
-                      >
-                        {service.title}
-                      </Text>
+                  {service.serviceDetails ? (
+                    <>
+                      {service !== selectedService ? (
+                        <Text
+                          style={[styles.serviceTitle, { color: colors.ink }]}
+                        >
+                          {service.title}
+                        </Text>
+                      ) : null}
                       {service.description ? (
                         <Text
                           style={[styles.bodySmall, { color: colors.muted }]}
@@ -1024,60 +1072,109 @@ export function BusinessProfileScreen() {
                           {service.description}
                         </Text>
                       ) : null}
-                      <View style={styles.serviceMeta}>
-                        {service.durationMinutes ? (
-                          <Text style={[styles.micro, { color: colors.muted }]}>
-                            {service.durationMinutes} min
-                          </Text>
-                        ) : null}
-                        {service.modes.map(mode => (
-                          <Text
-                            key={mode}
-                            style={[styles.micro, { color: colors.muted }]}
-                          >
-                            {mode === 'center'
-                              ? 'On-site'
-                              : mode === 'home'
-                              ? 'Home visit'
-                              : 'Online'}
-                          </Text>
-                        ))}
-                      </View>
-                    </View>
-                    <View
-                      style={[
-                        styles.serviceIcon,
-                        { backgroundColor: brand.soft },
-                      ]}
-                    >
-                      <AppIcon
-                        name="briefcase"
-                        size={21}
-                        color={brand.accent}
+                      <PilotServicePresentation
+                        details={service.serviceDetails}
+                        price={service.price}
+                        durationMinutes={service.durationMinutes}
+                        modes={service.modes}
                       />
-                    </View>
-                  </View>
-                  <View style={styles.serviceBottom}>
-                    <View>
-                      <Text style={[styles.micro, { color: colors.muted }]}>
-                        {service.price === null
-                          ? 'BESPOKE PRICING'
-                          : 'STARTING FROM'}
-                      </Text>
-                      <Text style={[styles.price, { color: colors.ink }]}>
-                        {businessPrice(service.price)}
-                      </Text>
-                    </View>
-                    <Action
-                      label={service.available ? 'Book' : 'Unavailable'}
-                      icon="calendar"
-                      onPress={() => openBooking(service)}
-                      brand={brand}
-                      colors={colors}
-                      primary
-                      disabled={!canBook || !service.available}
-                    />
-                  </View>
+                      <Action
+                        label={
+                          service.available && !business.availability.temporarilyUnavailable
+                            ? pilotServiceActionLabel(service.serviceDetails)
+                            : 'Unavailable'
+                        }
+                        icon={
+                          service.serviceDetails.action === 'contact'
+                            ? 'phone'
+                            : 'calendar'
+                        }
+                        onPress={() => openService(service)}
+                        brand={brand}
+                        colors={colors}
+                        primary
+                        disabled={!serviceActionsEnabled || !service.available}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <View style={styles.serviceTop}>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[styles.serviceTitle, { color: colors.ink }]}
+                          >
+                            {service.title}
+                          </Text>
+                          {service.description ? (
+                            <Text
+                              style={[
+                                styles.bodySmall,
+                                { color: colors.muted },
+                              ]}
+                            >
+                              {service.description}
+                            </Text>
+                          ) : null}
+                          <View style={styles.serviceMeta}>
+                            {service.durationMinutes ? (
+                              <Text
+                                style={[styles.micro, { color: colors.muted }]}
+                              >
+                                {service.durationMinutes} min
+                              </Text>
+                            ) : null}
+                            {service.modes.map(mode => (
+                              <Text
+                                key={mode}
+                                style={[styles.micro, { color: colors.muted }]}
+                              >
+                                {mode === 'center'
+                                  ? 'On-site'
+                                  : mode === 'home'
+                                  ? 'Home visit'
+                                  : 'Online'}
+                              </Text>
+                            ))}
+                          </View>
+                        </View>
+                        <View
+                          style={[
+                            styles.serviceIcon,
+                            { backgroundColor: brand.soft },
+                          ]}
+                        >
+                          <AppIcon
+                            name="briefcase"
+                            size={21}
+                            color={brand.accent}
+                          />
+                        </View>
+                      </View>
+                      <View style={styles.serviceBottom}>
+                        <View>
+                          <Text style={[styles.micro, { color: colors.muted }]}>
+                            {service.price === null
+                              ? 'BESPOKE PRICING'
+                              : 'STARTING FROM'}
+                          </Text>
+                          <Text style={[styles.price, { color: colors.ink }]}>
+                            {businessPrice(service.price)}
+                          </Text>
+                        </View>
+                        <Action
+                          label={service.available ? 'Book' : 'Unavailable'}
+                          icon="calendar"
+                          onPress={() => openBooking(service)}
+                          brand={brand}
+                          colors={colors}
+                          primary
+                          disabled={
+                            !serviceActionsEnabled || !service.available
+                          }
+                        />
+                      </View>
+                    </>
+                  )}
                 </View>
               ))
             ) : (
@@ -1387,7 +1484,7 @@ export function BusinessProfileScreen() {
               />
             ) : null}
           </Section>
-          <Section
+          {showBookingHours ? <Section
             number="06"
             title="Make time for yourself."
             copy="Live booking availability, in India Standard Time."
@@ -1471,15 +1568,15 @@ export function BusinessProfileScreen() {
                 <Action
                   label="View booking calendar"
                   icon="calendar"
-                  onPress={() => openBooking()}
+                  onPress={() => bookingService ? openBooking(bookingService) : jump('Services')}
                   brand={brand}
                   colors={colors}
-                  disabled={!canBook}
+                  disabled={!serviceActionsEnabled || (bookingService ? !bookingService.available : !availableServices.some(item => item.serviceDetails?.action !== 'contact'))}
                 />
               </>
             )}
-          </Section>
-          <Section
+          </Section> : null}
+          {canShowLocation ? <Section
             number="07"
             title="Find your way here."
             colors={colors}
@@ -1587,7 +1684,7 @@ export function BusinessProfileScreen() {
                 colors={colors}
               />
             ) : null}
-          </Section>
+          </Section> : null}
           {business.products.length ? (
             <Section
               number="08"
@@ -1763,7 +1860,11 @@ export function BusinessProfileScreen() {
       >
         <View style={{ flex: 1 }}>
           <Text style={[styles.micro, { color: colors.muted }]}>
-            {isMember ? 'YOUR BUSINESS WORKSPACE' : 'YOUR NEXT GOOD EXPERIENCE'}
+            {isMember
+              ? 'YOUR BUSINESS WORKSPACE'
+              : activeDetails
+              ? activeService.title
+              : 'SERVICES'}
           </Text>
           <Text
             numberOfLines={1}
@@ -1771,7 +1872,11 @@ export function BusinessProfileScreen() {
           >
             {isMember
               ? business.name
-              : availableServices.length
+              : activeDetails
+              ? pilotServicePriceLabel(activeDetails, activeService.price)
+              : selectedService
+              ? businessPrice(selectedService.price)
+              : availableServices.length && hasOnlyLegacyOffers
               ? businessPrice(
                   availableServices.reduce<number | null>(
                     (minimum, service) =>
@@ -1783,11 +1888,13 @@ export function BusinessProfileScreen() {
                     null,
                   ),
                 )
+              : listedServices.length
+              ? 'Explore available services'
               : 'No services available'}
           </Text>
         </View>
         <Action
-          label={isMember ? ownerPrimaryLabel : 'Book now'}
+          label={isMember ? ownerPrimaryLabel : serviceActionLabel}
           icon={
             isMember
               ? manageSection === 'analytics'
@@ -1795,13 +1902,29 @@ export function BusinessProfileScreen() {
                 : manageSection
                 ? 'settings'
                 : 'reels'
-              : 'calendar'
+              : activeDetails?.action === 'contact'
+              ? 'phone'
+              : activeService
+              ? 'calendar'
+              : 'briefcase'
           }
-          onPress={() => (isMember ? openOwnerPrimary() : openBooking())}
+          onPress={() =>
+            isMember
+              ? openOwnerPrimary()
+              : activeService
+              ? openService(activeService)
+              : jump('Services')
+          }
           brand={brand}
           colors={colors}
           primary
-          disabled={isMember ? !ownerControls : !canBook}
+          disabled={
+            isMember
+              ? !ownerControls
+              : activeService
+              ? !serviceActionsEnabled || !activeService.available
+              : !listedServices.length
+          }
         />
       </View>
       {notice ? (

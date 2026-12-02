@@ -111,7 +111,8 @@ export function useProvidersAvailableToday(
 ) {
   const date = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const candidates = providers.flatMap(provider => {
-    const categories = provider.categoryIds.filter(
+    if (provider.serviceDetails?.action === 'contact') return [];
+    const categories = provider.matchedCategoryId ? [provider.matchedCategoryId] : provider.categoryIds.filter(
       id => matchesCategoryOffering(categoryId, id),
     );
     return categories.length && provider.modes?.length

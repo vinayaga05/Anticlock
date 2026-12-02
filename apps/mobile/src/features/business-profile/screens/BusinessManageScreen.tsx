@@ -15,6 +15,13 @@ import {
   type RouteProp,
 } from '@react-navigation/native';
 import type { BusinessProfile, ServiceMode } from '@anticlock/contracts';
+import {
+  pilotServiceAction,
+  pilotServiceFactFields,
+  pilotServiceModes,
+  pilotServicePriceFieldLabel,
+  pilotTemplateIdForCategory,
+} from '@anticlock/contracts';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { getApiToken } from '@/shared/api/client';
@@ -47,6 +54,7 @@ import {
   buildBusinessServicesUpdate,
   businessProfileDraft,
   businessServiceDraft,
+  newBusinessServiceDraft,
   WORKING_DAYS,
   type BusinessProfileDraft,
   type BusinessServiceDraft,
@@ -453,11 +461,18 @@ export function BusinessManageScreen() {
     },
   ];
   const visibleCatalog = (catalog.data ?? [])
-    .filter(
-      item =>
+    .filter(item => {
+      const template = pilotTemplateIdForCategory(item.id);
+      const requiresReview =
+        business?.pilotCategoryIds?.includes(item.id) &&
+        template &&
+        pilotServiceAction(template) === 'book';
+      return (
+        !requiresReview &&
         !services.some(service => service.categoryId === item.id) &&
-        item.name.toLowerCase().includes(search.trim().toLowerCase()),
-    )
+        item.name.toLowerCase().includes(search.trim().toLowerCase())
+      );
+    })
     .slice(0, 20);
   const profileField = (
     label: string,
@@ -825,85 +840,184 @@ export function BusinessManageScreen() {
           ) : null}
           {section === 'services' && business.viewer.canEditServices ? (
             <>
-              {services.map((service, index) => (
-                <WorkspaceCard key={service.categoryId} title={service.title}>
-                  <WorkspaceField
-                    label={`${service.title} description`}
-                    value={service.description}
-                    onChangeText={value =>
-                      changeService(index, { description: value })
-                    }
-                    maxLength={1000}
-                    disabled={busy}
-                    multiline
-                  />
-                  <WorkspaceField
-                    label={`${service.title} price (₹)`}
-                    value={service.price}
-                    onChangeText={value =>
-                      changeService(index, { price: value })
-                    }
-                    keyboardType="number-pad"
-                    disabled={busy}
-                  />
-                  <WorkspaceField
-                    label={`${service.title} duration (minutes)`}
-                    value={service.durationMinutes}
-                    onChangeText={value =>
-                      changeService(index, { durationMinutes: value })
-                    }
-                    keyboardType="number-pad"
-                    disabled={busy}
-                  />
-                  <View style={styles.row}>
-                    {MODES.map(mode => (
-                      <Button
-                        key={mode.id}
-                        title={mode.label}
-                        variant={
-                          service.modes.includes(mode.id)
-                            ? 'primary'
-                            : 'secondary'
+              {services.map((service, index) => {
+                const template = service.serviceValues
+                  ? pilotTemplateIdForCategory(service.categoryId)
+                  : null;
+                const contactOnly = template
+                  ? pilotServiceAction(template) === 'contact'
+                  : false;
+                const modes = template
+                  ? MODES.filter(mode =>
+                      pilotServiceModes(template).includes(mode.id),
+                    )
+                  : MODES;
+                const setValue = (key: string, value: string) =>
+                  changeService(index, {
+                    serviceValues: { ...service.serviceValues, [key]: value },
+                  });
+                return (
+                  <WorkspaceCard key={service.categoryId} title={service.title}>
+                    <WorkspaceField
+                      label={`${service.title} description`}
+                      value={service.description}
+                      onChangeText={value =>
+                        changeService(index, { description: value })
+                      }
+                      maxLength={1000}
+                      disabled={busy}
+                      multiline
+                    />
+                    <WorkspaceField
+                      label={
+                        template
+                          ? pilotServicePriceFieldLabel(template)
+                          : `${service.title} price (₹)`
+                      }
+                      value={service.price}
+                      onChangeText={value =>
+                        changeService(index, { price: value })
+                      }
+                      keyboardType="number-pad"
+                      disabled={busy}
+                    />
+                    {!contactOnly ? (
+                      <WorkspaceField
+                        label={`${service.title} duration (minutes)`}
+                        value={service.durationMinutes}
+                        onChangeText={value =>
+                          changeService(index, { durationMinutes: value })
                         }
+                        keyboardType="number-pad"
                         disabled={busy}
-                        onPress={() =>
-                          changeService(index, {
-                            modes: service.modes.includes(mode.id)
-                              ? service.modes.filter(value => value !== mode.id)
-                              : [...service.modes, mode.id],
+                      />
+                    ) : null}
+                    <View style={styles.row}>
+                      {modes.map(mode => (
+                        <Button
+                          key={mode.id}
+                          title={mode.label}
+                          variant={
+                            service.modes.includes(mode.id)
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          disabled={
+                            busy || Boolean(template && modes.length === 1)
+                          }
+                          onPress={() =>
+                            changeService(index, {
+                              modes: service.modes.includes(mode.id)
+                                ? service.modes.filter(
+                                    value => value !== mode.id,
+                                  )
+                                : [...service.modes, mode.id],
+                            })
+                          }
+                        />
+                      ))}
+                    </View>
+                    {template
+                      ? pilotServiceFactFields(template)
+                          .filter(
+                            field =>
+                              !field.visibleWhen ||
+                              service.modes.includes('home'),
+                          )
+                          .map(field => {
+                            const value =
+                              service.serviceValues?.[field.key] ?? '';
+                            return field.options ? (
+                              <View key={field.key} style={{ gap: 8 }}>
+                                <Text
+                                  style={{ color: theme.colors.textSecondary }}
+                                >
+                                  {field.label}
+                                </Text>
+                                <View style={styles.row}>
+                                  {field.options.map(option => (
+                                    <Button
+                                      key={option.value}
+                                      title={option.label}
+                                      variant={
+                                        value === option.value
+                                          ? 'primary'
+                                          : 'secondary'
+                                      }
+                                      onPress={() =>
+                                        setValue(field.key, option.value)
+                                      }
+                                      disabled={busy}
+                                    />
+                                  ))}
+                                </View>
+                              </View>
+                            ) : (
+                              <WorkspaceField
+                                key={field.key}
+                                label={field.label}
+                                value={value}
+                                onChangeText={next => setValue(field.key, next)}
+                                maxLength={field.validation?.maxLength}
+                                disabled={
+                                  busy || field.key === 'service.qualification'
+                                }
+                              />
+                            );
                           })
+                      : null}
+                    {contactOnly ? (
+                      <>
+                        <WorkspaceField
+                          label="Public business phone"
+                          value={
+                            service.serviceValues?.['service.publicPhone'] ?? ''
+                          }
+                          onChangeText={value =>
+                            setValue('service.publicPhone', value)
+                          }
+                          keyboardType="phone-pad"
+                          maxLength={21}
+                          disabled={busy}
+                        />
+                        <WorkspaceMessage>
+                          Customers can call this number to enquire.
+                        </WorkspaceMessage>
+                      </>
+                    ) : null}
+                    <View style={styles.between}>
+                      <Text
+                        style={{ color: theme.colors.textPrimary, flex: 1 }}
+                      >
+                        {contactOnly
+                          ? 'Accepting enquiries'
+                          : 'Available to book'}
+                      </Text>
+                      <Switch
+                        accessibilityLabel={`${service.title} available`}
+                        value={service.available}
+                        disabled={busy}
+                        onValueChange={value =>
+                          changeService(index, { available: value })
                         }
                       />
-                    ))}
-                  </View>
-                  <View style={styles.between}>
-                    <Text style={{ color: theme.colors.textPrimary, flex: 1 }}>
-                      Available to book
-                    </Text>
-                    <Switch
-                      accessibilityLabel={`${service.title} available`}
-                      value={service.available}
-                      disabled={busy}
-                      onValueChange={value =>
-                        changeService(index, { available: value })
-                      }
+                    </View>
+                    <Button
+                      title={`Remove ${service.title}`}
+                      variant="destructive"
+                      disabled={busy || services.length <= 1}
+                      onPress={() => {
+                        if (!operation.current && !picker.current) {
+                          setServices(current =>
+                            current.filter((_, position) => position !== index),
+                          );
+                          markEdited();
+                        }
+                      }}
                     />
-                  </View>
-                  <Button
-                    title={`Remove ${service.title}`}
-                    variant="destructive"
-                    disabled={busy || services.length <= 1}
-                    onPress={() => {
-                      if (!operation.current && !picker.current) {
-                        setServices(current =>
-                          current.filter((_, position) => position !== index),
-                        );
-                        markEdited();
-                      }
-                    }}
-                  />
-                </WorkspaceCard>
-              ))}
+                  </WorkspaceCard>
+                );
+              })}
               <WorkspaceCard title="Add a service">
                 <WorkspaceField
                   label="Search service categories"
@@ -939,15 +1053,7 @@ export function BusinessManageScreen() {
                         if (!operation.current && !picker.current) {
                           setServices(current => [
                             ...current,
-                            {
-                              categoryId: item.id,
-                              title: item.name,
-                              description: '',
-                              price: '',
-                              durationMinutes: '60',
-                              modes: ['center'],
-                              available: true,
-                            },
+                            newBusinessServiceDraft(item, business.pilotCategoryIds?.includes(item.id) === true),
                           ]);
                           markEdited();
                         }

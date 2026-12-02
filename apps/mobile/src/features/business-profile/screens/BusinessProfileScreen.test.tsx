@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, Share, Text, StatusBar } from 'react-native';
+import { Alert, Linking, Share, Text, StatusBar } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { BusinessProfileScreen } from './BusinessProfileScreen';
 import { ApiError } from '@/shared/api/client';
@@ -21,6 +21,7 @@ let mockChatReady = true;
 const mockBlock = jest.fn();
 const mockReport = jest.fn();
 let mockRouteId = mockBusinessId;
+let mockCategoryId: string | undefined;
 let mockCurrentUser = mockCustomerId;
 let mockActive = {
   id: mockCustomerId,
@@ -42,7 +43,7 @@ jest.mock('@react-navigation/native', () => ({
     goBack: mockBack,
     canGoBack: () => true,
   }),
-  useRoute: () => ({ params: { providerId: mockRouteId } }),
+  useRoute: () => ({ params: { providerId: mockRouteId, categoryId: mockCategoryId } }),
   useFocusEffect: jest.fn(),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -179,6 +180,7 @@ const press = async (label: string) => {
 };
 beforeEach(() => {
   mockRouteId = mockBusinessId;
+  mockCategoryId = undefined;
   mockCurrentUser = mockCustomerId;
   mockActive = { id: mockCustomerId, type: 'user', name: 'Customer' };
   mockBusiness = businessFixture();
@@ -224,6 +226,44 @@ test('customer storefront has a real contextual booking action and no owner cont
   });
   expect(actions('Edit profile')).toHaveLength(0);
   expect(actions('Manage services')).toHaveLength(0);
+});
+test('an electrician card opens the selected offer with a quote action and no booking calendar', async () => {
+  mockCategoryId = 'home.electrician';
+  mockBusiness = businessFixture({
+    services: [
+      ...mockBusiness.services,
+      {
+        ...mockBusiness.services[0],
+        id: 'electrician',
+        categoryId: mockCategoryId,
+        title: 'Electrician',
+        price: 225,
+        modes: ['home'],
+        durationMinutes: null,
+        serviceDetails: {
+          templateId: 'electrician',
+          version: 1,
+          action: 'contact',
+          pricingType: 'from',
+          publicPhone: '+91 99999 88888',
+          facts: {
+            workTypes: 'Socket repairs',
+            coverage: 'Central Chennai',
+            visitIncludes: 'Inspection',
+          },
+        },
+      },
+    ],
+  });
+  const dial = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  render();
+  expect(renderedText()).toContain('Socket repairs');
+  expect(renderedText()).toContain('₹225 visit charge');
+  expect(actions('Book now')).toHaveLength(0);
+  expect(actions('View booking calendar')).toHaveLength(0);
+  await press('Call for a quote');
+  expect(dial).toHaveBeenCalledWith('tel:+919999988888');
+  expect(mockNavigate).not.toHaveBeenCalled();
 });
 test('owner actions follow server capabilities and preserve the business publishing identity', async () => {
   mockBusiness = businessFixture({

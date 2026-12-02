@@ -145,9 +145,15 @@ export function useAutosaveProviderApplicationMutation(applicationId: string) {
     },
     onSuccess: application => {
       if (application) {
-        qc.setQueryData(
+        qc.setQueryData<ProviderApplicationDetail>(
           ['provider', 'application', applicationId, 'api'],
-          application,
+          current =>
+            current &&
+            (current.workflow?.revision !== application.workflow?.revision ||
+              current.categoryIds.join(',') !== application.categoryIds.join(',') ||
+              current.updatedAt > application.updatedAt)
+              ? current
+              : application,
         );
       }
       qc.invalidateQueries({ queryKey: ['provider', 'applications'] });
@@ -277,7 +283,10 @@ export function useSetProviderServicesMutation(applicationId: string) {
       );
       return res.application;
     },
-    onSuccess: () => {
+    onSuccess: async application => {
+      const queryKey = ['provider', 'application', applicationId, 'api'];
+      await qc.cancelQueries({ queryKey, exact: true });
+      qc.setQueryData(queryKey, application);
       qc.invalidateQueries({ queryKey: ['provider'] });
     },
   });
@@ -286,11 +295,14 @@ export function useSetProviderServicesMutation(applicationId: string) {
 export function useSubmitProviderApplicationMutation(applicationId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (workflowRevision?: string) => {
       ensureAuthToken();
       const res = await apiRequest<{ application: ProviderApplicationDetail }>(
         `/v1/provider/applications/${applicationId}/submit`,
-        { method: 'POST' },
+        {
+          method: 'POST',
+          ...(workflowRevision ? { body: JSON.stringify({ workflowRevision }) } : {}),
+        },
       );
       return res.application;
     },

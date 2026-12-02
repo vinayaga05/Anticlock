@@ -8,6 +8,8 @@ import React from 'react';
 import Renderer from 'react-test-renderer';
 import { ServiceCategoryScreen } from './ServiceCategoryScreen';
 import { useMarketplaceProvidersQuery } from '@/shared/api/marketplaceHooks';
+import { getAllCategories } from '@/shared/data/services';
+import { getCatalogSnapshot, setCatalogSnapshot } from '@/shared/data/services/catalogState';
 const mockNavigate = jest.fn();
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
@@ -77,7 +79,11 @@ beforeEach(() => {
   mockSearchQuery = '';
   mockNavigate.mockClear();
 });
-afterEach(() => Renderer.act(() => tree?.unmount()));
+const bundledCatalog = getCatalogSnapshot();
+afterEach(() => {
+  Renderer.act(() => tree?.unmount());
+  setCatalogSnapshot(bundledCatalog);
+});
 function render() {
   Renderer.act(() => {
     tree = Renderer.create(<ServiceCategoryScreen />);
@@ -148,4 +154,48 @@ test('other health services keep their direct provider-list behavior', () => {
     'Search Physiotherapy',
   );
   expect(tree.root.findAllByType('specialty-grid' as any)).toHaveLength(0);
+});
+test('a school-tuition provider can be searched by subject and opens the exact offer', () => {
+  mockCategoryId = 'course.school_tuition';
+  mockSearchQuery = 'mathematics';
+  mockProviders = [{
+    id: 'tuition-provider',
+    name: 'Learning Centre',
+    categoryIds: ['course.other', 'course.school_tuition'],
+    matchedCategoryId: 'course.school_tuition',
+    serviceDetails: { templateId: 'tuition', facts: { subjects: 'Mathematics' } },
+    location: {},
+  }];
+  render();
+  const card = tree.root.findByType('provider-card' as any);
+  Renderer.act(() => card.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('BusinessProfile', {
+    providerId: 'tuition-provider',
+    categoryId: 'course.school_tuition',
+  });
+});
+
+test.each(getAllCategories())('opens the published service $id', category => {
+  mockCategoryId = category.id;
+  render();
+  expect(tree.root.findByType('search-input' as any).props.placeholder)
+    .toContain(category.name);
+  if (category.treeId === 'entertainment') {
+    expect(tree.root.findByType('filter-pills' as any).props.accent).toBe('#E11D48');
+  }
+});
+
+test('uses the catalog accent for a newly published service tree', () => {
+  setCatalogSnapshot({
+    ...bundledCatalog,
+    trees: [...bundledCatalog.trees, {
+      id: 'custom-services', name: 'Custom services', status: 'published', sortOrder: 100, accentColor: '#654321',
+    }],
+    categories: [...bundledCatalog.categories, {
+      id: 'custom-services.first', treeId: 'custom-services', name: 'First service', status: 'published', sortOrder: 0,
+    }],
+  });
+  mockCategoryId = 'custom-services.first';
+  render();
+  expect(tree.root.findByType('filter-pills' as any).props.accent).toBe('#654321');
 });

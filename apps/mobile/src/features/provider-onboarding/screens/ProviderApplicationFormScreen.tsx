@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -10,12 +11,15 @@ import {
   DynamicFormRenderer,
   type FormValueUpdate,
 } from '@/features/provider-onboarding/components/DynamicFormRenderer';
+import { ProviderServicePreview } from '@/features/provider-onboarding/components/ProviderServicePreview';
 import {
   buildApplicationPayload,
   computeCompletion,
   hydrateFormValues,
+  isEmptyValue,
   statusLabel,
   validateFormValues,
+  visibleProviderForm,
 } from '@/features/provider-onboarding/utils/formValues';
 import {
   deleteProviderDocument,
@@ -23,11 +27,12 @@ import {
   useProviderApplicationQuery,
   useResolvedFormSchemaQuery,
 } from '@/shared/api/providerHooks';
+import { ApiError } from '@/shared/api/client';
 
 const AUTOSAVE_DELAY_MS = 1200;
 const EDITABLE_STATUSES = new Set(['draft', 'changes_requested']);
 
-type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'stale';
 
 function saveErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message.trim() : '';
@@ -38,30 +43,40 @@ function saveErrorMessage(error: unknown) {
 
 export function ProviderApplicationFormScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route =
     useRoute<RouteProp<RootStackParamList, 'ProviderApplicationForm'>>();
   const { applicationId, focusField } = route.params;
   const applicationQuery = useProviderApplicationQuery(applicationId);
   const app = applicationQuery.data;
+  const workflow = app?.workflow;
   const schemaQuery = useResolvedFormSchemaQuery(
-    app ? 'business' : undefined,
+    workflow ? undefined : app?.providerKind,
     app?.categoryIds ?? [],
   );
-  const schema = schemaQuery.data;
+  const schema = workflow?.schema ?? schemaQuery.data;
   const autosave = useAutosaveProviderApplicationMutation(applicationId);
+  const saveDraft = autosave.mutateAsync;
   const editable = app ? EDITABLE_STATUSES.has(app.status) : false;
+  const formKey = app ? `${app.id}:${workflow?.revision ?? app.categoryIds.join(',')}` : null;
 
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [uploadedDocs, setUploadedDocs] = useState<Set<string>>(new Set());
-  const [hydrated, setHydrated] = useState(false);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const hydrated = formKey !== null && formKey === hydratedKey;
   const [touched, setTouched] = useState<Set<string>>(
     () => new Set(focusField ? [focusField] : []),
   );
   const [showAllErrors, setShowAllErrors] = useState(Boolean(focusField));
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const dirty = useRef(false);
+  const stale = useRef(false);
+  const activeFormKey = useRef(formKey);
+  activeFormKey.current = formKey;
   const latestValues = useRef(values);
   latestValues.current = values;
   // Last server copy (autosave writes it into the query cache).
@@ -69,14 +84,21 @@ export function ProviderApplicationFormScreen() {
   savedApp.current = app;
   const inFlight = useRef<Promise<void> | null>(null);
   const lastAadhaarSent = useRef<string | undefined>(undefined);
+  const needsReload = saveState === 'stale' ||
+    (hydratedKey !== null && !hydrated && (dirty.current || Boolean(inFlight.current)));
 
-  // Hydrate once both the saved application and its form schema are ready.
+  // A refetched draft can refresh the server copy without replacing local edits.
   useEffect(() => {
-    if (hydrated || !app || !schema) return;
+    if (hydrated || needsReload || !app || !schema) return;
     setValues(hydrateFormValues(app, schema));
     setUploadedDocs(new Set(app.documents.map(d => d.fieldKey)));
-    setHydrated(true);
-  }, [app, hydrated, schema]);
+    setTouched(new Set(focusField ? [focusField] : []));
+    setShowAllErrors(Boolean(focusField));
+    setSaveState('idle');
+    setSaveError(null);
+    lastAadhaarSent.current = undefined;
+    setHydratedKey(formKey);
+  }, [app, focusField, formKey, hydrated, needsReload, schema]);
 
   const mediaPreviews = useMemo(
     () =>
@@ -85,11 +107,11 @@ export function ProviderApplicationFormScreen() {
   );
 
   const saveNow = useCallback(async (): Promise<void> => {
-    if (!editable || !schema) return;
+    if (!editable || !schema || !hydrated || stale.current) return;
     if (inFlight.current) {
       await inFlight.current;
-      if (!dirty.current) return;
     }
+    if (!dirty.current || stale.current || activeFormKey.current !== formKey) return;
     dirty.current = false;
     const payload = buildApplicationPayload(
       latestValues.current,
@@ -101,12 +123,12 @@ export function ProviderApplicationFormScreen() {
         ? payload.aadhaarNumber
         : undefined;
     setSaveState('saving');
-    const run = autosave
-      .mutateAsync({
-        commonPayload: payload.commonPayload as never,
-        dynamicPayload: payload.dynamicPayload,
-        ...(aadhaarNumber ? { aadhaarNumber } : {}),
-      })
+    const run = saveDraft({
+      commonPayload: payload.commonPayload,
+      dynamicPayload: payload.dynamicPayload,
+      ...(aadhaarNumber ? { aadhaarNumber } : {}),
+      ...(workflow ? { workflowRevision: workflow.revision } : {}),
+    })
       .then(() => {
         if (aadhaarNumber) lastAadhaarSent.current = aadhaarNumber;
         setSaveError(null);
@@ -114,6 +136,11 @@ export function ProviderApplicationFormScreen() {
       })
       .catch(err => {
         dirty.current = true;
+        if (err instanceof ApiError && err.code === 'stale_service_workflow') {
+          stale.current = true;
+          setSaveState('stale');
+          throw err;
+        }
         setSaveError(saveErrorMessage(err));
         setSaveState('error');
         throw err;
@@ -123,11 +150,17 @@ export function ProviderApplicationFormScreen() {
       });
     inFlight.current = run.catch(() => undefined);
     return run;
-  }, [autosave, editable, schema]);
+  }, [editable, formKey, hydrated, saveDraft, schema, workflow]);
+
+  const flushDraft = async () => {
+    do {
+      await saveNow();
+    } while (dirty.current && !stale.current && activeFormKey.current === formKey);
+  };
 
   // Debounced autosave after every change.
   useEffect(() => {
-    if (!hydrated || !dirty.current || !editable) return;
+    if (!hydrated || !dirty.current || !editable || stale.current) return;
     setSaveState('pending');
     const timer = setTimeout(() => {
       void saveNow().catch(() => undefined);
@@ -160,15 +193,21 @@ export function ProviderApplicationFormScreen() {
     setTouched(prev => (prev.has(key) ? prev : new Set([...prev, key])));
   }, []);
 
+  useEffect(() => {
+    if (!focusField) return;
+    setTouched(prev => prev.has(focusField) ? prev : new Set([...prev, focusField]));
+  }, [focusField]);
+
   const completion = useMemo(
     () =>
       schema
         ? computeCompletion(schema, values, {
             documentKeys: uploadedDocs,
             aadhaarSaved: Boolean(app?.aadhaarMasked),
+            pilot: Boolean(workflow),
           })
         : { required: 0, done: 0, errors: {} as Record<string, string> },
-    [app?.aadhaarMasked, schema, uploadedDocs, values],
+    [app?.aadhaarMasked, schema, uploadedDocs, values, workflow],
   );
 
   const visibleErrors = useMemo(() => {
@@ -180,24 +219,74 @@ export function ProviderApplicationFormScreen() {
 
   const onContinue = async () => {
     try {
-      await saveNow();
+      await flushDraft();
     } catch (err) {
-      Alert.alert('Could not save', saveErrorMessage(err));
+      if (!stale.current) Alert.alert('Could not save', saveErrorMessage(err));
       return;
     }
+    if (stale.current || activeFormKey.current !== formKey) return;
     setShowAllErrors(true);
     if (schema) {
-      const errors = validateFormValues(schema, latestValues.current, {
+      const currentValues = latestValues.current;
+      const errors = validateFormValues(schema, currentValues, {
         documentKeys: uploadedDocs,
         aadhaarSaved: Boolean(app?.aadhaarMasked),
+        pilot: Boolean(workflow),
       });
-      if (Object.keys(errors).length > 0) {
-        Alert.alert('Finish the required details', Object.values(errors)[0]);
+      // Check any partial inputs that the draft serializer could not persist.
+      const invalidInput = workflow
+        ? visibleProviderForm(schema, currentValues, true).fields.find(field =>
+          (field.type === 'number' || field.type === 'currency' || field.type === 'aadhaar') &&
+          !isEmptyValue(currentValues[field.key]) && errors[field.key])
+        : null;
+      if (invalidInput || (!workflow && Object.keys(errors).length > 0)) {
+        Alert.alert('Check the application details', invalidInput ? errors[invalidInput.key] : Object.values(errors)[0]);
         return;
       }
     }
     navigation.navigate('ProviderApplicationReview', { applicationId });
   };
+
+  const changeService = async () => {
+    try {
+      await flushDraft();
+    } catch (err) {
+      if (!stale.current) Alert.alert('Could not save', saveErrorMessage(err));
+      return;
+    }
+    if (stale.current || activeFormKey.current !== formKey) return;
+    navigation.popTo('ProviderApplicationServices', { applicationId });
+  };
+
+  const reloadForm = async () => {
+    setReloading(true);
+    const refreshed = await applicationQuery.refetch();
+    setReloading(false);
+    if (refreshed.isError) {
+      Alert.alert('Could not load the latest form', saveErrorMessage(refreshed.error));
+      return;
+    }
+    dirty.current = false;
+    stale.current = false;
+    setHydratedKey(null);
+    setSaveState('idle');
+  };
+
+  if (needsReload) {
+    return (
+      <ScreenContainer tabAware={false}>
+        <View style={styles.state}>
+          <Text accessibilityRole="header" style={[styles.stateTitle, { color: theme.colors.textPrimary }]}>
+            Your service form changed
+          </Text>
+          <Text style={{ color: theme.colors.textSecondary, textAlign: 'center' }}>
+            Load the latest form to continue. Unsaved edits on this screen will be cleared.
+          </Text>
+          <Button title="Load latest form" onPress={() => void reloadForm()} loading={reloading} />
+        </View>
+      </ScreenContainer>
+    );
+  }
 
   if (
     applicationQuery.isLoading ||
@@ -286,7 +375,7 @@ export function ProviderApplicationFormScreen() {
     );
   }
 
-  if (schemaQuery.isError || !schema || schema.fields.length === 0) {
+  if ((!workflow && schemaQuery.isError) || !schema || schema.fields.length === 0) {
     return (
       <ScreenContainer tabAware={false}>
         <View style={styles.state}>
@@ -330,6 +419,7 @@ export function ProviderApplicationFormScreen() {
           : saveState === 'saved'
             ? 'Draft saved'
             : 'Drafts save automatically';
+  const categoryName = app.categories?.[0]?.name ?? app.categoryIds[0] ?? '';
 
   return (
     <View style={styles.root}>
@@ -342,6 +432,7 @@ export function ProviderApplicationFormScreen() {
         </View>
       ) : null}
       <DynamicFormRenderer
+        key={formKey}
         schema={schema}
         values={values}
         onChange={onChange}
@@ -364,6 +455,15 @@ export function ProviderApplicationFormScreen() {
         mediaPreviews={mediaPreviews}
         focusField={focusField}
         onFieldBlur={onFieldBlur}
+        progress={workflow ? completion : undefined}
+        intro={workflow ? (
+          <View style={styles.formIntro}>
+            <Text accessibilityRole="header" style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
+              {categoryName}
+            </Text>
+            <Button title="Change service" variant="ghost" onPress={() => void changeService()} />
+          </View>
+        ) : undefined}
       />
       <View
         style={[
@@ -371,6 +471,7 @@ export function ProviderApplicationFormScreen() {
           {
             backgroundColor: theme.colors.background,
             borderTopColor: theme.colors.borderSoft,
+            paddingBottom: Math.max(12, insets.bottom),
           },
         ]}
       >
@@ -382,12 +483,13 @@ export function ProviderApplicationFormScreen() {
           />
           <Text
             testID="autosave-status"
+            accessibilityLiveRegion="polite"
             style={[
               styles.savedText,
               { color: saveState === 'error' ? theme.colors.error : theme.colors.textSecondary },
             ]}
           >
-            {saveLabel} · {completion.done}/{completion.required} required done
+            {saveLabel}{workflow ? '' : ` · ${completion.done}/${completion.required} required done`}
           </Text>
           {saveState === 'error' ? (
             <Button
@@ -397,12 +499,31 @@ export function ProviderApplicationFormScreen() {
             />
           ) : null}
         </View>
-        <Button
-          title="Review application"
-          onPress={() => void onContinue()}
-          loading={saveState === 'saving'}
-        />
+        <View style={workflow ? styles.footerActions : undefined}>
+          {workflow ? (
+            <Button
+              style={styles.footerAction}
+              title="Customer preview"
+              variant="secondary"
+              onPress={() => setShowPreview(true)}
+            />
+          ) : null}
+          <Button
+            style={workflow ? styles.footerAction : undefined}
+            title="Review application"
+            onPress={onContinue}
+            loading={saveState === 'saving'}
+          />
+        </View>
       </View>
+      {showPreview && workflow ? (
+        <ProviderServicePreview
+          workflow={workflow}
+          values={values}
+          categoryName={categoryName}
+          onClose={() => setShowPreview(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -417,6 +538,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  footerAction: { flexGrow: 1, minWidth: 144 },
+  formIntro: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 },
   savedNote: {
     alignItems: 'center',
     flexDirection: 'row',

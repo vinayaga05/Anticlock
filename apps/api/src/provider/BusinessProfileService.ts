@@ -1,4 +1,5 @@
 import { requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
+import { matchesPilotServiceTerms, parsePilotServiceDetails, pilotTemplateIdForCategory } from '@anticlock/contracts';
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { BusinessAnalytics, BusinessAvailabilityQuery, BusinessProfile, BusinessReview, BusinessService, CreateBusinessReviewRequest, ServiceMode, UpdateBusinessProfileRequest, UpdateBusinessServicesRequest } from '@anticlock/contracts';
 import { db } from '../db/client.js';
@@ -7,7 +8,9 @@ import { ApiError } from '../lib/httpError.js';
 import { mediaService } from '../media/MediaService.js';
 import { profileFollowService, profileConnectionCounts } from '../social/ProfileFollowService.js';
 import { resolveOwnedPublisher, type PublisherRef } from '../publishing/publisher.js';
-import { businessSlots, configuredServiceDuration, dayKey, istDate, validBusinessDate, validWorkingDay } from './businessAvailability.js';
+import { businessSlots, dayKey, istDate, validBusinessDate, validWorkingDay } from './businessAvailability.js';
+import { enabledPilotServiceCategoryIds } from './FormSchemaService.js';
+import { hasPilotServiceDetails, serviceOfferingView } from './serviceOfferingView.js';
 
 type Provider = typeof providers.$inferSelect;
 type ReviewRow = typeof businessReviews.$inferSelect;
@@ -24,6 +27,10 @@ const website = (value: unknown): string | null => {
 };
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())).map(s => s.trim()) : [];
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const requiresClinicalVerification = (categoryId: string) => {
+  const template = pilotTemplateIdForCategory(categoryId);
+  return template === 'doctor' || template === 'physiotherapy';
+};
 const notFound = () => new ApiError(404, 'not_found', 'Business not found');
 const forbidden = () => new ApiError(403, 'forbidden', 'You cannot manage this business.');
 const publicMediaConditions = [eq(mediaAssets.accessLevel, 'public'), eq(mediaAssets.processingStatus, 'ready'), inArray(mediaAssets.moderationStatus, ['approved', 'not_required']), isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt)];
@@ -136,13 +143,13 @@ export class BusinessProfileService {
     return provider;
   }
 
-  private async services(provider: Provider): Promise<BusinessService[]> {
+  private async services(provider: Provider) {
     const fields = businessPublicFields(provider);
     const rows = await db.select({ offering: providerServiceOfferings, name: serviceCategories.name }).from(providerServiceOfferings).innerJoin(serviceCategories, eq(providerServiceOfferings.categoryId, serviceCategories.id)).where(and(eq(providerServiceOfferings.providerId, provider.id), eq(serviceCategories.status, 'published'))).orderBy(asc(providerServiceOfferings.createdAt));
     return rows.map(({ offering, name }) => {
-      const metadata = objectValue(offering.metadata);
-      const explicitModes = strings(metadata.modes).filter((mode): mode is ServiceMode => ['center', 'home', 'online'].includes(mode));
-      return { id: offering.id, categoryId: offering.categoryId, title: name, description: text(metadata.description), price: offering.pricingStartsAt, durationMinutes: configuredServiceDuration(metadata.durationMinutes), modes: Array.isArray(metadata.modes) ? explicitModes : fields.modes, available: metadata.available !== false };
+      const { typed, bookable, publicTerms } = serviceOfferingView(offering, fields.modes);
+      const service: BusinessService = { id: offering.id, categoryId: offering.categoryId, title: name, ...publicTerms };
+      return { service, typed, bookable };
     });
   }
 
@@ -179,8 +186,15 @@ export class BusinessProfileService {
   async availability(providerId: string, query: BusinessAvailabilityQuery, userId?: string, now = new Date(), viewer?: PublisherRef) {
     const provider = await this.loadAvailable(providerId, userId, viewer);
     if (!validBusinessDate(query.date)) throw new ApiError(400, 'invalid_date', 'Choose a valid date.');
-    const service = (await this.services(provider)).find(row => row.categoryId === query.categoryId);
-    if (!service) throw new ApiError(404, 'service_not_found', 'Service not found.');
+    const match = (await this.services(provider)).find(row => row.service.categoryId === query.categoryId);
+    if (!match) throw new ApiError(404, 'service_not_found', 'Service not found.');
+    const { service, bookable } = match;
+    if (!bookable) return {
+      date: query.date, categoryId: service.categoryId, serviceMode: query.serviceMode,
+      durationMinutes: service.durationMinutes ?? query.durationMinutes ?? 60,
+      timeZone: 'Asia/Kolkata' as const, slots: [],
+      reason: service.available ? 'Contact this business for this service.' : 'This service is currently unavailable.',
+    };
     if (service.durationMinutes && query.durationMinutes && service.durationMinutes !== query.durationMinutes) throw new ApiError(400, 'invalid_duration', 'Use the duration configured for this service.');
     const fields = businessPublicFields(provider);
     const dayStart = new Date(`${query.date}T00:00:00+05:30`), nextDay = new Date(dayStart.getTime() + 86_400_000);
@@ -190,7 +204,7 @@ export class BusinessProfileService {
 
   async getProfile(providerId: string, userId?: string, viewer?: PublisherRef): Promise<BusinessProfile> {
     const provider = await this.loadAvailable(providerId, userId, viewer), fields = businessPublicFields(provider);
-    const [services, categories, role, saved, ratingRows, reviewPage, productRows, eventRows, clipRows] = await Promise.all([
+    const [offerings, categories, role, saved, ratingRows, reviewPage, productRows, eventRows, clipRows] = await Promise.all([
       this.services(provider),
       db.select({ id: serviceCategories.id, name: serviceCategories.name, treeId: serviceCategories.treeId }).from(providerServiceOfferings).innerJoin(serviceCategories, eq(providerServiceOfferings.categoryId, serviceCategories.id)).where(and(eq(providerServiceOfferings.providerId, providerId), eq(serviceCategories.status, 'published'))),
       this.role(provider, userId),
@@ -214,7 +228,11 @@ export class BusinessProfileService {
     const now = new Date(), today = istDate(now);
     const scanStart = new Date(`${today}T00:00:00+05:30`), scanEnd = new Date(scanStart.getTime() + 14 * 86_400_000);
     const occupied = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), inArray(bookings.status, ACTIVE_BOOKINGS), lt(bookings.startsAt, scanEnd), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${scanStart.toISOString()}::timestamptz`));
-    const eligible = services.filter(service => service.available && service.modes.length);
+    const services = offerings.map(row => row.service);
+    const eligible = offerings.flatMap(({ service, bookable }) => bookable && service.available && service.modes.length ? [service] : []);
+    const pilotOnly = offerings.length > 0 && offerings.every(row => row.typed);
+    const canManage = role !== null && MANAGE.includes(role);
+    const showAddress = canManage || !pilotOnly || services.some(service => service.available && service.modes.includes('center'));
     const slotsFor = (date: string, service: BusinessService) => businessSlots({ date, categoryId: service.categoryId, serviceMode: service.modes[0]!, durationMinutes: service.durationMinutes ?? 60, ...fields, serviceAvailable: service.available, allowedModes: service.modes, bookings: occupied, now });
     let nextAvailableAt: string | null = null;
     // A bounded look-ahead for the first bookable service. No per-slot SQL queries.
@@ -235,14 +253,15 @@ export class BusinessProfileService {
       avatarUrl: media.find(m => m.id === fields.logoId && m.kind === 'image')?.url ?? null,
       coverUrl: media.find(m => fields.coverIds.includes(m.id) && m.kind === 'image')?.url ?? null,
       gallery: media.filter(m => m.id !== fields.logoId), services, categories,
-      contact: { phone: text(fields.basic.mobile), email: text(fields.basic.email), website: website(fields.basic.website) },
-      location: { pinConfirmed: fields.location.pinConfirmed === true, addressDetails: text(fields.location.addressDetails), address: text(fields.location.address), city: text(fields.location.city), area: text(fields.location.area), pincode: text(fields.location.pincode), latitude: number(fields.location.latitude), longitude: number(fields.location.longitude), serviceRadiusKm: number(fields.location.serviceRadiusKm) },
+      contact: { phone: canManage || !pilotOnly ? text(fields.basic.mobile) : null, email: canManage || !pilotOnly ? text(fields.basic.email) : null, website: website(fields.basic.website) },
+      location: { pinConfirmed: showAddress && fields.location.pinConfirmed === true, addressDetails: showAddress ? text(fields.location.addressDetails) : null, address: showAddress ? text(fields.location.address) : null, city: text(fields.location.city), area: text(fields.location.area), pincode: text(fields.location.pincode), latitude: showAddress ? number(fields.location.latitude) : null, longitude: showAddress ? number(fields.location.longitude) : null, serviceRadiusKm: number(fields.location.serviceRadiusKm) },
       availability: { timeZone: 'Asia/Kolkata', workingDays: fields.workingDays, openingTime: fields.openingTime, closingTime: fields.closingTime, temporarilyUnavailable: fields.temporarilyUnavailable, operatingStatus, nextAvailableAt },
       rating: { average: ratingRows[0]?.average == null ? null : Number(ratingRows[0].average), count: ratingRows[0]?.count ?? 0 }, reviews: reviewPage.reviews,
       products: productRows.map(row => ({ ...row, imageUrl: imageFor(productMedia.filter(m => m.productId === row.id).map(m => m.mediaAssetId)) })),
       events: eventRows.map(({ location, ...row }) => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), imageUrl: imageFor(eventMedia.filter(m => m.eventId === row.id).map(m => m.mediaAssetId)), locationLabel: location?.name ?? null })),
       stats: { followers: socialCounts.followers, following: socialCounts.following, clips: clipRows[0]?.count ?? 0, products: productRows.length, events: eventRows.length },
-      viewer: { role, isOwner: role === 'owner', canManage: role !== null && MANAGE.includes(role), canPublish: role !== null && PUBLISH.includes(role), canEditServices: role !== null && MANAGE.includes(role), canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
+      ...(canManage ? { pilotCategoryIds: enabledPilotServiceCategoryIds() } : {}),
+      viewer: { role, isOwner: role === 'owner', canManage, canPublish: role !== null && PUBLISH.includes(role), canEditServices: canManage, canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
     };
   }
 
@@ -350,17 +369,66 @@ export class BusinessProfileService {
     if (new Set(ids).size !== ids.length) throw new ApiError(400, 'duplicate_service', 'Choose each service category once.');
     const categories = await db.select({ id: serviceCategories.id }).from(serviceCategories).where(and(inArray(serviceCategories.id, ids), eq(serviceCategories.status, 'published')));
     if (categories.length !== ids.length) throw new ApiError(400, 'invalid_service', 'Choose published service categories.');
+    const enabledPilots = new Set(enabledPilotServiceCategoryIds());
     await db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
       const [currentProvider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
       if (!currentProvider) throw notFound();
       const existing = await tx.select().from(providerServiceOfferings).where(eq(providerServiceOfferings.providerId, providerId));
-      await tx.delete(providerServiceOfferings).where(and(eq(providerServiceOfferings.providerId, providerId), notInArray(providerServiceOfferings.categoryId, ids)));
-      for (const service of request.services) {
-        const metadata = { ...objectValue(existing.find(row => row.categoryId === service.categoryId)?.metadata), description: service.description, durationMinutes: service.durationMinutes, modes: [...new Set(service.modes)], available: service.available };
-        await tx.insert(providerServiceOfferings).values({ providerId, categoryId: service.categoryId, pricingStartsAt: service.price, metadata }).onConflictDoUpdate({ target: [providerServiceOfferings.providerId, providerServiceOfferings.categoryId], set: { pricingStartsAt: service.price, metadata } });
-      }
+      const existingByCategory = new Map(existing.map(row => [row.categoryId, row]));
       const fields = businessPublicFields(currentProvider);
+      const changes = request.services.map(service => {
+        const prior = existingByCategory.get(service.categoryId);
+        const metadata = objectValue(prior?.metadata);
+        const typed = hasPilotServiceDetails(prior?.metadata ?? null);
+        const isClinical = requiresClinicalVerification(service.categoryId);
+        if (!typed && isClinical && (service.serviceDetails || (!prior && enabledPilots.has(service.categoryId)))) {
+          throw new ApiError(400, 'service_verification_required', 'Complete category verification before offering this service.');
+        }
+        if (service.serviceDetails && !typed && !enabledPilots.has(service.categoryId)) {
+          throw new ApiError(400, 'service_details_not_enabled', 'This service does not support these details yet.');
+        }
+        const details = service.serviceDetails ?? metadata.serviceDetails;
+        const mustValidate = Boolean(service.serviceDetails) || typed || (!prior && enabledPilots.has(service.categoryId));
+        const serviceDetails = mustValidate ? parsePilotServiceDetails(service.categoryId, details) : null;
+        if (mustValidate && (!serviceDetails || !matchesPilotServiceTerms(serviceDetails, service))) {
+          throw new ApiError(400, 'invalid_service_details', 'Check the service details, price, duration and delivery options.');
+        }
+        if (serviceDetails && isClinical) {
+          const approved = parsePilotServiceDetails(service.categoryId, metadata.serviceDetails);
+          if (approved?.facts.qualification !== serviceDetails.facts.qualification) {
+            throw new ApiError(400, 'service_verification_required', 'Update your verified qualifications through business review.');
+          }
+        }
+        if (serviceDetails && service.available && service.modes.includes('center') && (
+          fields.location.pinConfirmed !== true || !text(fields.location.address) ||
+          number(fields.location.latitude) === null || number(fields.location.longitude) === null
+        )) {
+          throw new ApiError(400, 'location_confirmation_required', 'Confirm the business entrance pin before offering in-person service.');
+        }
+        if (serviceDetails?.action === 'book' && service.available && (
+          !fields.workingDays.length || !fields.openingTime || !fields.closingTime || fields.openingTime >= fields.closingTime
+        )) {
+          throw new ApiError(400, 'availability_required', 'Set your working days and hours before accepting bookings.');
+        }
+        return {
+          providerId,
+          categoryId: service.categoryId,
+          pricingStartsAt: service.price,
+          metadata: {
+            ...metadata,
+            description: service.description,
+            durationMinutes: service.durationMinutes,
+            modes: [...new Set(service.modes)],
+            available: service.available,
+            ...(serviceDetails ? { serviceDetails } : {}),
+          },
+        };
+      });
+      await tx.delete(providerServiceOfferings).where(and(eq(providerServiceOfferings.providerId, providerId), notInArray(providerServiceOfferings.categoryId, ids)));
+      for (const offering of changes) {
+        await tx.insert(providerServiceOfferings).values(offering).onConflictDoUpdate({ target: [providerServiceOfferings.providerId, providerServiceOfferings.categoryId], set: { pricingStartsAt: offering.pricingStartsAt, metadata: offering.metadata } });
+      }
       const modes = request.services.filter(s => s.available).flatMap(s => s.modes);
       await tx.update(providers).set({ publicProfile: { ...fields.pp, common: { ...fields.common, services: { ...fields.services, atLocation: modes.includes('center'), homeVisit: modes.includes('home'), online: modes.includes('online') } } }, updatedAt: new Date() }).where(eq(providers.id, providerId));
     });

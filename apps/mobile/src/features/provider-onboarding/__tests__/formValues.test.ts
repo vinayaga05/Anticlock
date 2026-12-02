@@ -4,8 +4,10 @@ import {
   computeCompletion,
   hydrateFormValues,
   parseNumberInput,
+  selectedPilotServiceModes,
   validateField,
   validateFormValues,
+  visibleProviderForm,
 } from '@/features/provider-onboarding/utils/formValues';
 
 const schema: ResolvedProviderFormSchema = {
@@ -93,6 +95,53 @@ describe('parseNumberInput', () => {
     expect(parseNumberInput('12abc')).toBeNull();
     expect(parseNumberInput('')).toBeNull();
     expect(parseNumberInput(undefined)).toBeNull();
+  });
+});
+
+describe('pinned service form', () => {
+  it('counts one delivery mode and only asks for an address when a venue is selected', () => {
+    const doctor = resolvePilotServiceTemplate('health.doctors', schema)!;
+    const values = {
+      'services.online': true,
+      'location.pincode': '123',
+    };
+
+    const online = computeCompletion(doctor, values, { pilot: true });
+    expect(online.errors['location.pincode']).toBeUndefined();
+    expect(online.errors['services.atLocation']).toBeUndefined();
+    expect(visibleProviderForm(doctor, values, true).sections.map(section => section.id)).not.toContain('location');
+
+    const withVenue = computeCompletion(doctor, { ...values, 'services.atLocation': true }, { pilot: true });
+    expect(withVenue.required).toBe(online.required + 2);
+    expect(withVenue.errors['location.pincode']).toBeTruthy();
+    expect(withVenue.errors['location.map']).toBeTruthy();
+  });
+
+  it('places the delivery mode error on the electrician switch and requires its coverage when enabled', () => {
+    const electrician = resolvePilotServiceTemplate('home.electrician', schema)!;
+    const oldModes = { 'services.atLocation': true };
+    const incomplete = computeCompletion(electrician, oldModes, { pilot: true });
+    expect(incomplete.errors['services.homeVisit']).toBeTruthy();
+    expect(incomplete.errors['services.atLocation']).toBeUndefined();
+
+    const values = { ...oldModes, 'services.homeVisit': true };
+    const homeVisit = computeCompletion(electrician, values, { pilot: true });
+    expect(selectedPilotServiceModes(electrician, values)).toEqual(['home']);
+    expect(homeVisit.required).toBe(incomplete.required + 1);
+    expect(homeVisit.errors['services.homeVisit']).toBeUndefined();
+    expect(homeVisit.errors['service.coverage']).toBeTruthy();
+  });
+
+  it('preserves the previous valid fee and duration when partial numeric edits cannot be saved', () => {
+    const doctor = resolvePilotServiceTemplate('health.doctors', schema)!;
+    const saved = { commonPayload: { services: { pricingStartsAt: 500, durationMinutes: 30 } } };
+    const values = { 'services.pricingStartsAt': '499.50', 'services.durationMinutes': '4' };
+
+    expect(buildApplicationPayload(values, doctor, saved).commonPayload.services).toEqual(saved.commonPayload.services);
+    expect(validateFormValues(doctor, values, { pilot: true })).toMatchObject({
+      'services.pricingStartsAt': 'Consultation fee (₹) must be a whole number',
+      'services.durationMinutes': 'Duration (minutes) must be at least 5',
+    });
   });
 });
 
@@ -301,3 +350,4 @@ describe('validation', () => {
     ).toBeTruthy();
   });
 });
+import { resolvePilotServiceTemplate } from '@anticlock/contracts';

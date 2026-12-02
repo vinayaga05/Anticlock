@@ -11,6 +11,7 @@ import {
   isEmptyValue,
   parseLocationValue,
   parseNumberInput,
+  visibleProviderForm,
 } from '@/features/provider-onboarding/utils/formValues';
 
 export type ReviewFixTarget =
@@ -52,7 +53,9 @@ export function buildReviewChecklist(
   schema: ResolvedProviderFormSchema | null | undefined,
 ): ReviewChecklist {
   const uploaded = new Set(app.documents.map(d => d.fieldKey));
-  const documents = (schema?.fields ?? [])
+  const values = hydrateFormValues(app, schema);
+  const fields = schema && app.workflow ? visibleProviderForm(schema, values, true).fields : schema?.fields ?? [];
+  const documents = fields
     .filter(f => f.type === 'document' || f.type === 'aadhaar')
     .map(f => ({
       key: f.key,
@@ -95,10 +98,10 @@ export function buildReviewChecklist(
       documents,
     };
   }
-  const values = hydrateFormValues(app, schema);
   const { required, done, errors } = computeCompletion(schema, values, {
     documentKeys: uploaded,
     aadhaarSaved: Boolean(app.aadhaarMasked),
+    pilot: Boolean(app.workflow),
   });
   for (const field of schema.fields) {
     const message = errors[field.key];

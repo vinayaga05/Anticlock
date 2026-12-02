@@ -1,19 +1,21 @@
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
-import { getCategoriesByTree, getTrees } from '@/shared/data/services';
+import { getAllCategories, getCategory, getTrees } from '@/shared/data/services';
 import { useServiceCategoriesQuery, type ApiServiceCategory } from '@/shared/api/hooks';
+import { ApiError } from '@/shared/api/client';
 import {
   useProviderApplicationQuery,
   useSetProviderServicesMutation,
 } from '@/shared/api/providerHooks';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { SearchBar } from '@/shared/components/SearchBar';
 
 /** Local-only ids that are not in the API catalog and fail the category foreign key. */
 const UNSUPPORTED_CATEGORY_IDS = new Set([
@@ -23,12 +25,13 @@ const UNSUPPORTED_CATEGORY_IDS = new Set([
   'fitness.womens',
 ]);
 
-function localCategoryFallback(treeId: string): ApiServiceCategory[] {
-  return getCategoriesByTree(treeId as never)
-    .filter(category => !category.parentId && !UNSUPPORTED_CATEGORY_IDS.has(category.id))
+function localCategoryFallback(): ApiServiceCategory[] {
+  return getAllCategories()
+    .filter(category => !UNSUPPORTED_CATEGORY_IDS.has(category.id))
     .map(category => ({
       id: category.id,
       treeId: category.treeId,
+      parentId: category.parentId,
       name: category.name,
       description: category.description,
       icon: category.icon,
@@ -53,11 +56,13 @@ export function ProviderApplicationServiceSelectScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     application?.categoryIds[0] ?? null,
   );
+  const [search, setSearch] = useState('');
+  const saving = useRef(false);
 
   const applicationId = application?.id;
   const applicationCategory = application?.categoryIds[0] ?? null;
   const applicationTree = application?.categories?.[0]?.treeId
-    ?? (applicationCategory ? serviceTrees.find(item => getCategoriesByTree(item.id).some(category => category.id === applicationCategory))?.id : undefined);
+    ?? (applicationCategory ? getCategory(applicationCategory)?.treeId : undefined);
   useEffect(() => {
     if (!applicationId) return;
     setSelectedCategoryId(applicationCategory);
@@ -65,24 +70,62 @@ export function ProviderApplicationServiceSelectScreen() {
   }, [applicationId, applicationCategory, applicationTree]);
 
   const categoriesQuery = useServiceCategoriesQuery(
-    selectedTree ?? undefined,
-    selectedTree ? localCategoryFallback(selectedTree) : [],
+    undefined,
+    localCategoryFallback(),
+    application?.providerKind ?? 'business',
   );
-  const categories = categoriesQuery.data ?? [];
+  const allCategories = categoriesQuery.data ?? [];
+  const names = new Map(allCategories.map(category => [category.id, category.name]));
+  const trees = new Map(serviceTrees.map(tree => [tree.id as string, tree.name]));
+  const keyword = search.trim().toLocaleLowerCase();
+  const categories = allCategories.filter(category => {
+    if (!keyword) return category.treeId === selectedTree;
+    const parent = category.parentId ? names.get(category.parentId) : undefined;
+    const haystack = [category.name, parent, category.description, trees.get(category.treeId)].filter(Boolean).join(' ').toLocaleLowerCase();
+    return keyword.split(/\s+/).every(term => haystack.includes(term));
+  });
 
-  const onContinue = async () => {
-    if (!selectedCategoryId) return;
+  const applySelection = async (categoryId: string) => {
+    if (saving.current || !application) return;
+    saving.current = true;
     try {
-      await setServices.mutateAsync({ categoryIds: [selectedCategoryId] });
+      // Opening an existing form does not rewrite its saved category selection.
+      if (categoryId !== applicationCategory) {
+        await setServices.mutateAsync({
+          categoryIds: [categoryId],
+          useServiceWorkflow: true,
+          ...(application.workflow ? { workflowRevision: application.workflow.revision } : {}),
+        });
+      }
       navigation.navigate('ProviderApplicationForm', {
         applicationId: route.params.applicationId,
       });
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'stale_service_workflow') {
+        await applicationQuery.refetch();
+        Alert.alert('Your service changed', 'Check the saved selection and try again.');
+        return;
+      }
       Alert.alert(
-        'Could not save services',
+        'Could not save the service',
         error instanceof Error ? error.message : 'Please try again.',
       );
+    } finally {
+      saving.current = false;
     }
+  };
+
+  const onContinue = () => {
+    if (!selectedCategoryId || saving.current) return;
+    const categoryId = selectedCategoryId;
+    if (applicationCategory && categoryId !== applicationCategory) {
+      Alert.alert('Change primary service?', 'Your basic business information stays in the draft. You’ll need to complete the details for the new service.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Change service', onPress: () => void applySelection(categoryId) },
+      ]);
+      return;
+    }
+    void applySelection(categoryId);
   };
 
   if (applicationQuery.isLoading) {
@@ -110,19 +153,26 @@ export function ProviderApplicationServiceSelectScreen() {
   }
 
   return (
-    <ScreenContainer tabAware={false}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
+    <ScreenContainer tabAware={false} padded={false} contentStyle={styles.flex}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.textPrimary }]}>
           Choose your primary service
         </Text>
         <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
-          Set up one service for this business. You can add another business or
-          professional service from your portfolio at any time.
+          Your form will ask for the details customers need for this service.
         </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.treeRow}>
+        <SearchBar
+          placeholder="Search services"
+          value={search}
+          onChangeText={setSearch}
+          showVoiceControls={false}
+          emphasized={false}
+        />
+        {!keyword ? <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.treeRow}>
           {serviceTrees.map(tree => (
             <PressableScale
               key={tree.id}
+              accessibilityState={{ selected: selectedTree === tree.id }}
               onPress={() => setSelectedTree(tree.id)}
               style={[
                 styles.treeChip,
@@ -147,39 +197,38 @@ export function ProviderApplicationServiceSelectScreen() {
                 }
               />
               <Text
-                style={{
+                style={[styles.treeLabel, {
                   color:
                     selectedTree === tree.id
                       ? theme.colors.primaryMuted
                       : theme.colors.textSecondary,
-                  fontSize: 13,
-                  fontWeight: '700',
-                }}>
+                }]}>
                 {tree.name}
               </Text>
             </PressableScale>
           ))}
-        </ScrollView>
-        {selectedTree ? (
+        </ScrollView> : null}
           <View style={styles.list}>
             {categoriesQuery.isLoading ? (
               <Text style={{ color: theme.colors.textSecondary }}>Loading services…</Text>
             ) : categoriesQuery.isError ? (
-              <Text style={{ color: theme.colors.textSecondary }}>
-                {categoriesQuery.error instanceof Error
-                  ? categoriesQuery.error.message
-                  : 'Could not load services.'}
-              </Text>
+              <View>
+                <Text style={{ color: theme.colors.textSecondary }}>Could not load services.</Text>
+                <Button title="Try again" variant="ghost" onPress={() => void categoriesQuery.refetch()} />
+              </View>
             ) : categories.length === 0 ? (
               <Text style={{ color: theme.colors.textSecondary }}>
-                No services in this group match the profile type you chose.
+                {keyword ? 'No services match your search.' : 'No services are available in this category.'}
               </Text>
             ) : null}
             {categories.map(cat => {
               const active = selectedCategoryId === cat.id;
+              const context = (cat.parentId ? names.get(cat.parentId) : undefined)
+                ?? (keyword ? trees.get(cat.treeId) : cat.description);
               return (
                 <PressableScale
                   key={cat.id}
+                  accessibilityState={{ selected: active }}
                   onPress={() => setSelectedCategoryId(cat.id)}
                   style={[
                     styles.item,
@@ -197,18 +246,19 @@ export function ProviderApplicationServiceSelectScreen() {
                   </View>
                   <View style={styles.categoryCopy}>
                     <Text style={[styles.categoryName, { color: theme.colors.textPrimary }]}>{cat.name}</Text>
-                    <Text style={{ color: theme.colors.textSecondary }}>
-                      {active ? 'Primary service selected' : 'Choose this service'}
-                    </Text>
+                    {context ? <Text numberOfLines={2} style={{ color: theme.colors.textSecondary }}>{context}</Text> : null}
                   </View>
                   <AppIcon name={active ? 'check-circle' : 'chevron-right'} size={20} color={active ? theme.colors.primaryMuted : theme.colors.textTertiary} />
                 </PressableScale>
               );
             })}
           </View>
-        ) : null}
+      </ScrollView>
+      <View style={[styles.footer, { borderTopColor: theme.colors.borderSoft, backgroundColor: theme.colors.background }]}>
         <Text style={[styles.selectionNote, { color: theme.colors.textSecondary }]}>
-          {selectedCategoryId ? '1 primary service selected' : 'Select one service to continue'}
+          {(selectedCategoryId ? names.get(selectedCategoryId) : undefined)
+            ?? (selectedCategoryId === applicationCategory ? application.categories?.[0]?.name : undefined)
+            ?? 'Select one service to continue'}
         </Text>
         <Button
           title="Continue to business profile"
@@ -216,12 +266,13 @@ export function ProviderApplicationServiceSelectScreen() {
           disabled={!selectedCategoryId || setServices.isPending}
           loading={setServices.isPending}
         />
-      </ScrollView>
+      </View>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   content: {
     padding: 20,
     gap: 12,
@@ -245,9 +296,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
     marginRight: 8,
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
+  treeLabel: { fontSize: 13, fontWeight: '700' },
   list: {
     gap: 8,
   },
@@ -278,6 +331,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 20, paddingVertical: 12, gap: 8 },
   state: {
     alignItems: 'center',
     flex: 1,

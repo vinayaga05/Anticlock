@@ -704,6 +704,7 @@ async function migrate() {
       status text NOT NULL DEFAULT 'draft',
       common_payload jsonb,
       dynamic_payload jsonb,
+      workflow_snapshot jsonb,
       review_notes text,
       info_request_message text,
       provider_id uuid REFERENCES providers(id) ON DELETE SET NULL,
@@ -714,6 +715,8 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `;
+
+  await sql`ALTER TABLE provider_applications ADD COLUMN IF NOT EXISTS workflow_snapshot jsonb`;
 
   await sql`
     CREATE INDEX IF NOT EXISTS provider_applications_status_idx

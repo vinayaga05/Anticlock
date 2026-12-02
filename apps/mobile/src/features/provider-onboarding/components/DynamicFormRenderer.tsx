@@ -1,4 +1,3 @@
-import { effectiveLocationFields } from '@anticlock/contracts/provider-registration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
@@ -26,6 +25,7 @@ import {
 } from '@/features/provider-onboarding/components/DateTimeFields';
 import { MapLocationField } from '@/features/provider-onboarding/components/MapLocationField';
 import { placeQueryFromValues } from '@/features/provider-onboarding/utils/placeSearch';
+import { requiredProviderFields, visibleProviderForm } from '@/features/provider-onboarding/utils/formValues';
 
 export type FormValueUpdate = unknown | ((previous: unknown) => unknown);
 
@@ -45,6 +45,8 @@ type Props = {
   /** Opens this field's section and scrolls to it (review "Fix" links). */
   focusField?: string;
   onFieldBlur?: (key: string) => void;
+  intro?: React.ReactNode;
+  progress?: { required: number; done: number; errors: Record<string, string> };
 };
 
 const SECTION_DETAILS: Record<string, { icon: IconName; description: string }> =
@@ -60,6 +62,10 @@ const SECTION_DETAILS: Record<string, { icon: IconName; description: string }> =
     services: {
       icon: 'clipboard-list',
       description: 'Set how customers can book you',
+    },
+    serviceDetails: {
+      icon: 'clipboard-list',
+      description: 'Set what you offer and how customers reach you',
     },
     hospital: { icon: 'hospital', description: 'Add facilities and services' },
     medical: {
@@ -143,7 +149,16 @@ function FieldInput({
   ];
 
   if (field.type === 'boolean') {
-    return <Switch value={Boolean(value)} onValueChange={onChange} />;
+    return (
+      <Switch
+        accessibilityLabel={field.label}
+        value={Boolean(value)}
+        onValueChange={next => {
+          onChange(next);
+          onBlur?.();
+        }}
+      />
+    );
   }
 
   if (field.type === 'aadhaar') {
@@ -159,6 +174,7 @@ function FieldInput({
     }
     return (
       <TextInput
+        accessibilityLabel={field.label}
         style={inputStyle}
         placeholder="12-digit Aadhaar"
         placeholderTextColor={theme.colors.textTertiary}
@@ -256,6 +272,7 @@ function FieldInput({
                 if (active) next.delete(opt.value);
                 else next.add(opt.value);
                 onChange(Array.from(next));
+                onBlur?.();
               }}
               style={styles.optionBtn}
             />
@@ -274,7 +291,10 @@ function FieldInput({
             key={opt.value}
             title={opt.label}
             variant={current === opt.value ? 'primary' : 'secondary'}
-            onPress={() => onChange(opt.value)}
+            onPress={() => {
+              onChange(opt.value);
+              onBlur?.();
+            }}
             style={styles.optionBtn}
           />
         ))}
@@ -285,7 +305,7 @@ function FieldInput({
   const multiline = field.type === 'textarea';
   const numeric = field.type === 'number' || field.type === 'currency';
   const keyboardType = numeric
-    ? 'decimal-pad'
+    ? field.sectionId === 'serviceDetails' ? 'number-pad' : 'decimal-pad'
     : field.type === 'phone'
       ? 'phone-pad'
       : field.type === 'email'
@@ -298,6 +318,7 @@ function FieldInput({
         <Text style={[styles.prefix, { color: theme.colors.textSecondary }]}>₹</Text>
       ) : null}
       <TextInput
+        accessibilityLabel={field.label}
         style={[inputStyle, multiline && styles.textarea, styles.flex1]}
         placeholder={field.label}
         placeholderTextColor={theme.colors.textTertiary}
@@ -326,8 +347,11 @@ export function DynamicFormRenderer({
   mediaPreviews,
   focusField,
   onFieldBlur,
+  intro,
+  progress,
 }: Props) {
-  const schema = useMemo(() => ({ ...baseSchema, fields: effectiveLocationFields(baseSchema.fields, baseSchema.categoryIds, { atLocation: values['services.atLocation'], online: values['services.online'], homeVisit: values['services.homeVisit'] }) }), [baseSchema, values]);
+  const pilot = Boolean(progress);
+  const schema = useMemo(() => visibleProviderForm(baseSchema, values, pilot), [baseSchema, values, pilot]);
   const theme = useTheme();
   const focusSection = focusField
     ? schema.fields.find(f => f.key === focusField)?.sectionId
@@ -391,10 +415,10 @@ export function DynamicFormRenderer({
   );
 
   useEffect(() => {
-    if (!visibleSections.some(section => section.id === openSection)) {
+    if ((!pilot || openSection) && !visibleSections.some(section => section.id === openSection)) {
       setOpenSection(visibleSections[0]?.id ?? '');
     }
-  }, [openSection, visibleSections]);
+  }, [openSection, pilot, visibleSections]);
 
   const activeStep = Math.max(
     visibleSections.findIndex(section => section.id === openSection) + 1,
@@ -408,40 +432,64 @@ export function DynamicFormRenderer({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.progressHeader}>
-        <Text style={[styles.eyebrow, { color: theme.colors.primaryMuted }]}>
-          BUSINESS PROFILE
-        </Text>
-        <Text
-          style={[styles.progressTitle, { color: theme.colors.textPrimary }]}
-        >
-          Step {activeStep} of {visibleSections.length}
-        </Text>
-        <View style={styles.progressTrack}>
-          {visibleSections.map((section, index) => (
-            <View
-              key={section.id}
-              style={[
-                styles.progressSegment,
-                {
-                  backgroundColor:
-                    index < activeStep
-                      ? theme.colors.primary
-                      : theme.colors.surfaceMuted,
-                },
-              ]}
-            />
-          ))}
+      {intro}
+      {progress ? (
+        <View style={styles.progressHeader}>
+          <Text style={[styles.sectionStatus, { color: theme.colors.textSecondary }]}>
+            {progress.done} of {progress.required} required details complete
+          </Text>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Required details complete"
+            accessibilityValue={{ min: 0, max: progress.required, now: progress.done }}
+            style={[styles.pilotTrack, { backgroundColor: theme.colors.surfaceMuted }]}
+          >
+            <View style={[
+              styles.pilotTrack,
+              {
+                backgroundColor: theme.colors.primary,
+                width: `${progress.required ? progress.done / progress.required * 100 : 0}%`,
+              },
+            ]} />
+          </View>
         </View>
-      </View>
+      ) : (
+        <View style={styles.progressHeader}>
+          <Text style={[styles.eyebrow, { color: theme.colors.primaryMuted }]}>
+            BUSINESS PROFILE
+          </Text>
+          <Text
+            style={[styles.progressTitle, { color: theme.colors.textPrimary }]}
+          >
+            Step {activeStep} of {visibleSections.length}
+          </Text>
+          <View style={styles.progressTrack}>
+            {visibleSections.map((section, index) => (
+              <View
+                key={section.id}
+                style={[
+                  styles.progressSegment,
+                  {
+                    backgroundColor:
+                      index < activeStep
+                        ? theme.colors.primary
+                        : theme.colors.surfaceMuted,
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        </View>
+      )}
 
       {visibleSections.map(section => {
         const fields = fieldsBySection.get(section.id) ?? [];
         const isOpen = openSection === section.id;
-        const required = fields.filter(field => field.required);
-        const isComplete =
-          required.length > 0 && required.every(field => isFieldDone(field));
-        const completedCount = fields.filter(field => isFieldDone(field)).length;
+        const required = requiredProviderFields(fields, pilot);
+        const isComplete = required.length > 0 && required.every(field =>
+          progress ? !progress.errors[field.key] : isFieldDone(field),
+        );
         const sectionErrors = fields.filter(field => errors[field.key]).length;
         const details = SECTION_DETAILS[section.id] ?? {
           icon: 'clipboard-list' as IconName,
@@ -466,6 +514,7 @@ export function DynamicFormRenderer({
           >
             <PressableScale
               onPress={() => setOpenSection(isOpen ? '' : section.id)}
+              accessibilityState={{ expanded: isOpen }}
               style={styles.sectionHeader}
             >
               <View
@@ -496,7 +545,7 @@ export function DynamicFormRenderer({
                   ]}
                   numberOfLines={1}
                 >
-                  {details.description}
+                  {section.description ?? details.description}
                 </Text>
               </View>
               {sectionErrors > 0 ? (
@@ -540,16 +589,13 @@ export function DynamicFormRenderer({
                   { borderTopColor: theme.colors.borderSoft },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.sectionStatus,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {completedCount} of {fields.length} details completed
-                </Text>
+                {!pilot ? (
+                  <Text style={[styles.sectionStatus, { color: theme.colors.textSecondary }]}>
+                    {fields.filter(isFieldDone).length} of {fields.length} details completed
+                  </Text>
+                ) : null}
                 {required.length === 0 ? <Button title="Skip for now" variant="ghost" onPress={() => {
-                  if (section.id === 'location') { for (const field of fields) if (field.key !== 'location.addressDetails') onChange(field.key, undefined); }
+                  if (!pilot && section.id === 'location') { for (const field of fields) if (field.key !== 'location.addressDetails') onChange(field.key, undefined); }
                   const next = visibleSections[visibleSections.findIndex(item => item.id === section.id) + 1];
                   setOpenSection(next?.id ?? '');
                 }} /> : null}
@@ -653,6 +699,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
     width: '100%',
+  },
+  pilotTrack: {
+    alignSelf: 'stretch',
+    borderRadius: 4,
+    height: 6,
   },
   progressSegment: {
     borderRadius: 100,

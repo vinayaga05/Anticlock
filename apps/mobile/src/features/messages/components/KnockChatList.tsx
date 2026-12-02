@@ -495,12 +495,6 @@ export function KnockChatList({
           />
         }
       />
-      <Text
-        accessibilityRole="header"
-        style={[theme.typography.hero, { color: theme.colors.textPrimary }]}
-      >
-        Messages
-      </Text>
       {share?.sharePayload ? (
         <View
           style={[

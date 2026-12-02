@@ -1,3 +1,6 @@
+import type { ProviderServiceWorkflowSnapshot } from '@anticlock/contracts';
+export type { FormFieldDefinition, FormFieldType, FormSection, ResolvedProviderFormSchema } from '@anticlock/contracts';
+
 export type ProviderKind = 'business' | 'individual';
 
 export type ProviderApplicationStatus =
@@ -8,54 +11,6 @@ export type ProviderApplicationStatus =
   | 'rejected'
   | 'suspended'
   | 'inactive';
-
-export type FormFieldType =
-  | 'text'
-  | 'textarea'
-  | 'number'
-  | 'phone'
-  | 'email'
-  | 'dropdown'
-  | 'multiselect'
-  | 'date'
-  | 'time'
-  | 'image'
-  | 'video'
-  | 'document'
-  | 'location'
-  | 'boolean'
-  | 'currency'
-  | 'aadhaar';
-
-export type FormFieldDefinition = {
-  key: string;
-  type: FormFieldType;
-  label: string;
-  helpText?: string;
-  required?: boolean;
-  sectionId: string;
-  options?: { value: string; label: string }[];
-  validation?: {
-    min?: number;
-    max?: number;
-    minLength?: number;
-    maxLength?: number;
-    pattern?: string;
-  };
-};
-
-export type FormSection = {
-  id: string;
-  title: string;
-  description?: string;
-  sortOrder: number;
-};
-
-export type ResolvedProviderFormSchema = {
-  sections: FormSection[];
-  fields: FormFieldDefinition[];
-  categoryIds: string[];
-};
 
 export type ProviderApplicationDocument = {
   fieldKey: string;
@@ -108,6 +63,7 @@ export type ProviderApplicationDetail = {
   aadhaarMasked?: string | null;
   readiness?: ProviderApplicationReadiness;
   mediaPreviews?: ProviderMediaPreview[];
+  workflow?: ProviderServiceWorkflowSnapshot;
 };
 
 export type ProviderApplicationSummary = Omit<
@@ -118,6 +74,7 @@ export type ProviderApplicationSummary = Omit<
   | 'aadhaarMasked'
   | 'readiness'
   | 'mediaPreviews'
+  | 'workflow'
 >;
 
 export type ServiceModeFlag = 'center' | 'home' | 'online';
@@ -206,8 +163,11 @@ export type UpdateProviderApplicationRequest = {
   commonPayload?: Record<string, unknown>;
   dynamicPayload?: Record<string, unknown>;
   aadhaarNumber?: string;
+  workflowRevision?: string;
 };
 
 export type SetProviderApplicationServicesRequest = {
   categoryIds: string[];
+  useServiceWorkflow?: boolean;
+  workflowRevision?: string;
 };

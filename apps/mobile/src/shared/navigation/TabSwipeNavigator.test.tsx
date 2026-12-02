@@ -4,6 +4,7 @@ import { ScrollView } from 'react-native';
 import { TabSwipeNavigator, TabSwipeScrollView } from './TabSwipeNavigator';
 
 const mockPan = {
+  enabled: jest.fn().mockReturnThis(),
   activeOffsetX: jest.fn().mockReturnThis(),
   failOffsetY: jest.fn().mockReturnThis(),
   onEnd: jest.fn().mockReturnThis(),
@@ -14,6 +15,7 @@ const mockNative = {
 };
 
 jest.mock('@react-navigation/native', () => ({
+  useIsFocused: () => true,
   useNavigation: () => ({ getParent: () => undefined }),
 }));
 jest.mock('react-native-gesture-handler', () => ({
@@ -31,15 +33,30 @@ afterEach(() => {
 test('gives a horizontal collection native scroll priority inside a swipeable tab', () => {
   Renderer.act(() => {
     tree = Renderer.create(
-      <TabSwipeNavigator activeTab="Flash">
+      <TabSwipeNavigator activeTab="PlayFeed">
         <TabSwipeScrollView horizontal />
       </TabSwipeNavigator>,
     );
   });
   expect(mockNative.blocksExternalGesture).toHaveBeenCalledWith(mockPan);
+  expect(mockPan.enabled).toHaveBeenCalledWith(true);
   expect(tree.root.findByType(ScrollView).props.nestedScrollEnabled).toBe(true);
   expect(tree.root.findByType(ScrollView).props.horizontal).toBe(true);
 });
+
+test.each(['Flash', 'Needs', 'Community', 'Knock', 'Shop'] as const)(
+  'disables tab swipes on %s and preserves native horizontal scrolling', activeTab => {
+    Renderer.act(() => {
+      tree = Renderer.create(
+        <TabSwipeNavigator activeTab={activeTab}>
+          <TabSwipeScrollView horizontal />
+        </TabSwipeNavigator>,
+      );
+    });
+    expect(mockPan.enabled).toHaveBeenCalledWith(false);
+    expect(mockNative.blocksExternalGesture).not.toHaveBeenCalled();
+  },
+);
 
 test('renders the native collection without a tab gesture on a standalone screen', () => {
   Renderer.act(() => {

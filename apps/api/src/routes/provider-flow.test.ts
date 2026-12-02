@@ -44,6 +44,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
   const ADMIN = randomUUID();
   const treeId = `pf-tree-${runId}`;
   const categoryId = `pf-cat-${runId}`;
+  const insertedPilotCategories: string[] = [];
   const tokens: Record<string, string> = {};
   let adminToken = '';
   const appIds: string[] = [];
@@ -236,7 +237,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     }
     await db.delete(schema.mobileUsers).where(inArray(schema.mobileUsers.id, [OWNER, OTHER]));
     await db.delete(schema.users).where(inArray(schema.users.id, [ADMIN]));
-    await db.delete(schema.serviceCategories).where(inArray(schema.serviceCategories.id, [categoryId]));
+    await db.delete(schema.serviceCategories).where(inArray(schema.serviceCategories.id, [categoryId, ...insertedPilotCategories]));
     await db.delete(schema.serviceTrees).where(inArray(schema.serviceTrees.id, [treeId]));
     await sqlClient.end({ timeout: 5 });
   });
@@ -806,6 +807,95 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const { eq } = await import('drizzle-orm');
     const [business] = await db.select().from(schema.providers).where(eq(schema.providers.id, approved.json.application.providerId));
     assert.ok(!JSON.stringify(business.publicProfile).includes('33ABCDE1234F1Z5'), 'legal registration stays in private admin review');
+  });
+
+  it('pins service-specific drafts, rejects stale edits, and publishes the allowlisted offering on approval', async () => {
+    const electrician = 'home.electrician';
+    const previousFlag = process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES;
+    const fresh = await call('OWNER', 'POST', '/v1/provider/applications', {});
+    assert.equal(fresh.status, 201);
+    const id = fresh.json.application.id;
+    appIds.push(id);
+    const path = `/v1/provider/applications/${id}`;
+    const inserted = await db.insert(schema.serviceCategories)
+      .values({ id: electrician, treeId, name: 'Electrician', actionType: 'service_request' })
+      .onConflictDoNothing().returning({ id: schema.serviceCategories.id });
+    insertedPilotCategories.push(...inserted.map((row: { id: string }) => row.id));
+
+    try {
+      process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES = electrician;
+      const oldClient = await call('OWNER', 'PUT', path + '/services', { categoryIds: [electrician] });
+      assert.equal(oldClient.status, 200);
+      assert.equal(oldClient.json.application.workflow, undefined);
+      const resume = await call('OWNER', 'PUT', path + '/services', { categoryIds: [electrician], useServiceWorkflow: true });
+      assert.equal(resume.json.application.workflow, undefined);
+      await call('OWNER', 'PUT', path + '/services', { categoryIds: [categoryId], useServiceWorkflow: true });
+
+      const selected = await call('OWNER', 'PUT', path + '/services', { categoryIds: [electrician], useServiceWorkflow: true });
+      assert.equal(selected.status, 200, JSON.stringify(selected.json));
+      const workflow = selected.json.application.workflow;
+      assert.equal(workflow.templateId, 'electrician');
+      assert.equal(workflow.schema.fields.some((field: Json) => field.key === 'availability.openingTime'), false);
+      assert.equal(workflow.schema.fields.some((field: Json) => field.key === 'location.map'), false);
+      assert.equal(selected.json.application.readiness.requiredCount, 1 + workflow.schema.fields.filter((field: Json) => field.required && !field.visibleWhen?.field).length);
+      assert.equal((await call('OWNER', 'PATCH', path, {})).json.error.code, 'stale_service_workflow');
+      assert.equal((await call('OWNER', 'POST', path + '/submit', { workflowRevision: randomUUID() })).json.error.code, 'stale_service_workflow');
+
+      const basic = { providerName: 'Pilot electrician', contactPerson: 'Asha', mobile: '9876543210', email: 'asha@example.com' };
+      await call('OWNER', 'PATCH', path, { workflowRevision: workflow.revision, commonPayload: { basic, services: { homeVisit: true } }, dynamicPayload: { 'service.workTypes': 'Old visit details' } });
+      const switchBack = await call('OWNER', 'PUT', path + '/services', { categoryIds: [categoryId], useServiceWorkflow: true, workflowRevision: workflow.revision });
+      assert.equal(switchBack.status, 200, JSON.stringify(switchBack.json));
+      assert.deepEqual(switchBack.json.application.commonPayload.basic, basic);
+      assert.equal(switchBack.json.application.commonPayload.services, undefined);
+      assert.deepEqual(switchBack.json.application.dynamicPayload, {});
+      assert.equal((await call('OWNER', 'PATCH', path, { workflowRevision: workflow.revision })).json.error.code, 'stale_service_workflow');
+
+      const reselected = await call('OWNER', 'PUT', path + '/services', { categoryIds: [electrician], useServiceWorkflow: true });
+      const revision = reselected.json.application.workflow.revision;
+      assert.notEqual(revision, workflow.revision);
+      delete process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES;
+      assert.equal((await call('OWNER', 'GET', path)).json.application.workflow.revision, revision);
+
+      const intro = await upload('OWNER', id, 'profile.introVideo', 'profile', 'video');
+      const patched = await call('OWNER', 'PATCH', path, {
+        workflowRevision: revision,
+        commonPayload: {
+          location: { address: 'Private operations address', city: 'Chennai', pincode: '600020', latitude: 13, longitude: 80, pinConfirmed: false },
+          profile: { description: 'Electrical repairs and safety checks', introVideoMediaId: intro.mediaId },
+          services: { homeVisit: true, pricingStartsAt: 500 },
+        },
+        dynamicPayload: {
+          'service.workTypes': 'Wiring', 'service.coverage': 'Chennai',
+          'service.visitIncludes': 'Inspection', 'service.publicPhone': '+919001234567',
+          'service.privateExample': 'must not publish',
+        },
+        aadhaarNumber: '234567890123',
+      });
+      assert.equal(patched.status, 200, JSON.stringify(patched.json));
+      await upload('OWNER', id, 'identity.aadhaarDocument', 'document', 'document');
+      await upload('OWNER', id, 'identity.idDocument', 'document', 'document');
+      const submitted = await call('OWNER', 'POST', path + '/submit', { workflowRevision: revision });
+      assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+      const approved = await call('admin', 'POST', `/admin/provider/applications/${id}/review`, { action: 'approve' });
+      assert.equal(approved.status, 200, JSON.stringify(approved.json));
+      const providerId = approved.json.application.providerId;
+      const { eq } = await import('drizzle-orm');
+      const [offering] = await db.select().from(schema.providerServiceOfferings).where(eq(schema.providerServiceOfferings.providerId, providerId));
+      const [business] = await db.select().from(schema.providers).where(eq(schema.providers.id, providerId));
+      assert.equal(offering.pricingStartsAt, 500);
+      assert.deepEqual(offering.metadata.modes, ['home']);
+      assert.deepEqual(offering.metadata.serviceDetails, {
+        templateId: 'electrician', version: 1, pricingType: 'from', action: 'contact',
+        facts: { workTypes: 'Wiring', coverage: 'Chennai', visitIncludes: 'Inspection' }, publicPhone: '+919001234567',
+      });
+      assert.equal(business.publicProfile.dynamic, undefined);
+      assert.deepEqual(business.publicProfile.common.basic, { providerName: 'Pilot electrician' });
+      assert.equal(business.publicProfile.common.availability, undefined);
+      assert.deepEqual(business.publicProfile.common.location, { city: 'Chennai', pincode: '600020' });
+    } finally {
+      if (previousFlag === undefined) delete process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES;
+      else process.env.PROVIDER_SERVICE_WORKFLOW_CATEGORIES = previousFlag;
+    }
   });
 
 });

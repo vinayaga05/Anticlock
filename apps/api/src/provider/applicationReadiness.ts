@@ -1,12 +1,21 @@
 import { applyProviderRegistrationPolicy, effectiveLocationFields, requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
 import {
+  applyPilotServiceVisibility,
+  matchesPilotServiceTerms,
+  pilotServiceAction,
+  pilotServiceModes,
+  PilotServiceDetailsSchema,
+  projectPilotServiceDetails,
   PROVIDER_FORM_FIELD_ALIASES,
   ProviderApplicationCommonPayloadSchema,
   type FormFieldDefinition,
   type ProviderApplicationMissingItem,
   type ProviderApplicationReadiness,
+  type ProviderServiceWorkflowSnapshot,
   type ResolvedProviderFormSchema,
+  type ServiceMode,
 } from '@anticlock/contracts';
+import { configuredServiceDuration, validWorkingDay } from './businessAvailability.js';
 
 /**
  * Pure completeness check shared by GET (review screen), submit and approve.
@@ -19,9 +28,13 @@ export type ReadinessInput = {
   categoryIds: string[];
   documentFieldKeys: string[];
   hasAadhaar: boolean;
+  workflow?: ProviderServiceWorkflowSnapshot | null;
 };
 
 const DOCUMENT_TYPES = new Set(['document', 'aadhaar']);
+const COMMON_FIELD_PREFIX = /^(basic|location|profile|identity|availability|services|registration)\./;
+const PILOT_COMMON_PAYLOAD = ProviderApplicationCommonPayloadSchema.innerType()
+  .partial({ availability: true, location: true });
 
 export function flattenPayload(
   payload: Record<string, unknown>,
@@ -150,12 +163,35 @@ function humanize(key: string) {
     .replace(/^./, c => c.toUpperCase());
 }
 
+export function pilotOfferingTerms(
+  workflow: ProviderServiceWorkflowSnapshot,
+  commonPayload: Record<string, unknown>,
+  dynamicPayload: Record<string, unknown>,
+) {
+  const services = (commonPayload.services ?? {}) as Record<string, unknown>;
+  const modes: ServiceMode[] = [];
+  if (services.atLocation === true) modes.push('center');
+  if (services.homeVisit === true) modes.push('home');
+  if (services.online === true) modes.push('online');
+  const price = finiteNumber(services.pricingStartsAt);
+  const durationMinutes = pilotServiceAction(workflow.templateId) === 'book'
+    ? configuredServiceDuration(services.durationMinutes)
+    : null;
+  const details = projectPilotServiceDetails(workflow.categoryId, dynamicPayload, { price, modes });
+  return { price, durationMinutes, modes, details };
+}
+
 export function computeApplicationReadiness(
   input: ReadinessInput,
 ): ProviderApplicationReadiness {
-  const policy = applyProviderRegistrationPolicy(input.schema);
-  input = { ...input, schema: { ...policy, fields: effectiveLocationFields(policy.fields, input.categoryIds, (input.commonPayload.services ?? {}) as Record<string, unknown>) } };
   const flat = flattenPayload(input.commonPayload);
+  const workflow = input.workflow;
+  const book = workflow && pilotServiceAction(workflow.templateId) === 'book';
+  const schema = workflow
+    ? applyPilotServiceVisibility(workflow.schema, flat)
+    : applyProviderRegistrationPolicy(input.schema);
+  const fields = workflow ? schema.fields : effectiveLocationFields(schema.fields, input.categoryIds, (input.commonPayload.services ?? {}) as Record<string, unknown>);
+  input = { ...input, schema: { ...schema, fields } };
   const missing: ProviderApplicationMissingItem[] = [];
   const seen = new Set<string>();
   const push = (item: ProviderApplicationMissingItem) => {
@@ -164,6 +200,7 @@ export function computeApplicationReadiness(
     missing.push(item);
   };
   const docs = new Set(input.documentFieldKeys);
+  const requiredKeys = new Set(['services.categoryIds']);
 
   let requiredCount = 1; // at least one service
   if (!input.categoryIds.length) {
@@ -177,7 +214,10 @@ export function computeApplicationReadiness(
   }
 
   for (const field of input.schema.fields) {
-    if (field.required) requiredCount += 1;
+    if (field.required) {
+      requiredCount += 1;
+      requiredKeys.add(field.key);
+    }
     if (DOCUMENT_TYPES.has(field.type)) {
       if (!field.required) continue;
       const present =
@@ -198,7 +238,8 @@ export function computeApplicationReadiness(
       }
       continue;
     }
-    const value = readFieldValue(field, flat, input.dynamicPayload);
+    const dynamicValues = workflow && COMMON_FIELD_PREFIX.test(field.key) ? {} : input.dynamicPayload;
+    const value = readFieldValue(field, flat, dynamicValues);
     if (field.required && isEmpty(value)) {
       push({
         key: field.key,
@@ -209,7 +250,10 @@ export function computeApplicationReadiness(
       });
       continue;
     }
-    const error = validateFieldValue(field, value);
+    const error = workflow && field.key === 'service.publicPhone' && !isEmpty(value)
+      && !PilotServiceDetailsSchema.shape.publicPhone.safeParse(value).success
+      ? 'Enter a valid public business phone number.'
+      : validateFieldValue(field, value);
     if (error) {
       push({
         key: field.key,
@@ -219,21 +263,69 @@ export function computeApplicationReadiness(
         message: error,
       });
     }
+    if (workflow && !isEmpty(value) && field.options) {
+      const allowed = new Set(field.options.map(option => option.value));
+      const valid = field.type === 'dropdown'
+        ? typeof value === 'string' && allowed.has(value)
+        : field.type !== 'multiselect' || (Array.isArray(value) && value.every(item => typeof item === 'string' && allowed.has(item)));
+      if (!valid) {
+        push({ key: field.key, label: field.label, sectionId: field.sectionId, reason: 'invalid', message: `Choose a valid value for ${field.label}` });
+      }
+    }
   }
 
-  if (requiresBusinessLocation(input.categoryIds, (input.commonPayload.services ?? {}) as Record<string, unknown>)) {
+  if (workflow) {
+    const terms = pilotOfferingTerms(workflow, input.commonPayload, input.dynamicPayload);
+    const modeFields = {
+      center: 'services.atLocation',
+      home: 'services.homeVisit',
+      online: 'services.online',
+    } as const;
+    const allowedModes = pilotServiceModes(workflow.templateId);
+    const modeKey = modeFields[allowedModes[0]!];
+    requiredKeys.add(modeKey);
+    if (!terms.modes.length || terms.modes.some(mode => !allowedModes.includes(mode))) {
+      push({ key: modeKey, label: 'Service mode', sectionId: 'serviceDetails', reason: terms.modes.length ? 'invalid' : 'required', message: 'Choose how customers can use this service.' });
+    }
+    if (terms.price !== null && !Number.isInteger(terms.price)) {
+      push({ key: 'services.pricingStartsAt', label: 'Fee', sectionId: 'serviceDetails', reason: 'invalid', message: 'Enter the fee in whole rupees.' });
+    }
+    if (book) {
+      if (flat['services.durationMinutes'] != null && terms.durationMinutes === null) {
+        push({ key: 'services.durationMinutes', label: 'Duration', sectionId: 'serviceDetails', reason: 'invalid', message: 'Enter a whole number from 5 to 480 minutes.' });
+      }
+      const workingDays = flat['availability.workingDays'];
+      if (Array.isArray(workingDays) && workingDays.some(day => typeof day !== 'string' || !validWorkingDay(day))) {
+        push({ key: 'availability.workingDays', label: 'Working days', sectionId: 'availability', reason: 'invalid', message: 'Choose valid days.' });
+      }
+      const open = flat['availability.openingTime'], close = flat['availability.closingTime'];
+      if (typeof open === 'string' && typeof close === 'string' && open && close && close <= open) {
+        push({ key: 'availability.closingTime', label: 'Closing time', sectionId: 'availability', reason: 'invalid', message: 'Closing time must be after opening time.' });
+      }
+    }
+    if (!missing.length && (!terms.details || !matchesPilotServiceTerms(terms.details, terms))) {
+      push({ key: 'service.details', label: 'Service details', sectionId: 'serviceDetails', reason: 'invalid', message: 'Check the fields required for this service.' });
+    }
+  }
+
+  if (!workflow && requiresBusinessLocation(input.categoryIds, (input.commonPayload.services ?? {}) as Record<string, unknown>)) {
     const location = (input.commonPayload.location ?? {}) as Record<string, unknown>;
     if (finiteNumber(location.latitude) === null || finiteNumber(location.longitude) === null || location.pinConfirmed !== true) push({ key: 'location.map', label: 'Business location', sectionId: 'location', reason: 'required', message: 'Confirm a pin for the business entrance before submitting' });
     for (const part of ['address', 'city', 'pincode']) if (isEmpty(location[part])) push({ key: `location.${part}`, label: part, sectionId: 'location', reason: 'required', message: `Business ${part} is required` });
   }
 
-  // The common payload must also satisfy the full contract, because that is
-  // what becomes the public business profile on approval.
-  const parsed = ProviderApplicationCommonPayloadSchema.safeParse({
+  const common: Record<string, unknown> = {
     profile: {},
     services: {},
     ...input.commonPayload,
-  });
+  };
+  const parsed = workflow
+    ? PILOT_COMMON_PAYLOAD.safeParse({
+      ...common,
+      availability: book ? common.availability ?? {} : undefined,
+      location: flat['services.atLocation'] === true ? common.location : undefined,
+    })
+    : ProviderApplicationCommonPayloadSchema.safeParse(common);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const key = issue.path.join('.');
@@ -261,7 +353,8 @@ export function computeApplicationReadiness(
     }
   }
 
-  const requiredMissing = missing.filter(m => m.reason !== 'invalid').length;
+  const requiredMissing = missing.filter(m => workflow ? requiredKeys.has(m.key) : m.reason !== 'invalid').length;
+  if (workflow) requiredCount = requiredKeys.size;
   return {
     complete: missing.length === 0,
     requiredCount,

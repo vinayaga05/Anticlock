@@ -367,6 +367,7 @@ export function useUpdateBusinessServicesMutation(providerId: string) {
       void client.invalidateQueries({
         queryKey: ['business-availability', providerId],
       });
+      void client.invalidateQueries({ queryKey: ['marketplace'] });
       void client.invalidateQueries({
         queryKey: ['provider', 'business', providerId],
       });

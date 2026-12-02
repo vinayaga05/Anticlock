@@ -2,7 +2,9 @@ import { isBusinessRegistrationField } from '@anticlock/contracts/provider-regis
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   allowedReviewActions,
+  matchesPilotServiceTerms,
   normalizeProviderApplicationStatus,
+  pilotServiceAction,
   ProviderApplicationReviewActionSchema,
   type CreateProviderApplicationRequest,
   type ProviderApplicationAdminDetail,
@@ -45,12 +47,15 @@ import {
 import {
   categoryAllowsProviderKind,
   mapSchemaRow,
+  pinPilotServiceWorkflow,
   resolveFormSchema,
 } from './FormSchemaService.js';
-import { computeApplicationReadiness } from './applicationReadiness.js';
+import { computeApplicationReadiness, pilotOfferingTerms } from './applicationReadiness.js';
 import { ensureProviderIntroClip } from '../content/ContentPublishingService.js';
 
 type ApplicationRow = typeof providerApplications.$inferSelect;
+type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ApplicationReader = typeof db | ApplicationTransaction;
 
 const PHOTO_DOCUMENT_MIMES = new Set([
   'image/jpeg',
@@ -74,6 +79,12 @@ const REVIEW_AUDIT_ACTIONS = ProviderApplicationReviewActionSchema.options.map(
 
 function appError(message: string, code: string, status: 400 | 403 | 404 | 409, details?: unknown) {
   return Object.assign(new Error(message), { code, status, ...(details ? { details } : {}) });
+}
+
+function requireWorkflowRevision(row: ApplicationRow, revision?: string) {
+  if ((row.workflowSnapshot?.revision ?? undefined) !== revision) {
+    throw appError('The service setup changed. Refresh the application before continuing.', 'stale_service_workflow', 409);
+  }
 }
 
 function normalizeBusinessDetails(value: Record<string, unknown>, prefix = ''): Record<string, unknown> {
@@ -118,8 +129,8 @@ function toSummary(
   };
 }
 
-async function getCategoryIds(applicationId: string) {
-  const rows = await db
+async function getCategoryIds(applicationId: string, dbReader: ApplicationReader = db) {
+  const rows = await dbReader
     .select()
     .from(providerApplicationServices)
     .where(eq(providerApplicationServices.applicationId, applicationId));
@@ -139,8 +150,8 @@ async function getCategoryLabels(categoryIds: string[]): Promise<ProviderCategor
   });
 }
 
-async function getDocuments(applicationId: string) {
-  const rows = await db
+async function getDocuments(applicationId: string, dbReader: ApplicationReader = db) {
+  const rows = await dbReader
     .select({
       fieldKey: providerApplicationDocuments.fieldKey,
       mediaId: providerApplicationDocuments.mediaAssetId,
@@ -162,8 +173,8 @@ async function getDocuments(applicationId: string) {
   }));
 }
 
-async function getAadhaarMasked(applicationId: string) {
-  const [row] = await db
+async function getAadhaarMasked(applicationId: string, dbReader: ApplicationReader = db) {
+  const [row] = await dbReader
     .select()
     .from(providerApplicationDocuments)
     .where(
@@ -194,9 +205,9 @@ function profileMediaIds(commonPayload: Record<string, unknown>) {
   return { images, videos };
 }
 
-async function buildReadiness(row: ApplicationRow, categoryIds: string[]) {
-  const docs = await getDocuments(row.id);
-  const hasAadhaar = Boolean(await getAadhaarMasked(row.id));
+async function buildReadiness(row: ApplicationRow, categoryIds: string[], dbReader: ApplicationReader = db) {
+  const docs = await getDocuments(row.id, dbReader);
+  const hasAadhaar = Boolean(await getAadhaarMasked(row.id, dbReader));
   if (!categoryIds.length) {
     return computeApplicationReadiness({
       schema: { sections: [], fields: [], categoryIds: [] },
@@ -207,9 +218,10 @@ async function buildReadiness(row: ApplicationRow, categoryIds: string[]) {
       hasAadhaar,
     });
   }
-  const schema = await resolveFormSchema(
+  const schema = row.workflowSnapshot?.schema ?? await resolveFormSchema(
     'business',
     categoryIds,
+    dbReader,
   );
   return computeApplicationReadiness({
     schema,
@@ -218,6 +230,7 @@ async function buildReadiness(row: ApplicationRow, categoryIds: string[]) {
     categoryIds,
     documentFieldKeys: docs.map(d => d.fieldKey),
     hasAadhaar,
+    workflow: row.workflowSnapshot,
   });
 }
 
@@ -291,8 +304,13 @@ export class ProviderApplicationService {
   }
 
   private async toDetail(row: ApplicationRow): Promise<ProviderApplicationDetail> {
-    const categoryIds = await getCategoryIds(row.id);
-    const documents = await getDocuments(row.id);
+    const categoryIds = row.workflowSnapshot ? [row.workflowSnapshot.categoryId] : await getCategoryIds(row.id);
+    const savedDocuments = await getDocuments(row.id);
+    const documents = row.workflowSnapshot ? savedDocuments.filter(doc =>
+      doc.fieldKey === AADHAAR_KEY || row.workflowSnapshot?.schema.fields.some(field =>
+        field.type === 'document' && field.key === doc.fieldKey,
+      ),
+    ) : savedDocuments;
     const commonPayload = (row.commonPayload ?? {}) as Record<string, unknown>;
     let readiness: ProviderApplicationDetail['readiness'];
     try {
@@ -304,6 +322,7 @@ export class ProviderApplicationService {
       ...toSummary(row, categoryIds, await getCategoryLabels(categoryIds)),
       commonPayload: commonPayload as ProviderApplicationDetail['commonPayload'],
       dynamicPayload: (row.dynamicPayload ?? {}) as Record<string, unknown>,
+      ...(row.workflowSnapshot ? { workflow: row.workflowSnapshot } : {}),
       documents,
       aadhaarMasked: await getAadhaarMasked(row.id),
       readiness,
@@ -382,15 +401,7 @@ export class ProviderApplicationService {
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
-
-    // Each section the client sends replaces the stored section (so cleared
-    // fields really clear); unsent sections are kept.
-    const commonPayload = body.commonPayload
-      ? { ...(row.commonPayload ?? {}), ...body.commonPayload }
-      : row.commonPayload;
-    const dynamicPayload = body.dynamicPayload
-      ? { ...(row.dynamicPayload ?? {}), ...body.dynamicPayload }
-      : row.dynamicPayload;
+    requireWorkflowRevision(row, body.workflowRevision);
 
     if (body.commonPayload?.profile) {
       const { images, videos } = profileMediaIds(body.commonPayload as Record<string, unknown>);
@@ -398,41 +409,49 @@ export class ProviderApplicationService {
       await mediaService.requireProviderApplicationMedia([applicationId], videos, 'video');
     }
 
-    await db
-      .update(providerApplications)
-      .set({
-        providerKind: 'business',
-        commonPayload: normalizeBusinessDetails(commonPayload ?? {}),
-        dynamicPayload: normalizeBusinessDetails(dynamicPayload ?? {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(providerApplications.id, applicationId));
-
-    if (body.aadhaarNumber) {
-      const normalized = normalizeAadhaar(body.aadhaarNumber);
-      const encrypted = encryptAadhaar(normalized);
-      await db
-        .insert(providerApplicationDocuments)
-        .values({
-          applicationId,
-          fieldKey: AADHAAR_KEY,
-          mediaAssetId: await this.ensurePlaceholderMedia(applicationId),
-          aadhaarEncrypted: encrypted,
+    await db.transaction(async tx => {
+      const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (!editableStatuses.has(locked.status)) {
+        throw appError('Application cannot be edited in current status', 'invalid_status', 409);
+      }
+      requireWorkflowRevision(locked, body.workflowRevision);
+      const commonPayload = { ...locked.commonPayload, ...body.commonPayload };
+      const dynamicPayload = { ...locked.dynamicPayload, ...body.dynamicPayload };
+      await tx
+        .update(providerApplications)
+        .set({
+          providerKind: 'business',
+          commonPayload: normalizeBusinessDetails(commonPayload),
+          dynamicPayload: normalizeBusinessDetails(dynamicPayload),
+          updatedAt: new Date(),
         })
-        .onConflictDoUpdate({
-          target: [
-            providerApplicationDocuments.applicationId,
-            providerApplicationDocuments.fieldKey,
-          ],
-          set: { aadhaarEncrypted: encrypted },
-        });
-    }
+        .where(eq(providerApplications.id, applicationId));
+
+      if (body.aadhaarNumber) {
+        const encrypted = encryptAadhaar(normalizeAadhaar(body.aadhaarNumber));
+        await tx
+          .insert(providerApplicationDocuments)
+          .values({
+            applicationId,
+            fieldKey: AADHAAR_KEY,
+            mediaAssetId: await this.ensurePlaceholderMedia(tx, applicationId),
+            aadhaarEncrypted: encrypted,
+          })
+          .onConflictDoUpdate({
+            target: [
+              providerApplicationDocuments.applicationId,
+              providerApplicationDocuments.fieldKey,
+            ],
+            set: { aadhaarEncrypted: encrypted },
+          });
+      }
+    });
 
     return this.getApplication(mobileUserId, applicationId);
   }
 
-  private async ensurePlaceholderMedia(applicationId: string) {
-    const [existing] = await db
+  private async ensurePlaceholderMedia(tx: ApplicationTransaction, applicationId: string) {
+    const [existing] = await tx
       .select()
       .from(providerApplicationDocuments)
       .where(
@@ -443,7 +462,7 @@ export class ProviderApplicationService {
       );
     if (existing) return existing.mediaAssetId;
 
-    const [asset] = await db
+    const [asset] = await tx
       .insert(mediaAssets)
       .values({
         kind: 'document',
@@ -468,6 +487,7 @@ export class ProviderApplicationService {
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
+    requireWorkflowRevision(row, body.workflowRevision);
 
     const available = await db.select({ id: serviceCategories.id }).from(serviceCategories)
       .innerJoin(serviceTrees, eq(serviceTrees.id, serviceCategories.treeId))
@@ -484,16 +504,39 @@ export class ProviderApplicationService {
       }
     }
 
+    const [categoryId] = body.categoryIds;
+    const nextWorkflow = await pinPilotServiceWorkflow(categoryId!, body.useServiceWorkflow === true);
+
     await db.transaction(async tx => {
+      const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (!editableStatuses.has(locked.status)) {
+        throw appError('Application cannot be edited in current status', 'invalid_status', 409);
+      }
+      requireWorkflowRevision(locked, body.workflowRevision);
+      const current = await getCategoryIds(applicationId, tx);
+      if (current.length === 1 && current[0] === categoryId) return;
+
       await tx
         .delete(providerApplicationServices)
         .where(eq(providerApplicationServices.applicationId, applicationId));
-      for (const categoryId of body.categoryIds) {
-        await tx.insert(providerApplicationServices).values({ applicationId, categoryId });
+      await tx.insert(providerApplicationServices).values({ applicationId, categoryId: categoryId! });
+
+      // Shared identity/branding answers are reusable. Terms and service
+      // details describe the previous category and require fresh confirmation.
+      const common = { ...locked.commonPayload };
+      const replacingWorkflow = current.length > 0 && (locked.workflowSnapshot || nextWorkflow);
+      if (replacingWorkflow) {
+        delete common.availability;
+        delete common.services;
       }
       await tx
         .update(providerApplications)
-        .set({ providerKind: 'business', updatedAt: new Date() })
+        .set({
+          providerKind: 'business',
+          workflowSnapshot: nextWorkflow,
+          ...(replacingWorkflow ? { commonPayload: common, dynamicPayload: {} } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(providerApplications.id, applicationId));
     });
 
@@ -528,49 +571,41 @@ export class ProviderApplicationService {
   }
 
   /** draft | changes_requested -> pending_review, only when complete. */
-  async submitApplication(mobileUserId: string, applicationId: string) {
-    const row = await this.requireOwnedApplication(mobileUserId, applicationId);
-    if (!submittableStatuses.has(row.status)) {
-      throw appError(
-        `An application that is ${row.status.replace(/_/g, ' ')} cannot be submitted`,
-        'invalid_transition',
-        409,
-      );
-    }
-
-    const categoryIds = await getCategoryIds(applicationId);
-    const readiness = await buildReadiness(row, categoryIds);
-    if (!readiness.complete) {
-      throw appError(
-        readiness.missing.map(m => m.message).join('; '),
-        'application_incomplete',
-        400,
-        readiness.missing,
-      );
-    }
-
-    const updated = await db
-      .update(providerApplications)
-      // The previous review cycle's feedback is answered by this resubmission;
-      // clearing it keeps stale banners off the admin page (audit log keeps it).
-      .set({
-        status: 'pending_review',
-        providerKind: 'business',
-        submittedAt: new Date(),
-        updatedAt: new Date(),
-        infoRequestMessage: null,
-        reviewNotes: null,
-      })
-      .where(
-        and(
-          eq(providerApplications.id, applicationId),
-          inArray(providerApplications.status, [...submittableStatuses]),
-        ),
-      )
-      .returning({ id: providerApplications.id });
-    if (!updated.length) {
-      throw appError('Application status changed; refresh and try again', 'invalid_transition', 409);
-    }
+  async submitApplication(mobileUserId: string, applicationId: string, workflowRevision?: string) {
+    const row = await db.transaction(async tx => {
+      const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (!submittableStatuses.has(locked.status)) {
+        throw appError(
+          `An application that is ${locked.status.replace(/_/g, ' ')} cannot be submitted`,
+          'invalid_transition',
+          409,
+        );
+      }
+      requireWorkflowRevision(locked, workflowRevision);
+      const categoryIds = await getCategoryIds(applicationId, tx);
+      const readiness = await buildReadiness(locked, categoryIds, tx);
+      if (!readiness.complete) {
+        throw appError(
+          readiness.missing.map(m => m.message).join('; '),
+          'application_incomplete',
+          400,
+          readiness.missing,
+        );
+      }
+      await tx.update(providerApplications)
+        // The previous review cycle's feedback is answered by resubmission;
+        // the audit log retains it for reviewers.
+        .set({
+          status: 'pending_review',
+          providerKind: 'business',
+          submittedAt: new Date(),
+          updatedAt: new Date(),
+          infoRequestMessage: null,
+          reviewNotes: null,
+        })
+        .where(eq(providerApplications.id, applicationId));
+      return locked;
+    });
 
     await this.notifyApplicationSubmitted(row);
 
@@ -868,8 +903,8 @@ export class ProviderApplicationService {
         }
         update = { status: 'rejected', reviewNotes: notes };
       } else {
-        const categoryIds = await getCategoryIds(row.id);
-        const readiness = await buildReadiness(row, categoryIds);
+        const categoryIds = await getCategoryIds(row.id, tx);
+        const readiness = await buildReadiness(row, categoryIds, tx);
         if (!readiness.complete) {
           throw appError(
             `Application is incomplete: ${readiness.missing.map(m => m.label).join(', ')}`,
@@ -993,6 +1028,26 @@ export class ProviderApplicationService {
     const basic = (common.basic ?? {}) as Record<string, unknown>;
     const services = (common.services ?? {}) as Record<string, unknown>;
     const profile = (common.profile ?? {}) as Record<string, unknown>;
+    const workflow = row.workflowSnapshot;
+    const pilot = workflow ? pilotOfferingTerms(workflow, common, row.dynamicPayload ?? {}) : undefined;
+    if (pilot && (!pilot.details || !matchesPilotServiceTerms(pilot.details, pilot))) {
+      throw appError('Service details are incomplete.', 'application_incomplete', 400);
+    }
+    const publishedCommon = withoutPrivateBusinessDetails(common);
+    if (workflow) {
+      publishedCommon.basic = { providerName: basic.providerName };
+    }
+    if (workflow && pilotServiceAction(workflow.templateId) === 'contact') {
+      delete publishedCommon.availability;
+    }
+    if (workflow && services.atLocation !== true) {
+      const location = (common.location ?? {}) as Record<string, unknown>;
+      publishedCommon.location = Object.fromEntries(
+        ['city', 'area', 'pincode', 'serviceRadiusKm'].flatMap(key =>
+          location[key] === undefined ? [] : [[key, location[key]]],
+        ),
+      );
+    }
     const providerName =
       typeof basic.providerName === 'string' && basic.providerName.trim()
         ? basic.providerName.trim()
@@ -1021,8 +1076,8 @@ export class ProviderApplicationService {
           status: 'active',
           sourceApplicationId: row.id,
           publicProfile: {
-            common: withoutPrivateBusinessDetails(common),
-            dynamic: withoutPrivateBusinessDetails(row.dynamicPayload ?? {}),
+            common: publishedCommon,
+            ...(workflow ? {} : { dynamic: withoutPrivateBusinessDetails(row.dynamicPayload ?? {}) }),
             ...(avatarUrl ? { avatarUrl } : {}),
             ...(coverUrls.length ? { coverUrls } : {}),
           },
@@ -1048,7 +1103,7 @@ export class ProviderApplicationService {
       .values({ providerId, mobileUserId: row.mobileUserId, role: 'owner' })
       .onConflictDoNothing();
 
-    const pricing =
+    const pricing = pilot ? pilot.price :
       typeof services.pricingStartsAt === 'number' ? Math.round(services.pricingStartsAt) : null;
     for (const categoryId of categoryIds) {
       await tx
@@ -1057,7 +1112,16 @@ export class ProviderApplicationService {
           providerId: providerId!,
           categoryId,
           pricingStartsAt: pricing,
-          metadata: { approvedBy: auth.sub, applicationId: row.id },
+          metadata: {
+            approvedBy: auth.sub,
+            applicationId: row.id,
+            ...(pilot ? {
+              serviceDetails: pilot.details,
+              modes: pilot.modes,
+              durationMinutes: pilot.durationMinutes,
+              available: true,
+            } : {}),
+          },
         })
         .onConflictDoNothing();
     }
@@ -1081,6 +1145,17 @@ export class ProviderApplicationService {
     if (!row || row.mobileUserId !== mobileUserId) {
       throw appError('Application not found', 'not_found', 404);
     }
+    return row;
+  }
+
+  private async requireLockedApplication(tx: ApplicationTransaction, mobileUserId: string, applicationId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(applicationId)) {
+      throw appError('Application not found', 'not_found', 404);
+    }
+    const [row] = await tx.select().from(providerApplications)
+      .where(and(eq(providerApplications.id, applicationId), eq(providerApplications.mobileUserId, mobileUserId)))
+      .for('update');
+    if (!row) throw appError('Application not found', 'not_found', 404);
     return row;
   }
 }

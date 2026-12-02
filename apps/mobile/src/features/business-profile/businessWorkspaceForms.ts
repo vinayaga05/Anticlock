@@ -5,6 +5,14 @@ import type {
   UpdateBusinessProfileRequest,
   UpdateBusinessServicesRequest,
 } from '@anticlock/contracts';
+import {
+  matchesPilotServiceTerms,
+  pilotServiceAction,
+  pilotServiceFactFields,
+  pilotServiceModes,
+  pilotTemplateIdForCategory,
+  projectPilotServiceDetails,
+} from '@anticlock/contracts';
 import { normalizeProfileWebsite } from '@/features/profile/profileForm';
 
 export const WORKING_DAYS = [
@@ -49,6 +57,7 @@ export type BusinessServiceDraft = {
   durationMinutes: string;
   modes: ServiceMode[];
   available: boolean;
+  serviceValues?: Record<string, string>;
 };
 const numberText = (value: number | null | undefined) =>
   value == null ? '' : String(value);
@@ -97,6 +106,40 @@ export function businessServiceDraft(
     durationMinutes: numberText(service.durationMinutes),
     modes: service.modes,
     available: service.available,
+    ...(service.serviceDetails
+      ? {
+          serviceValues: {
+            ...Object.fromEntries(
+              Object.entries(service.serviceDetails.facts).map(
+                ([key, value]) => [`service.${key}`, value],
+              ),
+            ),
+            ...(service.serviceDetails.publicPhone
+              ? { 'service.publicPhone': service.serviceDetails.publicPhone }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+export function newBusinessServiceDraft(
+  category: { id: string; name: string },
+  pilotEnabled: boolean,
+): BusinessServiceDraft {
+  const template = pilotEnabled
+    ? pilotTemplateIdForCategory(category.id)
+    : null;
+  return {
+    categoryId: category.id,
+    title: category.name,
+    description: '',
+    price: '',
+    durationMinutes:
+      !template || pilotServiceAction(template) === 'book' ? '60' : '',
+    modes: [template ? pilotServiceModes(template)[0]! : 'center'],
+    available: true,
+    ...(template ? { serviceValues: {} } : {}),
   };
 }
 function optionalNumber(
@@ -232,24 +275,55 @@ export function buildBusinessServicesUpdate(
         throw new Error('Keep service descriptions under 1,000 characters.');
       if (!service.modes.length)
         throw new Error(`Select a service mode for ${service.title}.`);
+      const price = optionalNumber(
+        service.price,
+        `${service.title} price`,
+        0,
+        2147483647,
+        true,
+      );
+      const template = service.serviceValues
+        ? pilotTemplateIdForCategory(service.categoryId)
+        : null;
+      const durationMinutes =
+        template && pilotServiceAction(template) === 'contact'
+          ? null
+          : optionalNumber(
+              service.durationMinutes,
+              `${service.title} duration`,
+              5,
+              480,
+              true,
+            );
+      const terms = { price, durationMinutes, modes: service.modes };
+      let serviceDetails = null;
+      if (template && service.serviceValues) {
+        for (const field of pilotServiceFactFields(template)) {
+          if (field.visibleWhen && !service.modes.includes('home')) continue;
+          if (field.required && !service.serviceValues[field.key]?.trim())
+            throw new Error(
+              `Enter ${field.label.toLowerCase()} for ${service.title}.`,
+            );
+        }
+        serviceDetails = projectPilotServiceDetails(
+          service.categoryId,
+          service.serviceValues,
+          terms,
+        );
+        if (!serviceDetails && pilotServiceAction(template) === 'contact')
+          throw new Error(
+            `Enter a valid public business phone for ${service.title}.`,
+          );
+        if (!serviceDetails || !matchesPilotServiceTerms(serviceDetails, terms))
+          throw new Error(
+            `Check the fee, duration and service modes for ${service.title}.`,
+          );
+      }
       return {
         categoryId: service.categoryId,
         description: service.description.trim() || null,
-        price: optionalNumber(
-          service.price,
-          `${service.title} price`,
-          0,
-          2147483647,
-          true,
-        ),
-        durationMinutes: optionalNumber(
-          service.durationMinutes,
-          `${service.title} duration`,
-          5,
-          480,
-          true,
-        ),
-        modes: service.modes,
+        ...terms,
+        ...(serviceDetails ? { serviceDetails } : {}),
         available: service.available,
       };
     }),

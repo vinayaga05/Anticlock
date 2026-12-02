@@ -4,6 +4,7 @@ import {
   buildBusinessServicesUpdate,
   businessProfileDraft,
   businessServiceDraft,
+  newBusinessServiceDraft,
 } from './businessWorkspaceForms';
 
 test('owner profile keeps real coordinates and schedule, normalizes optional website and brand fields', () => {
@@ -93,4 +94,44 @@ test('service replacement rejects an empty set and duplicate categories', () => 
   const service = businessServiceDraft(businessFixture().services[0]);
   expect(() => buildBusinessServicesUpdate([])).toThrow();
   expect(() => buildBusinessServicesUpdate([service, service])).toThrow();
+});
+
+test('tuition requires category facts and projects a contact offer without a duration or hidden answers', () => {
+  const draft = newBusinessServiceDraft(
+    { id: 'course.school_tuition', name: 'School Tuition' },
+    true,
+  );
+  expect(() => buildBusinessServicesUpdate([draft])).toThrow(/grades/);
+  expect(
+    buildBusinessServicesUpdate([
+      {
+        ...draft,
+        modes: ['online'],
+        serviceValues: {
+          'service.grades': '8–10',
+          'service.subjects': 'Mathematics',
+          'service.lessonFormat': 'group',
+          'service.feeBasis': 'Monthly',
+          'service.publicPhone': '+91 99999 88888',
+          'service.registrationNumber': 'private',
+        },
+      },
+    ]).services[0],
+  ).toMatchObject({
+    price: null,
+    durationMinutes: null,
+    modes: ['online'],
+    serviceDetails: {
+      templateId: 'tuition',
+      action: 'contact',
+      pricingType: 'on_request',
+      facts: {
+        grades: '8–10',
+        subjects: 'Mathematics',
+        lessonFormat: 'group',
+        feeBasis: 'Monthly',
+      },
+      publicPhone: '+91 99999 88888',
+    },
+  });
 });

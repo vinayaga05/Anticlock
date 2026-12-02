@@ -8,6 +8,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { ProviderCardMedia } from './ProviderCardMedia';
 import { healthTheme } from '@/shared/theme/healthTheme';
+import { pilotServicePriceLabel } from '@/features/business-profile/components/PilotServicePresentation';
 
 export function ProviderCard({
   provider,
@@ -27,6 +28,9 @@ export function ProviderCard({
   onPreviewFailed?: (id: string, url: string) => void;
 }) {
   const theme = useTheme();
+  const price = provider.serviceDetails
+    ? pilotServicePriceLabel(provider.serviceDetails, provider.priceFrom ?? null)
+    : provider.priceFrom != null ? `From Rs ${provider.priceFrom}` : null;
   const handlePreviewReady = useCallback(
     () => onPreviewReady?.(provider.id),
     [onPreviewReady, provider.id],
@@ -119,7 +123,7 @@ export function ProviderCard({
                 : ''}
             </Text>
           </View>
-          {provider.priceFrom != null ? (
+          {price ? (
             <Text
               style={[
                 theme.typography.bodySmall,
@@ -129,7 +133,7 @@ export function ProviderCard({
                 },
               ]}
             >
-              From Rs {provider.priceFrom}
+              {price}
             </Text>
           ) : null}
         </View>

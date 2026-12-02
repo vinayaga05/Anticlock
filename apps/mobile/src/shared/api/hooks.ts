@@ -22,6 +22,7 @@ export type ApiServiceTree = {
 export type ApiServiceCategory = {
   id: string;
   treeId: string;
+  parentId?: string;
   name: string;
   description?: string;
   icon?: string;

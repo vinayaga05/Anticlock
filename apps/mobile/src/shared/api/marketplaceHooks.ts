@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { MarketplaceProviderCard } from '@/features/provider-onboarding/types';
+import type { MarketplaceProviderCard } from '@anticlock/contracts';
 import type {
   MarketplaceProvider,
   ServiceActionType,
@@ -43,7 +43,9 @@ const ACTION_TYPES = new Set<ServiceActionType>([
 export function mapMarketplaceCard(
   card: MarketplaceProviderCard,
 ): MarketplaceProvider {
-  const primary = card.categories[0];
+  const primary =
+    card.categories.find(category => category.id === card.matchedCategoryId) ??
+    card.categories[0];
   const actionType =
     primary?.actionType &&
     ACTION_TYPES.has(primary.actionType as ServiceActionType)
@@ -57,6 +59,10 @@ export function mapMarketplaceCard(
       primary?.name ??
       (card.providerKind === 'business' ? 'Business' : 'Professional'),
     categoryIds: card.categoryIds,
+    ...(card.matchedCategoryId
+      ? { matchedCategoryId: card.matchedCategoryId }
+      : {}),
+    ...(card.serviceDetails ? { serviceDetails: card.serviceDetails } : {}),
     actionType,
     // Prefer cover art for detail/hero posters; fall back to the logo.
     imageUrl: card.coverUrl ?? card.avatarUrl ?? '',
@@ -68,9 +74,11 @@ export function mapMarketplaceCard(
     closingTime: card.closingTime,
     workingDays: card.workingDays,
     temporarilyUnavailable: card.temporarilyUnavailable,
-    searchMetadataAvailable: Object.hasOwn(card, 'rating') && Object.hasOwn(card, 'latitude'),
+    searchMetadataAvailable:
+      Object.hasOwn(card, 'rating') && Object.hasOwn(card, 'latitude'),
     location: {
-      city: card.city ?? '', area: card.area ?? '',
+      city: card.city ?? '',
+      area: card.area ?? '',
       ...(card.latitude != null ? { latitude: card.latitude } : {}),
       ...(card.longitude != null ? { longitude: card.longitude } : {}),
       ...(card.pincode ? { pincode: card.pincode } : {}),

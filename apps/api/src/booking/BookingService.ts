@@ -35,8 +35,9 @@ import {
 } from '../db/schema.js';
 import { parseCursorDate } from '../lib/cursor.js';
 import { notificationService } from '../notifications/NotificationService.js';
-import { businessProfileService } from '../provider/BusinessProfileService.js';
-import { configuredServiceDuration } from '../provider/businessAvailability.js';
+import { businessProfileService, businessPublicFields } from '../provider/BusinessProfileService.js';
+import { businessSlots, configuredServiceDuration, istDate } from '../provider/businessAvailability.js';
+import { serviceOfferingView } from '../provider/serviceOfferingView.js';
 import {
   bookingChangedEvent,
   publishBookingEvent,
@@ -167,6 +168,7 @@ export class BookingService {
         eq(serviceCategories.status, 'published'),
         categoryId ? eq(providerServiceOfferings.categoryId, categoryId) : undefined,
       ))
+      .orderBy(sql`coalesce(${providerServiceOfferings.metadata}, '{}'::jsonb) ? 'serviceDetails'`, asc(providerServiceOfferings.createdAt), asc(providerServiceOfferings.categoryId))
       .limit(1);
     if (!row) {
       throw appError('This approved provider does not offer the selected service', 'provider_unavailable', 400);
@@ -176,17 +178,27 @@ export class BookingService {
     const services = object(common.services);
     const availability = object(common.availability);
     const offering = object(row.offering.metadata);
+    const terms = serviceOfferingView(row.offering, []);
+    if (terms.typed && !categoryId) {
+      throw appError('Choose the service you would like to book', 'service_required', 400);
+    }
     if (availability.temporarilyUnavailable === true || offering.available === false) {
       throw appError('This service is currently unavailable', 'service_unavailable', 409);
     }
-    const allowed = Array.isArray(offering.modes) ? offering.modes.includes(mode) :
+    if (terms.typed && !terms.publicTerms.available) {
+      throw appError('This service is currently unavailable', 'service_unavailable', 409);
+    }
+    if (!terms.bookable) {
+      throw appError('Contact the business for this service', 'service_requires_contact', 400);
+    }
+    const allowed = terms.typed ? terms.publicTerms.modes.includes(mode) : Array.isArray(offering.modes) ? offering.modes.includes(mode) :
       (mode === 'online' && services.online === true) ||
       (mode === 'home' && services.homeVisit === true) ||
       (mode === 'center' && services.atLocation === true);
     if (!allowed) {
       throw appError(`This provider does not offer ${mode} bookings`, 'service_mode_unavailable', 400);
     }
-    return row;
+    return { ...row, terms };
   }
 
   private async assertNoConflict(
@@ -243,7 +255,24 @@ export class BookingService {
       const actualDuration = (endsAt.getTime() - startsAt.getTime()) / 60_000;
       if (!Number.isInteger(actualDuration) || actualDuration > 2147483647) throw appError('Choose a duration in whole minutes', 'invalid_duration', 400);
       if (configuredDuration !== null && actualDuration !== configuredDuration) throw appError('Use the duration configured for this service', 'invalid_duration', 400);
-      assertWithinProviderHours(providerData.provider, startsAt, endsAt);
+      if (providerData.terms.typed) {
+        const fields = businessPublicFields(providerData.provider);
+        const { publicTerms } = providerData.terms;
+        const available = businessSlots({
+          ...fields,
+          date: istDate(startsAt),
+          categoryId: providerData.offering.categoryId,
+          serviceMode: request.serviceMode,
+          durationMinutes: effectiveDuration,
+          serviceAvailable: publicTerms.available,
+          allowedModes: publicTerms.modes,
+          bookings: [],
+          now: new Date(),
+        }).slots.some(slot => slot.available && slot.startsAt === startsAt.toISOString());
+        if (!available) throw appError('Choose an available start time', 'outside_availability', 409);
+      } else {
+        assertWithinProviderHours(providerData.provider, startsAt, endsAt);
+      }
       // A missing business price remains unquoted; the customer cannot invent
       // a payable amount for an offering by supplying one in the request.
       const amount = providerData.offering.pricingStartsAt ?? null;
@@ -254,7 +283,7 @@ export class BookingService {
           mobileUserId,
           providerId: request.providerId,
           categoryId: providerData.offering.categoryId,
-          category: request.category,
+          category: providerData.terms.typed ? (request.serviceMode === 'home' ? 'home_service' : 'appointment') : request.category,
           status: 'pending',
           serviceMode: request.serviceMode,
           startsAt,

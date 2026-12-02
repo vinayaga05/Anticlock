@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PilotServiceDetailsSchema, PilotServiceTemplateIdSchema } from './pilot-service-workflow.js';
 
 export const ProviderKindSchema = z.enum(['business', 'individual']);
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
@@ -53,6 +54,8 @@ export type FormFieldOption = z.infer<typeof FormFieldOptionSchema>;
 
 export const FormFieldVisibleWhenSchema = z.object({
   providerKind: ProviderKindSchema.optional(),
+  field: z.string().optional(),
+  equals: z.boolean().optional(),
 });
 export type FormFieldVisibleWhen = z.infer<typeof FormFieldVisibleWhenSchema>;
 
@@ -116,6 +119,15 @@ export type ResolvedProviderFormSchema = z.infer<
   typeof ResolvedProviderFormSchemaSchema
 >;
 
+export const ProviderServiceWorkflowSnapshotSchema = z.object({
+  templateId: PilotServiceTemplateIdSchema,
+  version: z.literal(1),
+  categoryId: z.string(),
+  revision: z.string().uuid(),
+  schema: ResolvedProviderFormSchemaSchema,
+});
+export type ProviderServiceWorkflowSnapshot = z.infer<typeof ProviderServiceWorkflowSnapshotSchema>;
+
 /**
  * Mobile forms hold numbers as text while the user types. Accept a numeric
  * string (commas/whitespace allowed) and coerce it to a number; an empty
@@ -159,6 +171,7 @@ export type ProviderAvailability = z.infer<typeof ProviderAvailabilitySchema>;
 
 export const ProviderServicesSummarySchema = z.object({
   pricingStartsAt: optionalNumber(z.number().nonnegative()),
+  durationMinutes: optionalNumber(z.number().int().min(5).max(480)),
   serviceArea: z.string().optional(),
   atLocation: z.boolean().optional(),
   homeVisit: z.boolean().optional(),
@@ -282,6 +295,7 @@ export type CreateProviderApplicationRequest = z.infer<
 >;
 
 export const UpdateProviderApplicationRequestSchema = z.object({
+  workflowRevision: z.string().uuid().optional(),
   commonPayload: ProviderApplicationDraftCommonPayloadSchema.optional(),
   dynamicPayload: z.record(z.unknown()).optional(),
   aadhaarNumber: z.string().optional(),
@@ -292,10 +306,14 @@ export type UpdateProviderApplicationRequest = z.infer<
 
 export const SetProviderApplicationServicesRequestSchema = z.object({
   categoryIds: z.array(z.string()).length(1),
+  useServiceWorkflow: z.boolean().optional(),
+  workflowRevision: z.string().uuid().optional(),
 });
 export type SetProviderApplicationServicesRequest = z.infer<
   typeof SetProviderApplicationServicesRequestSchema
 >;
+
+export const SubmitProviderApplicationRequestSchema = z.object({ workflowRevision: z.string().uuid().optional() });
 
 export const ProviderApplicationDocumentSchema = z.object({
   fieldKey: z.string(),
@@ -372,6 +390,7 @@ export const ProviderApplicationDetailSchema =
     aadhaarMasked: z.string().nullable().optional(),
     readiness: ProviderApplicationReadinessSchema.optional(),
     mediaPreviews: z.array(ProviderMediaPreviewSchema).optional(),
+    workflow: ProviderServiceWorkflowSnapshotSchema.optional(),
   });
 export type ProviderApplicationDetail = z.infer<
   typeof ProviderApplicationDetailSchema
@@ -515,6 +534,8 @@ export const MarketplaceProviderCardSchema = z.object({
   name: z.string(),
   providerKind: ProviderKindSchema,
   categoryIds: z.array(z.string()),
+  matchedCategoryId: z.string().optional(),
+  serviceDetails: PilotServiceDetailsSchema.optional(),
   categories: z.array(
     ProviderCategoryLabelSchema.extend({ actionType: z.string().nullable() }),
   ),

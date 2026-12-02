@@ -175,7 +175,7 @@ export function ServiceTreeSearchResults({
               provider={provider}
               onPlayVideo={id => openProviderVideo(navigation, results.providers, id)}
               onPress={() =>
-                navigateToProvider(navigation, provider.id, provider.categoryIds[0])
+                navigateToProvider(navigation, provider.id, provider.matchedCategoryId ?? provider.categoryIds[0])
               }
             />
           ))}

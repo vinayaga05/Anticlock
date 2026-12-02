@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   RouteProp,
@@ -12,6 +12,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
+import { ApiError } from '@/shared/api/client';
 import {
   useProviderApplicationQuery,
   useResolvedFormSchemaQuery,
@@ -20,7 +21,9 @@ import {
 import {
   hydrateFormValues,
   statusLabel,
+  visibleProviderForm,
 } from '@/features/provider-onboarding/utils/formValues';
+import { ProviderServicePreview } from '@/features/provider-onboarding/components/ProviderServicePreview';
 import {
   buildReviewChecklist,
   formatFieldValue,
@@ -37,14 +40,16 @@ export function ProviderApplicationReviewScreen() {
     route.params.applicationId,
   );
   const app = applicationQuery.data;
+  const workflow = app?.workflow;
   const schemaQuery = useResolvedFormSchemaQuery(
-    app?.providerKind,
+    workflow ? undefined : app?.providerKind,
     app?.categoryIds ?? [],
   );
-  const schema = schemaQuery.data;
+  const schema = workflow?.schema ?? schemaQuery.data;
   const submit = useSubmitProviderApplicationMutation(
     route.params.applicationId,
   );
+  const [showPreview, setShowPreview] = useState(false);
 
   // Readiness is computed by the API from the saved draft, so refresh it
   // whenever the applicant comes back from fixing something.
@@ -63,6 +68,7 @@ export function ProviderApplicationReviewScreen() {
     () => (app ? hydrateFormValues(app, schema) : {}),
     [app, schema],
   );
+  const visibleSchema = schema && workflow ? visibleProviderForm(schema, values, true) : schema;
   const logoUrl = useMemo(() => {
     const logoId = values['profile.logo'];
     return app?.mediaPreviews?.find(m => m.mediaId === logoId)?.url ?? null;
@@ -70,15 +76,30 @@ export function ProviderApplicationReviewScreen() {
 
   const onSubmit = async () => {
     try {
-      await submit.mutateAsync();
+      await submit.mutateAsync(workflow?.revision);
       navigation.replace('ProviderApplicationStatus', {
         applicationId: route.params.applicationId,
       });
     } catch (err) {
-      void applicationQuery.refetch();
-      Alert.alert('Submission failed', (err as Error).message);
+      await applicationQuery.refetch();
+      if (err instanceof ApiError && err.code === 'stale_service_workflow') {
+        Alert.alert('Your service form changed', 'Review the updated application before submitting.');
+        return;
+      }
+      Alert.alert('Submission failed', err instanceof Error ? err.message : 'Please try again.');
     }
   };
+
+  if (applicationQuery.isError || (!workflow && schemaQuery.isError)) {
+    return (
+      <ScreenContainer tabAware={false}>
+        <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.textPrimary }]}>
+          Could not load your application
+        </Text>
+        <Button title="Try again" onPress={() => void (applicationQuery.isError ? applicationQuery.refetch() : schemaQuery.refetch())} />
+      </ScreenContainer>
+    );
+  }
 
   if (!app || !checklist) {
     return (
@@ -93,14 +114,14 @@ export function ProviderApplicationReviewScreen() {
   const categoryNames =
     (app.categories ?? []).map(c => c.name).join(', ') ||
     app.categoryIds.join(', ');
-  const canSubmit = SUBMITTABLE.has(app.status) && checklist.complete;
-  const city = [values['location.area'], values['location.city']]
-    .filter(v => typeof v === 'string' && v)
-    .join(', ');
-  const sections = (schema?.sections ?? [])
+  const canSubmit = SUBMITTABLE.has(app.status) && checklist.complete && !applicationQuery.isFetching;
+  const city = !workflow || visibleSchema?.sections.some(section => section.id === 'location')
+    ? [values['location.area'], values['location.city']].filter(v => typeof v === 'string' && v).join(', ')
+    : '';
+  const sections = (visibleSchema?.sections ?? [])
     .map(section => ({
       section,
-      rows: (schema?.fields ?? [])
+      rows: (visibleSchema?.fields ?? [])
         .filter(
           f =>
             f.sectionId === section.id &&
@@ -122,9 +143,15 @@ export function ProviderApplicationReviewScreen() {
   return (
     <ScreenContainer tabAware={false}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.textPrimary }]}>
           Review & submit
         </Text>
+        {app.status === 'changes_requested' && app.infoRequestMessage ? (
+          <View style={card}>
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>Changes requested</Text>
+            <Text style={{ color: theme.colors.textSecondary }}>{app.infoRequestMessage}</Text>
+          </View>
+        ) : null}
 
         <View style={card}>
           <View style={styles.profileRow}>
@@ -175,6 +202,7 @@ export function ProviderApplicationReviewScreen() {
               Status: {statusLabel(app.status)}
             </Text>
           ) : null}
+          {workflow ? <Button title="Customer preview" variant="secondary" onPress={() => setShowPreview(true)} /> : null}
         </View>
 
         <View style={card}>
@@ -190,7 +218,7 @@ export function ProviderApplicationReviewScreen() {
               key={item.key}
               accessibilityLabel={`Fix ${item.label}`}
               onPress={() =>
-                navigation.navigate(item.target.screen, item.target.params)
+                navigation.popTo(item.target.screen, item.target.params)
               }
               style={styles.missingRow}
             >
@@ -220,7 +248,7 @@ export function ProviderApplicationReviewScreen() {
           ) : null}
         </View>
 
-        <View style={card}>
+        {checklist.documents.length ? <View style={card}>
           <Text
             style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
           >
@@ -251,7 +279,7 @@ export function ProviderApplicationReviewScreen() {
               </Text>
             </View>
           ))}
-        </View>
+        </View> : null}
 
         {sections.map(({ section, rows }) => (
           <View key={section.id} style={card}>
@@ -267,7 +295,7 @@ export function ProviderApplicationReviewScreen() {
               {SUBMITTABLE.has(app.status) ? (
                 <PressableScale
                   onPress={() =>
-                    navigation.navigate('ProviderApplicationForm', {
+                    navigation.popTo('ProviderApplicationForm', {
                       applicationId: app.id,
                       focusField: rows[0]!.field.key,
                     })
@@ -317,7 +345,7 @@ export function ProviderApplicationReviewScreen() {
               title="Edit form"
               variant="secondary"
               onPress={() =>
-                navigation.navigate('ProviderApplicationForm', {
+                navigation.popTo('ProviderApplicationForm', {
                   applicationId: app.id,
                 })
               }
@@ -332,7 +360,7 @@ export function ProviderApplicationReviewScreen() {
               onPress={() => void onSubmit()}
               loading={submit.isPending}
             />
-            {!canSubmit ? (
+            {!checklist.complete ? (
               <Text
                 style={[styles.hint, { color: theme.colors.textSecondary }]}
               >
@@ -351,6 +379,14 @@ export function ProviderApplicationReviewScreen() {
           />
         )}
       </ScrollView>
+      {showPreview && workflow ? (
+        <ProviderServicePreview
+          workflow={workflow}
+          values={values}
+          categoryName={categoryNames}
+          onClose={() => setShowPreview(false)}
+        />
+      ) : null}
     </ScreenContainer>
   );
 }

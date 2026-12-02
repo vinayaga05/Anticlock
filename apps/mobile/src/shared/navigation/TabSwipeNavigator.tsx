@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
+import { useIsFocused, useNavigation, type NavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -29,10 +29,11 @@ type Props = {
 };
 
 /**
- * Adds intentional horizontal navigation without intercepting vertical feed
- * scrolling. From Clips, the backward swipe opens a new Reel.
+ * Enables horizontal navigation on Clips. The backward swipe opens a new Reel.
  */
 export function TabSwipeNavigator({ activeTab, children }: Props) {
+  const focused = useIsFocused();
+  const enabled = focused && activeTab === 'PlayFeed';
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
   const rootNavigation =
     navigation.getParent<NavigationProp<RootStackParamList>>();
@@ -42,6 +43,7 @@ export function TabSwipeNavigator({ activeTab, children }: Props) {
   const changeTab = React.useCallback(
     (direction: 'next' | 'previous') => {
       const current = activeTabRef.current;
+      if (!focused || current !== 'PlayFeed') return;
       const currentIndex = TAB_ORDER.indexOf(current);
 
       if (direction === 'previous' && current === 'PlayFeed') {
@@ -54,12 +56,13 @@ export function TabSwipeNavigator({ activeTab, children }: Props) {
       const target = TAB_ORDER[targetIndex];
       if (target) navigation.navigate(target);
     },
-    [navigation, rootNavigation],
+    [focused, navigation, rootNavigation],
   );
 
   const tabSwipeGesture = React.useMemo(
     () =>
       Gesture.Pan()
+        .enabled(enabled)
         // A native horizontal recognizer coexists with each screen's vertical
         // ScrollView/FlatList without stealing vertical scrolling.
         .activeOffsetX([-12, 12])
@@ -75,13 +78,13 @@ export function TabSwipeNavigator({ activeTab, children }: Props) {
           if (isSwipeLeft) runOnJS(changeTab)('next');
           if (isSwipeRight) runOnJS(changeTab)('previous');
         }),
-    [changeTab],
+    [changeTab, enabled],
   );
 
   return (
     <GestureDetector gesture={tabSwipeGesture}>
       <View style={styles.container}>
-        <TabSwipeGestureContext.Provider value={tabSwipeGesture}>
+        <TabSwipeGestureContext.Provider value={enabled ? tabSwipeGesture : null}>
           {children}
         </TabSwipeGestureContext.Provider>
       </View>

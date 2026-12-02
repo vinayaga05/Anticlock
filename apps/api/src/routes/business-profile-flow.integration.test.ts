@@ -427,4 +427,90 @@ describe('business storefront flow (PostgreSQL)', { skip: !testDatabase }, () =>
     await expectStatus('customer', 'PUT', `${base}/save`, 200, { saved: false });
     assert.ok(!(await expectStatus('customer', 'GET', '/v1/business-profiles/saved', 200)).businesses.some((row: Json) => row.id === providerId));
   });
+
+  it('uses the selected pilot offering in discovery, profile and booking, while protecting clinical edits', async () => {
+    const { eq } = await import('drizzle-orm');
+    const { providerBusinessService } = await import('../provider/ProviderBusinessService.js');
+    const id = await createProvider(actors.owner!);
+    const name = `Pilot treatments ${runId}`;
+    const url = `/v1/business-profiles/${id}`;
+    const doctor = 'health.doctors';
+    const dentist = 'health.doctors.dentist';
+    const electrician = 'home.electrician';
+    await db.insert(schema.serviceCategories).values([
+      { id: doctor, treeId, name: 'Doctor', actionType: 'appointment' },
+      { id: dentist, treeId, name: 'Dentist', actionType: 'appointment' },
+      { id: electrician, treeId, name: 'Electrician', actionType: 'service_request' },
+    ]).onConflictDoNothing();
+    await db.update(schema.providers).set({ name, publicProfile: {
+      ...publicProfile, common: {
+        ...publicProfile.common,
+        services: { ...publicProfile.common.services, pricingStartsAt: 99999 },
+      },
+    } }).where(eq(schema.providers.id, id));
+    const medicalDetails = { templateId: 'doctor', version: 1, action: 'book', pricingType: 'fixed', facts: { speciality: 'General medicine', qualification: 'MBBS' } };
+    const quoteDetails = { templateId: 'electrician', version: 1, action: 'contact', pricingType: 'from', facts: { workTypes: 'Repairs', coverage: 'Chennai', visitIncludes: 'Inspection' }, publicPhone: '+919000000000' };
+    const medical = { categoryId: doctor, price: 640, durationMinutes: 30, available: true, modes: ['online'], description: null };
+    const quote = { categoryId: electrician, price: 225, durationMinutes: null, available: true, modes: ['home'], description: null };
+    await db.insert(schema.providerServiceOfferings).values([
+      { providerId: id, categoryId: doctor, pricingStartsAt: 640, metadata: { durationMinutes: 30, modes: ['online'], serviceDetails: medicalDetails, privateDocument: 'PRIVATE-OFFERING-SENTINEL' } },
+      { providerId: id, categoryId: electrician, pricingStartsAt: 225, metadata: { modes: ['home'], serviceDetails: quoteDetails } },
+    ]);
+    const customer = (await expectStatus(null, 'GET', url, 200)).business;
+    assert.equal(customer.contact.phone, null);
+    assert.equal(customer.location.address, null);
+    assert.equal(customer.location.latitude, null);
+    assert.ok(!JSON.stringify(customer).includes('PRIVATE-OFFERING-SENTINEL'));
+    const doctorCard = (await providerBusinessService.listMarketplaceProviders({ q: name, categoryId: doctor })).data[0];
+    const quoteCard = (await providerBusinessService.listMarketplaceProviders({ q: name, categoryId: electrician })).data[0];
+    assert.equal(doctorCard?.matchedCategoryId, doctor);
+    assert.equal(doctorCard?.priceFrom, 640);
+    assert.deepEqual(doctorCard?.modes, ['online']);
+    assert.deepEqual(doctorCard?.serviceDetails, customer.services.find((service: Json) => service.categoryId === doctor).serviceDetails);
+    assert.equal(quoteCard?.matchedCategoryId, electrician);
+    assert.equal(quoteCard?.priceFrom, 225);
+    assert.deepEqual(quoteCard?.modes, ['home']);
+    assert.deepEqual(quoteCard?.serviceDetails, quoteDetails);
+    assert.deepEqual((await providerBusinessService.listMarketplaceProviders({ q: name, categoryId: dentist })).data, []);
+
+    const legacyId = await createProvider(actors.owner!);
+    const legacyName = `Dental clinic ${runId}`;
+    await db.update(schema.providers).set({ name: legacyName }).where(eq(schema.providers.id, legacyId));
+    const [legacyOffering] = await db.insert(schema.providerServiceOfferings).values({ providerId: legacyId, categoryId: dentist, pricingStartsAt: 700, metadata: { durationMinutes: 30, modes: ['online'] } }).returning();
+    const legacyDoctorCard = (await providerBusinessService.listMarketplaceProviders({ q: legacyName, categoryId: doctor })).data[0];
+    assert.equal(legacyDoctorCard?.matchedCategoryId, dentist);
+    assert.equal(legacyDoctorCard?.priceFrom, 700);
+    await db.update(schema.providerServiceOfferings).set({ metadata: { ...legacyOffering.metadata, serviceDetails: medicalDetails } }).where(eq(schema.providerServiceOfferings.id, legacyOffering.id));
+    assert.deepEqual((await providerBusinessService.listMarketplaceProviders({ q: legacyName, categoryId: doctor })).data, []);
+    assert.equal((await providerBusinessService.listMarketplaceProviders({ q: legacyName, categoryId: dentist })).data[0]?.matchedCategoryId, dentist);
+
+    const quoteTimes = await expectStatus('customer', 'GET', `${url}/availability?date=${monday}&categoryId=${electrician}&serviceMode=home`, 200);
+    assert.deepEqual(quoteTimes.availability.slots, []);
+    assert.match(quoteTimes.availability.reason, /Contact/);
+    const appointmentRequest = { ...bookingRequest(), providerId: id, categoryId: doctor, serviceMode: 'online', durationMinutes: 30 };
+    const denied = await expectStatus('customer', 'POST', '/v1/bookings', 400, { ...appointmentRequest, categoryId: electrician, serviceMode: 'home' });
+    assert.equal(denied.error.code, 'service_requires_contact');
+    await expectStatus('customer', 'POST', '/v1/bookings', 409, { ...appointmentRequest, startsAt: at(monday, '09:15') });
+    const { booking } = await expectStatus('customer', 'POST', '/v1/bookings', 201, appointmentRequest);
+    bookingIds.push(booking.id);
+    assert.equal(booking.amount, 640);
+    assert.equal(booking.categoryId, doctor);
+
+    await expectStatus('creator', 'PUT', `${url}/services`, 403, { services: [medical, quote] });
+    const oldClient = await expectStatus('owner', 'PUT', `${url}/services`, 200, { services: [medical, quote] });
+    assert.deepEqual(oldClient.business.services.find((service: Json) => service.categoryId === doctor).serviceDetails, medicalDetails);
+    const updatedQuote = { ...quoteDetails, facts: { ...quoteDetails.facts, visitIncludes: 'Inspection and written estimate' } };
+    await expectStatus('owner', 'PUT', `${url}/services`, 200, { services: [medical, { ...quote, price: 275, serviceDetails: updatedQuote }] });
+    const updatedPublic = (await expectStatus('customer', 'GET', url, 200)).business;
+    const updatedService = updatedPublic.services.find((service: Json) => service.categoryId === electrician);
+    const updatedCard = (await providerBusinessService.listMarketplaceProviders({ q: name, categoryId: electrician })).data[0];
+    assert.equal(updatedService.price, 275);
+    assert.equal(updatedCard?.priceFrom, 275);
+    assert.deepEqual(updatedService.serviceDetails, updatedQuote);
+    assert.deepEqual(updatedCard?.serviceDetails, updatedService.serviceDetails);
+    const invalidEdit = await expectStatus('owner', 'PUT', `${url}/services`, 400, { services: [{ ...medical, serviceDetails: { ...medicalDetails, facts: { ...medicalDetails.facts, qualification: 'Changed qualification' } } }, quote] });
+    assert.equal(invalidEdit.error.code, 'service_verification_required');
+    const unapproved = await expectStatus('owner', 'PUT', `${url}/services`, 400, { services: [medical, quote, { ...medical, categoryId: dentist, serviceDetails: medicalDetails }] });
+    assert.equal(unapproved.error.code, 'service_verification_required');
+  });
 });

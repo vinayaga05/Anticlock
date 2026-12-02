@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, NativeModules, TextInput } from 'react-native';
+import { Image, Modal, NativeModules, Platform, TextInput } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Video from 'react-native-video';
@@ -15,6 +15,7 @@ import { ChatDraftReview } from './ChatDraftReview';
 import { GroupActions, GroupButton } from './GroupChatUI';
 import { GroupComposer, type DraftAttachment } from './GroupComposer';
 import { VoiceNoteControls } from './VoiceNoteControls';
+import { ChatShareTile } from './ChatShareTile';
 
 jest.mock('react-native-video', () => () => null);
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
@@ -73,6 +74,43 @@ afterEach(() => {
   Renderer.act(() => renderer?.unmount());
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+it('shows all ten share actions and closes the sheet before opening the selected tool', async () => {
+  const onLocation = jest.fn();
+  const extraActions = [
+    { title: 'Location', icon: 'map-pin' as const, onPress: onLocation },
+    { title: 'Contact', icon: 'profile' as const, onPress: jest.fn() },
+    { title: 'GIFs & stickers', icon: 'sparkles' as const, onPress: jest.fn() },
+    { title: 'Poll', icon: 'clipboard-list' as const, onPress: jest.fn() },
+    { title: 'Knock content', icon: 'share' as const, onPress: jest.fn() },
+  ];
+  await render(<GroupComposer text="" attachments={[]} onChangeText={jest.fn()} onAttach={jest.fn()} onRemoveAttachment={jest.fn()} onSend={jest.fn()} attachmentActions={extraActions} />);
+  await Renderer.act(async () => action('Add attachment')?.props.onPress());
+  const sheet = renderer.root.findByType(GroupActions);
+  expect(sheet.props).toMatchObject({ title: 'Share', share: true, visible: true });
+  const tiles = renderer.root.findAllByType(ChatShareTile);
+  expect(tiles.map(tile => tile.props.action.title)).toEqual([
+    'Camera', 'Photos & videos', 'Voice note', 'Audio file', 'Document',
+    'Location', 'Contact', 'GIFs & stickers', 'Poll', 'Knock content',
+  ]);
+  await Renderer.act(async () => tiles[5].findByType(PressableScale).props.onPress());
+  expect(renderer.root.findByType(GroupActions).props.visible).toBe(false);
+  if (Platform.OS === 'ios') {
+    expect(onLocation).not.toHaveBeenCalled();
+    await Renderer.act(async () => renderer.root.findByType(GroupActions).findByType(Modal).props.onDismiss());
+  }
+  expect(onLocation).toHaveBeenCalledTimes(1);
+});
+
+it('keeps media tiles disabled at the attachment limit while rich sharing remains available', async () => {
+  await render(<GroupComposer text="" attachments={[{ localId: 'photo-1', name: 'Photo.jpg', uri: 'file:///photo.jpg', type: 'image/jpeg', mediaKind: 'image' }]} attachmentLimit={1} onChangeText={jest.fn()} onAttach={jest.fn()} onRemoveAttachment={jest.fn()} onSend={jest.fn()} attachmentActions={[{ title: 'Location', icon: 'map-pin', onPress: jest.fn() }]} />);
+  await Renderer.act(async () => action('Add attachment')?.props.onPress());
+  const tiles = renderer.root.findAllByType(ChatShareTile);
+  expect(tiles.slice(0, 5).every(tile => tile.findByType(PressableScale).props.disabled)).toBe(true);
+  expect(tiles[5].findByType(PressableScale).props.disabled).toBeFalsy();
+  await Renderer.act(async () => action('Close menu')?.props.onPress());
+  expect(renderer.root.findByType(GroupActions).props.visible).toBe(false);
 });
 
 it('adds one album in the reviewed order and preserves individual captions', async () => {

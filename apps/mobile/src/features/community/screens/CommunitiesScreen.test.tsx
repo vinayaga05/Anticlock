@@ -6,7 +6,10 @@ import { CommunitiesScreen } from './CommunitiesScreen';
 
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: any) => children }));
-jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: ({ onBack }: any) => {
+  const { Pressable } = require('react-native');
+  return onBack ? <Pressable accessibilityLabel="Back to Explore" onPress={onBack} /> : null;
+} }));
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => ({ PressableScale: ({ children, ...props }: any) => { const { Pressable } = require('react-native'); return <Pressable {...props}>{children}</Pressable>; } }));
 jest.mock('@/shared/components/Button', () => ({ Button: (props: any) => { const { Pressable } = require('react-native'); return <Pressable {...props} />; } }));
@@ -124,5 +127,20 @@ test('Used products uses the Shop grid and sorts paise prices without losing dec
   expect(cards.map(node => node.props.product.id)).toEqual(['affordable', 'expensive']);
   expect(cards[0].props.product.price).toBe(499.5);
   expect(action(renderer, 'Create used product')).toBeDefined();
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
+
+test('Used products back returns to the selected Explore filter and clears product search', () => {
+  const renderer = render();
+  ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
+  ReactTestRenderer.act(() => action(renderer, 'Back to Explore').props.onPress());
+  expect(action(renderer, 'Explore').props.accessibilityState.selected).toBe(true);
+  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
+  expect(action(renderer, 'Back to Explore')).toBeUndefined();
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('');
   ReactTestRenderer.act(() => renderer.unmount());
 });

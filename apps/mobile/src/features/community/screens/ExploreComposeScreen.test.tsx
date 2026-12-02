@@ -5,7 +5,11 @@ import { CreateExploreEventScreen, CreateExploreProductScreen } from './ExploreC
 
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: any) => children }));
-jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: ({ onBack }: any) => {
+  const { Pressable } = require('react-native');
+  return <Pressable accessibilityLabel="Back" onPress={onBack} />;
+} }));
+jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/Card', () => ({ Card: ({ children }: any) => children }));
 jest.mock('@/shared/components/Button', () => ({ Button: (props: any) => {
   const { Pressable } = require('react-native');
@@ -23,9 +27,12 @@ const business = { id: 'business-1', type: 'provider' as const, name: 'Sports St
 let mockProfiles: any;
 let mockRouteParams: any;
 const mockSetActive = jest.fn();
+const mockGoBack = jest.fn();
+const mockNavigate = jest.fn();
+let mockCanGoBack = true;
 jest.mock('@/shared/publishing/useActiveProfile', () => ({ useActiveProfile: () => mockProfiles }));
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ popToTop: jest.fn() }),
+  useNavigation: () => ({ popToTop: jest.fn(), canGoBack: () => mockCanGoBack, goBack: mockGoBack, navigate: mockNavigate }),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 
@@ -63,6 +70,9 @@ describe('business product composer', () => {
     mockProfiles = { identities: [personal, business], active: personal, isLoading: false, fallbackApplied: false, setActive: mockSetActive };
     mockRouteParams = { publisherProfileId: business.id, publisherProfileType: 'business' };
     mockSetActive.mockReset();
+    mockGoBack.mockReset();
+    mockNavigate.mockReset();
+    mockCanGoBack = true;
     mockCreateProduct.mockReset().mockResolvedValue({ id: 'product-1' });
     mockSubmitProduct.mockReset().mockResolvedValue({ id: 'product-1' });
     mockUploadMedia.mockReset().mockResolvedValue('image-1');
@@ -70,6 +80,22 @@ describe('business product composer', () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it.each([true, false])('navigates back safely when stack history is %s', hasHistory => {
+    mockCanGoBack = hasHistory;
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<CreateExploreProductScreen />); });
+    const back = renderer.root.findAll(node => node.props.accessibilityLabel === 'Back' && node.props.onPress)[0];
+    ReactTestRenderer.act(() => back.props.onPress());
+    if (hasHistory) {
+      expect(mockGoBack).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    } else {
+      expect(mockGoBack).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith('Main', { screen: 'Community' });
+    }
+    ReactTestRenderer.act(() => renderer.unmount());
+  });
 
   it('opens as the route business without switching the globally active personal profile', () => {
     let renderer!: ReactTestRenderer.ReactTestRenderer;
@@ -92,7 +118,7 @@ describe('business product composer', () => {
     ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<CreateExploreProductScreen />); });
     ReactTestRenderer.act(() => {
       renderer.root.findAllByType(TextInput).find(node => node.props.placeholder === 'Resistance Band Set')!.props.onChangeText('Training bands');
-      renderer.root.findAllByType(TextInput).find(node => node.props.placeholder === 'Tell people what to expect')!.props.onChangeText('A set of resistance bands');
+      renderer.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Description')!.props.onChangeText('A set of resistance bands');
       renderer.root.findAllByType(TextInput).find(node => node.props.keyboardType === 'decimal-pad')!.props.onChangeText('500');
     });
     await ReactTestRenderer.act(async () => { await button(renderer, 'Add image').props.onPress(); });

@@ -9,10 +9,12 @@ import {
   Image,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type ImageSourcePropType,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,6 +25,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { profileKey } from '../groupChatClient';
+import { ChatShareTile, type ChatShareAction } from './ChatShareTile';
 
 export function groupDisplayName(
   name: string | null | undefined,
@@ -208,7 +211,10 @@ export function GroupButton({
       onPress={onPress}
       disabled={disabled || busy}
       accessibilityLabel={title}
-      accessibilityState={{ disabled: Boolean(disabled || busy), busy: Boolean(busy) }}
+      accessibilityState={{
+        disabled: Boolean(disabled || busy),
+        busy: Boolean(busy),
+      }}
       style={[
         styles.button,
         {
@@ -296,19 +302,21 @@ export function GroupActions({
   onClose,
   actions,
   compact,
+  share = false,
 }: {
   title: string;
   visible: boolean;
   onClose: () => void;
-  actions: {
-    title: string;
-    onPress: () => void;
-    icon?: IconName;
-    disabled?: boolean;
-  }[];
+  actions: ChatShareAction[];
   compact?: boolean;
+  share?: boolean;
 }) {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const columns = Math.max(
+    1,
+    Math.min(5, Math.floor((width - 32) / (64 * Math.max(1, fontScale)))),
+  );
   const afterDismiss = useRef<(() => void) | null>(null);
   const choose = (action: () => void) => {
     // iOS cannot present a native picker while this modal is dismissing.
@@ -328,8 +336,20 @@ export function GroupActions({
         action?.();
       }}
     >
-      <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.modal}>
-        <View
+      <SafeAreaView
+        edges={share ? ['left', 'right'] : ['bottom', 'left', 'right']}
+        style={[styles.modal, share && styles.shareModal]}
+      >
+        {share ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss attachments"
+            onPress={onClose}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        <SafeAreaView
+          edges={share ? ['bottom'] : []}
           accessibilityViewIsModal
           style={[
             styles.modalCard,
@@ -337,39 +357,83 @@ export function GroupActions({
               backgroundColor: theme.colors.background,
               borderRadius: theme.radius.lg,
             },
+            share && [
+              styles.shareCard,
+              { backgroundColor: theme.colors.surface },
+            ],
           ]}
         >
-          <ScrollView contentContainerStyle={styles.modalActions}>
+          {share ? (
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[
+                styles.shareHandle,
+                { backgroundColor: theme.colors.border },
+              ]}
+            />
+          ) : null}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.modalActions,
+              share && styles.shareActions,
+            ]}
+          >
             <View style={styles.modalHeading}>
               <Text
                 accessibilityRole="header"
                 style={[
                   theme.typography.section,
                   styles.titleArea,
+                  share && styles.shareTitle,
                   { color: theme.colors.textPrimary },
                 ]}
               >
                 {title}
               </Text>
-              <IconButton name="x" accessibilityLabel="Close menu" onPress={onClose} />
+              <IconButton
+                name="x"
+                accessibilityLabel="Close menu"
+                variant={share ? 'plain' : 'surface'}
+                onPress={onClose}
+              />
             </View>
-            <View style={compact ? styles.compactActions : styles.fullActions}>
-              {actions.map(action => (
-                <View
-                  key={action.title}
-                  style={compact ? styles.actionCell : undefined}
-                >
-                  <GroupButton
-                    title={action.title}
-                    icon={action.icon}
-                    disabled={action.disabled}
+            <View
+              style={
+                share
+                  ? styles.shareGrid
+                  : compact
+                  ? styles.compactActions
+                  : styles.fullActions
+              }
+            >
+              {actions.map(action =>
+                share ? (
+                  <ChatShareTile
+                    key={action.title}
+                    action={action}
+                    columns={columns}
                     onPress={() => choose(action.onPress)}
                   />
-                </View>
-              ))}
+                ) : (
+                  <View
+                    key={action.title}
+                    style={compact ? styles.actionCell : undefined}
+                  >
+                    <GroupButton
+                      title={action.title}
+                      icon={action.icon}
+                      disabled={action.disabled}
+                      onPress={() => choose(action.onPress)}
+                    />
+                  </View>
+                ),
+              )}
             </View>
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </SafeAreaView>
     </Modal>
   );
@@ -425,4 +489,33 @@ const styles = StyleSheet.create({
   compactActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   fullActions: { gap: 8 },
   actionCell: { width: '48%', flexGrow: 1 },
+  shareModal: { paddingHorizontal: 0 },
+  shareCard: {
+    marginBottom: 0,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    overflow: 'hidden',
+  },
+  shareHandle: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 12,
+  },
+  shareActions: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 28,
+    gap: 20,
+  },
+  shareTitle: {
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: '700',
+    paddingLeft: 8,
+  },
+  shareGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 20 },
 });

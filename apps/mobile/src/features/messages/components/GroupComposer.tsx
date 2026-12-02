@@ -389,10 +389,11 @@ export function GroupComposer({
         </View>
       )}
       <GroupActions
-        title={menu === 'camera' ? 'Camera' : 'Add attachment'}
+        title={menu === 'camera' ? 'Camera' : 'Share'}
         visible={!suspended && menu !== null}
         onClose={() => setMenu(null)}
         compact
+        share={menu === 'sources'}
         actions={
           menu === 'camera'
             ? [

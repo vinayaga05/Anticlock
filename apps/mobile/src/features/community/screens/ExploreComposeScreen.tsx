@@ -6,10 +6,13 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
+import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { KeyboardAwareScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { FilterPills } from '@/shared/components/FilterPills';
@@ -65,6 +68,7 @@ function tomorrowIso(hoursFromNow = 24) {
 export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfileId, publisherProfileType }: Props) {
   const isEvent = kind === 'event';
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const activeProfiles = useActiveProfile();
@@ -366,107 +370,756 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
     }
   }
 
+  function goBack() {
+    if (busy) return;
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Main', { screen: 'Community' });
+  }
+
   return (
-    <ScreenContainer scrollable tabAware={false}>
-      <AppHeader title={isEvent ? 'Create Event' : 'Add Product'} showBrand={false} showActions={false} />
-      <PostingAsCard
-        identities={activeProfiles.identities.filter(item => item.role !== 'analyst')}
-        identity={identity}
-        onSelect={selectIdentity}
-        isLoading={activeProfiles.isLoading}
-        fallbackApplied={selectedPublisher ? !identity && !activeProfiles.isLoading : activeProfiles.fallbackApplied}
-        disabled={busy || Boolean(recordId)}
-      />
-      {selectedPublisher && !identity && !activeProfiles.isLoading ? (
-        <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>
-          This publishing profile is unavailable. Go back or choose an available profile before continuing.
-        </Text>
-      ) : null}
-      <FilterPills pills={VISIBILITY} activeId={visibility} onChange={id => setVisibility(id as Visibility)} />
-      <Card style={{ gap: 12 }}>
-        <Field label={isEvent ? 'Event title' : 'Product name'}>
-          <TextInput value={title} onChangeText={setTitle} style={inputStyle} placeholder={isEvent ? 'Weekend Cycling Meetup' : 'Resistance Band Set'} placeholderTextColor={theme.colors.textTertiary} />
-        </Field>
-        <Field label="Description">
-          <TextInput value={description} onChangeText={setDescription} style={[inputStyle, styles.multiline]} multiline placeholder="Tell people what to expect" placeholderTextColor={theme.colors.textTertiary} />
-        </Field>
-        <Field label="Category">
-          {categoryPills.length ? <FilterPills pills={categoryPills} activeId={selectedCategoryId} onChange={setCategoryId} /> : <Text style={{ color: theme.colors.error }}>No active categories are available.</Text>}
-        </Field>
-        <Field label="Tags (comma separated)">
-          <TextInput value={tags} onChangeText={setTags} style={inputStyle} placeholder="fitness, chennai" placeholderTextColor={theme.colors.textTertiary} />
-        </Field>
-        <Field label="Media">
-          <View style={styles.actionRow}>
-            <Button title={photo ? 'Replace image' : 'Add image'} variant="secondary" onPress={() => void pickPhoto()} disabled={busy} />
-            <Button title={video ? 'Replace video' : 'Add video'} variant="secondary" onPress={() => void pickVideo()} disabled={busy} />
-          </View>
-          {photo ? <Image source={{ uri: String(photo.previewSource) }} style={styles.preview} /> : null}
-          {!photo && existingMediaUrl ? <Image source={{ uri: existingMediaUrl }} style={styles.preview} /> : null}
-          {video ? <Text style={{ color: theme.colors.textSecondary }}>Video: {video.filename}</Text> : null}
-        </Field>
+    <ScreenContainer
+      tabAware={false}
+      padded={false}
+      edges={['top', 'bottom', 'left', 'right']}
+      contentStyle={styles.screen}
+    >
+      <View
+        style={[styles.header, { borderBottomColor: theme.colors.borderSoft }]}
+      >
+        <AppHeader
+          title={
+            isEvent ? 'Create Event' : itemId ? 'Edit product' : 'Add product'
+          }
+          showBrand={false}
+          showActions={false}
+          onBack={goBack}
+        />
+      </View>
+      <KeyboardAwareScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.form}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {!isEvent ? (
+          <Text
+            style={[
+              theme.typography.body,
+              { color: theme.colors.textSecondary },
+            ]}
+          >
+            Give your pre-loved finds a new home.
+          </Text>
+        ) : null}
+        <PostingAsCard
+          identities={activeProfiles.identities.filter(
+            item => item.role !== 'analyst',
+          )}
+          identity={identity}
+          onSelect={selectIdentity}
+          isLoading={activeProfiles.isLoading}
+          fallbackApplied={
+            selectedPublisher
+              ? !identity && !activeProfiles.isLoading
+              : activeProfiles.fallbackApplied
+          }
+          disabled={busy || Boolean(recordId)}
+        />
+        {selectedPublisher && !identity && !activeProfiles.isLoading ? (
+          <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>
+            This publishing profile is unavailable. Go back or choose an
+            available profile before continuing.
+          </Text>
+        ) : null}
         {isEvent ? (
           <>
-            <Field label="Start (ISO date/time)"><TextInput value={startAt} onChangeText={setStartAt} style={inputStyle} autoCapitalize="none" /></Field>
-            <Field label="End (ISO date/time)"><TextInput value={endAt} onChangeText={setEndAt} style={inputStyle} autoCapitalize="none" /></Field>
-            <Field label="Timezone"><TextInput value={timezone} onChangeText={setTimezone} style={inputStyle} autoCapitalize="none" /></Field>
-            <Field label="Venue"><FilterPills pills={[{ id: 'physical', label: 'Physical' }, { id: 'online', label: 'Online' }, { id: 'hybrid', label: 'Hybrid' }]} activeId={venueType} onChange={id => setVenueType(id as typeof venueType)} /></Field>
-            {venueType !== 'online' ? <Field label="Location"><TextInput value={location} onChangeText={setLocation} style={inputStyle} placeholder="Venue and address" placeholderTextColor={theme.colors.textTertiary} /></Field> : null}
-            {venueType !== 'physical' ? <Field label="Online link"><TextInput value={onlineUrl} onChangeText={setOnlineUrl} style={inputStyle} autoCapitalize="none" placeholder="https://…" placeholderTextColor={theme.colors.textTertiary} /></Field> : null}
-            <Field label="Ticket type"><FilterPills pills={[{ id: 'free', label: 'Free' }, { id: 'paid', label: 'Paid' }, { id: 'registration_required', label: 'Registration' }]} activeId={ticketType} onChange={id => setTicketType(id as typeof ticketType)} /></Field>
-            <Field label="Capacity"><TextInput value={capacity} onChangeText={setCapacity} style={inputStyle} keyboardType="number-pad" /></Field>
-            {ticketType === 'paid' ? <Field label="Price (₹)"><TextInput value={price} onChangeText={setPrice} style={inputStyle} keyboardType="decimal-pad" /></Field> : null}
+            <FilterPills
+              pills={VISIBILITY}
+              activeId={visibility}
+              onChange={id => setVisibility(id as Visibility)}
+            />
+            <Card style={{ gap: 12 }}>
+              <Field label="Event title">
+                <TextInput
+                  value={title}
+                  onChangeText={setTitle}
+                  style={inputStyle}
+                  placeholder="Weekend Cycling Meetup"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+              <Field label="Description">
+                <TextInput
+                  value={description}
+                  onChangeText={setDescription}
+                  style={[inputStyle, styles.multiline]}
+                  multiline
+                  placeholder="Tell people what to expect"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+              <Field label="Category">
+                {categoryPills.length ? (
+                  <FilterPills
+                    pills={categoryPills}
+                    activeId={selectedCategoryId}
+                    onChange={setCategoryId}
+                  />
+                ) : (
+                  <Text style={{ color: theme.colors.error }}>
+                    No active categories are available.
+                  </Text>
+                )}
+              </Field>
+              <Field label="Tags (comma separated)">
+                <TextInput
+                  value={tags}
+                  onChangeText={setTags}
+                  style={inputStyle}
+                  placeholder="fitness, chennai"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+              <Field label="Media">
+                <View style={styles.actionRow}>
+                  <Button
+                    title={photo ? 'Replace image' : 'Add image'}
+                    variant="secondary"
+                    onPress={() => void pickPhoto()}
+                    disabled={busy}
+                  />
+                  <Button
+                    title={video ? 'Replace video' : 'Add video'}
+                    variant="secondary"
+                    onPress={() => void pickVideo()}
+                    disabled={busy}
+                  />
+                </View>
+                {photo ? (
+                  <Image
+                    source={{ uri: String(photo.previewSource) }}
+                    style={styles.preview}
+                  />
+                ) : null}
+                {!photo && existingMediaUrl ? (
+                  <Image
+                    source={{ uri: existingMediaUrl }}
+                    style={styles.preview}
+                  />
+                ) : null}
+                {video ? (
+                  <Text style={{ color: theme.colors.textSecondary }}>
+                    Video: {video.filename}
+                  </Text>
+                ) : null}
+              </Field>
+              <Field label="Start (ISO date/time)">
+                <TextInput
+                  value={startAt}
+                  onChangeText={setStartAt}
+                  style={inputStyle}
+                  autoCapitalize="none"
+                />
+              </Field>
+              <Field label="End (ISO date/time)">
+                <TextInput
+                  value={endAt}
+                  onChangeText={setEndAt}
+                  style={inputStyle}
+                  autoCapitalize="none"
+                />
+              </Field>
+              <Field label="Timezone">
+                <TextInput
+                  value={timezone}
+                  onChangeText={setTimezone}
+                  style={inputStyle}
+                  autoCapitalize="none"
+                />
+              </Field>
+              <Field label="Venue">
+                <FilterPills
+                  pills={[
+                    { id: 'physical', label: 'Physical' },
+                    { id: 'online', label: 'Online' },
+                    { id: 'hybrid', label: 'Hybrid' },
+                  ]}
+                  activeId={venueType}
+                  onChange={id => setVenueType(id as typeof venueType)}
+                />
+              </Field>
+              {venueType !== 'online' ? (
+                <Field label="Location">
+                  <TextInput
+                    value={location}
+                    onChangeText={setLocation}
+                    style={inputStyle}
+                    placeholder="Venue and address"
+                    placeholderTextColor={theme.colors.textTertiary}
+                  />
+                </Field>
+              ) : null}
+              {venueType !== 'physical' ? (
+                <Field label="Online link">
+                  <TextInput
+                    value={onlineUrl}
+                    onChangeText={setOnlineUrl}
+                    style={inputStyle}
+                    autoCapitalize="none"
+                    placeholder="https://…"
+                    placeholderTextColor={theme.colors.textTertiary}
+                  />
+                </Field>
+              ) : null}
+              <Field label="Ticket type">
+                <FilterPills
+                  pills={[
+                    { id: 'free', label: 'Free' },
+                    { id: 'paid', label: 'Paid' },
+                    { id: 'registration_required', label: 'Registration' },
+                  ]}
+                  activeId={ticketType}
+                  onChange={id => setTicketType(id as typeof ticketType)}
+                />
+              </Field>
+              <Field label="Capacity">
+                <TextInput
+                  value={capacity}
+                  onChangeText={setCapacity}
+                  style={inputStyle}
+                  keyboardType="number-pad"
+                />
+              </Field>
+              {ticketType === 'paid' ? (
+                <Field label="Price (₹)">
+                  <TextInput
+                    value={price}
+                    onChangeText={setPrice}
+                    style={inputStyle}
+                    keyboardType="decimal-pad"
+                  />
+                </Field>
+              ) : null}
+              <Field label="Public contact name">
+                <TextInput
+                  value={contactName}
+                  onChangeText={setContactName}
+                  style={inputStyle}
+                />
+              </Field>
+              <Field label="Public contact phone">
+                <TextInput
+                  value={contactPhone}
+                  onChangeText={setContactPhone}
+                  style={inputStyle}
+                  keyboardType="phone-pad"
+                />
+              </Field>
+              <Field label="Public contact email (optional)">
+                <TextInput
+                  value={contactEmail}
+                  onChangeText={setContactEmail}
+                  style={inputStyle}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </Field>
+            </Card>
           </>
         ) : (
           <>
-            <Field label="Price (₹)"><TextInput value={price} onChangeText={setPrice} style={inputStyle} keyboardType="decimal-pad" /></Field>
-            <Field label="Compare-at price (₹, optional)"><TextInput value={compareAtPrice} onChangeText={setCompareAtPrice} style={inputStyle} keyboardType="decimal-pad" /></Field>
-            <Field label="Stock quantity"><TextInput value={inventory} onChangeText={setInventory} style={inputStyle} keyboardType="number-pad" /></Field>
-            <Field label="Delivery"><FilterPills pills={[{ id: 'shipping', label: 'Shipping' }, { id: 'pickup', label: 'Pickup' }]} activeId={deliveryMethod} onChange={id => setDeliveryMethod(id as typeof deliveryMethod)} /></Field>
-            {deliveryMethod === 'pickup' ? <Field label="Pickup details"><TextInput value={pickupDetails} onChangeText={setPickupDetails} style={inputStyle} /></Field> : null}
+            <FormSection
+              icon="camera"
+              title="Product photos & video"
+              subtitle="Add clear photos or a short video of your product."
+            >
+              {photo || existingMediaUrl ? (
+                <Image
+                  accessibilityLabel="Product cover preview"
+                  source={{
+                    uri: photo
+                      ? String(photo.previewSource)
+                      : existingMediaUrl!,
+                  }}
+                  style={styles.productPreview}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.mediaPlaceholder,
+                    {
+                      backgroundColor: theme.colors.primarySoft,
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="images"
+                    size={32}
+                    color={theme.colors.primary}
+                  />
+                  <Text
+                    style={[
+                      theme.typography.label,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  >
+                    Make a great first impression
+                  </Text>
+                  <Text
+                    style={[
+                      styles.helper,
+                      {
+                        color: theme.colors.textSecondary,
+                        textAlign: 'center',
+                      },
+                    ]}
+                  >
+                    Show the product and its current condition.
+                  </Text>
+                </View>
+              )}
+              <View style={styles.mediaActions}>
+                <View
+                  style={[
+                    styles.mediaAction,
+                    fontScale > 1.2 && styles.fullWidth,
+                  ]}
+                >
+                  <Button
+                    title={photo ? 'Replace image' : 'Add image'}
+                    icon="image"
+                    variant="secondary"
+                    onPress={() => void pickPhoto()}
+                    disabled={busy}
+                    style={styles.mediaButton}
+                  />
+                </View>
+                <View
+                  style={[
+                    styles.mediaAction,
+                    fontScale > 1.2 && styles.fullWidth,
+                  ]}
+                >
+                  <Button
+                    title={video ? 'Replace video' : 'Add video'}
+                    icon="video"
+                    variant="secondary"
+                    onPress={() => void pickVideo()}
+                    disabled={busy}
+                    style={styles.mediaButton}
+                  />
+                </View>
+              </View>
+              {video ? (
+                <View style={styles.inlineNote}>
+                  <AppIcon
+                    name="check-circle"
+                    size={18}
+                    color={theme.colors.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.helper,
+                      styles.flex,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {video.filename}
+                  </Text>
+                </View>
+              ) : null}
+            </FormSection>
+            <FormSection
+              icon="package"
+              title="Product details"
+              subtitle="Help buyers understand what you’re selling."
+            >
+              <Field label="Product name">
+                <TextInput
+                  accessibilityLabel="Product name"
+                  value={title}
+                  onChangeText={setTitle}
+                  style={inputStyle}
+                  placeholder="Resistance Band Set"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+              <Field label="Description">
+                <TextInput
+                  accessibilityLabel="Description"
+                  value={description}
+                  onChangeText={setDescription}
+                  style={[inputStyle, styles.multiline]}
+                  multiline
+                  placeholder="Describe the condition, features and what’s included"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+              <Field label="Category">
+                {categoryPills.length ? (
+                  <FilterPills
+                    pills={categoryPills}
+                    activeId={selectedCategoryId}
+                    onChange={setCategoryId}
+                  />
+                ) : (
+                  <Text
+                    accessibilityRole="alert"
+                    style={{ color: theme.colors.error }}
+                  >
+                    No active categories are available.
+                  </Text>
+                )}
+              </Field>
+              <Field
+                label="Tags"
+                hint="Separate tags with commas to help people find your product."
+              >
+                <TextInput
+                  accessibilityLabel="Tags"
+                  value={tags}
+                  onChangeText={setTags}
+                  style={inputStyle}
+                  placeholder="fitness, chennai"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+            </FormSection>
+            <FormSection icon="coins" title="Pricing & stock">
+              <View style={styles.priceRow}>
+                <View
+                  style={[
+                    styles.priceField,
+                    fontScale > 1.2 && styles.fullWidth,
+                  ]}
+                >
+                  <Field label="Price (₹)">
+                    <TextInput
+                      accessibilityLabel="Price in rupees"
+                      value={price}
+                      onChangeText={setPrice}
+                      style={inputStyle}
+                      placeholder="0.00"
+                      placeholderTextColor={theme.colors.textTertiary}
+                      keyboardType="decimal-pad"
+                    />
+                  </Field>
+                </View>
+                <View
+                  style={[
+                    styles.priceField,
+                    fontScale > 1.2 && styles.fullWidth,
+                  ]}
+                >
+                  <Field label="Original price (₹)" hint="Optional">
+                    <TextInput
+                      accessibilityLabel="Original price in rupees, optional"
+                      value={compareAtPrice}
+                      onChangeText={setCompareAtPrice}
+                      style={inputStyle}
+                      placeholder="0.00"
+                      placeholderTextColor={theme.colors.textTertiary}
+                      keyboardType="decimal-pad"
+                    />
+                  </Field>
+                </View>
+              </View>
+              <Field label="Stock quantity">
+                <TextInput
+                  accessibilityLabel="Stock quantity"
+                  value={inventory}
+                  onChangeText={setInventory}
+                  style={inputStyle}
+                  keyboardType="number-pad"
+                />
+              </Field>
+            </FormSection>
+            <FormSection icon="truck" title="Delivery & pickup">
+              <FilterPills
+                pills={[
+                  { id: 'shipping', label: 'Shipping' },
+                  { id: 'pickup', label: 'Pickup' },
+                ]}
+                activeId={deliveryMethod}
+                onChange={id => setDeliveryMethod(id as typeof deliveryMethod)}
+              />
+              {deliveryMethod === 'pickup' ? (
+                <Field label="Pickup details">
+                  <TextInput
+                    accessibilityLabel="Pickup details"
+                    value={pickupDetails}
+                    onChangeText={setPickupDetails}
+                    style={[inputStyle, styles.multiline]}
+                    multiline
+                    placeholder="Area, pickup times and any instructions"
+                    placeholderTextColor={theme.colors.textTertiary}
+                  />
+                </Field>
+              ) : (
+                <Text
+                  style={[styles.helper, { color: theme.colors.textSecondary }]}
+                >
+                  Arrange shipping details with the buyer.
+                </Text>
+              )}
+            </FormSection>
+            <FormSection
+              icon="user"
+              title="Contact details"
+              subtitle="These details will be visible on your listing."
+            >
+              <Field label="Contact name">
+                <TextInput
+                  accessibilityLabel="Contact name"
+                  value={contactName}
+                  onChangeText={setContactName}
+                  style={inputStyle}
+                  autoComplete="name"
+                />
+              </Field>
+              <Field label="Phone number">
+                <TextInput
+                  accessibilityLabel="Public contact phone"
+                  value={contactPhone}
+                  onChangeText={setContactPhone}
+                  style={inputStyle}
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                />
+              </Field>
+              <Field
+                label="Email address"
+                hint="Optional if you provide a phone number."
+              >
+                <TextInput
+                  accessibilityLabel="Public contact email, optional"
+                  value={contactEmail}
+                  onChangeText={setContactEmail}
+                  style={inputStyle}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  placeholderTextColor={theme.colors.textTertiary}
+                />
+              </Field>
+            </FormSection>
+            <FormSection icon="globe" title="Listing visibility">
+              <FilterPills
+                pills={VISIBILITY}
+                activeId={visibility}
+                onChange={id => setVisibility(id as Visibility)}
+              />
+              <View style={styles.inlineNote}>
+                <AppIcon
+                  name={visibility === 'public' ? 'info' : 'users'}
+                  size={18}
+                  color={theme.colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.helper,
+                    styles.flex,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {visibility === 'public'
+                    ? 'Public listings are visible after admin approval.'
+                    : 'Share this listing with your followers.'}
+                </Text>
+              </View>
+            </FormSection>
           </>
         )}
-        <Field label="Public contact name"><TextInput value={contactName} onChangeText={setContactName} style={inputStyle} /></Field>
-        <Field label="Public contact phone"><TextInput value={contactPhone} onChangeText={setContactPhone} style={inputStyle} keyboardType="phone-pad" /></Field>
-        <Field label="Public contact email (optional)"><TextInput value={contactEmail} onChangeText={setContactEmail} style={inputStyle} keyboardType="email-address" autoCapitalize="none" /></Field>
-      </Card>
-      {busy ? <Text style={{ color: theme.colors.primary }}>Uploading and saving… {progress}%</Text> : null}
-      <View style={styles.actions}>
-        <Button title="Save Draft" variant="secondary" onPress={() => void persist(false)} disabled={busy} />
-        <Button title="Submit for Review" icon="send" onPress={() => void persist(true)} disabled={busy} />
-      </View>
+        {busy ? (
+          <Text style={{ color: theme.colors.primary }}>
+            Uploading and saving… {progress}%
+          </Text>
+        ) : null}
+        <View style={styles.actions}>
+          <Button
+            title="Save Draft"
+            icon="edit"
+            variant="secondary"
+            onPress={() => void persist(false)}
+            disabled={busy}
+          />
+          <Button
+            title="Submit for Review"
+            icon="send"
+            onPress={() => void persist(true)}
+            disabled={busy}
+            loading={busy}
+          />
+        </View>
+      </KeyboardAwareScrollView>
     </ScreenContainer>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   const theme = useTheme();
-  return <View style={{ gap: 6 }}><Text style={[theme.typography.label, { color: theme.colors.textSecondary }]}>{label}</Text>{children}</View>;
+  return (
+    <View style={styles.field}>
+      <Text
+        style={[theme.typography.label, { color: theme.colors.textPrimary }]}
+      >
+        {label}
+      </Text>
+      {children}
+      {hint ? (
+        <Text style={[styles.helper, { color: theme.colors.textSecondary }]}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function FormSection({
+  icon,
+  title,
+  subtitle,
+  children,
+}: {
+  icon: IconName;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <Card elevated={false} style={styles.section}>
+      <View style={styles.sectionHeading}>
+        <View
+          style={[
+            styles.sectionIcon,
+            { backgroundColor: theme.colors.primarySoft },
+          ]}
+        >
+          <AppIcon name={icon} size={20} color={theme.colors.primary} />
+        </View>
+        <View style={styles.flex}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text
+              style={[
+                styles.helper,
+                { color: theme.colors.textSecondary, marginTop: 4 },
+              ]}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {children}
+    </Card>
+  );
 }
 
 export function CreateExploreEventScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'CreateExploreEvent'>>();
-  return <ExploreComposeScreen
-    kind="event"
-    challengeId={route.params?.challengeId}
-    itemId={route.params?.itemId}
-    publisherProfileId={route.params?.publisherProfileId}
-    publisherProfileType={route.params?.publisherProfileType}
-  />;
+  return (
+    <ExploreComposeScreen
+      kind="event"
+      challengeId={route.params?.challengeId}
+      itemId={route.params?.itemId}
+      publisherProfileId={route.params?.publisherProfileId}
+      publisherProfileType={route.params?.publisherProfileType}
+    />
+  );
 }
 
 export function CreateExploreProductScreen() {
-  const route = useRoute<RouteProp<RootStackParamList, 'CreateExploreProduct'>>();
-  return <ExploreComposeScreen
-    kind="product"
-    itemId={route.params?.itemId}
-    publisherProfileId={route.params?.publisherProfileId}
-    publisherProfileType={route.params?.publisherProfileType}
-  />;
+  const route =
+    useRoute<RouteProp<RootStackParamList, 'CreateExploreProduct'>>();
+  return (
+    <ExploreComposeScreen
+      kind="product"
+      itemId={route.params?.itemId}
+      publisherProfileId={route.params?.publisherProfileId}
+      publisherProfileType={route.params?.publisherProfileType}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
-  input: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  screen: { flex: 1, paddingBottom: 0 },
+  header: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  scroll: { flex: 1 },
+  form: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+    padding: 20,
+    gap: 20,
+    paddingBottom: 32,
+  },
+  section: { gap: 18, padding: 16, borderRadius: 20 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  sectionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  helper: { fontSize: 13, lineHeight: 19 },
+  flex: { flex: 1, minWidth: 0 },
+  field: { gap: 8 },
+  fullWidth: { flexBasis: '100%', minWidth: 0 },
+  priceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    alignItems: 'flex-start',
+  },
+  priceField: { flex: 1, minWidth: 160 },
+  mediaPlaceholder: {
+    minHeight: 164,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    gap: 10,
+  },
+  productPreview: { width: '100%', height: 210, borderRadius: 16 },
+  mediaActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  mediaAction: { flex: 1, minWidth: 140 },
+  mediaButton: { paddingHorizontal: 12 },
+  inlineNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  input: {
+    minHeight: 52,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
   multiline: { minHeight: 96, textAlignVertical: 'top' },
   actions: { gap: 10, marginTop: 8 },
   actionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

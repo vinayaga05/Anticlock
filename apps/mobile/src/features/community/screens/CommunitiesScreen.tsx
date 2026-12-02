@@ -326,7 +326,11 @@ export function CommunitiesScreen() {
         <View
           style={[styles.padded, { paddingTop: theme.spacing.sm, gap: 12 }]}
         >
-          <AppHeader title="Nexus" />
+          <AppHeader title="Nexus" onBack={showProducts ? () => {
+            setMode('feed');
+            setQuick(null);
+            setQuery('');
+          } : undefined} />
 
           <ScrollView
             horizontal

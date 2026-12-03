@@ -28,6 +28,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { useReferralOffer } from '@/features/referrals/api';
 
 type Props = {
   viewer: GroupProfileRef | null;
@@ -36,6 +37,8 @@ type Props = {
   canCreateGroup?: boolean;
   onClose: () => void;
   onNewGroup: () => void;
+  referralUserId?: string;
+  onInviteFriends: () => void;
   onOpenDirect: (conversation: CreateChannelResponse) => void;
 };
 
@@ -48,9 +51,12 @@ export function NewChatSheet({
   canCreateGroup,
   onClose,
   onNewGroup,
+  referralUserId,
+  onInviteFriends,
   onOpenDirect,
 }: Props) {
   const theme = useTheme();
+  const referral = useReferralOffer(referralUserId).data;
   const reduceMotion = useReducedMotion();
   const [search, setSearch] = useState('');
   const [opening, setOpening] = useState<string | null>(null);
@@ -242,6 +248,19 @@ export function NewChatSheet({
                 />
               ) : null}
             </PressableScale>
+            {referral?.enabled && referral.code && referral.inviteUrl ? (
+              <PressableScale accessibilityLabel="Invite friends" onPress={onInviteFriends}
+                style={[styles.newGroup, { backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg }]}>
+                <View style={[styles.groupIcon, { backgroundColor: theme.colors.primarySoft }]}>
+                  <AppIcon name="user-plus" size={23} color={theme.colors.primary} />
+                </View>
+                <View style={styles.nameColumn}>
+                  <Text style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>Invite friends</Text>
+                  <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Share your Knock referral</Text>
+                </View>
+                <AppIcon name="chevron-right" size={20} color={theme.colors.textSecondary} />
+              </PressableScale>
+            ) : null}
             {openError ? (
               <Text
                 accessibilityRole="alert"

@@ -5,6 +5,7 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Button } from '@/shared/components/Button';
 import { BookingStatusPill } from '@/features/booking/components/BookingStatusPill';
+import { bookingAmount } from '../components/BookingCredits';
 import { DateField, TimeField } from '@/features/provider-onboarding/components/DateTimeFields';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useAuth } from '@/shared/context/AuthProvider';
@@ -190,6 +191,20 @@ export function BookingDetailScreen() {
           <Detail label="Location" value={booking.detail.address ?? booking.detail.locationLabel!} />
         ) : null}
         {booking.amount != null ? <Detail label="Price" value={`₹${booking.amount}`} /> : null}
+        {booking.credits?.status === 'reserved' || booking.credits?.status === 'applied' ? (
+          <>
+            <Detail label="Knock Credits" value={bookingAmount(booking.credits.discountPaise)} />
+            <Detail label={booking.credits.status === 'applied' ? 'Price after credits' : 'Amount due'} value={bookingAmount(booking.credits.payablePaise)} />
+            {booking.credits.status === 'reserved' ? (
+              <Detail
+                label="Credits reserved until"
+                value={new Date(booking.credits.expiresAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+              />
+            ) : null}
+          </>
+        ) : booking.credits ? (
+          <Detail label="Knock Credits" value={booking.credits.status === 'restored' ? 'Returned to My Rewards' : 'Reservation released'} />
+        ) : null}
         <Detail label="Payment" value={booking.paymentStatus} />
         {booking.detail.notes ? <Detail label="Notes" value={booking.detail.notes} /> : null}
       </View>

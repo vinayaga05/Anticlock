@@ -8,11 +8,12 @@ import React, {
 import {
   Keyboard,
   Platform,
-  ScrollView,
   StyleSheet,
   TextInput,
   type ScrollViewProps,
 } from 'react-native';
+
+import { ScrollView } from './ScrollToTop';
 
 export type KeyboardAwareScrollView = ScrollView;
 

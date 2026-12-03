@@ -1,5 +1,6 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, StyleSheet, Text, View } from 'react-native';
 import {
   RouteProp,
   useFocusEffect,

@@ -7,11 +7,11 @@ import { apiRequest, getApiToken } from '@/shared/api/client';
 
 type UnreadState = { last_read: Date; last_read_message_id?: string; unread_messages: number };
 
-export function useConversationReadReceipt(channel: Channel | null) {
+export function useConversationReadReceipt(channel: Channel | null, conversationOpen = true) {
   const focused = useIsFocused();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const queryClient = useQueryClient();
-  const visible = focused && appActive;
+  const visible = focused && appActive && conversationOpen;
   const current = useRef({ channel, visible });
   current.current = { channel, visible };
   const inFlight = useRef(new Set<string>());

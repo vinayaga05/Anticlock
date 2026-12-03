@@ -8,6 +8,7 @@ import { getStreamClient } from '../lib/stream.js';
 import { directChatUnavailable, requireDirectChatAccess } from './directChatAccess.js';
 import { bindChatAttachments, chatAttachmentFields } from './chatAttachments.js';
 import { bindChatLocation } from './ChatLocationService.js';
+import { confirmChatContentAudience, confirmChatContentRetry } from './chatContentShareAccess.js';
 
 type Share = typeof directChatShares.$inferSelect;
 type DirectAccess = Awaited<ReturnType<typeof requireDirectChatAccess>>;
@@ -71,14 +72,18 @@ export async function loadDirectChatAttachment(userId: string, conversationId: s
 
 export async function sendDirectChatShare(userId: string, conversationId: string, ref: GroupProfileRef, input: ChatMessageInput & { replyToId?: string }) {
   const access = await requireDirectChatAccess(userId, conversationId, ref);
-  const share = await db.transaction(async tx => {
+  const { share, replayed } = await db.transaction(async tx => {
     const requestKey = `knock-direct:${conversationId}:${userId}:${input.clientMessageId}`;
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${requestKey}, 0))`);
     const [existing] = await tx.select().from(directChatShares).where(and(
       eq(directChatShares.channelId, conversationId), eq(directChatShares.ownerUserId, userId),
       eq(directChatShares.clientMessageId, input.clientMessageId),
     ));
-    if (existing) return existing;
+    if (existing) {
+      confirmChatContentRetry(input, existing);
+      return { share: existing, replayed: true };
+    }
+    await confirmChatContentAudience(input.payload, { profile: ref, userId }, access.audience, tx);
     const id = randomUUID();
     if (input.replyToId && !access.channel.state.messages.some(message => message.id === input.replyToId)) {
       const reply = await streamMessage(input.replyToId);
@@ -95,12 +100,21 @@ export async function sendDirectChatShare(userId: string, conversationId: string
     });
     const [row] = await tx.update(directChatShares).set({ preview: chatSharePreview(input.payload, attachments) })
       .where(eq(directChatShares.id, id)).returning();
-    return row!;
+    return { share: row!, replayed: false };
   });
   if (share.publishedAt) return { messageId: share.id };
   // Stream owns DM ordering, read state and push hooks. Retrying uses the same
   // Stream message ID and recovers an already-published share.
   const fresh = await requireDirectChatAccess(userId, conversationId, ref);
+  if (share.payload?.kind === 'knock' && (share.payload.item.kind === 'clip' || share.payload.item.kind === 'flash')) {
+    // A timeout can leave the durable message in Stream but not yet marked published in our database.
+    const published = replayed ? await streamMessage(share.id) : null;
+    if (published && publishedShareMatches(published, share)) {
+      await db.update(directChatShares).set({ publishedAt: new Date() }).where(eq(directChatShares.id, share.id));
+      return { messageId: share.id };
+    }
+    await confirmChatContentAudience(share.payload, { profile: ref, userId }, fresh.audience);
+  }
   try {
     const message = {
       id: share.id, user_id: userId, text: share.text ? `${share.text}\n${share.preview}` : share.preview,

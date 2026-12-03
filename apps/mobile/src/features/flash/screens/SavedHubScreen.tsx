@@ -1,7 +1,8 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import { useSavedClipsQuery, useSetClipSavedMutation } from '@/shared/api/clipSaves';
 import { isApiEnabled } from '@/shared/api/config';
 import React, { useMemo, useState } from 'react';
-import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { FilterPills } from '@/shared/components/FilterPills';

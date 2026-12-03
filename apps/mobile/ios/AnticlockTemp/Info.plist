@@ -45,6 +45,8 @@
 	<string>AIzaSyAQsPaaGGwwWYwllKe1xoqfSdxqPnDfHYo</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Knock uses your location to find nearby services, place your business pin, and share your location in a chat when you choose.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Knock saves photos and videos you choose from your chats.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos and videos for your profile, Clips, or messages you choose to send.</string>
 	<key>NSMicrophoneUsageDescription</key>

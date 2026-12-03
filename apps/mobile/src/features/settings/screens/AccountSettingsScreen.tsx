@@ -1,3 +1,4 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import { checkNotificationPermission, openNotificationSettings, requestNotificationPermission } from '@/shared/services/notificationService';
 import { closeFitnessAccount } from '@/features/fitness/api/fitnessAccount';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,7 +12,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -46,6 +46,7 @@ import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { AssistantPrivacySection } from '@/features/assistant/components/AssistantPrivacySection';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { isApiEnabled } from '@/shared/api/config';
+import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
 import { ActiveProfileCard, type ActiveProfileCardData } from '../components/ActiveProfileCard';
 import { BecomeProviderCard } from '../components/BecomeProviderCard';
 import {
@@ -87,6 +88,7 @@ export function AccountSettingsScreen() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [profilePrivacyOpen, setProfilePrivacyOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [closingAccount, setClosingAccount] = useState(false);
   const accountClosing = useRef(false);
   const client = useQueryClient();
@@ -219,19 +221,12 @@ export function AccountSettingsScreen() {
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
-        <PressableScale
-          onPress={() => navigation.goBack()}
-          accessibilityLabel="Back"
-          style={[styles.topButton, { backgroundColor: theme.colors.surfaceMuted }]}>
-          <AppIcon name="back" size={22} color={theme.colors.textPrimary} strokeWidth={2.25} />
-        </PressableScale>
         <Text style={[styles.topTitle, { color: theme.colors.textPrimary }]}>Settings</Text>
-        <View style={styles.topButton} />
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}>
+        contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}>
         <ActiveProfileCard profile={card} onPress={() => setSwitcherOpen(true)} />
         {healthFeaturesEnabled ? (
           <SettingsSection testID="settings-fitness-card">
@@ -247,6 +242,13 @@ export function AccountSettingsScreen() {
         ) : null}
 
         <SettingsSection label="Profile" testID="section-profile">
+          {user && !isGuest && !isBusiness ? (
+            <ReferralProfileTiles
+              userId={user.id}
+              onRefer={() => navigation.navigate('ReferEarn')}
+              onRewards={() => navigation.navigate('MyRewards')}
+            />
+          ) : null}
           <SettingsRow
             testID="row-view-profile"
             icon="user"
@@ -371,7 +373,16 @@ export function AccountSettingsScreen() {
           <TileGrid tiles={activityTiles} />
         </SettingsSection>
 
-        <SettingsSection label="Account" testID="section-account">
+        <SettingsSection testID="section-account">
+          <SettingsRow
+            testID="row-account-settings"
+            icon="settings"
+            label="Account"
+            description="Privacy, Genie data, preferences, help & legal"
+            expanded={accountOpen}
+            onPress={() => setAccountOpen(open => !open)}
+          />
+          {accountOpen ? <View>
           <SettingsRow
             testID="row-notifications"
             icon="bell"
@@ -460,6 +471,7 @@ export function AccountSettingsScreen() {
             navigates={false}
             onPress={closeAccount}
           /> : null}
+          </View> : null}
           <SettingsRow
             testID="row-logout"
             icon="log-out"
@@ -575,13 +587,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingBottom: 8,
-  },
-  topButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   topTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '800' },
   scroll: { paddingHorizontal: 16, paddingTop: 8, gap: 20 },

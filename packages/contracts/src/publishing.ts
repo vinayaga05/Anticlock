@@ -109,6 +109,11 @@ export const ContentPublisherSchema = z.object({
 });
 export type ContentPublisher = z.infer<typeof ContentPublisherSchema>;
 
+export type ContentPostLikersPage = {
+  items: Array<Pick<ContentPublisher, 'id' | 'displayName' | 'handle' | 'avatarUrl'>>;
+  nextCursor: string | null;
+};
+
 export const PublishingIdentitySchema = z.object({
   type: PublishingActorTypeSchema,
   id: z.string().uuid(),
@@ -633,6 +638,8 @@ export const ContentCommentSchema = z.object({
   id: z.string().uuid(),
   postId: z.string().uuid(),
   body: z.string(),
+  likeCount: z.number().int().nonnegative(),
+  viewerHasLiked: z.boolean(),
   publisherProfileId: z.string().uuid(),
   publisherProfileType: PublisherProfileTypeSchema,
   publisher: ContentPublisherSchema,

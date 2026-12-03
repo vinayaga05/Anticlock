@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   useInfiniteQuery,
   useMutation,
@@ -6,6 +7,8 @@ import {
 } from '@tanstack/react-query';
 import type {
   Booking,
+  BookingCreditPreview,
+  BookingCreditPreviewRequest,
   BookingListFilter,
   BookingListResponse,
   CreateBookingRequest,
@@ -13,7 +16,7 @@ import type {
   CancelBookingRequest,
   CustomerRescheduleBookingRequest,
 } from '@anticlock/contracts';
-import { apiRequest } from './client';
+import { ApiError, apiRequest } from './client';
 import { isApiEnabled } from './config';
 import { readStoredSession } from '@/shared/services/auth/authService';
 
@@ -73,10 +76,46 @@ export function useCreateBookingMutation() {
       });
       return res.booking;
     },
-    onSuccess: () => {
+    onSuccess: booking => {
       qc.invalidateQueries({ queryKey: ['bookings'] });
+      if (booking.credits) qc.invalidateQueries({ queryKey: ['referrals', 'rewards'] });
     },
   });
+}
+
+export function useBookingCredits(userId: string | undefined, request: BookingCreditPreviewRequest | null) {
+  const key = request ? JSON.stringify([userId, request]) : null;
+  const [selection, setSelection] = useState<string | null>(null);
+  const quote = useQuery({
+    queryKey: ['bookings', 'credit-preview', key],
+    enabled: Boolean(isApiEnabled && userId && request && readStoredSession()?.token),
+    queryFn: ({ signal }) => {
+      if (!request) throw new Error('Choose a service first.');
+      ensureAuthToken();
+      const query = new URLSearchParams(request);
+      return apiRequest<BookingCreditPreview>(`/v1/bookings/credit-preview?${query}`, { signal });
+    },
+    staleTime: 15_000,
+    retry: false,
+  });
+  const checked = !!key && selection === key && !!quote.data?.eligible;
+  const data = quote.data;
+  const creditQuote = checked && data && data.payablePaise !== null
+    ? { discountPaise: data.discountPaise, payablePaise: data.payablePaise }
+    : undefined;
+  return {
+    data,
+    checked,
+    creditQuote,
+    isFetching: quote.isFetching,
+    setChecked: (value: boolean) => setSelection(value ? key : null),
+    refresh: () => { setSelection(null); void quote.refetch(); },
+  };
+}
+
+export function isBookingCreditError(error: unknown): error is ApiError {
+  return error instanceof ApiError &&
+    ['credit_quote_changed', 'credits_unavailable', 'checkout_credits_expired'].includes(error.code);
 }
 
 export function useUpdateBookingMutation(bookingId: string) {

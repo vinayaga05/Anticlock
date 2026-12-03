@@ -68,6 +68,12 @@ jest.mock('@/shared/publishing/useActiveProfile', () => ({
     identities: [{ id: 'provider-1', type: 'provider', role: 'owner' }],
   }),
 }));
+const mockUseCredits = jest.fn();
+jest.mock('@/shared/services/auth/authService', () => ({ readStoredSession: () => null }));
+jest.mock('@/shared/api/bookingHooks', () => ({
+  isBookingCreditError: jest.requireActual('@/shared/api/bookingHooks').isBookingCreditError,
+  useBookingCredits: (...args: unknown[]) => mockUseCredits(...args) ?? {},
+}));
 const mockPick = jest.fn();
 const mockUpload = jest.fn();
 jest.mock('@/features/profile/utils/profilePhoto', () => ({
@@ -213,6 +219,7 @@ beforeEach(() => {
   mockDispatch.mockReset();
   mockLogout.mockReset();
   mockRefetch.mockReset();
+  mockUseCredits.mockReset();
   mockCreate
     .mockReset()
     .mockResolvedValue({ id: 'booking-1', providerId: 'provider-1' });
@@ -256,6 +263,28 @@ test('booking sends actual selected server slot and rupee price; duplicate press
   expect(mockReplace).toHaveBeenCalledWith('BookingDetail', {
     bookingId: 'booking-1',
   });
+  close(renderer);
+});
+
+test('checkout sends the shown credit quote and asks for review when the balance changes', async () => {
+  const refresh = jest.fn();
+  mockUseCredits.mockReturnValue({
+    data: { enabled: true, eligible: true, reason: null, amountPaise: 75000, discountPaise: 2500, payablePaise: 72500 },
+    creditQuote: { discountPaise: 2500, payablePaise: 72500 },
+    checked: true,
+    setChecked: jest.fn(),
+    refresh,
+  });
+  mockCreate.mockRejectedValue(new ApiError(409, 'credits_unavailable', 'Review your credit balance.'));
+  const renderer = render();
+  chooseTime(renderer);
+  await press(renderer, 'Request booking');
+  expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+    creditQuote: { discountPaise: 2500, payablePaise: 72500 },
+  }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(button(renderer, 'Request booking').props.disabled).toBe(false);
   close(renderer);
 });
 test('home booking requires address; conflicts keep draft and refresh authoritative availability', async () => {

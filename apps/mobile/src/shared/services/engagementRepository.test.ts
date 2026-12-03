@@ -2,11 +2,13 @@ jest.mock('@/shared/api/contentEngagement', () => ({
   createContentComment: jest.fn(),
   fetchContentComments: jest.fn(),
   setContentPostLike: jest.fn(),
+  setContentCommentLike: jest.fn(),
 }));
 
 import {
   createContentComment,
   fetchContentComments,
+  setContentCommentLike,
 } from '@/shared/api/contentEngagement';
 import { useEngagementStore } from './engagementRepository';
 import { seedFlashPosts } from '@/shared/data/flash/posts';
@@ -29,6 +31,8 @@ const serverComment = {
   id: 'd14c2304-8d8b-4ead-8adb-d762b8fe2c42',
   postId,
   body: 'Great clip',
+  likeCount: 2,
+  viewerHasLiked: false,
   publisherProfileId: business.id,
   publisherProfileType: business.type,
   publisher: {
@@ -63,6 +67,50 @@ describe('server-backed Clip comments', () => {
         isOwn: true,
       }),
     ]);
+  });
+
+  it('restores the server like and count after comments are reopened', async () => {
+    fetchComments.mockResolvedValue([{ ...serverComment, viewerHasLiked: true, likeCount: 3 }]);
+    await useEngagementStore.getState().syncApiComments(postId, business, true);
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: true, likeCount: 3 });
+  });
+
+  it('saves a like and retains it when a stale comments request finishes', async () => {
+    const comment = { ...serverComment, id: '11111111-1111-4111-8111-111111111111' };
+    fetchComments.mockResolvedValue([comment]);
+    await useEngagementStore.getState().syncApiComments(postId, business, true);
+    let receive!: (comments: typeof comment[]) => void;
+    fetchComments.mockReturnValueOnce(new Promise(resolve => { receive = resolve; }));
+    const staleFetch = useEngagementStore.getState().syncApiComments(postId, business, true);
+    (setContentCommentLike as jest.Mock).mockResolvedValue({ liked: true, likeCount: 3 });
+    useEngagementStore.getState().toggleCommentLike(comment.id, business);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(setContentCommentLike).toHaveBeenCalledWith(postId, comment.id, true, business);
+    receive([comment]);
+    await staleFetch;
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: true, likeCount: 3 });
+    fetchComments.mockResolvedValue([{ ...comment, viewerHasLiked: true, likeCount: 3 }]);
+    await useEngagementStore.getState().syncApiComments(postId, business, true);
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: true, likeCount: 3 });
+  });
+
+  it('rolls back a rejected comment like', async () => {
+    const comment = { ...serverComment, id: '22222222-2222-4222-8222-222222222222' };
+    fetchComments.mockResolvedValue([comment]);
+    await useEngagementStore.getState().syncApiComments(postId, business, true);
+    (setContentCommentLike as jest.Mock).mockRejectedValue(new Error('rejected'));
+    useEngagementStore.getState().toggleCommentLike(comment.id, business);
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: true, likeCount: 3 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: false, likeCount: 2, likeFailed: true });
+
+    (setContentCommentLike as jest.Mock).mockResolvedValueOnce({ liked: true, likeCount: 3 });
+    useEngagementStore.getState().toggleCommentLike(comment.id, business);
+    expect(useEngagementStore.getState().getComments(postId)[0]).toMatchObject({ liked: true, likeCount: 3, likeFailed: false });
+    await Promise.resolve();
+    await Promise.resolve();
   });
 
   it('persists a Clip comment as the active business and reconciles its id', async () => {

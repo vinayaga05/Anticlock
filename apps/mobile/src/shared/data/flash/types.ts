@@ -96,6 +96,7 @@ export interface FlashComment {
   createdAt: string;
   likeCount: number;
   liked?: boolean;
+  likeFailed?: boolean;
   parentId?: string;
   isOwn?: boolean;
 }

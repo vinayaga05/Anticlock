@@ -1,5 +1,6 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useMemo } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/components/AppIcon';

@@ -1,0 +1,223 @@
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  BottomTabBarHeightContext,
+  type BottomTabBarProps,
+  type BottomTabNavigationEventMap,
+  type BottomTabNavigationOptions,
+  type BottomTabNavigatorProps,
+  type BottomTabTypeBag,
+} from '@react-navigation/bottom-tabs';
+import {
+  createNavigatorFactory,
+  TabActions,
+  TabRouter,
+  useIsFocused,
+  useNavigationBuilder,
+  type ParamListBase,
+  type TabActionHelpers,
+  type TabNavigationState,
+  type TabRouterOptions,
+  type TypedNavigator,
+} from '@react-navigation/native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAssistantStore } from '@/features/assistant/store/assistantStore';
+import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
+import { useTheme } from '@/shared/hooks/useTheme';
+import { FloatingPillTabBar } from './FloatingPillTabBar';
+import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
+import { MainTabGestureProvider } from './MainTabGestureProvider';
+import { mainTabDragPosition, resolveMainTabSwipe } from './mainTabPaging';
+import type { MainTabParamList } from './types';
+
+const swipeEasing = Easing.out(Easing.cubic);
+const PAGE_GAP = 12;
+
+function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onUploadSwipeBlocked }: BottomTabBarProps & {
+  enabled: boolean;
+  onUploadSwipeBlocked: (blocked: boolean) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const stride = width + PAGE_GAP;
+  const theme = useTheme();
+  const page = useSharedValue(state.index);
+  const currentIndex = useSharedValue(state.index);
+  const gestureStartIndex = useSharedValue(state.index);
+  const dragging = useSharedValue(false);
+  const settling = useSharedValue(false);
+  const navigationState = useRef({ state, enabled });
+  const [visited, setVisited] = useState(() => [state.routes[state.index].key]);
+  const selectedKey = state.routes[state.index].key;
+  const lastIndex = state.routes.length - 1;
+
+  useLayoutEffect(() => {
+    navigationState.current = { state, enabled };
+  }, [state, enabled]);
+
+  useLayoutEffect(() => {
+    setVisited(keys => keys.includes(selectedKey) ? keys : [...keys, selectedKey]);
+  }, [selectedKey]);
+
+  useLayoutEffect(() => {
+    // A tap, deep link, back action, or overlay may take over during a drag.
+    cancelAnimation(page);
+    dragging.value = false;
+    settling.value = false;
+    currentIndex.value = state.index;
+    page.value = state.index;
+  }, [currentIndex, dragging, enabled, page, settling, state.index, width]);
+
+  const swipe = useMemo(() => {
+    const commit = (from: number, to: number) => {
+      const latest = navigationState.current;
+      const target = latest.state.routes[to];
+      if (!latest.enabled || !navigation.isFocused() || latest.state.index !== from || !target) {
+        settling.value = false;
+        page.value = latest.state.index;
+        return;
+      }
+      navigation.dispatch({ ...TabActions.jumpTo(target.name, target.params), target: latest.state.key });
+    };
+
+    return Gesture.Pan()
+      .enabled(enabled && width > 0 && lastIndex > 0)
+      .maxPointers(1)
+      .activeOffsetX([-12, 12])
+      .failOffsetY([-12, 12])
+      .onTouchesDown((_event, manager) => {
+        'worklet';
+        if (settling.value) manager.fail();
+      })
+      .onStart(event => {
+        'worklet';
+        gestureStartIndex.value = currentIndex.value;
+        dragging.value = true;
+        page.value = mainTabDragPosition(gestureStartIndex.value, lastIndex, event.translationX, stride);
+      })
+      .onUpdate(event => {
+        'worklet';
+        if (!dragging.value) return;
+        page.value = mainTabDragPosition(gestureStartIndex.value, lastIndex, event.translationX, stride);
+      })
+      .onFinalize((event, success) => {
+        'worklet';
+        if (!dragging.value) return;
+        dragging.value = false;
+        settling.value = true;
+        const from = gestureStartIndex.value;
+        const to = success ? resolveMainTabSwipe(from, lastIndex, event.translationX, event.velocityX, width) : from;
+        const duration = Math.min(240, 110 + Math.round(Math.abs(to - page.value) * 150));
+        page.value = withTiming(to, { duration, easing: swipeEasing }, finished => {
+          if (finished && to !== from) {
+            runOnJS(commit)(from, to);
+          } else {
+            settling.value = false;
+          }
+        });
+      });
+  }, [currentIndex, dragging, enabled, gestureStartIndex, lastIndex, navigation, page, settling, stride, width]);
+
+  const movement = useAnimatedStyle(() => ({ transform: [{ translateX: -page.value * stride }] }));
+
+  return (
+    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+      <GestureDetector gesture={swipe}>
+        <View collapsable={false} style={styles.viewport} testID="main-tab-pager">
+          <MainTabGestureProvider gesture={swipe}>
+            <BottomTabBarHeightContext.Provider value={0}>
+              <Animated.View style={[styles.track, { width: stride * state.routes.length - PAGE_GAP }, movement]}>
+                {state.routes.map((route, index) => {
+                  const active = state.index === index;
+                  const adjacent = Math.abs(state.index - index) <= 1;
+                  if (!adjacent && !visited.includes(route.key) && !state.preloadedRouteKeys.includes(route.key)) return null;
+                  const descriptor = descriptors[route.key];
+                  return (
+                    <View
+                      key={route.key}
+                      pointerEvents={active ? 'box-none' : 'none'}
+                      accessibilityElementsHidden={!active}
+                      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+                      style={[
+                        styles.scene,
+                        { left: index * stride, width, backgroundColor: theme.colors.background },
+                        descriptor.options.sceneStyle,
+                        !adjacent && styles.hiddenScene,
+                      ]}
+                    >
+                      {route.name === 'ClipUpload' ? (
+                        <ClipUploadSwipeContext.Provider value={onUploadSwipeBlocked}>
+                          {descriptor.render()}
+                        </ClipUploadSwipeContext.Provider>
+                      ) : descriptor.render()}
+                    </View>
+                  );
+                })}
+              </Animated.View>
+            </BottomTabBarHeightContext.Provider>
+          </MainTabGestureProvider>
+        </View>
+      </GestureDetector>
+      <FloatingPillTabBar state={state} descriptors={descriptors} navigation={navigation} insets={insets} />
+    </View>
+  );
+}
+
+function MainTabPagerNavigator({ children, ...options }: BottomTabNavigatorProps) {
+  const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const commentsOpen = useCommentsSheetStore(s => s.open || s.closing);
+  const assistantOpen = useAssistantStore(s => s.open);
+  const [uploadSwipeBlocked, setUploadSwipeBlocked] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
+  React.useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const { state, descriptors, navigation, render } = useNavigationBuilder<
+    TabNavigationState<ParamListBase>,
+    TabRouterOptions,
+    TabActionHelpers<ParamListBase>,
+    BottomTabNavigationOptions,
+    BottomTabNavigationEventMap
+  >(TabRouter, { ...options, children });
+  const active = state.routes[state.index];
+  const insideSettings = active.name === 'Settings' && (active.state?.index ?? 0) > 0;
+  const uploadActive = active.name === 'ClipUpload';
+
+  return render(
+    <MainTabPagerView
+      enabled={focused && !commentsOpen && !assistantOpen && !keyboardVisible && !insideSettings &&
+        !(uploadActive && uploadSwipeBlocked)}
+      onUploadSwipeBlocked={setUploadSwipeBlocked}
+      state={state}
+      descriptors={descriptors}
+      navigation={navigation}
+      insets={insets}
+    />,
+  );
+}
+
+export const MainTabPager: TypedNavigator<BottomTabTypeBag<MainTabParamList>> =
+  createNavigatorFactory(MainTabPagerNavigator)();
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  viewport: { flex: 1, overflow: 'hidden', backgroundColor: '#101014' },
+  track: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  scene: { position: 'absolute', top: 0, bottom: 0 },
+  hiddenScene: { display: 'none' },
+});

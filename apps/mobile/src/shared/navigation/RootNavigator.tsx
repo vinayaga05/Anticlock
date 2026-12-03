@@ -37,8 +37,9 @@ import { isApiEnabled } from '@/shared/api/config';
 import { useMyInterestsQuery } from '@/features/interests/hooks/useInterestPreferences';
 import { InterestSelectionScreen } from '@/features/interests/screens/InterestSelectionScreen';
 import { SearchScreen } from '@/features/booking/screens/SearchScreen';
-import { AccountSettingsScreen } from '@/features/settings/screens/AccountSettingsScreen';
 import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
+import { useIncomingReferralLinks } from '@/features/referrals/incomingReferral';
+import { referralCodeFromUrl } from '@/features/referrals/referralCode';
 import { FollowSuggestionsScreen } from '@/features/profile/screens/FollowSuggestionsScreen';
 import { followSuggestionsTitle } from '@/features/profile/components/FollowSuggestionsSection';
 import { ProfileRouteScreen, UniversalDetailRouteScreen } from '@/shared/navigation/businessRouteScreens';
@@ -97,6 +98,7 @@ import { ComingSoonScreen } from '@/features/services/screens/ComingSoonScreen';
 import { FlashComposerScreen } from '@/features/flash/screens/FlashComposerScreen';
 import { ClipComposerScreen } from '@/features/reels/screens/ClipComposerScreen';
 import { ReelFeedScreen } from '@/features/reels/screens/ReelFeedScreen';
+import { SharedClipScreen } from '@/features/reels/screens/SharedClipScreen';
 import { FlashCommentsScreen } from '@/features/flash/screens/FlashCommentsScreen';
 import { SharedFlashPostScreen } from '@/features/flash/screens/SharedFlashPostScreen';
 import { StoryViewerScreen } from '@/features/flash/screens/StoryViewerScreen';
@@ -126,6 +128,7 @@ export function RootNavigator() {
   const theme = useTheme();
   const queryClient = useQueryClient();
   const { user, loading } = useAuth();
+  useIncomingReferralLinks(loading, Boolean(user && user.id !== 'temporary-guest'));
   useEffect(() => {
     useGenieSearch.getState().reset();
     useAssistantStore.getState().clearMessages();
@@ -154,13 +157,14 @@ export function RootNavigator() {
       let active = true;
       let receivedWarmLink = false;
       const handleUrl = ({ url }: { url: string }) => {
+        if (referralCodeFromUrl(url)) return;
         receivedWarmLink = true;
         capturePendingDeepLink(url);
       };
 
       // Handle initial URL (cold start)
       Linking.getInitialURL().then(url => {
-        if (url && active && !receivedWarmLink) {
+        if (url && active && !receivedWarmLink && !referralCodeFromUrl(url)) {
           capturePendingDeepLink(url);
         }
       });
@@ -273,11 +277,6 @@ export function RootNavigator() {
             <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsTitle(route.params.surface) })} />
             <Stack.Screen name="BusinessBooking" component={BusinessBookingScreen} options={{ headerShown: false }} />
             <Stack.Screen name="BusinessManage" component={BusinessManageScreen} options={{ headerShown: false }} />
-            <Stack.Screen
-              name="AccountSettings"
-              component={AccountSettingsScreen}
-              options={{ headerShown: false }}
-            />
             <Stack.Screen
               name="EditProfile"
               component={EditProfileScreen}
@@ -471,8 +470,6 @@ export function RootNavigator() {
               component={ClipComposerScreen}
               options={{
                 headerShown: false,
-                // Clips is the left-most tab. Its rightward empty-side swipe
-                // reveals the composer from the left, matching the gesture.
                 animation: 'slide_from_left',
                 animationDuration: 260,
                 gestureDirection: 'horizontal',
@@ -482,6 +479,11 @@ export function RootNavigator() {
             <Stack.Screen
               name="ProfileClips"
               component={ReelFeedScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="SharedClip"
+              component={SharedClipScreen}
               options={{ headerShown: false, animation: 'slide_from_right' }}
             />
             <Stack.Screen

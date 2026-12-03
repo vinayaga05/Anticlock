@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { groupProfileRefSchema, type GroupProfileRef } from '@anticlock/contracts';
 import { getStreamClient, isStreamConfigured } from '../lib/stream.js';
 import { ApiError } from '../lib/httpError.js';
-import { resolveOwnedPublisher } from '../publishing/publisher.js';
-import { canProfilesMessage } from '../social/ProfileFollowService.js';
-import { profileChannelId } from './StreamChatService.js';
+import { loadPublisher, resolveOwnedPublisher, type OwnedPublisher } from '../publishing/publisher.js';
+import { canProfilesMessage, getProfilePrivacy, profilesAreBlocked } from '../social/ProfileFollowService.js';
+import { profileChannelId, StreamChatService } from './StreamChatService.js';
 
 const streamProfileMembers = z.array(z.object({
   user_id: z.string().uuid(),
@@ -14,6 +14,29 @@ const streamProfileMembers = z.array(z.object({
 
 export function directChatUnavailable() {
   return new ApiError(404, 'direct_chat_unavailable', 'This conversation is no longer available.');
+}
+
+/** Use the same profile-scoped channel for chat entry points and content sharing. */
+export async function openDirectProfileChannel(userId: string, viewer: OwnedPublisher, target: GroupProfileRef) {
+  const targetProfile = await loadPublisher(target);
+  if (!targetProfile) throw new ApiError(404, 'not_found', 'Profile unavailable');
+  const targetPrivacy = await getProfilePrivacy(target);
+  if (await profilesAreBlocked(viewer.ref, target)) {
+    throw new ApiError(403, 'profile_blocked', 'Conversation unavailable');
+  }
+  if (!(await canProfilesMessage(viewer.ref, target))) {
+    throw new ApiError(403, 'messaging_not_allowed', 'Follow this profile, or accept their follow, before messaging');
+  }
+  const service = new StreamChatService(getStreamClient());
+  const channelId = await service.createOrGetProfileChannel({
+    viewerUserId: userId,
+    targetUserId: targetPrivacy.ownerUserId,
+    viewerProfile: {
+      ...viewer.ref, name: viewer.publisher.displayName, handle: viewer.publisher.handle, image: viewer.publisher.avatarUrl,
+    },
+    targetProfile: { ...target, name: targetProfile.displayName, handle: targetProfile.handle, image: targetProfile.avatarUrl },
+  });
+  return { channelId, profile: targetProfile };
 }
 
 export async function requireDirectChatAccess(userId: string, conversationId: string, ref: GroupProfileRef) {
@@ -44,5 +67,8 @@ export async function requireDirectChatAccess(userId: string, conversationId: st
     peer = { id: peerUserId, type: 'personal' };
   }
   if (!await canProfilesMessage(ref, peer)) throw directChatUnavailable();
-  return { channel, viewer: { ...owner, ref, userId }, participants: [ref, peer] };
+  return {
+    channel, viewer: { ...owner, ref, userId }, participants: [ref, peer],
+    audience: [{ profile: ref, userId }, { profile: peer, userId: peerUserId }],
+  };
 }

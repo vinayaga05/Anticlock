@@ -16,6 +16,8 @@ import {
 import type {
   Booking,
   BookingAdminListItem,
+  BookingCreditPreview,
+  BookingCreditPreviewRequest,
   BookingListFilter,
   BookingStatus,
   CreateBookingRequest,
@@ -24,6 +26,12 @@ import type {
   ProviderBookingActionRequest,
   UpdateBookingRequest,
 } from '@anticlock/contracts';
+import {
+  previewCheckoutCredits,
+  referralsEnabled,
+  reserveCheckoutCredits,
+} from '../referrals/ReferralService.js';
+import { bookingSettlementHistory, bookingSettlementsEnabled, syncBookingSettlement } from './BookingSettlementService.js';
 import { db } from '../db/client.js';
 import {
   bookings,
@@ -139,7 +147,7 @@ export class BookingService {
     return owners;
   }
 
-  private async publishChange(
+  async publishChange(
     row: typeof bookings.$inferSelect,
     additionalUserIds: string[] = [],
   ) {
@@ -277,7 +285,7 @@ export class BookingService {
       // a payable amount for an offering by supplying one in the request.
       const amount = providerData.offering.pricingStartsAt ?? null;
       await this.assertNoConflict(tx, request.providerId!, mobileUserId, startsAt, endsAt);
-      return tx
+      const [created] = await tx
         .insert(bookings)
         .values({
           mobileUserId,
@@ -304,6 +312,27 @@ export class BookingService {
           },
         })
         .returning();
+      if (!request.creditQuote) return [created!];
+      const amountPaise = this.creditQuoteAmountPaise(providerData);
+      if (!bookingSettlementsEnabled() || amountPaise === null) {
+        throw appError('Knock Credits are unavailable for this booking.', 'credit_quote_changed', 409);
+      }
+      const credit = await reserveCheckoutCredits(tx, {
+        userId: mobileUserId,
+        bookingId: created!.id,
+        categoryId: providerData.offering.categoryId,
+        amountPaise,
+      });
+      if (credit.discountPaise !== request.creditQuote.discountPaise ||
+          credit.payablePaise !== request.creditQuote.payablePaise) {
+        throw appError('Your credit or booking total changed. Review the updated price.', 'credit_quote_changed', 409);
+      }
+      return tx.update(bookings).set({
+        creditDiscountPaise: credit.discountPaise,
+        creditPayablePaise: credit.payablePaise,
+        creditStatus: 'reserved',
+        creditReservationExpiresAt: credit.expiresAt,
+      }).where(eq(bookings.id, created!.id)).returning();
     });
 
     const booking = this.mapBookingRow(row!, 'customer');
@@ -320,6 +349,36 @@ export class BookingService {
     });
     await this.publishChange(row!);
     return booking;
+  }
+
+  private creditQuoteAmountPaise(data: Awaited<ReturnType<BookingService['assertProviderCanBook']>>) {
+    const price = data.offering.pricingStartsAt;
+    if (price === null || price <= 0 || price * 100 > 2_147_483_647) return null;
+    return price * 100;
+  }
+
+  async previewCredits(mobileUserId: string, request: BookingCreditPreviewRequest): Promise<BookingCreditPreview> {
+    const settlementEnabled = bookingSettlementsEnabled();
+    const enabled = referralsEnabled();
+    const unavailable = {
+      enabled, eligible: false, availablePaise: 0, discountPaise: 0,
+      amountPaise: null, payablePaise: null,
+    };
+    if (!settlementEnabled) return {
+      ...unavailable, reason: enabled ? 'Credit payments are currently unavailable.' : null,
+    };
+    const data = await this.assertProviderCanBook(request.providerId, request.categoryId, request.serviceMode);
+    await businessProfileService.assertBookingAccess(data.provider, mobileUserId, db);
+    const amountPaise = this.creditQuoteAmountPaise(data);
+    if (amountPaise === null) return {
+      ...unavailable, reason: 'Knock Credits require a quoted booking price.',
+    };
+    const preview = await previewCheckoutCredits({
+      userId: mobileUserId,
+      categoryId: data.offering.categoryId,
+      amountPaise,
+    });
+    return { amountPaise, ...preview, enabled: enabled || preview.availablePaise > 0 };
   }
 
   async getBooking(bookingId: string, mobileUserId: string): Promise<Booking | null> {
@@ -427,24 +486,27 @@ export class BookingService {
   }
 
   async cancelBooking(bookingId: string, mobileUserId: string, reason?: string) {
-    const [existing] = await db.select().from(bookings).where(and(
-      eq(bookings.id, bookingId),
-      eq(bookings.mobileUserId, mobileUserId),
-    ));
-    if (!existing) return null;
-    if (!ACTIVE_STATUSES.includes(existing.status)) {
-      throw appError('This booking can no longer be cancelled', 'invalid_transition', 409);
-    }
-    const cancellationHours = Number(object(existing.metadata).cancellationWindowHours ?? 2);
-    if (existing.status !== 'pending' && existing.startsAt.getTime() - Date.now() < cancellationHours * 3_600_000) {
-      throw appError(`Confirmed bookings must be cancelled at least ${cancellationHours} hours before they start`, 'cancellation_window_closed', 409);
-    }
-    const [row] = await db.update(bookings).set({
-      status: 'cancelled',
-      cancelledAt: new Date(),
-      updatedAt: new Date(),
-      metadata: { ...object(existing.metadata), ...(reason ? { cancellationReason: reason } : {}) },
-    }).where(eq(bookings.id, bookingId)).returning();
+    const row = await db.transaction(async tx => {
+      const [existing] = await tx.select().from(bookings).where(and(
+        eq(bookings.id, bookingId),
+        eq(bookings.mobileUserId, mobileUserId),
+      )).for('update');
+      if (!existing) return null;
+      if (!ACTIVE_STATUSES.includes(existing.status)) {
+        throw appError('This booking can no longer be cancelled', 'invalid_transition', 409);
+      }
+      const cancellationHours = Number(object(existing.metadata).cancellationWindowHours ?? 2);
+      if (existing.status !== 'pending' && existing.startsAt.getTime() - Date.now() < cancellationHours * 3_600_000) {
+        throw appError(`Confirmed bookings must be cancelled at least ${cancellationHours} hours before they start`, 'cancellation_window_closed', 409);
+      }
+      const [cancelled] = await tx.update(bookings).set({
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        updatedAt: new Date(),
+        metadata: { ...object(existing.metadata), ...(reason ? { cancellationReason: reason } : {}) },
+      }).where(eq(bookings.id, bookingId)).returning();
+      return syncBookingSettlement(tx, cancelled!);
+    });
     if (row?.providerId) {
       await this.notifyProviderOwners(row.providerId, {
         type: 'booking_cancelled',
@@ -604,7 +666,7 @@ export class BookingService {
           ...(request.reason ? { providerReason: request.reason } : {}),
         },
       }).where(and(eq(bookings.id, bookingId), eq(bookings.providerId, providerId))).returning();
-      return { existing, row: row!, startsAt };
+      return { existing, row: await syncBookingSettlement(tx, row!), startsAt };
     });
 
     const notification =
@@ -626,27 +688,24 @@ export class BookingService {
   }
 
   async confirmCustomerReschedule(bookingId: string, mobileUserId: string) {
-    const [existing] = await db.select().from(bookings).where(and(
-      eq(bookings.id, bookingId),
-      eq(bookings.mobileUserId, mobileUserId),
-    ));
-    if (!existing) return null;
-    if (
-      existing.status !== 'reschedule_requested' ||
-      object(existing.metadata).rescheduleRequestedBy !== 'provider'
-    ) {
-      throw appError('There is no provider time proposal to accept', 'invalid_transition', 409);
-    }
-    const [row] = await db.update(bookings).set({
-      status: 'confirmed',
-      updatedAt: new Date(),
-      metadata: { ...object(existing.metadata), rescheduleAcceptedAt: new Date().toISOString() },
-    }).where(and(
-      eq(bookings.id, bookingId),
-      eq(bookings.mobileUserId, mobileUserId),
-      eq(bookings.status, 'reschedule_requested'),
-    )).returning();
-    if (!row) throw appError('Booking changed. Refresh and try again.', 'booking_changed', 409);
+    const row = await db.transaction(async tx => {
+      const [existing] = await tx.select().from(bookings).where(and(
+        eq(bookings.id, bookingId),
+        eq(bookings.mobileUserId, mobileUserId),
+      )).for('update');
+      if (!existing) return null;
+      if (existing.status !== 'reschedule_requested' ||
+          object(existing.metadata).rescheduleRequestedBy !== 'provider') {
+        throw appError('There is no provider time proposal to accept', 'invalid_transition', 409);
+      }
+      const [updated] = await tx.update(bookings).set({
+        status: 'confirmed',
+        updatedAt: new Date(),
+        metadata: { ...object(existing.metadata), rescheduleAcceptedAt: new Date().toISOString() },
+      }).where(eq(bookings.id, bookingId)).returning();
+      return syncBookingSettlement(tx, updated!);
+    });
+    if (!row) return null;
     if (row.providerId) {
       await this.notifyProviderOwners(row.providerId, {
         type: 'booking_confirmed',
@@ -741,22 +800,30 @@ export class BookingService {
   }
 
   async updateBookingAdmin(bookingId: string, update: UpdateBookingRequest) {
-    const values: Record<string, unknown> = { updatedAt: new Date() };
-    if (update.startsAt) values.startsAt = new Date(update.startsAt);
-    if (update.endsAt !== undefined) values.endsAt = update.endsAt ? new Date(update.endsAt) : null;
-    if (update.status) {
-      values.status = update.status;
-      if (update.status === 'completed') values.completedAt = new Date();
-      if (update.status === 'cancelled') values.cancelledAt = new Date();
-    }
-    if (update.amount !== undefined) values.amount = update.amount;
-    if (update.paymentStatus) values.paymentStatus = update.paymentStatus;
-    if (update.detail) {
-      const [existing] = await db.select().from(bookings).where(eq(bookings.id, bookingId));
-      if (existing) values.detail = { ...existing.detail, ...update.detail };
-    }
-    if (update.metadata) values.metadata = update.metadata;
-    const [row] = await db.update(bookings).set(values).where(eq(bookings.id, bookingId)).returning();
+    const row = await db.transaction(async tx => {
+      const [existing] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
+      if (!existing) return null;
+      const history = (bookingSettlementsEnabled() || existing.creditStatus || ['paid', 'refunded'].includes(existing.paymentStatus))
+        ? await bookingSettlementHistory(bookingId, tx)
+        : undefined;
+      if ((existing.creditStatus || history?.length) && (update.amount !== undefined || update.paymentStatus !== undefined)) {
+        throw appError('Use booking settlements to record verified payments and reversals.', 'settlement_required', 409);
+      }
+      const values: Partial<typeof bookings.$inferInsert> = { updatedAt: new Date() };
+      if (update.startsAt) values.startsAt = new Date(update.startsAt);
+      if (update.endsAt !== undefined) values.endsAt = update.endsAt ? new Date(update.endsAt) : null;
+      if (update.status) {
+        values.status = update.status;
+        if (update.status === 'completed') values.completedAt = existing.completedAt ?? new Date();
+        if (update.status === 'cancelled') values.cancelledAt = existing.cancelledAt ?? new Date();
+      }
+      if (update.amount !== undefined) values.amount = update.amount;
+      if (update.paymentStatus) values.paymentStatus = update.paymentStatus;
+      if (update.detail) values.detail = { ...existing.detail, ...update.detail };
+      if (update.metadata) values.metadata = update.metadata;
+      const [updated] = await tx.update(bookings).set(values).where(eq(bookings.id, bookingId)).returning();
+      return syncBookingSettlement(tx, updated!, history);
+    });
     if (row) await this.publishChange(row);
     return row ? this.mapBookingRow(row) : null;
   }
@@ -799,6 +866,16 @@ export class BookingService {
       durationMinutes: row.durationMinutes,
       amount: row.amount,
       paymentStatus: row.paymentStatus as Booking['paymentStatus'],
+      ...(row.creditDiscountPaise && row.creditPayablePaise !== null &&
+          row.creditStatus && row.creditReservationExpiresAt ? {
+        credits: {
+          discountPaise: row.creditDiscountPaise,
+          payablePaise: row.creditPayablePaise,
+          status: row.creditStatus === 'reserved' && row.creditReservationExpiresAt <= new Date()
+            ? 'released' : row.creditStatus,
+          expiresAt: row.creditReservationExpiresAt.toISOString(),
+        },
+      } : {}),
       detail: row.detail as Booking['detail'],
       metadata: row.metadata as Booking['metadata'],
       createdAt: row.createdAt.toISOString(),

@@ -15,7 +15,9 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { healthTheme } from '@/shared/theme/healthTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { ServiceMode } from '@/shared/types';
-import { useCreateBookingMutation } from '@/shared/api/bookingHooks';
+import { isBookingCreditError, useBookingCredits, useCreateBookingMutation } from '@/shared/api/bookingHooks';
+import { useAuth } from '@/shared/context/AuthProvider';
+import { BookingCredits } from '../components/BookingCredits';
 import { isApiEnabled } from '@/shared/api/config';
 import { scheduleToIso } from '@/shared/utils/bookingDates';
 
@@ -29,12 +31,19 @@ export function ScheduleScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'Schedule'>>();
   const { kind, title, fee, providerId, categoryId } = route.params;
   const createBooking = useCreateBookingMutation();
+  const { user } = useAuth();
   const isHealth = HEALTH_KINDS.has(kind);
   const [mode, setMode] = React.useState<ServiceMode>('center');
   const [notes, setNotes] = React.useState('');
   const [address, setAddress] = React.useState('');
   const { selectedDate, selectedTime, setSelectedDate, setSelectedTime } =
     useScheduleState();
+  const credits = useBookingCredits(
+    user?.id,
+    providerId && categoryId && selectedDate && selectedTime
+      ? { providerId, categoryId, serviceMode: mode }
+      : null,
+  );
 
   const confirm = async () => {
     if (!selectedDate || !selectedTime) {
@@ -64,7 +73,7 @@ export function ScheduleScreen() {
         return;
       }
       try {
-        await createBooking.mutateAsync({
+        const booking = await createBooking.mutateAsync({
           providerId,
           categoryId,
           category: kind === 'class' ? 'class' : 'appointment',
@@ -72,6 +81,7 @@ export function ScheduleScreen() {
           startsAt,
           durationMinutes: 60,
           amount: fee > 0 ? Math.round(fee) : null,
+          ...(credits.creditQuote ? { creditQuote: credits.creditQuote } : {}),
           detail: {
             providerName: title,
             serviceTitle: title,
@@ -79,7 +89,12 @@ export function ScheduleScreen() {
             ...(notes.trim() ? { notes: notes.trim() } : {}),
           },
         });
+        if (credits.creditQuote) {
+          navigation.replace('BookingDetail', { bookingId: booking.id });
+          return;
+        }
       } catch (err) {
+        if (isBookingCreditError(err)) credits.refresh();
         Alert.alert('Booking failed', (err as Error).message);
         return;
       }
@@ -155,6 +170,14 @@ export function ScheduleScreen() {
           { color: theme.colors.textPrimary, borderColor: theme.colors.borderSoft },
         ]}
       />
+      {selectedDate && selectedTime && credits.data ? (
+        <BookingCredits
+          quote={credits.data}
+          checked={credits.checked}
+          disabled={createBooking.isPending || credits.isFetching}
+          onChange={credits.setChecked}
+        />
+      ) : null}
       <Button
         title="Confirm booking"
         variant={isHealth ? 'health' : 'primary'}

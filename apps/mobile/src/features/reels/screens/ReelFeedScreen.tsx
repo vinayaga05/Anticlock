@@ -5,6 +5,7 @@ import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { businessProfileLink } from '@/features/business-profile/businessProfileModel';
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -24,7 +25,10 @@ import {
   useWindowDimensions,
   View,
   ViewToken,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   useNavigation,
   useRoute,
@@ -32,6 +36,7 @@ import {
   type RouteProp,
 } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MainTabSwipeContext } from '@/shared/navigation/MainTabGestures';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
@@ -40,6 +45,7 @@ import {
   ClipMoreAction,
   ClipMoreSheet,
 } from '@/features/reels/components/ClipMoreSheet';
+import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
 import { GuidedReportVideoSheet } from '@/features/reels/components/GuidedReportVideoSheet';
 import { ReelItem } from '@/shared/types';
 import { resolveClipCommerceAction } from '@/features/reels/feed/clipCommerce';
@@ -50,13 +56,14 @@ import {
   reportReel,
 } from '@/shared/api/reelSafety';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { palette } from '@/shared/theme/colors';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { IconButton } from '@/shared/components/IconButton';
 import { ActionFeedback } from '@/shared/components/ActionFeedback';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
-import { useClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
+import { createClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   deleteContentClip,
@@ -69,11 +76,10 @@ import { evictDeletedClipFromCaches } from '@/shared/api/clipCacheEviction';
 import { useLivePendingClips } from '@/shared/realtime/useLiveContent';
 import { clipShareUrl } from '@/features/reels/feed/clipShare';
 import { chooseKnockShare } from '@/features/messages/shareToKnock';
+import { KnockShareSheet } from '@/features/messages/components/KnockShareSheet';
 import { canDeleteClip, withoutHiddenClips } from './clipOwnership';
 import { useContentProfileQuery } from '@/shared/api/storyHooks';
 import { useProfileFollowMutation } from '@/shared/api/profileFollows';
-import { createOrGetChannel } from '@/shared/api/messagesClient';
-import { useStreamChat } from '@/shared/providers/StreamChatProvider';
 import {
   createAnalyticsEventId,
   recordClipPlaybackPerformance,
@@ -87,7 +93,7 @@ import {
   unchangedReaction,
   useContentLikes,
 } from '@/shared/services/contentLikeCoordinator';
-import { useTabBarBottomInset } from '@/shared/navigation/tabBarInset';
+import { CLIP_SEEK_TAB_GAP, CLIP_SEEK_TOUCH_HEIGHT, useTabBarTopInset } from '@/shared/navigation/tabBarInset';
 import type {
   MainTabParamList,
   RootStackParamList,
@@ -97,14 +103,22 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import {
   buildLoopedClipFeed,
+  adjacentClipPreloadIndex,
   clipPlayerWindowState,
   visibleClipFeedPage,
   mergeLoadedReelPages,
   type LoopedClipFeedEntry,
 } from './clipFeedLoop';
+import { useClipPreload } from './useClipPreload';
+import { useSharedClipPlayback, useSharedClipRefresh } from '../sharedClipPlayback';
 
 const MINIMUM_VIEW_WATCH_MS = 2_000;
 const EMPTY_REELS: ReelItem[] = [];
+type ReelViewer = { id: string; type: 'personal' | 'business' };
+
+function playbackMemoryKey(id: string, providerList: boolean) {
+  return providerList ? `provider-video:${id}` : `clip:${id}`;
+}
 
 function profileKey(profile: NonNullable<ReelItem['authorProfile']>) {
   return `${profile.type}:${profile.id}`;
@@ -146,10 +160,8 @@ function ClipBookmarkAction({
 }
 
 /** Uses the same current publisher query as the relationship buttons. */
-function ClipCreatorIdentity({ item }: { item: ReelItem }) {
-  const { active } = useActiveProfile();
+function ClipCreatorIdentity({ item, viewer }: { item: ReelItem; viewer?: ReelViewer }) {
   const target = item.authorProfile;
-  const viewer = active ? { id: active.id, type: identityProfileType(active) } : null;
   const query = useContentProfileQuery(target?.type === 'business' ? 'business' : target ? 'personal' : undefined, target?.id, viewer);
   const publisher = query.data?.publisher;
   // A returned null means the photo was removed; do not revive an old feed URL.
@@ -162,43 +174,33 @@ function ClipCreatorIdentity({ item }: { item: ReelItem }) {
   </>;
 }
 
-/**
- * Social actions stay on the Clip itself, so viewers can follow or start a
- * profile-scoped conversation without first opening the profile tab.
- */
 function ClipCreatorActions({
   item,
+  viewer,
   showAlert,
   followWidth,
 }: {
   item: ReelItem;
+  viewer?: ReelViewer;
   showAlert: typeof Alert.alert;
   followWidth: number;
 }) {
-  const navigation = useNavigation<any>();
-  const { active } = useActiveProfile();
-  const { isReady: chatReady } = useStreamChat();
-  const [openingChat, setOpeningChat] = useState(false);
   const target = item.authorProfile
     ? {
         id: item.authorProfile.id,
         type: item.authorProfile.type === 'business' ? ('business' as const) : ('personal' as const),
       }
     : null;
-  const viewer = active
-    ? { id: active.id, type: identityProfileType(active) }
-    : null;
   const profileQuery = useContentProfileQuery(target?.type, target?.id, viewer);
   const profile = profileQuery.data;
   const relationship = profile?.relationship;
-  const followMutation = useProfileFollowMutation(viewer, target);
+  const followMutation = useProfileFollowMutation(viewer ?? null, target);
   const isOwnProfile = Boolean(profile?.viewerCanManage) || Boolean(target && viewer && target.id === viewer.id && target.type === viewer.type);
 
   if (!target || isOwnProfile) return null;
 
   const status = relationship?.followStatus;
   const label = status === 'following' ? 'Following' : status === 'requested' ? 'Requested' : 'Follow';
-  const canMessage = chatReady && relationship?.canMessage === true;
 
   const updateFollow = (action: 'follow' | 'unfollow') => {
     followMutation.mutate(action, {
@@ -220,44 +222,17 @@ function ClipCreatorActions({
     updateFollow('follow');
   };
 
-  const onMessagePress = async () => {
-    if (!viewer || !target || !canMessage || openingChat) return;
-    setOpeningChat(true);
-    try {
-      const result = await createOrGetChannel(target, viewer);
-      navigation.navigate('Thread', {
-        conversationId: result.channelId,
-        channelId: result.channelId,
-        profile: result.profile,
-      });
-    } catch (error) {
-      showAlert('Couldn’t open chat', error instanceof Error ? error.message : 'Please try again.');
-    } finally {
-      setOpeningChat(false);
-    }
-  };
-
   return (
-    <View style={styles.creatorActions}>
-      <PressableScale
-        accessibilityLabel={`${label} ${item.author}`}
-        accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow, busy: followMutation.isPending, selected: status === 'following' || status === 'requested' }}
-        disabled={followMutation.isPending || !relationship?.canFollow}
-        onPress={onFollowPress}
-        style={[styles.creatorActionButton, { minWidth: followWidth }]}>
-        <View style={styles.creatorActionOutline}>
-          <Text style={[styles.creatorActionText, followMutation.isPending && styles.followPending]}>{label}</Text>
-        </View>
-      </PressableScale>
-      <IconButton
-        name="messages"
-        variant="over-media"
-        accessibilityLabel={`Message ${item.author}`}
-        disabled={!canMessage}
-        loading={openingChat}
-        onPress={() => void onMessagePress()}
-      />
-    </View>
+    <PressableScale
+      accessibilityLabel={`${label} ${item.author}`}
+      accessibilityState={{ disabled: followMutation.isPending || !relationship?.canFollow, busy: followMutation.isPending, selected: status === 'following' || status === 'requested' }}
+      disabled={followMutation.isPending || !relationship?.canFollow}
+      onPress={onFollowPress}
+      style={[styles.creatorActionButton, { minWidth: followWidth }]}>
+      <View style={styles.creatorActionOutline}>
+        <Text style={[styles.creatorActionText, followMutation.isPending && styles.followPending]}>{label}</Text>
+      </View>
+    </PressableScale>
   );
 }
 
@@ -314,7 +289,11 @@ export function ReelFeedScreen() {
     | RouteProp<RootStackParamList, 'ProfileClips'>
     | RouteProp<RootStackParamList, 'ProviderClips'>
     | RouteProp<RootStackParamList, 'ProviderVideos'>
+    | RouteProp<RootStackParamList, 'SharedClip'>
   >();
+  const sharedClip = useSharedClipPlayback();
+  const sharedClipRefresh = useSharedClipRefresh();
+  const sharedViewer = route.name === 'SharedClip' ? route.params.viewer : undefined;
   const providerList = route.name === 'ProviderVideos' ? route.params : undefined;
   const params = route.params as
     | {
@@ -337,22 +316,34 @@ export function ReelFeedScreen() {
   // FlatList changes `getItemLayout` while its content offset is still based
   // on the old page size, which makes the current clip visibly jump.
   const pageWidth = Math.max(1, Math.round(windowWidth));
-  const pageHeight = Math.max(1, Math.round(windowHeight));
+  const pageHeight = Math.max(1, windowHeight);
+  const tabSwipe = useContext(MainTabSwipeContext);
+  const nativePagerGesture = useMemo(() => {
+    const gesture = Gesture.Native().shouldCancelWhenOutside(false);
+    if (tabSwipe) gesture.simultaneousWithExternalGesture(tabSwipe);
+    return gesture;
+  }, [tabSwipe]);
   const [currentIndex, setCurrentIndex] = useState(providerList?.initialIndex ?? 0);
   const [visibleEntryKey, setVisibleEntryKey] = useState<string | null>(null);
-  // Retain the last visible decoder through transient viewability/focus gaps.
-  // Playback eligibility still pauses it immediately; another page replaces it.
-  const [preparedEntryKey, setPreparedEntryKey] = useState<string | null>(null);
+  const [playerOwnerKey, setPlayerOwnerKey] = useState<string | null>(null);
+  const [readyEntry, setReadyEntry] = useState<{key: string; uri: ReelItem['videoUrl']} | null>(null);
+  const [bufferingEntryKey, setBufferingEntryKey] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [swipeDirection, setSwipeDirection] = useState<1 | -1>(1);
   const visibleEntryKeyRef = useRef<string | null>(null);
+  const activation = useRef<{ key: string; uri: ReelItem['videoUrl']; at: number; distance: number } | null>(null);
+  const bufferingStartedAtRef = useRef<{ key: string; at: number } | null>(null);
   const updateVisibleEntryKey = useCallback((key: string | null) => {
-    if (key) setPreparedEntryKey(key);
+    if (key) setPlayerOwnerKey(key);
+    if (visibleEntryKeyRef.current !== key) bufferingStartedAtRef.current = null;
     visibleEntryKeyRef.current = key;
     setVisibleEntryKey(key);
   }, []);
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 80 }).current;
   const [, setMediaStateVersion] = useState(0);
   const [blockingAlertCount, setBlockingAlertCount] = useState(0);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [sharedItem, setSharedItem] = useState<ReelItem | null>(null);
+  const [externalShareOpen, setExternalShareOpen] = useState(false);
   const showBlockingAlert = useCallback<typeof Alert.alert>((title, message, buttons, options) => {
     setBlockingAlertCount(count => count + 1);
     let dismissed = false;
@@ -401,11 +392,20 @@ export function ReelFeedScreen() {
     setShowSimilarProviders(params?.exploreSimilar === true);
   }, [params?.exploreSimilar, params?.providerId]);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
-  const [coins] = useState(120);
   const viewedReelIds = useRef(new Set<string>());
   const completedReelIds = useRef(new Set<string>());
-  const bufferingStartedAtRef = useRef<Record<string, number>>({});
   const listRef = useRef<FlatList<LoopedClipFeedEntry>>(null);
+  const pagerPhase = useRef<'idle' | 'dragging' | 'settling' | 'programmatic'>('idle');
+  const pagerOffset = useRef<number | null>(null);
+  const pagerRelease = useRef<{ target: number | null; dragStartedAt: number }>({ target: null, dragStartedAt: 0 });
+  const dragDirection = useRef<1 | -1 | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelSettle = useCallback(() => {
+    if (settleTimer.current === null) return;
+    clearTimeout(settleTimer.current);
+    settleTimer.current = null;
+  }, []);
+  useEffect(() => cancelSettle, [cancelSettle]);
   const currentIndexRef = useRef(currentIndex);
   const loopedFeedRef = useRef<LoopedClipFeedEntry[]>([]);
   const activeReelIdRef = useRef<string | null>(null);
@@ -421,31 +421,59 @@ export function ReelFeedScreen() {
     s => s.open || s.closing,
   );
   const playbackAllowed = isFocused && appActive && !commentsOpen && !assistantOpen &&
-    !menuReelId && !reportTarget && !shareOpen && blockingAlertCount === 0 && !isPullRefreshing;
+    !menuReelId && !reportTarget && !sharedItem && !externalShareOpen && blockingAlertCount === 0 && !isPullRefreshing;
   const playbackAllowedRef = useRef(playbackAllowed);
   playbackAllowedRef.current = playbackAllowed;
   const openComments = useCommentsSheetStore(s => s.openComments);
   const commentCounts = useEngagementStore(s => s.commentCounts);
-  const setActiveClip = useClipPlaybackStore(s => s.setActiveClip);
-  const updateClipProgress = useClipPlaybackStore(s => s.updateProgress);
-  const registerClipSeekController = useClipPlaybackStore(
-    s => s.registerSeekController,
-  );
-  const clearClipPlayback = useClipPlaybackStore(s => s.clear);
+  const playbackStore = useMemo(createClipPlaybackStore, []);
+  const {
+    setActiveClip,
+    updateProgress: updateClipProgress,
+    registerSeekController: registerClipSeekController,
+    clear: clearClipPlayback,
+  } = playbackStore.getState();
   const providerPlayback = route.name === 'ProviderClips';
   const profilePlayback = route.name === 'ProfileClips';
-  const finitePlayback = profilePlayback || Boolean(providerList);
+  const finitePlayback = profilePlayback || Boolean(providerList || sharedClip);
   const standalonePlayback = finitePlayback || providerPlayback;
+  const preloadEnabled = useClipPreload(playbackAllowed && !sharedClip);
+  useEffect(() => {
+    if (!playbackAllowed) {
+      bufferingStartedAtRef.current = null;
+      setBufferingEntryKey(null);
+    }
+  }, [playbackAllowed]);
   const { active: activeViewerProfile } = useActiveProfile();
   const activeViewer = useMemo(
     () =>
-      activeViewerProfile
+      sharedViewer ?? (activeViewerProfile
         ? {
             id: activeViewerProfile.id,
             type: identityProfileType(activeViewerProfile),
           }
-        : undefined,
-    [activeViewerProfile],
+        : undefined),
+    [activeViewerProfile, sharedViewer],
+  );
+  const sharedPublisher = sharedItem?.contentMetadata?.visibility === 'public'
+    ? sharedItem.authorProfile
+    : undefined;
+  const sharedProfile = useContentProfileQuery(
+    sharedPublisher?.type === 'business' ? 'business' : sharedPublisher ? 'personal' : undefined,
+    sharedPublisher?.id,
+    activeViewer,
+  );
+  // The promotions service returns links to separately published public media.
+  const publicPromotionLink = sharedItem?.contentMetadata?.visibility === 'public'
+    ? sharedItem.promotion?.shareUrl
+    : undefined;
+  const sharedClipLink = sharedItem && (
+    publicPromotionLink || (
+      sharedItem.reportTarget?.kind === 'legacy_reel' ||
+      (sharedPublisher && !sharedProfile.isError && sharedProfile.data?.isPrivate === false)
+        ? clipShareUrl(sharedItem.id)
+        : undefined
+    )
   );
   const globalReelsQuery = useReelsQuery(
     !standalonePlayback,
@@ -519,18 +547,19 @@ export function ReelFeedScreen() {
     likeCount: 0,
     commentCount: 0,
   })), [providerList]);
-  const queriedReels = providerListReels ?? (providerPlayback
+  const sharedReels = useMemo(() => sharedClip ? [sharedClip] : undefined, [sharedClip]);
+  const queriedReels = sharedReels ?? providerListReels ?? (providerPlayback
     ? params?.providerHasClips === false && !showSimilarProviders
       ? providerOwnReels
       : loadedProviderReels
     : profilePlayback
       ? profileReelsQuery.data
       : loadedReels);
-  const refetch = providerPlayback
+  const refetch = sharedClipRefresh ?? (providerPlayback
     ? providerReelsQuery.refetch
     : profilePlayback
       ? profileReelsQuery.refetch
-      : globalReelsQuery.refetch;
+      : globalReelsQuery.refetch);
   const refreshingPlaybackUrlsRef = useRef(false);
   const refreshPlaybackUrls = useCallback(async () => {
     if (refreshingPlaybackUrlsRef.current) return;
@@ -593,12 +622,12 @@ export function ReelFeedScreen() {
   // Keep the empty state referentially stable so a loading/refetch transition
   // cannot make FlatList think its data changed and recalculate its viewport.
   const feedReels = queriedReels ?? EMPTY_REELS;
-  const feedLoading = providerList ? false : providerPlayback
+  const feedLoading = providerList || sharedClip ? false : providerPlayback
     ? providerReelsQuery.isLoading
     : profilePlayback
       ? profileReelsQuery.isLoading
       : globalReelsQuery.isLoading;
-  const feedError = providerList ? null : providerPlayback
+  const feedError = providerList || sharedClip ? null : providerPlayback
     ? providerReelsQuery.error
     : profilePlayback
       ? profileReelsQuery.error
@@ -634,6 +663,13 @@ export function ReelFeedScreen() {
     [hasReachedEndOfServerFeed, finitePlayback, reels],
   );
   loopedFeedRef.current = loopedReels;
+  const currentEntry = loopedReels[currentIndex];
+  const currentMediaKey = currentEntry && playbackMemoryKey(currentEntry.reel.id, Boolean(providerList));
+  const preloadIndex = preloadEnabled && currentEntry && currentMediaKey &&
+    bufferingEntryKey !== currentEntry.key && !feedMediaMemory.get(currentMediaKey).paused &&
+    readyEntry?.key === currentEntry.key && readyEntry.uri === currentEntry.reel.videoUrl
+    ? adjacentClipPreloadIndex(loopedReels, currentIndex, swipeDirection)
+    : undefined;
 
   useEffect(() => {
     const signature = reels.map(reel => reel.id).join('|');
@@ -647,6 +683,12 @@ export function ReelFeedScreen() {
     const jumpToTop = jumpToTopRef.current;
     jumpToTopRef.current = false;
     const nextIndex = !jumpToTop && retainedIndex >= 0 ? retainedIndex : 0;
+    // Appending a server page does not move the current row. Scrolling to it
+    // again can interrupt its playback and discard the prepared neighbour.
+    if (!jumpToTop && retainedIndex === currentIndexRef.current) return;
+    cancelSettle();
+    pagerPhase.current = 'idle';
+    pagerOffset.current = null;
     // A previous viewability token is no longer evidence that this row is on
     // screen after an insertion, removal or refresh changes its page offset.
     if (nextIndex !== currentIndexRef.current || reels[nextIndex]?.id !== activeReelIdRef.current) {
@@ -660,19 +702,19 @@ export function ReelFeedScreen() {
         listRef.current?.scrollToIndex({ index: nextIndex, animated: false });
       }
     });
-  }, [reels, updateVisibleEntryKey]);
+  }, [cancelSettle, reels, updateVisibleEntryKey]);
 
   useEffect(() => {
     const activeEntry = loopedReels[currentIndex];
     activeReelIdRef.current = activeEntry?.reel.id ?? null;
-    setActiveClip(playbackAllowed && activeEntry?.key === visibleEntryKey ? activeEntry.reel.id : null);
+    setActiveClip(playbackAllowed && activeEntry?.key === visibleEntryKey ? activeEntry.key : null);
   }, [currentIndex, loopedReels, playbackAllowed, setActiveClip, visibleEntryKey]);
 
   useEffect(() => clearClipPlayback, [clearClipPlayback]);
 
   useEffect(() => {
     const reelId = params?.reelId;
-    if (!reelId || !reels.length) return;
+    if (!reelId || !reels.length || sharedClip) return;
     if (profilePlayback && openedProfileReelId.current === reelId) return;
     const idx = reels.findIndex(r => r.id === reelId);
     if (
@@ -697,6 +739,9 @@ export function ReelFeedScreen() {
     }
     if (idx >= 0) {
       if (profilePlayback) openedProfileReelId.current = reelId;
+      cancelSettle();
+      pagerPhase.current = 'idle';
+      pagerOffset.current = null;
       if (idx !== currentIndexRef.current) updateVisibleEntryKey(null);
       currentIndexRef.current = idx;
       setCurrentIndex(idx);
@@ -705,12 +750,12 @@ export function ReelFeedScreen() {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params?.reelId, profilePlayback, providerPlayback, reels]);
+  }, [params?.reelId, profilePlayback, providerPlayback, reels, sharedClip]);
 
-  const tabBarBottomSafe = useTabBarBottomInset(20);
-  const bottomSafe = standalonePlayback
-    ? Math.max(insets.bottom, 8) + 20
-    : tabBarBottomSafe;
+  const tabBarTopInset = useTabBarTopInset();
+  const seekBottom = (standalonePlayback ? Math.max(insets.bottom, 8) : tabBarTopInset) + CLIP_SEEK_TAB_GAP;
+  // The track is anchored to the bar; keep caption controls above its hit area.
+  const bottomSafe = seekBottom + CLIP_SEEK_TOUCH_HEIGHT;
   const topFadeH = Math.min(pageHeight, insets.top + 112);
   const bottomFadeH = Math.min(pageHeight, bottomSafe + 190);
   const railBottom = finitePlayback
@@ -730,6 +775,9 @@ export function ReelFeedScreen() {
     }
 
     pageFrameRef.current = { width: pageWidth, height: pageHeight };
+    cancelSettle();
+    pagerPhase.current = 'idle';
+    pagerOffset.current = null;
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollToOffset({
         offset: currentIndexRef.current * pageHeight,
@@ -738,7 +786,7 @@ export function ReelFeedScreen() {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [pageHeight, pageWidth, updateVisibleEntryKey]);
+  }, [cancelSettle, pageHeight, pageWidth]);
 
   const trackPlayback = useCallback(
     (reel: ReelItem, watchedMs: number, completed: boolean) => {
@@ -808,13 +856,14 @@ export function ReelFeedScreen() {
   const fetchNextServerPage = useCallback(() => {
     if (
       finitePlayback ||
+      !playbackAllowedRef.current ||
       !hasNextPage ||
       isFetchingNextPage ||
       pagedQuery.isFetching
     ) {
       return;
     }
-    pagedQuery.fetchNextPage().catch(() => undefined);
+    pagedQuery.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
   }, [
     hasNextPage,
     isFetchingNextPage,
@@ -824,40 +873,158 @@ export function ReelFeedScreen() {
   const fetchNextServerPageRef = useRef(fetchNextServerPage);
   fetchNextServerPageRef.current = fetchNextServerPage;
 
-  const onViewableItemsChanged = useRef(
-    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
-      const visiblePage = visibleClipFeedPage(loopedFeedRef.current, viewableItems);
-      updateVisibleEntryKey(visiblePage?.key ?? null);
-      if (!visiblePage) return;
-      const nextIndex = visiblePage.index;
-      const entry = loopedFeedRef.current[nextIndex];
-      if (!entry) return;
-      currentIndexRef.current = nextIndex;
-      activeReelIdRef.current = entry.reel.id;
-      setCurrentIndex(nextIndex);
-
-      // Request the following chronological page before a viewer reaches the
-      // current tail. The loop sentinel is only appended after the server has
-      // explicitly exhausted this cursor, so this never starts a local cycle
-      // while another server page is available.
-      if (!entry.loopSentinel && nextIndex >= loopedFeedRef.current.length - 2) {
-        fetchNextServerPageRef.current();
-      }
-
-      if (!entry.loopSentinel || loopJumpPendingRef.current) return;
+  const activatePage = useCallback((nextIndex: number) => {
+    const entry = loopedFeedRef.current[nextIndex];
+    if (!entry) return;
+    const previousIndex = currentIndexRef.current;
+    if (entry.loopSentinel) {
+      if (loopJumpPendingRef.current) return;
       loopJumpPendingRef.current = true;
-      // The sentinel renders clip 1, then swaps to its canonical row without a
-      // visible transition. No off-screen cell retains a native player.
+      updateVisibleEntryKey(null);
+      const firstEntry = loopedFeedRef.current[0];
+      if (firstEntry) activation.current = { key: firstEntry.key, uri: firstEntry.reel.videoUrl, at: Date.now(), distance: 1 };
       requestAnimationFrame(() => {
-        updateVisibleEntryKey(null);
+        const first = loopedFeedRef.current[0];
+        pagerOffset.current = null;
+        setPlayerOwnerKey(first?.key ?? null);
+        setSwipeDirection(1);
         currentIndexRef.current = 0;
-        activeReelIdRef.current = loopedFeedRef.current[0]?.reel.id ?? null;
-        listRef.current?.scrollToIndex({ index: 0, animated: false });
+        activeReelIdRef.current = first?.reel.id ?? null;
         setCurrentIndex(0);
+        listRef.current?.scrollToIndex({ index: 0, animated: false });
         loopJumpPendingRef.current = false;
       });
+      return;
+    }
+    if (visibleEntryKeyRef.current !== entry.key && (!activation.current || activation.current.key !== entry.key)) {
+      activation.current = { key: entry.key, uri: entry.reel.videoUrl, at: Date.now(), distance: Math.abs(nextIndex - previousIndex) };
+    }
+    if (nextIndex !== previousIndex) setSwipeDirection(nextIndex > previousIndex ? 1 : -1);
+    currentIndexRef.current = nextIndex;
+    activeReelIdRef.current = entry.reel.id;
+    updateVisibleEntryKey(entry.key);
+    setCurrentIndex(nextIndex);
+
+    // Request the following chronological page before a viewer reaches the
+    // current tail. The loop sentinel is only appended after the server has
+    // explicitly exhausted this cursor, so this never starts a local cycle
+    // while another server page is available.
+    if (nextIndex >= loopedFeedRef.current.length - 3) {
+      fetchNextServerPageRef.current();
+    }
+  }, [updateVisibleEntryKey]);
+
+  const pageHeightRef = useRef(pageHeight);
+  pageHeightRef.current = pageHeight;
+  const pageAtRest = useCallback((offset: number) => {
+    const height = pageHeightRef.current;
+    const index = Math.round(offset / height);
+    // Native offsets can differ slightly because Android reports physical
+    // pixels converted to dp. Partial pages must never start playback.
+    if (!loopedFeedRef.current[index] || Math.abs(offset - index * height) > 2) return null;
+    return index;
+  }, []);
+
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      if (pagerPhase.current !== 'idle') return;
+      const visiblePage = visibleClipFeedPage(loopedFeedRef.current, viewableItems);
+      const offset = pagerOffset.current;
+      if (!visiblePage) {
+        if (offset === null || pageAtRest(offset) === null) updateVisibleEntryKey(null);
+        return;
+      }
+      if (offset !== null && pageAtRest(offset) !== visiblePage.index) return;
+      activatePage(visiblePage.index);
     },
   ).current;
+
+  const settlePage = useCallback((offset: number) => {
+    if (pagerPhase.current === 'dragging' || !Number.isFinite(offset) || !loopedFeedRef.current.length) return;
+    const measuredIndex = pageAtRest(offset);
+    const height = pageHeightRef.current;
+    const requestedIndex = pagerPhase.current === 'settling' ? pagerRelease.current.target : null;
+    const nextIndex = requestedIndex ?? measuredIndex ?? Math.max(
+      0,
+      Math.min(loopedFeedRef.current.length - 1, Math.round(offset / height)),
+    );
+    const restingOffset = nextIndex * height;
+    if (measuredIndex !== nextIndex) {
+      // Restore the intended full page before handing it playback ownership.
+      // Some Android flings settle at the starting page despite release speed.
+      listRef.current?.scrollToOffset({ offset: restingOffset, animated: false });
+    }
+    cancelSettle();
+    pagerOffset.current = restingOffset;
+    pagerRelease.current.target = null;
+    pagerPhase.current = 'idle';
+    activatePage(nextIndex);
+  }, [activatePage, cancelSettle, pageAtRest]);
+
+  const settleIfQuiet = useCallback(() => {
+    cancelSettle();
+    // A short release may have no native momentum event (especially on iOS).
+    // Give an off-grid offset more time to reach its native snap boundary.
+    const offset = pagerOffset.current;
+    if (offset === null) return;
+    const quietTime = pageAtRest(offset) === null ? 300 : 140;
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      if (pagerOffset.current !== null && (pagerPhase.current === 'settling' || pagerPhase.current === 'programmatic')) {
+        settlePage(pagerOffset.current);
+      }
+    }, quietTime);
+  }, [cancelSettle, pageAtRest, settlePage]);
+
+  const onPagerBeginDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    cancelSettle();
+    pagerOffset.current = event.nativeEvent.contentOffset.y;
+    pagerPhase.current = 'dragging';
+    pagerRelease.current = { target: null, dragStartedAt: event.timeStamp };
+    dragDirection.current = null;
+    updateVisibleEntryKey(null);
+  };
+
+  const onPagerScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offset = event.nativeEvent.contentOffset.y;
+    pagerOffset.current = offset;
+    if (pagerPhase.current === 'dragging') {
+      const delta = offset - currentIndexRef.current * pageHeight;
+      const direction = delta > 18 ? 1 : delta < -18 ? -1 : null;
+      if (direction !== null && direction !== dragDirection.current) {
+        dragDirection.current = direction;
+        setSwipeDirection(direction);
+      }
+    } else if (pagerPhase.current !== 'idle') {
+      settleIfQuiet();
+    }
+  };
+
+  const onPagerEndDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (pagerPhase.current !== 'dragging') return;
+    const { contentOffset, velocity } = event.nativeEvent;
+    const index = currentIndexRef.current;
+    const distance = contentOffset.y - index * pageHeight;
+    // Android can report zero release velocity after a short flick. Use
+    // the measured drag speed as a fallback with the same displacement.
+    const elapsed = event.timeStamp - pagerRelease.current.dragStartedAt;
+    const measuredSpeed = elapsed > 0 ? Math.abs(distance) / elapsed : 0;
+    const releaseSpeed = Math.abs(velocity?.y || 0);
+    const speed = releaseSpeed || measuredSpeed;
+    const direction = speed >= 0.65 && Math.abs(distance) >= 16
+      ? Math.sign(distance)
+      : Math.abs(distance) >= pageHeight / 2 ? Math.sign(distance) : 0;
+    pagerRelease.current.target = Math.max(0, Math.min(loopedFeedRef.current.length - 1, index + direction));
+    pagerOffset.current = contentOffset.y;
+    pagerPhase.current = 'settling';
+    settleIfQuiet();
+  };
+
+  const onPagerMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (pagerPhase.current === 'settling' || pagerPhase.current === 'programmatic') {
+      settlePage(event.nativeEvent.contentOffset.y);
+    }
+  };
 
   // Do not connect RefreshControl to React Query's general `isRefetching`
   // flag. It also becomes true for background refreshes while a Reel is
@@ -867,6 +1034,9 @@ export function ReelFeedScreen() {
     setIsPullRefreshing(true);
     try {
       await refetch();
+      cancelSettle();
+      pagerPhase.current = 'idle';
+      pagerOffset.current = null;
       // A refresh starts the next cycle from the newest server page. The
       // incoming pages are reconciled by stable Reel id above.
       if (currentIndexRef.current !== 0) updateVisibleEntryKey(null);
@@ -884,23 +1054,31 @@ export function ReelFeedScreen() {
     } finally {
       setIsPullRefreshing(false);
     }
-  }, [refetch, updateVisibleEntryKey]);
+  }, [cancelSettle, refetch, updateVisibleEntryKey]);
+
+  const shareExternally = useCallback(async (item: ReelItem, url: string, caption?: string) => {
+    setExternalShareOpen(true);
+    try {
+      await Share.share(
+        Platform.OS === 'ios'
+          ? { url, message: caption || item.caption || item.author }
+          : { message: caption ? `${caption}\n${url}` : url, title: item.author },
+      );
+    } finally {
+      setExternalShareOpen(false);
+    }
+  }, []);
 
   const shareClip = useCallback((item: ReelItem) => {
     const businessId = providerList && !item.reportTarget ? item.authorProfile?.id : undefined;
-    const url = businessId ? businessProfileLink(businessId) : item.promotion?.shareUrl || clipShareUrl(item.id);
-    const payload = businessId
-      ? { kind: 'profile' as const, id: businessId, profileType: 'business' as const }
-      : { kind: 'clip' as const, id: item.id };
-    setShareOpen(true);
-    chooseKnockShare(navigation, payload, async () => {
-      await Share.share(
-        Platform.OS === 'ios'
-          ? { url, message: item.caption || item.author }
-          : { message: url, title: item.author },
-      );
-    }, () => setShareOpen(false));
-  }, [navigation, providerList]);
+    if (!businessId) {
+      setSharedItem(item);
+      return;
+    }
+    setExternalShareOpen(true);
+    chooseKnockShare(navigation, { kind: 'profile', id: businessId, profileType: 'business' },
+      () => shareExternally(item, businessProfileLink(businessId)), () => setExternalShareOpen(false));
+  }, [navigation, providerList, shareExternally]);
 
   const showNewClips = useCallback(() => {
     if (!live.showPending().length) return;
@@ -1046,12 +1224,13 @@ export function ReelFeedScreen() {
 
   const goToNextReel = useCallback(() => {
     const next = Math.min(currentIndexRef.current + 1, loopedFeedRef.current.length - 1);
-    if (reels.length <= 1 || next <= currentIndexRef.current) return;
+    if (pagerPhase.current !== 'idle' || reels.length <= 1 || next <= currentIndexRef.current) return;
+    pagerPhase.current = 'programmatic';
+    pagerOffset.current = currentIndexRef.current * pageHeightRef.current;
     updateVisibleEntryKey(null);
-    currentIndexRef.current = next;
     listRef.current?.scrollToIndex({ index: next, animated: true });
-    setCurrentIndex(next);
-  }, [reels.length, updateVisibleEntryKey]);
+    settleIfQuiet();
+  }, [reels.length, settleIfQuiet, updateVisibleEntryKey]);
 
   const renderItem = ({ item: entry, index }: { item: LoopedClipFeedEntry; index: number }) => {
     const intro = providerList && entry.reel.id === activeIntro?.id ? introQuery.data : undefined;
@@ -1061,9 +1240,9 @@ export function ReelFeedScreen() {
       posterUrl: intro.posterUrl || entry.reel.posterUrl,
     } : entry.reel;
     const clipActionsAvailable = !providerList || Boolean(intro);
-    const playerWindowState = clipPlayerWindowState(index, currentIndex);
+    const playerWindowState = clipPlayerWindowState(index, currentIndex, preloadIndex);
     const isActivePlayer = playbackAllowed && playerWindowState === 'active' && entry.key === visibleEntryKey;
-    const mediaKey = providerList ? `provider-video:${entry.reel.id}` : `clip:${item.id}`;
+    const mediaKey = playbackMemoryKey(providerList ? entry.reel.id : item.id, Boolean(providerList));
     const mediaState = feedMediaMemory.get(mediaKey);
     const isCurrentPlayback = () => playbackAllowedRef.current &&
       visibleEntryKeyRef.current === entry.key &&
@@ -1073,7 +1252,8 @@ export function ReelFeedScreen() {
     const contentPostId = item.reportTarget?.kind === 'content_post' ? item.reportTarget.id : undefined;
     const action = resolveClipCommerceAction(item);
     const musicLabel = item.title || 'Original audio';
-    const showPlayer = playerWindowState === 'active' && preparedEntryKey === entry.key;
+    const preloading = playerWindowState === 'preload';
+    const showPlayer = preloading || (playerWindowState === 'active' && playerOwnerKey === entry.key);
     const contrast = (
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <ClipFade edge="top" width={pageWidth} height={topFadeH} />
@@ -1085,29 +1265,49 @@ export function ReelFeedScreen() {
     return (
       <View style={[styles.reel, { height: pageHeight, width: pageWidth }]}>
         {item.posterUrl ? <Image source={{ uri: item.posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {!item.posterUrl && !showPlayer ? (
+          <View pointerEvents="none" style={styles.posterPlaceholder}>
+            <AppIcon name="reels" size={34} color="rgba(255,255,255,0.55)" />
+          </View>
+        ) : null}
         {showPlayer ? (
           <VideoPlayer
             key={entry.key}
             uri={item.videoUrl}
             poster={item.posterUrl || undefined}
-            muted={mediaState.muted}
+            muted={muted}
             transparentControls
+            centeredControls
             controlsBackdrop={contrast}
-            muteControlStyle={{ top: insets.top + 80, bottom: undefined }}
+            controlsEnabled={isActivePlayer}
+            preloading={preloading}
             paused={!isActivePlayer || mediaState.paused}
             initialPositionSeconds={mediaState.position}
             onMediaDoubleTap={isActivePlayer && clipActionsAvailable ? () => {
               if (isCurrentPlayback()) likeClip(item);
             } : undefined}
-            onMutedChange={muted => {
-              feedMediaMemory.update(mediaKey, { muted });
-              setMediaStateVersion(version => version + 1);
-            }}
+            onMutedChange={setMuted}
             onPausedChange={paused => {
               feedMediaMemory.update(mediaKey, { paused });
               setMediaStateVersion(version => version + 1);
             }}
-            onPlaybackReady={isActivePlayer ? startupMs => {
+            onPlaybackReady={isActivePlayer ? timing => {
+              if (!isCurrentPlayback()) return;
+              setReadyEntry({ key: entry.key, uri: item.videoUrl });
+              const active = activation.current?.key === entry.key && activation.current.uri === item.videoUrl
+                ? activation.current : null;
+              const activatedAt = active?.at ?? timing.playRequestedAt;
+              const startupMs = Math.max(0, Math.max(timing.playRequestedAt, timing.firstFrameAt) - activatedAt);
+              if (__DEV__) {
+                console.info('[Clips startup]', {
+                  id: item.id,
+                  distance: active?.distance ?? 0,
+                  prepared: timing.prepared,
+                  activationToPlayMs: Math.max(0, timing.playRequestedAt - activatedAt),
+                  sourceLoadFromActivationMs: timing.sourceStartedAt == null ? null : timing.sourceStartedAt - activatedAt,
+                  activationToFrameMs: startupMs,
+                });
+              }
               if (item.reportTarget?.kind !== 'content_post') return;
               recordClipPlaybackPerformance(item.reportTarget.id, {
                 eventType: 'first_frame',
@@ -1117,22 +1317,24 @@ export function ReelFeedScreen() {
                   (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
                     ? 'hls'
                     : 'mp4'),
-                preloaded: startupMs === 0,
+                preloaded: timing.prepared,
                 sessionId: analyticsSessionId.current ?? undefined,
               }).catch(() => undefined);
             } : undefined}
             onBufferingChange={isActivePlayer ? isBuffering => {
+              if (!isCurrentPlayback()) return;
+              setBufferingEntryKey(isBuffering ? entry.key : null);
               if (item.reportTarget?.kind !== 'content_post') return;
               if (isBuffering) {
-                bufferingStartedAtRef.current[item.id] ??= Date.now();
+                bufferingStartedAtRef.current ??= { key: entry.key, at: Date.now() };
                 return;
               }
-              const startedAt = bufferingStartedAtRef.current[item.id];
-              delete bufferingStartedAtRef.current[item.id];
-              if (!startedAt) return;
+              const buffering = bufferingStartedAtRef.current;
+              bufferingStartedAtRef.current = null;
+              if (buffering?.key !== entry.key) return;
               recordClipPlaybackPerformance(item.reportTarget.id, {
                 eventType: 'rebuffer',
-                valueMs: Date.now() - startedAt,
+                valueMs: Date.now() - buffering.at,
                 sourceType:
                   item.playback?.type ??
                   (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
@@ -1153,12 +1355,12 @@ export function ReelFeedScreen() {
                 refreshPlaybackUrls().catch(() => undefined);
               }
             } : undefined}
-            seekControllerId={isActivePlayer ? entry.reel.id : undefined}
+            seekControllerId={isActivePlayer ? entry.key : undefined}
             onSeekControllerChange={isActivePlayer ? registerClipSeekController : undefined}
             onPlaybackProgress={isActivePlayer ? (currentTime, _duration) => {
               if (!isCurrentPlayback()) return;
               feedMediaMemory.update(mediaKey, { position: currentTime });
-              updateClipProgress(entry.reel.id, currentTime, _duration);
+              updateClipProgress(entry.key, currentTime, _duration);
               if (clipActionsAvailable) trackPlayback(item, currentTime * 1_000, false);
             } : undefined}
             onPlaybackComplete={isActivePlayer ? duration => {
@@ -1174,43 +1376,16 @@ export function ReelFeedScreen() {
           />
         ) : contrast}
 
-        {!finitePlayback ? (
+        {providerPlayback ? (
           <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
             <TopChromeButton
-              icon={providerPlayback ? 'back' : 'search'}
-              accessibilityLabel={providerPlayback ? 'Back to provider profile' : 'Search'}
-              onPress={() =>
-                providerPlayback ? navigation.goBack() : navigation.navigate('Search')
-              }
+              icon="back"
+              accessibilityLabel="Back to provider profile"
+              onPress={() => navigation.goBack()}
             />
-            {!providerPlayback && genieQ ? (
-              <PressableScale accessibilityLabel={`Clear ${searchPhrase} filter`}
-                onPress={() => { setSearchPhrase(''); navigation.setParams({ q: undefined }); }}
-                style={styles.coinsChip}>
-                <Text numberOfLines={1} style={[styles.coinsText, {maxWidth:110}]}>{searchPhrase} ×</Text>
-              </PressableScale>
-            ) : null}
-            {providerPlayback ? (
-              <Text numberOfLines={1} style={styles.providerFeedTitle}>
-                {params?.providerName ?? 'Provider Clips'}
-              </Text>
-            ) : (
-              <View style={styles.topRightCluster}>
-                <PressableScale
-                  accessibilityLabel="Coins"
-                  onPress={() => {}}
-                  style={styles.coinsChip}
-                >
-                  <AppIcon name="coins" size={16} color="#FBBF24" strokeWidth={2} />
-                  <Text style={styles.coinsText}>{coins}</Text>
-                </PressableScale>
-                <TopChromeButton
-                  icon="circle-plus"
-                  accessibilityLabel="Create"
-                  onPress={() => navigation.navigate('ClipComposer')}
-                />
-              </View>
-            )}
+            <Text numberOfLines={1} style={styles.providerFeedTitle}>
+              {params?.providerName ?? 'Provider Clips'}
+            </Text>
           </View>
         ) : null}
 
@@ -1223,6 +1398,8 @@ export function ReelFeedScreen() {
             count={clipActionsAvailable ? formatCount(itemLike.count) : undefined}
             active={isLiked}
             filled={isLiked}
+            color={isLiked ? palette.like : undefined}
+            countColor={palette.white}
             busy={itemLike.pending || Boolean(providerList && introQuery.isPending)}
             disabled={!clipActionsAvailable}
             animateSelection
@@ -1262,7 +1439,7 @@ export function ReelFeedScreen() {
           ) : providerList ? (
             <IconButton name="bookmark" variant="over-media" layout="column" accessibilityLabel="Save clip" disabled />
           ) : null}
-          <IconButton name="share" variant="over-media" layout="column" accessibilityLabel={clipActionsAvailable ? 'Share clip' : 'Share business profile'} onPress={() => shareClip(item)} />
+          <IconButton name="send" variant="over-media" layout="column" accessibilityLabel={clipActionsAvailable ? 'Share clip' : 'Share business profile'} onPress={() => shareClip(item)} />
           <IconButton name="more" variant="over-media" layout="column" accessibilityLabel="More options" disabled={!clipActionsAvailable} onPress={() => setMenuReelId(item.id)} />
           <ActionFeedback
             message={itemLike.failed ? 'Couldn’t update Like. Try again.' : bookmarkFailedId === item.id ? 'Couldn’t update saved Clip. Try again.' : undefined}
@@ -1286,9 +1463,9 @@ export function ReelFeedScreen() {
               }
               style={styles.creatorRow}
             >
-              <ClipCreatorIdentity item={item} />
+              <ClipCreatorIdentity item={item} viewer={activeViewer} />
             </PressableScale>
-            <ClipCreatorActions item={item} showAlert={showBlockingAlert} followWidth={followWidth} />
+            <ClipCreatorActions item={item} viewer={activeViewer} showAlert={showBlockingAlert} followWidth={followWidth} />
           </View>
           <Text style={styles.caption} numberOfLines={3}>
             {item.caption}
@@ -1310,6 +1487,17 @@ export function ReelFeedScreen() {
             </PressableScale>
           ) : null}
         </View>
+        <ClipSeekBar
+          clipId={entry.key}
+          playbackStore={playbackStore}
+          active={isActivePlayer}
+          pagerGesture={nativePagerGesture}
+          onSeekCommitted={seconds => {
+            if (!isCurrentPlayback()) return;
+            feedMediaMemory.update(mediaKey, { position: seconds });
+          }}
+          style={[styles.seekBar, { bottom: seekBottom }]}
+        />
       </View>
     );
   };
@@ -1323,10 +1511,11 @@ export function ReelFeedScreen() {
         ? 'No clips from this provider yet.'
         : profilePlayback
         ? 'No clips from this profile yet.'
-        : 'No clips yet. Be the first to share one.';
+        : 'Tap + to share the first clip.';
 
   return (
     <View style={styles.root}>
+      <GestureDetector gesture={nativePagerGesture}>
       <FlatList
         ref={listRef}
         style={styles.list}
@@ -1334,21 +1523,23 @@ export function ReelFeedScreen() {
         initialScrollIndex={providerList && loopedReels.length ? Math.min(providerList.initialIndex, loopedReels.length - 1) : undefined}
         keyExtractor={entry => entry.key}
         renderItem={renderItem}
-        // Retain at most the current page's decoder. Visibility and focus
-        // pause it without recreating its native surface or replaying its poster.
-        {...(Platform.OS === 'android'
-          ? {
-              initialNumToRender: 1,
-              maxToRenderPerBatch: 2,
-              windowSize: 3,
-              removeClippedSubviews: true,
-            }
-          : null)}
+        // Prepare the neighbouring rows' posters even when a second decoder
+        // is unavailable. Android keeps the prepared texture attached as it
+        // slides in, within the same small virtualization window.
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
+        windowSize={3}
+        removeClippedSubviews={false}
         pagingEnabled
         scrollEnabled={!commentsOpen}
         showsVerticalScrollIndicator={false}
         decelerationRate="fast"
         disableIntervalMomentum
+        scrollEventThrottle={32}
+        onScroll={onPagerScroll}
+        onScrollBeginDrag={onPagerBeginDrag}
+        onScrollEndDrag={onPagerEndDrag}
+        onMomentumScrollEnd={onPagerMomentumEnd}
         getItemLayout={(_, index) => ({
           length: pageHeight,
           offset: pageHeight * index,
@@ -1391,18 +1582,6 @@ export function ReelFeedScreen() {
                       : 'No clips yet'}
                 </Text>
                 <Text style={styles.emptyBody}>{emptyMessage}</Text>
-                {!standalonePlayback && !feedError ? (
-                  <PressableScale
-                    accessibilityLabel="Create a clip"
-                    onPress={() => navigation.navigate('ClipComposer')}
-                    style={[
-                      styles.emptyCta,
-                      { backgroundColor: theme.colors.primary },
-                    ]}>
-                    <AppIcon name="video" size={18} color="#042F2E" />
-                    <Text style={styles.emptyCtaLabel}>Create a clip</Text>
-                  </PressableScale>
-                ) : null}
                 {showingProviderEmptyStep && !feedError && !feedLoading ? (
                   <PressableScale
                     accessibilityLabel="Explore clips from similar providers"
@@ -1442,9 +1621,22 @@ export function ReelFeedScreen() {
           />
         )}
       />
+      </GestureDetector>
+      {!standalonePlayback && (loopedReels.length > 0 || genieQ) ? (
+        <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+          <TopChromeButton icon="plus" accessibilityLabel="Create Reel" onPress={() => navigation.navigate('ClipComposer')} />
+          {genieQ ? (
+            <PressableScale accessibilityLabel={`Clear ${searchPhrase} filter`}
+              onPress={() => { setSearchPhrase(''); navigation.setParams({ q: undefined }); }}
+              style={styles.filterChip}>
+              <Text numberOfLines={1} style={styles.filterChipText}>{searchPhrase} ×</Text>
+            </PressableScale>
+          ) : null}
+        </View>
+      ) : null}
       {finitePlayback ? (
         <View style={[styles.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-          <TopChromeButton icon="back" accessibilityLabel={providerList ? 'Back to provider list' : 'Back to profile'} onPress={() => navigation.goBack()} />
+          <TopChromeButton icon="back" accessibilityLabel={sharedClip ? 'Back to conversation' : providerList ? 'Back to provider list' : 'Back to profile'} onPress={() => navigation.goBack()} />
         </View>
       ) : null}
       {providerPlayback && loopedReels.length === 0 ? (
@@ -1504,6 +1696,15 @@ export function ReelFeedScreen() {
             : reportReel(reportTarget.id, reason);
         }}
       />
+      {sharedItem ? (
+        <KnockShareSheet
+          item={{ kind: 'clip', id: sharedItem.id }}
+          viewerProfile={activeViewer}
+          onClose={() => setSharedItem(null)}
+          shareLink={sharedClipLink || undefined}
+          onShareExternally={sharedClipLink ? caption => shareExternally(sharedItem, sharedClipLink, caption) : undefined}
+        />
+      ) : null}
       {standalonePlayback ? <CommentsBottomSheetHost /> : null}
     </View>
   );
@@ -1522,6 +1723,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   root: { flex: 1, backgroundColor: '#000' },
+  posterPlaceholder: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#161A22',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   list: { flex: 1 },
   empty: {
     alignItems: 'center',
@@ -1597,11 +1804,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  topRightCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   providerFeedTitle: {
     flex: 1,
     color: '#FFFFFF',
@@ -1610,7 +1812,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingRight: 40,
   },
-  coinsChip: {
+  filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1619,10 +1821,11 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     backgroundColor: 'rgba(0,0,0,0.32)',
   },
-  coinsText: {
+  filterChipText: {
     color: '#fff',
     fontSize: 13,
     fontWeight: '700',
+    maxWidth: 110,
   },
   sideActions: {
     position: 'absolute',
@@ -1631,6 +1834,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   actionFeedback: { position: 'absolute', right: 56, top: 6, width: 155 },
+  seekBar: { position: 'absolute', left: 16, right: 16 },
   meta: {
     position: 'absolute',
     left: 16,
@@ -1656,11 +1860,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.55)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
-  },
-  creatorActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
   },
   creatorActionButton: {
     minHeight: 48,

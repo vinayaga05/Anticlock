@@ -15,6 +15,7 @@ import { MediaTapArea } from '@/features/video/components/MediaTapArea';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 
 const ASPECT_RATIO = 4 / 5;
 type Props = {
@@ -222,6 +223,7 @@ export function FlashMediaCarousel({
       <FlatList
         data={media}
         horizontal
+        renderScrollComponent={props => <MainTabHorizontalScrollView {...props} />}
         pagingEnabled
         nestedScrollEnabled
         bounces={false}

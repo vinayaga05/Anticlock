@@ -1,42 +1,67 @@
-import React from 'react';
-import { ScrollView } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { ScrollView } from '@/shared/components/ScrollToTop';
+import React, { useMemo } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { groupProfileRefSchema, type GroupProfileRef } from '@anticlock/contracts';
 import { FlashPostCard } from '@/features/flash/components/FlashPostCard';
 import {
   GroupButton,
   GroupPage,
   GroupStatus,
 } from '@/features/messages/components/GroupChatUI';
-import { loadKnockPost } from '@/features/messages/chatRichModel';
+import {
+  isSharedPostUnavailable,
+  useSharedKnockPost,
+} from '@/features/messages/useSharedKnockPost';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { mapApiFlashPost } from '@/shared/publishing/contentPostMappers';
-import { beginContentLikeRead } from '@/shared/services/contentLikeCoordinator';
+import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SharedFlashPost'>;
 
 export function SharedFlashPostScreen({ navigation, route }: Props) {
-  const { postId, viewer } = route.params;
-  const post = useQuery({
-    queryKey: ['shared-flash-post', postId, viewer.type, viewer.id],
-    queryFn: async ({ signal }) => {
-      const receiveLikes = beginContentLikeRead();
-      const result = await loadKnockPost(postId, viewer, signal);
-      if (!signal.aborted) receiveLikes([result]);
-      return result;
-    },
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    retry: false,
-  });
-  const available =
-    !post.isError && !post.isFetching && post.data?.format === 'flash';
+  const { postId } = route.params;
+  const profile = useActiveProfile();
+  const providedViewer = groupProfileRefSchema.safeParse(route.params.viewer);
+  const viewer = providedViewer.data ?? (profile.active
+    ? { id: profile.active.id, type: identityProfileType(profile.active) }
+    : undefined);
   return (
-    <GroupPage title="Flash post" onBack={navigation.goBack}>
-      {available ? (
+    <GroupPage title="Flash post" onBack={() => {
+      if (navigation.canGoBack()) navigation.goBack();
+      else navigation.navigate('Main', { screen: 'Flash' });
+    }}>
+      {viewer ? (
+        <SharedFlashPostContent postId={postId} viewer={viewer} />
+      ) : (
+        <GroupStatus
+          loading={profile.isLoading}
+          message={profile.isLoading ? 'Opening post…' : 'Choose a Knock profile to open this post.'}
+          action={profile.isError ? <GroupButton title="Try again" onPress={() => profile.refetch()} /> : undefined}
+        />
+      )}
+    </GroupPage>
+  );
+}
+
+function SharedFlashPostContent({ postId, viewer }: { postId: string; viewer: GroupProfileRef }) {
+  const focused = useIsFocused();
+  const post = useSharedKnockPost('flash', postId, viewer, 'playback');
+  const flashPost = useMemo(
+    () => (post.data ? mapApiFlashPost(post.data) : null),
+    [post.data],
+  );
+  const canRetry = post.isError && !isSharedPostUnavailable(post.error);
+  return (
+    <>
+      {flashPost && !post.isError ? (
         <ScrollView>
-          <FlashPostCard post={mapApiFlashPost(post.data!)} playbackActive />
+          <FlashPostCard
+            post={flashPost}
+            playbackActive={focused}
+            viewerProfile={viewer}
+          />
         </ScrollView>
       ) : (
         <GroupStatus
@@ -44,18 +69,17 @@ export function SharedFlashPostScreen({ navigation, route }: Props) {
           message={
             post.isFetching
               ? 'Opening post…'
-              : 'This post is unavailable for this profile.'
+              : canRetry
+              ? 'Could not open post'
+              : 'Content unavailable'
           }
           action={
-            post.isError ? (
-              <GroupButton
-                title="Try again"
-                onPress={() => void post.refetch()}
-              />
+            canRetry ? (
+              <GroupButton title="Try again" onPress={() => post.refetch()} />
             ) : undefined
           }
         />
       )}
-    </GroupPage>
+    </>
   );
 }

@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import {
   createGroupSchema, groupManagementSchema, groupMessageQuerySchema, groupProfileRefSchema,
+  groupMessageReactionQuerySchema, groupMessageReactionSchema,
   readGroupSchema, respondGroupInvitationSchema, sendGroupMessageSchema,
   type GroupProfileRef,
 } from '@anticlock/contracts';
@@ -11,7 +12,7 @@ import { chatAttachmentResponse } from '../messages/chatAttachments.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import {
   createGroup, getGroup, getGroupInbox, getGroupMessages, getGroupSharedItems, getGroupUnread, loadGroupAttachment, manageGroup,
-  markGroupRead, postGroupMessage, respondToGroupInvite,
+  getGroupMessageReactions, markGroupRead, postGroupMessage, respondToGroupInvite, setGroupMessageReaction,
 } from '../messages/GroupChatService.js';
 import { MAX_GROUP_UPLOAD_BYTES, stageGroupUpload } from '../messages/groupChatMedia.js';
 import { resolveOwnedPublisher } from '../publishing/publisher.js';
@@ -75,6 +76,17 @@ groupChatRoutes.get('/:id', async c => c.json({ group: await getGroup(uuid.parse
 groupChatRoutes.get('/:id/messages', async c => {
   const query = groupMessageQuerySchema.parse(c.req.query());
   return c.json(await getGroupMessages(uuid.parse(c.req.param('id')), (await viewer(c)).ref, query));
+});
+
+groupChatRoutes.get('/:id/reactions', async c => {
+  const ids = groupMessageReactionQuerySchema.parse(c.req.queries('messageId') ?? []);
+  return c.json(await getGroupMessageReactions(uuid.parse(c.req.param('id')), (await viewer(c)).ref, ids));
+});
+
+groupChatRoutes.put('/:id/messages/:messageId/reaction', jsonLimit, async c => {
+  const input = groupMessageReactionSchema.parse(await json(c));
+  const { ref } = await viewer(c, input.viewerProfile);
+  return c.json(await setGroupMessageReaction(uuid.parse(c.req.param('id')), uuid.parse(c.req.param('messageId')), ref, input.reaction));
 });
 
 groupChatRoutes.get('/:id/shared', async c => {

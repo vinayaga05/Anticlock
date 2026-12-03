@@ -20,6 +20,7 @@ import {
   knockItemLabel,
 } from '../chatRichModel';
 import { GroupError } from './GroupChatUI';
+import { SharedKnockPostCard } from './SharedKnockPostCard';
 
 type Scope = { type: 'direct' | 'group'; conversationId: string };
 
@@ -107,8 +108,13 @@ export function ChatRichCard({
       </View>
     );
   }
-  if (payload.kind === 'knock')
+  if (payload.kind === 'knock') {
+    const { item } = payload;
+    if (messageId && viewer && (item.kind === 'clip' || item.kind === 'flash')) {
+      return <SharedKnockPostCard key={`${item.kind}:${item.id}:${viewer.type}:${viewer.id}`} kind={item.kind} id={item.id} viewer={viewer} />;
+    }
     return <KnockCard item={payload.item} viewer={messageId ? viewer : null} />;
+  }
   const item = chatCatalog.find(candidate => candidate.id === payload.id);
   if (!item) return null;
   return item.source ? (
@@ -183,13 +189,6 @@ function KnockCard({
         navigateToProfile(navigation, { id: item.id, type: item.profileType });
       else if (item.kind === 'product')
         navigation.navigate('ProductDetail', { productId: item.id });
-      else if (item.kind === 'flash')
-        navigation.navigate('SharedFlashPost', { postId: item.id, viewer });
-      else
-        navigation.navigate('Main', {
-          screen: 'PlayFeed',
-          params: { reelId: item.id },
-        });
     } catch {
       setError('This item is unavailable for this profile.');
     } finally {

@@ -4,10 +4,30 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
+import {
+  decodeMessageReactionEmoji,
+  encodeMessageReactionEmoji,
+  groupMessageReactionSummarySchema,
+  groupMessageReactionTypeSchema,
+} from '@anticlock/contracts';
 import { Hono } from 'hono';
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL);
 if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+test('group reaction contracts accept legacy IDs and complete Unicode emoji sequences', () => {
+  for (const emoji of ['🚀', '👍🏽', '🧑🏾‍🚀', '🏳️‍🌈', '🇮🇳', '#️⃣']) {
+    const id = encodeMessageReactionEmoji(emoji);
+    assert.equal(decodeMessageReactionEmoji(id), emoji);
+    assert.deepEqual(groupMessageReactionSummarySchema.parse({
+      counts: { love: 1, [id]: 2 }, viewerReaction: id,
+    }), { counts: { love: 1, [id]: 2 }, viewerReaction: id });
+  }
+
+  for (const id of ['U+0041', 'U+1f680', 'U+01F680', 'U+D800', 'U+110000', 'U+1F680-U+1F680']) {
+    assert.equal(groupMessageReactionTypeSchema.safeParse(id).success, false, id);
+  }
+});
 
 test('private group lifecycle, membership boundaries, concurrency, attachments, and push records', { skip: !enabled, timeout: 60_000 }, async t => {
   const storage = await mkdtemp(joinPath(tmpdir(), 'knock-group-chat-test-'));
@@ -75,6 +95,11 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
     method: 'POST', headers: { ...auth(id), 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...input, viewerProfile: ref }),
   });
+  const react = (actor: string, groupPath: string, messageId: string, reaction: string | null, ref = profile(actor)) =>
+    app.request(`${groupPrefix}${groupPath}/messages/${messageId}/reaction`, {
+      method: 'PUT', headers: { ...auth(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reaction, viewerProfile: ref }),
+    });
   const data = async (request: Promise<Response>, status = 200) => {
     const response = await request;
     const payload = await response.json();
@@ -154,6 +179,44 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   assert.equal((await data(get(peer, '/unread'))).unreadCount, 1);
   await data(get(invitee, id + '/messages'), 404);
   await data(get(outsider, id), 404);
+  const reactionQuery = '&messageId=' + first.message.id;
+  const noReactions = { counts: {}, viewerReaction: null };
+  assert.deepEqual((await data(get(peer, id + '/reactions', profile(peer), reactionQuery))).reactions[first.message.id], noReactions);
+  await data(react(outsider, id, first.message.id, 'love'), 404);
+  await data(react(outsider, id, first.message.id, 'love', profile(peer)), 403);
+  await data(get(invitee, id + '/reactions', profile(invitee), reactionQuery), 404);
+  await data(react(peer, id, first.message.id, 'unsupported'), 400);
+  await data(react(peer, id, first.message.id, 'U+0041'), 400);
+  const astronaut = encodeMessageReactionEmoji('🧑🏾‍🚀');
+  await data(react(outsider, id, first.message.id, astronaut), 404);
+
+  const [peerReaction, retriedReaction] = await Promise.all([
+    data(react(peer, id, first.message.id, 'love')),
+    data(react(peer, id, first.message.id, 'love')),
+  ]);
+  assert.deepEqual(peerReaction, { reaction: { counts: { love: 1 }, viewerReaction: 'love' } });
+  assert.deepEqual(retriedReaction, peerReaction, 'duplicate writes do not increment the count');
+  assert.deepEqual((await data(get(owner, id + '/messages'))).messages[0].reactions, {
+    counts: { love: 1 }, viewerReaction: null,
+  });
+  assert.deepEqual(await data(react(owner, id, first.message.id, 'love')), {
+    reaction: { counts: { love: 2 }, viewerReaction: 'love' },
+  });
+  assert.deepEqual(await data(react(peer, id, first.message.id, 'laugh')), {
+    reaction: { counts: { love: 1, laugh: 1 }, viewerReaction: 'laugh' },
+  });
+  assert.deepEqual(await data(react(peer, id, first.message.id, astronaut)), {
+    reaction: { counts: { love: 1, [astronaut]: 1 }, viewerReaction: astronaut },
+  });
+  assert.deepEqual((await data(get(owner, id + '/messages'))).messages[0].reactions, {
+    counts: { love: 1, [astronaut]: 1 }, viewerReaction: 'love',
+  });
+  assert.deepEqual(await data(react(peer, id, first.message.id, null)), {
+    reaction: { counts: { love: 1 }, viewerReaction: null },
+  });
+  assert.deepEqual(await data(react(owner, id, first.message.id, null)), { reaction: noReactions });
+  assert.deepEqual((await data(get(peer, id + '/reactions', profile(peer), reactionQuery))).reactions[first.message.id], noReactions);
+  assert.equal((await data(get(peer, '/unread'))).unreadCount, 1, 'reactions do not count as messages');
   assert.equal((await get(peer, id + '/media/' + attachment.id)).headers.get('Cache-Control'), 'private, no-store');
   assert.equal(await (await get(peer, id + '/media/' + attachment.id)).text(), 'private attachment');
   assert.equal((await get(invitee, id + '/media/' + photo.id)).status, 404);
@@ -182,6 +245,9 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   const joined = await data(get(invitee, id + '/messages', profile(invitee), '&after=0'));
   assert.deepEqual(joined.messages.map((message: { kind: string }) => message.kind), ['system']);
   assert.equal(joined.joinedSequence, 2);
+  await data(react(invitee, id, first.message.id, 'like'), 404);
+  await data(react(invitee, id, joined.messages[0].id, 'like'), 404);
+  assert.deepEqual((await data(get(invitee, id + '/reactions', profile(invitee), reactionQuery + '&messageId=' + joined.messages[0].id))).reactions, {});
   assert.equal((await get(invitee, id + '/media/' + photo.id)).status, 200);
   assert.equal((await get(invitee, id + '/media/' + attachment.id)).status, 404);
   await join(winner, reserved.id, 'decline');
@@ -205,6 +271,8 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
 
   const second = await data(post(owner, '', draft('Other group, same people')));
   assert.notEqual(second.group.id, first.group.id);
+  await data(react(peer, id, second.message.id, 'wow'), 404);
+  assert.deepEqual((await data(get(peer, id + '/reactions', profile(peer), '&messageId=' + second.message.id))).reactions, {});
   const newer = await send(owner, 'Newer message');
   assert.equal((await data(post(peer, id + '/read', { sequence: first.message.sequence }))).unreadCount, 2);
   assert.equal((await data(post(peer, id + '/read', { sequence: sent.message.sequence }))).unreadCount, 1);
@@ -223,6 +291,7 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   if (racingSequence !== null) assert.ok(racingSequence <= latestInterval!.leave_sequence);
   assert.equal((await data(get(peer, '/unread'))).unreadCount, 1);
   await data(get(peer, id + '/messages'), 404);
+  await data(react(peer, id, sent.message.id, 'thanks'), 404);
   assert.equal((await get(peer, id + '/media/' + attachment.id)).status, 404);
   assert.deepEqual(await groupNotificationDataForViewer(peer, obsoleteNotification!.data), { kind: 'group_unavailable' });
   if (!process.env.REDIS_URL) assert.ok(events.some(event => event.type === 'group.changed' && event.revoked?.some(target => target.userId === peer && target.groupId === groupId)));

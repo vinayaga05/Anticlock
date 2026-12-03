@@ -29,6 +29,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/provider/form-schemas', label: 'Listing fields', permission: 'catalog.read' },
       { href: '/cms', label: 'Service banners', permission: 'cms.read' },
       { href: '/bookings', label: 'Service bookings', permission: 'catalog.read' },
+      { href: '/referrals', label: 'Referrals & rewards', permission: 'orders.manage' },
       { href: '/trips', label: 'Trips', permission: 'catalog.read', match: ['/trips'] },
       { href: '/trips/bookings', label: 'Trip bookings', permission: 'catalog.read' },
       { href: '/courses', label: 'Courses', permission: 'catalog.read', match: ['/courses'] },

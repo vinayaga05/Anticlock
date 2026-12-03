@@ -5,12 +5,20 @@ PR #21 (`cursor/fix-ci-contracts-build`, CI fix) is still open. This plan does n
 
 ---
 
+## Clips playback and navigation update
+
+- Use a single native vertical pager. Video, caption, and clip controls follow the drag together. A short drag returns to the current clip and a flick advances by one. Keep the tab bar fixed above the bottom safe area.
+- Keep the current decoder and one prepared neighbour within the playback window. The entering clip shows its prepared frame or poster and stays silent until the page settles. Use each page's identity to scope its playback and progress.
+- Place a thin seek line below the caption and above the tab bar. Give it an enlarged hit area. A horizontal drag grows the track upward, shows the handle and selected time, and pauses playback while the finger moves. Commit one native seek on release. Cancellation preserves the original position, and both exit paths respect the clip's previous play or pause state.
+- Horizontal scrubbing takes priority over vertical paging when the drag starts in the seek area and moves predominantly sideways. Open Create Reel from the Clips **+** button. Remove the swipe-to-create shortcut.
+- Device acceptance covers forward and backward seeking, canceling, seeking while paused, diagonal drags in and around the seek area, half-held swipes, short snap-back, fast flicks, reversing through several clips, audio ownership, and **+** after both gestures. Run on physical iOS and Android devices.
+
 ## 1. Current state
 
 ### 1.1 Mobile flow (apps/mobile)
 | Step | File | What it does today |
 |---|---|---|
-| Entry | `src/shared/navigation/TabSwipeNavigator.tsx:45` → `navigate('ClipComposer')`; deep link `reel/create` (`linking.ts:119`); root stack `RootNavigator.tsx:373` | Opens `ClipComposerScreen`. (`features/create/screens/CreateScreen.tsx` "Create Reel" only goes to the `PlayFeed` tab.) |
+| Entry | Clips **+** in `features/reels/screens/ReelFeedScreen.tsx` → `navigate('ClipComposer')`; deep link `reel/create` (`linking.ts:119`); root stack `RootNavigator.tsx:373` | Opens `ClipComposerScreen`. (`features/create/screens/CreateScreen.tsx` "Create Reel" only goes to the `PlayFeed` tab.) |
 | Screen | `src/features/reels/screens/ClipComposerScreen.tsx` (941 lines) | 3-stage state machine `capture → editor → publish`, with a local draft in MMKV (`STORAGE_KEYS.CLIP_COMPOSER_DRAFT`, v1). |
 | Capture | `src/features/reels/components/CreationCameraShell.tsx` | **Mock-up only.** It shows no live camera preview. The flash, flip, filters, settings and tool-rail buttons are no-ops. Pressing the shutter calls `captureClipVideo()`, which opens the **system camera** (`react-native-image-picker.launchCamera`, `durationLimit: 90`). The POST/REEL/STORY/INSTANTS mode picker is cosmetic. |
 | Gallery | `src/features/reels/media/clipMediaPicker.ts` | `launchImageLibrary` returns one video, **MP4 only**, and the picker **rejects anything over 90 s** (no trim option). It reads `duration`/`width`/`height`/`fileSize` from the picker. There is an adapter hook (`setClipMediaPickerAdapter`) we can reuse. |

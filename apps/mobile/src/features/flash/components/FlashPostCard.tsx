@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import type { GroupProfileRef } from '@anticlock/contracts';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { IconButton } from '@/shared/components/IconButton';
@@ -19,12 +20,11 @@ import { FlashPost, PostVisibility, type ReactionType } from '@/shared/data/flas
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { contentLikeTarget, currentContentReaction, requestContentReaction, useContentLikes } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
+import { FlashPostLikersSheet } from './FlashPostLikersSheet';
 import { FlashMediaCarousel } from '@/features/flash/components/FlashMediaCarousel';
 import { PostEndDivider } from '@/features/flash/components/PostEndDivider';
 import { ReactionPicker } from '@/features/flash/components/ReactionPicker';
 import { FlashShareSheet } from '@/features/flash/components/FlashShareSheet';
-import { openKnockShare } from '@/features/messages/shareToKnock';
-import { UserCallActions } from '@/features/calls/components/UserCallActions';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
@@ -41,6 +41,7 @@ const VISIBILITY_LABEL: Record<PostVisibility, string> = {
 
 type Props = {
   post: FlashPost;
+  viewerProfile?: GroupProfileRef;
   playbackActive?: boolean;
   preparationEnabled?: boolean;
   onMediaLayout?: (
@@ -52,6 +53,7 @@ type Props = {
 
 export function FlashPostCard({
   post,
+  viewerProfile,
   playbackActive = false,
   preparationEnabled = false,
   onMediaLayout,
@@ -71,9 +73,9 @@ export function FlashPostCard({
   const followAuthor = useEngagementStore(s => s.followAuthor);
   const openComments = useCommentsSheetStore(s => s.openComments);
   const { active } = useActiveProfile();
-  const viewer = active
+  const viewer = viewerProfile ?? (active
     ? { id: active.id, type: identityProfileType(active) }
-    : undefined;
+    : undefined);
   const likeTarget = post.source === 'api' ? contentLikeTarget(post.id, viewer) : null;
   const likeState = useContentLikes(state => likeTarget ? state[likeTarget.key] : undefined);
   const viewerReaction = likeState ? likeState.reaction : post.viewerReaction;
@@ -81,10 +83,11 @@ export function FlashPostCard({
   const [expanded, setExpanded] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [likersOpen, setLikersOpen] = useState(false);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const alertGeneration = useRef(0);
-  const overlayOpen = reactionsOpen || shareOpen || menuOpen;
+  const overlayOpen = reactionsOpen || shareOpen || menuOpen || likersOpen;
   useEffect(() => {
     onOverlayChange?.(post.id, overlayOpen);
   }, [post.id, overlayOpen, onOverlayChange]);
@@ -207,10 +210,6 @@ export function FlashPostCard({
             showPostAlert('Reported', 'Thanks — we will review this (mock).'),
         },
         {
-          text: 'Copy link',
-          onPress: () => setShareOpen(true),
-        },
-        {
           text: 'Block user',
           style: 'destructive',
           onPress: () =>
@@ -314,15 +313,6 @@ export function FlashPostCard({
               </Text>
             </PressableScale>
           ) : null}
-          {post.isOwn ? null : (
-            <UserCallActions
-              showVideo={false}
-              name={post.author.name}
-              profileId={post.publisherProfileId ?? post.author.id}
-              profileType={post.publisherProfileType ?? post.author.profileType}
-              avatarUrl={post.author.avatarUrl}
-            />
-          )}
           <IconButton
             name="more"
             variant="plain"
@@ -441,6 +431,7 @@ export function FlashPostCard({
         commentCount={post.commentCount}
         shareCount={post.shareCount}
         onLikePress={togglePostLike}
+        onLikesPress={post.isOwn && post.source === 'api' ? () => setLikersOpen(true) : undefined}
         onLikeLongPress={() => setReactionsOpen(true)}
         onComment={() =>
           openComments({
@@ -462,13 +453,11 @@ export function FlashPostCard({
         selected={viewerReaction}
         onSelect={chooseReaction}
       />
-      <FlashShareSheet
-        postId={post.id}
-        visible={shareOpen}
-        showAlert={showPostAlert}
-        onClose={() => setShareOpen(false)}
-        onSendKnock={caption => openKnockShare(navigation, { kind: 'flash', id: post.id }, caption)}
-      />
+      {shareOpen ? <FlashShareSheet post={post} viewerProfile={viewer} onClose={() => setShareOpen(false)} /> : null}
+      {likersOpen ? (
+        <FlashPostLikersSheet postId={post.id} viewer={viewer} onClose={() => setLikersOpen(false)}
+          onProfile={id => navigateToProfile(navigation, { id, type: 'personal' })} />
+      ) : null}
     </View>
   );
 }

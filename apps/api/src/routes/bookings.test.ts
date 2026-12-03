@@ -27,7 +27,10 @@ describe('Booking Routes', () => {
     ['POST', '/v1/bookings/b1/cancel'],
     ['POST', '/v1/bookings/b1/reschedule'],
     ['POST', '/v1/bookings/b1/confirm-reschedule'],
+    ['GET', '/v1/bookings/credit-preview'],
     ['GET', '/admin/bookings'],
+    ['GET', '/admin/bookings/b1/settlements'],
+    ['POST', '/admin/bookings/b1/settlements'],
   ] as const) {
     it(`${method} ${path} - requires authentication`, async () => {
       const res = await buildApp().request(path, {
@@ -42,6 +45,22 @@ describe('Booking Routes', () => {
   it('GET /v1/bookings - rejects non-mobile sessions', async () => {
     const res = await buildApp().request('/v1/bookings', {
       headers: await authHeader('admin', 'admin-1'),
+    });
+    assert.strictEqual(res.status, 403);
+  });
+
+  it('rejects booking credit previews with incomplete service details', async () => {
+    const res = await buildApp().request('/v1/bookings/credit-preview', {
+      headers: await authHeader('mobile', 'user-1'),
+    });
+    assert.strictEqual(res.status, 400);
+  });
+
+  it('rejects mobile sessions at the booking settlement endpoint', async () => {
+    const res = await buildApp().request('/admin/bookings/b1/settlements', {
+      method: 'POST',
+      headers: await authHeader('mobile', 'user-1'),
+      body: '{}',
     });
     assert.strictEqual(res.status, 403);
   });

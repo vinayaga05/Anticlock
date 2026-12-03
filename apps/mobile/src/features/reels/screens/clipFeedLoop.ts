@@ -14,12 +14,27 @@ export type LoopedClipFeedEntry = {
   loopSentinel: boolean;
 };
 
-/** Only the visible page may own a native player. Neighbours retain artwork. */
+/** Keep only the active player and one speculative decoder. */
 export function clipPlayerWindowState(
   index: number,
   currentIndex: number,
-): 'active' | null {
-  return index === currentIndex ? 'active' : null;
+  preloadIndex?: number,
+): 'active' | 'preload' | null {
+  if (index === currentIndex) return 'active';
+  return index === preloadIndex ? 'preload' : null;
+}
+
+export function adjacentClipPreloadIndex(
+  entries: ReadonlyArray<LoopedClipFeedEntry>,
+  currentIndex: number,
+  direction: 1 | -1,
+): number | undefined {
+  const preferred = currentIndex + direction;
+  const candidate = entries[preferred] ? preferred : currentIndex - direction;
+  if (!entries[candidate]) return undefined;
+  // The sentinel jumps back to the pinned first row. Prepare that decoder so
+  // the jump promotes the same native player rather than loading twice.
+  return entries[candidate].loopSentinel ? 0 : candidate;
 }
 
 /** Ignore viewability callbacks from rows removed/reordered by a feed update. */

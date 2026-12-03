@@ -1,10 +1,10 @@
 import React from 'react';
-import { PanResponder, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import {
   BottomTabBarHeightCallbackContext,
   BottomTabBarProps,
 } from '@react-navigation/bottom-tabs';
-import type { NavigationProp } from '@react-navigation/native';
+import { StackActions, TabActions } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useCartStore } from '@/shared/store/cartStore';
@@ -12,7 +12,6 @@ import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { CommentsBottomSheetHost } from '@/shared/navigation/CommentsBottomSheetHost';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
-import { useClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
 import { elevatedSurface } from '@/shared/theme/elevatedSurface';
 import { useKnockUnreadCounts } from '@/shared/hooks/useKnockUnreadCounts';
 import { useAuth } from '@/shared/context/AuthProvider';
@@ -20,10 +19,9 @@ import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { identityAvatarUrl } from '@/shared/publishing/ProfileSwitcherSheet';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
-import type { RootStackParamList } from '@/shared/navigation/types';
+import { getTabBarBottomPadding, TAB_BAR_VISIBLE_HEIGHT } from './tabBarInset';
 
-/** Visible control height for the floating pill (icons + labels). */
-export const TAB_BAR_VISIBLE_HEIGHT = 66;
+export { TAB_BAR_VISIBLE_HEIGHT } from './tabBarInset';
 const BAR_PADDING = 4;
 
 const TAB_ICONS: Record<string, IconName> = {
@@ -34,90 +32,6 @@ const TAB_ICONS: Record<string, IconName> = {
   Knock: 'messages',
   Shop: 'shop',
 };
-
-function ClipProgressBar({
-  progress,
-  onSeekToRatio,
-}: {
-  progress: number;
-  onSeekToRatio: (ratio: number) => void;
-}) {
-  const trackWidth = React.useRef(1);
-  const startRatio = React.useRef(0);
-  const latestProgress = React.useRef(progress);
-  const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const scrubbing = React.useRef(false);
-  latestProgress.current = progress;
-
-  const stopLongPressTimer = React.useCallback(() => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  }, []);
-
-  React.useEffect(() => stopLongPressTimer, [stopLongPressTimer]);
-
-  const seekFromDrag = React.useCallback(
-    (deltaX: number) => {
-      const next = Math.min(
-        1,
-        Math.max(0, startRatio.current + deltaX / trackWidth.current),
-      );
-      onSeekToRatio(next);
-    },
-    [onSeekToRatio],
-  );
-
-  const responder = React.useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => {
-          startRatio.current = latestProgress.current;
-          scrubbing.current = false;
-          stopLongPressTimer();
-          longPressTimer.current = setTimeout(() => {
-            scrubbing.current = true;
-          }, 260);
-        },
-        onPanResponderMove: (_event, gesture) => {
-          if (scrubbing.current) seekFromDrag(gesture.dx);
-        },
-        onPanResponderRelease: (_event, gesture) => {
-          stopLongPressTimer();
-          if (scrubbing.current) seekFromDrag(gesture.dx);
-          scrubbing.current = false;
-        },
-        onPanResponderTerminate: () => {
-          stopLongPressTimer();
-          scrubbing.current = false;
-        },
-      }),
-    [seekFromDrag, stopLongPressTimer],
-  );
-
-  return (
-    <View
-      {...responder.panHandlers}
-      style={styles.clipProgressHitArea}
-      onLayout={event => {
-        trackWidth.current = Math.max(1, event.nativeEvent.layout.width);
-      }}
-      accessibilityRole="adjustable"
-      accessibilityLabel="Video progress. Long press and drag left or right to seek."
-    >
-      <View style={styles.clipProgressTrack} pointerEvents="none">
-        <View
-          style={[styles.clipProgressFill, { width: `${progress * 100}%` }]}
-        />
-      </View>
-    </View>
-  );
-}
 
 export function FloatingPillTabBar({
   state,
@@ -136,20 +50,15 @@ export function FloatingPillTabBar({
   const onHeightChange = React.useContext(BottomTabBarHeightCallbackContext);
 
   const focusedRoute = state.routes[state.index]?.name;
+  const visibleRoutes = state.routes.filter(route => route.name !== 'ClipUpload');
   const onPlayFeed = focusedRoute === 'PlayFeed';
-  const activeClipId = useClipPlaybackStore(s => s.activeClipId);
-  const currentClipTime = useClipPlaybackStore(s => s.currentTime);
-  const currentClipDuration = useClipPlaybackStore(s => s.duration);
-  const seekToClipRatio = useClipPlaybackStore(s => s.seekToRatio);
-  const clipProgress =
-    currentClipDuration > 0
-      ? Math.min(1, Math.max(0, currentClipTime / currentClipDuration))
-      : 0;
-  const bottomPad = Math.max(insets.bottom, 8) + 8;
+  const bottomPad = getTabBarBottomPadding(insets.bottom);
   const layoutHeight = TAB_BAR_VISIBLE_HEIGHT + bottomPad;
   const minItemWidth = Platform.OS === 'android' ? 48 : 44;
   const availableWidth = width - insets.left - insets.right;
-  const gutter = Math.min(12, Math.max(0, (availableWidth - minItemWidth * (state.routes.length + 1)) / 2 - BAR_PADDING));
+  const outerGutter = 12;
+  const roomForGutter = (availableWidth - minItemWidth * visibleRoutes.length) / 2 - BAR_PADDING;
+  const gutter = Math.min(outerGutter, Math.max(0, roomForGutter));
 
   const afterCommentsClose = (action: () => void) => {
     if (commentsOpen) requestClose(action);
@@ -160,6 +69,8 @@ export function FloatingPillTabBar({
   React.useEffect(() => {
     onHeightChange?.(0);
   }, [onHeightChange]);
+
+  if (focusedRoute === 'ClipUpload') return null;
 
   return (
     <View
@@ -185,17 +96,17 @@ export function FloatingPillTabBar({
             styles.bar,
             {
               backgroundColor: onPlayFeed
-                ? 'rgba(12,11,10,0.94)'
+                ? '#141B27'
                 : theme.colors.tabBar,
               borderColor: onPlayFeed
-                ? 'rgba(255,255,255,0.12)'
+                ? 'rgba(216,231,255,0.20)'
                 : theme.colors.borderSoft,
               ...theme.shadows.float,
             },
           ]), theme.colors.surface)}
         >
-          {state.routes.map((route, index) => {
-            const focused = state.index === index;
+          {visibleRoutes.map(route => {
+            const focused = route.key === state.routes[state.index]?.key;
             const { options } = descriptors[route.key];
             const icon = TAB_ICONS[route.name] ?? 'home';
             const badgeCount = route.name === 'Shop' ? cartCount : route.name === 'Knock' ? unread.messages : 0;
@@ -211,13 +122,18 @@ export function FloatingPillTabBar({
                 target: route.key,
                 canPreventDefault: true,
               });
-              if (!focused && !event.defaultPrevented) {
-                navigation.navigate(route.name, route.params);
+              if (event.defaultPrevented) return;
+              if (route.name === 'Settings' && route.state?.key && (route.state.index ?? 0) > 0) {
+                navigation.dispatch({ ...StackActions.popToTop(), target: route.state.key });
+              }
+              if (!focused) {
+                const params = route.name === 'Settings' ? undefined : route.params;
+                navigation.dispatch({ ...TabActions.jumpTo(route.name, params), target: state.key });
               }
             });
 
             const inactiveColor = onPlayFeed
-              ? 'rgba(255,255,255,0.55)'
+              ? 'rgba(232,240,255,0.72)'
               : theme.colors.tabIcon;
             const activeColor = onPlayFeed
               ? '#FFFFFF'
@@ -228,14 +144,15 @@ export function FloatingPillTabBar({
                 key={route.key}
                 onPress={onPress}
                 accessibilityLabel={badgeCount > 0 ? route.name === 'Shop' ? `${label}, ${badgeCount} items in cart` : `${label}, ${badgeCount} unread` : label}
+                accessibilityRole="tab"
                 accessibilityState={{ selected: focused }}
                 scaleTo={0.96}
                 style={
-                  focused && !onPlayFeed
+                  focused
                     ? [
                         styles.item,
                         {
-                          backgroundColor: theme.colors.primarySoft,
+                          backgroundColor: onPlayFeed ? '#263F66' : theme.colors.primarySoft,
                           borderRadius: 18,
                         },
                       ]
@@ -243,12 +160,21 @@ export function FloatingPillTabBar({
                 }
               >
                 <View style={styles.iconHit}>
-                  <AppIcon
+                  {route.name === 'Settings' ? (
+                    <ProfileAvatar
+                      name={active?.name ?? user?.displayName ?? ''}
+                      uri={active ? identityAvatarUrl(active) : user?.avatarUrl}
+                      business={active ? identityProfileType(active) === 'business' : false}
+                      size={24}
+                      active={focused}
+                      ringColor={activeColor}
+                    />
+                  ) : <AppIcon
                     name={icon}
                     size={23}
                     color={focused ? activeColor : inactiveColor}
                     strokeWidth={1.75}
-                  />
+                  />}
                   {badgeCount > 0 ? (
                     <View
                       style={[
@@ -277,23 +203,6 @@ export function FloatingPillTabBar({
               </PressableScale>
             );
           })}
-          <PressableScale
-            accessibilityLabel="Settings"
-            onPress={() => afterCommentsClose(() => {
-              navigation.getParent<NavigationProp<RootStackParamList>>()?.navigate('AccountSettings');
-            })}
-            scaleTo={0.96}
-            style={styles.item}
-          >
-            <ProfileAvatar
-              name={active?.name ?? user?.displayName ?? ''}
-              uri={active ? identityAvatarUrl(active) : user?.avatarUrl}
-              business={active ? identityProfileType(active) === 'business' : false}
-              size={30}
-              active
-              ringColor={onPlayFeed ? '#FFFFFF' : theme.colors.tabIconActive}
-            />
-          </PressableScale>
         </View>
       </View>
 
@@ -303,12 +212,6 @@ export function FloatingPillTabBar({
       >
         <CommentsBottomSheetHost />
       </View>
-      {onPlayFeed && activeClipId && currentClipDuration > 0 ? (
-        <ClipProgressBar
-          progress={clipProgress}
-          onSeekToRatio={seekToClipRatio}
-        />
-      ) : null}
     </View>
   );
 }
@@ -331,25 +234,6 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     overflow: 'visible',
-  },
-  clipProgressHitArea: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 18,
-    justifyContent: 'center',
-    zIndex: 120,
-    elevation: 120,
-  },
-  clipProgressTrack: {
-    height: 3,
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.35)',
-  },
-  clipProgressFill: {
-    height: '100%',
-    backgroundColor: '#fff',
   },
   wrap: {
     position: 'absolute',

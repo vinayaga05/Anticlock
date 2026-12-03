@@ -22,6 +22,9 @@ import {
   type OtpSendResult,
 } from '@/shared/services/auth/types';
 import { ApiError } from '@/shared/api/client';
+import { clearPendingReferralCode } from '@/features/referrals/incomingReferral';
+import { normalizeReferralCode } from '@/features/referrals/referralCode';
+import { showReferralVerification, SignupReferralField, useSignupReferral } from '@/features/referrals/SignupReferral';
 import {
   otpDestination,
   otpLocalTiming,
@@ -39,6 +42,7 @@ function authErrorMessage(err: unknown, fallback: string): string {
 export function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { requestOtp, loginWithOtp, user } = useAuth();
+  const referral = useSignupReferral();
 
   const [step, setStep] = useState<Step>('phone');
   const [phone, setPhone] = useState('');
@@ -152,7 +156,15 @@ export function LoginScreen() {
     setError(null);
     setLoading(true);
     try {
-      await loginWithOtp(destination, otp, challenge.requestId, options);
+      const referralCode = normalizeReferralCode(referral.code);
+      const result = await loginWithOtp(destination, otp, challenge.requestId, {
+        ...options,
+        ...(referralCode ? { referralCode } : {}),
+      });
+      clearPendingReferralCode();
+      if (result) showReferralVerification(result);
+      else if (!referralCode && referral.code.trim()) showReferralVerification({ status: 'invalid' });
+      else if (referralCode) showReferralVerification({ status: 'unavailable' });
     } catch (err) {
       if (!options.isCurrentAttempt()) return;
       if (
@@ -309,6 +321,7 @@ export function LoginScreen() {
                   style={styles.input}
                 />
               </View>
+              {referral.visible ? <SignupReferralField code={referral.code} onChange={referral.setCode} disabled={loading} /> : null}
               {error ? (
                 <Text accessibilityLiveRegion="polite" style={styles.error}>
                   {error}
@@ -410,6 +423,7 @@ export function LoginScreen() {
                     )}:${String(expiresSeconds % 60).padStart(2, '0')}`}
               </Text>
             ) : null}
+            {referral.visible ? <SignupReferralField code={referral.code} onChange={referral.setCode} disabled={loading} /> : null}
             <Button
               title={
                 resendSeconds > 0

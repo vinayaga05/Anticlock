@@ -19,6 +19,10 @@
       "types": "./dist/username.d.ts",
       "default": "./dist/username.js"
     },
+    "./message-reaction": {
+      "types": "./dist/message-reaction.d.ts",
+      "default": "./dist/message-reaction.js"
+    },
     "./provider-registration": {
       "types": "./dist/provider-registration.d.ts",
       "default": "./dist/provider-registration.js"

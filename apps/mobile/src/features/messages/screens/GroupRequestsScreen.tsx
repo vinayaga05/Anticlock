@@ -1,5 +1,6 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import React, { useRef, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { GroupInvitation } from '@anticlock/contracts';
 import { useQueryClient } from '@tanstack/react-query';

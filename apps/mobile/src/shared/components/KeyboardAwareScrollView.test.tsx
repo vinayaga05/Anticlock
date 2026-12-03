@@ -1,3 +1,4 @@
+jest.mock('./ScrollToTopButton', () => ({ ScrollToTopButton: () => null }));
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Keyboard, TextInput } from 'react-native';

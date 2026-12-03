@@ -59,7 +59,8 @@ export function persistSession(session: AuthSession): void {
   const previous = getStoredSession();
   const storedAvatarUrl = previous?.user.id === session.user.id ? previous.user.avatarUrl : undefined;
   const sessionWithAvatar = {
-    ...session,
+    token: session.token,
+    expiresAt: session.expiresAt,
     user: ensureUserAvatar(session.user, storedAvatarUrl),
   };
   setStoredSession(sessionWithAvatar);

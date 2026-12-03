@@ -23,7 +23,7 @@ const tabIcons = {
   Dashboard: tabIcon('activity'),
   Knock: tabIcon('messages'),
   'Public profile': tabIcon('profile'),
-  Settings: tabIcon('settings'),
+  InfluencerSettings: tabIcon('settings'),
 };
 
 export function InfluencerWorkspace({ route }: NativeStackScreenProps<RootStackParamList, 'InfluencerWorkspace'>) {
@@ -49,7 +49,7 @@ export function InfluencerWorkspace({ route }: NativeStackScreenProps<RootStackP
 
   return (
     <Tabs.Navigator
-      initialRouteName={requestedTab === 'Profile' ? 'Public profile' : requestedTab ?? 'Dashboard'}
+      initialRouteName={requestedTab === 'Profile' ? 'Public profile' : requestedTab === 'Settings' ? 'InfluencerSettings' : requestedTab ?? 'Dashboard'}
       screenOptions={({ route: tab }) => ({
         headerShown: false,
         tabBarActiveTintColor: theme.colors.primary,
@@ -61,7 +61,7 @@ export function InfluencerWorkspace({ route }: NativeStackScreenProps<RootStackP
       <Tabs.Screen name="Dashboard" component={InfluencerDashboardTab} />
       <Tabs.Screen name="Knock" component={InfluencerKnockTab} />
       <Tabs.Screen name="Public profile" component={InfluencerProfileTab} options={{ title: 'Profile' }} />
-      <Tabs.Screen name="Settings" component={InfluencerSettingsTab} />
+      <Tabs.Screen name="InfluencerSettings" component={InfluencerSettingsTab} options={{ title: 'Settings' }} />
     </Tabs.Navigator>
   );
 }

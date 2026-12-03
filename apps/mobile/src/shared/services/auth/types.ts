@@ -1,3 +1,5 @@
+import type { ReferralVerification } from '@/features/referrals/api';
+
 export type MobileUser = {
   handle?: string | null;
   needsUsername?: boolean;
@@ -16,6 +18,7 @@ export type AuthSession = {
   user: MobileUser;
   token: string;
   expiresAt: string;
+  referral?: ReferralVerification;
 };
 
 export type ProfileUpdate = {
@@ -37,6 +40,7 @@ export type OtpSendResult = {
 export type OtpRequestOptions = {
   signal?: AbortSignal;
   isCurrentAttempt?: () => boolean;
+  referralCode?: string;
 };
 
 export type OtpProvider = {

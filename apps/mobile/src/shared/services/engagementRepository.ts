@@ -1,3 +1,4 @@
+import { getApiToken } from '@/shared/api/client';
 import { Image } from 'react-native';
 import { create } from 'zustand';
 import {
@@ -23,6 +24,7 @@ import {
   type ApiContentComment,
   type ContentViewerProfile,
 } from '@/shared/api/contentEngagement';
+import { commentLikes, commentLikeTarget } from './commentLikeCoordinator';
 import { contentLikeTarget, currentContentReaction, requestContentReaction } from './contentLikeCoordinator';
 
 export type ActiveCommentPublisher = ContentViewerProfile & {
@@ -49,7 +51,8 @@ function apiCommentToFlash(
     },
     text: comment.body,
     createdAt: comment.createdAt,
-    likeCount: 0,
+    likeCount: comment.likeCount ?? 0,
+    liked: comment.viewerHasLiked ?? false,
     isOwn:
       ownIds.has(comment.id) ||
       Boolean(
@@ -88,7 +91,7 @@ type EngagementState = {
   ) => Promise<boolean>;
   createReply: (postId: string, parentId: string, text: string) => void;
   deleteComment: (commentId: string) => void;
-  toggleCommentLike: (commentId: string) => void;
+  toggleCommentLike: (commentId: string, viewer?: ContentViewerProfile) => void;
 
   saveContent: (item: Omit<SavedContent, 'savedAt'>) => void;
   unsaveContent: (id: string) => void;
@@ -211,7 +214,16 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
     const post = get().getPost(postId);
     if (!forceApi && post?.source !== 'api') return;
     try {
+      const token = getApiToken();
+      const receiveLikes = commentLikes.beginRead();
       const comments = await fetchContentComments(postId, viewer);
+      if (token !== getApiToken()) return;
+      for (const comment of comments) {
+        receiveLikes(commentLikeTarget(postId, comment.id, viewer), {
+          liked: comment.viewerHasLiked ?? false,
+          likeCount: comment.likeCount ?? 0,
+        });
+      }
       const ownIds = new Set(
         get()
           .comments.filter(c => c.postId === postId && c.isOwn)
@@ -223,7 +235,11 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
           ...state.comments.filter(
             c => c.postId !== postId || (c.isOwn && !serverIds.has(c.id) && c.id.startsWith('c-')),
           ),
-          ...comments.map(c => apiCommentToFlash(c, ownIds, viewer)),
+          ...comments.map(c => {
+            const mapped = apiCommentToFlash(c, ownIds, viewer);
+            const like = commentLikes.store.getState()[commentLikeTarget(postId, c.id, viewer).key];
+            return like ? { ...mapped, liked: like.liked, likeCount: like.count, likeFailed: like.failed } : mapped;
+          }),
         ],
         posts: state.posts.map(p =>
           p.id === postId
@@ -384,7 +400,19 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
     }));
   },
 
-  toggleCommentLike: commentId => {
+  toggleCommentLike: (commentId, viewer) => {
+    const comment = get().comments.find(c => c.id === commentId);
+    if (!comment) return;
+    // Local demo comments and optimistic comments have non-server IDs.
+    if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(comment.id)) {
+      const target = commentLikeTarget(comment.postId, comment.id, viewer);
+      const current = commentLikes.store.getState()[target.key];
+      commentLikes.request(target, {
+        reaction: comment.liked ? 'like' : null,
+        count: comment.likeCount,
+      }, (current?.liked ?? comment.liked) ? null : 'like');
+      return;
+    }
     set(state => ({
       comments: state.comments.map(c => {
         if (c.id !== commentId) return c;
@@ -547,6 +575,17 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
     return id;
   },
 }));
+
+commentLikes.store.subscribe(likes => {
+  useEngagementStore.setState(state => ({
+    comments: state.comments.map(comment => {
+      const like = likes[commentLikeTarget(comment.postId, comment.id).key];
+      if (!like || (comment.liked === like.liked && comment.likeCount === like.count &&
+        Boolean(comment.likeFailed) === like.failed)) return comment;
+      return { ...comment, liked: like.liked, likeCount: like.count, likeFailed: like.failed };
+    }),
+  }));
+});
 
 /** Convenience helpers mirroring EngagementRepository API from the plan. */
 export const EngagementRepository = {

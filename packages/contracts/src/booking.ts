@@ -66,6 +66,36 @@ export const BookingDetailSchema = z.object({
 });
 export type BookingDetail = z.infer<typeof BookingDetailSchema>;
 
+export const BookingCreditPreviewRequestSchema = z.object({
+  providerId: z.string().uuid(),
+  categoryId: z.string().min(1),
+  serviceMode: ServiceModeSchema,
+});
+export type BookingCreditPreviewRequest = z.infer<typeof BookingCreditPreviewRequestSchema>;
+
+export const BookingCreditPreviewSchema = z.object({
+  enabled: z.boolean(),
+  eligible: z.boolean(),
+  reason: z.string().nullable(),
+  availablePaise: z.number().int().nonnegative(),
+  amountPaise: z.number().int().nonnegative().nullable(),
+  discountPaise: z.number().int().nonnegative(),
+  payablePaise: z.number().int().nonnegative().nullable(),
+});
+export type BookingCreditPreview = z.infer<typeof BookingCreditPreviewSchema>;
+
+export const BookingSettlementRequestSchema = z.object({
+  reference: z.string().trim().min(3).max(160),
+  type: z.enum(['payment', 'refund', 'chargeback', 'failure']),
+  amountPaise: z.number().int().nonnegative().max(2_147_483_647),
+  occurredAt: z.string().datetime({ offset: true }),
+  reason: z.string().trim().min(3).max(500),
+}).strict().refine(
+  event => event.type === 'failure' ? event.amountPaise === 0 : event.amountPaise > 0,
+  { path: ['amountPaise'], message: 'Enter a positive amount for a payment, refund, or chargeback.' },
+);
+export type BookingSettlementRequest = z.infer<typeof BookingSettlementRequestSchema>;
+
 export const BookingSchema = z.object({
   id: z.string().uuid(),
   mobileUserId: z.string().uuid(),
@@ -83,6 +113,12 @@ export const BookingSchema = z.object({
   durationMinutes: z.number().int().positive().nullable(),
   amount: z.number().int().nonnegative().nullable(),
   paymentStatus: PaymentStatusSchema,
+  credits: z.object({
+    discountPaise: z.number().int().positive(),
+    payablePaise: z.number().int().nonnegative(),
+    status: z.enum(['reserved', 'applied', 'released', 'restored']),
+    expiresAt: z.string().datetime(),
+  }).optional(),
   detail: BookingDetailSchema,
   metadata: z.record(z.unknown()).optional(),
   createdAt: z.string().datetime(),
@@ -102,6 +138,10 @@ export const CreateBookingRequestSchema = z.object({
   endsAt: z.string().datetime().nullable().optional(),
   durationMinutes: z.number().int().positive().nullable().optional(),
   amount: z.number().int().nonnegative().nullable().optional(),
+  creditQuote: z.object({
+    discountPaise: z.number().int().positive().max(2_147_483_647),
+    payablePaise: z.number().int().nonnegative().max(2_147_483_647),
+  }).strict().optional(),
   detail: BookingDetailSchema,
   metadata: z.record(z.unknown()).optional(),
 });

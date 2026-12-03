@@ -23,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
           add(KnockChatLocationPackage())
           add(KnockGroupDocumentsPackage())
           add(KnockChatContactsPackage())
+          add(KnockReferralPackage())
         },
     )
   }

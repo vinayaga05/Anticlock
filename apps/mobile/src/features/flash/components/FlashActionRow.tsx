@@ -1,8 +1,9 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { IconButton } from '@/shared/components/IconButton';
 import { ActionFeedback } from '@/shared/components/ActionFeedback';
+import { PressableScale } from '@/shared/components/PressableScale';
 import type { ReactionType } from '@/shared/data/flash/types';
 import { REACTION_META } from '@/features/flash/components/ReactionPicker';
 
@@ -22,6 +23,7 @@ type Props = {
   commentCount: number;
   shareCount: number;
   onLikePress: () => void;
+  onLikesPress?: () => void;
   onLikeLongPress: () => void;
   onComment: () => void;
   onShare: () => void;
@@ -30,7 +32,7 @@ type Props = {
 
 export function FlashActionRow({
   viewerReaction, saved, likeCount, likeFailed, likePending, commentCount, shareCount,
-  onLikePress, onLikeLongPress, onComment, onShare, onSave,
+  onLikePress, onLikesPress, onLikeLongPress, onComment, onShare, onSave,
 }: Props) {
   const theme = useTheme();
   const liked = Boolean(viewerReaction);
@@ -50,12 +52,18 @@ export function FlashActionRow({
             busy={likePending}
             animateSelection
             color={liked ? reaction?.color ?? theme.colors.like : muted}
-            count={formatCount(likeCount)}
+            count={onLikesPress ? undefined : formatCount(likeCount)}
             onPress={onLikePress}
             onLongPress={onLikeLongPress}
             delayLongPress={280}
-            accessibilityLabel={`${reactionLabel}, ${formatCount(likeCount)} ${likeCount === 1 ? 'reaction' : 'reactions'}`}
+            accessibilityLabel={onLikesPress ? reactionLabel : `${reactionLabel}, ${formatCount(likeCount)} ${likeCount === 1 ? 'reaction' : 'reactions'}`}
           />
+          {onLikesPress ? (
+            <PressableScale onPress={onLikesPress} style={styles.count} hitSlop={4}
+              accessibilityLabel={`Liked by, ${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`}>
+              <Text style={[theme.typography.caption, { color: muted }]}>{formatCount(likeCount)}</Text>
+            </PressableScale>
+          ) : null}
           <IconButton name="comment" variant="plain" color={muted} count={formatCount(commentCount)}
             onPress={onComment} accessibilityLabel={`Comment, ${formatCount(commentCount)} ${commentCount === 1 ? 'comment' : 'comments'}`} />
           <IconButton name="share" variant="plain" color={muted} count={formatCount(shareCount)}
@@ -74,4 +82,5 @@ const styles = StyleSheet.create({
   wrap: { paddingHorizontal: CONTENT_PAD, paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   leftGroup: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  count: { minHeight: 44, minWidth: 28, alignItems: 'center', justifyContent: 'center' },
 });

@@ -144,7 +144,7 @@ export function InfluencerDashboardTab() {
             ))}
           </Section>
           <PayoutHistory data={data} refreshing={query.isFetching} onRefresh={() => query.refetch()}
-            onOpenSettings={() => tabs.navigate('Settings')} />
+            onOpenSettings={() => tabs.navigate('InfluencerSettings')} />
           <CommissionHistory commissions={data.commissions} />
           <LeadHistory leads={data.leadCheckouts ?? []} />
         </>

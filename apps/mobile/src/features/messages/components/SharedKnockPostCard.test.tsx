@@ -1,0 +1,113 @@
+import React from 'react';
+import { Image, Text } from 'react-native';
+import Renderer from 'react-test-renderer';
+import { PressableScale } from '@/shared/components/PressableScale';
+import { SharedKnockPostCard } from './SharedKnockPostCard';
+import { useSharedKnockPost } from '../useSharedKnockPost';
+
+const mockNavigate = jest.fn();
+const mockRefetch = jest.fn();
+const mockDenied = new Error('revoked');
+
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => ({ navigate: mockNavigate, isFocused: () => true }),
+}));
+jest.mock(
+  '@/shared/hooks/useTheme',
+  () => require('@/test/componentMocks').themeModule,
+);
+jest.mock('@/shared/components/AppIcon', () => ({ AppIcon: () => null }));
+jest.mock('@/shared/publishing/ProfileAvatar', () => ({
+  ProfileAvatar: () => null,
+}));
+jest.mock('@/shared/components/PressableScale', () => ({
+  PressableScale: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('../chatRichModel', () => ({
+  knockItemLabel: { clip: 'Clip', flash: 'Flash post' },
+}));
+jest.mock('../useSharedKnockPost', () => ({
+  useSharedKnockPost: jest.fn(),
+  isSharedPostUnavailable: (error: unknown) => error === mockDenied,
+}));
+
+const viewer = { type: 'personal', id: 'viewer' } as const;
+const post = {
+  id: 'test-post',
+  publisher: { displayName: 'Creator' },
+  author: { name: 'Legacy name' },
+  posterUrl: 'https://media.example.test/preview.jpg',
+  caption: 'The original caption',
+};
+const mockPostQuery = useSharedKnockPost as jest.Mock;
+let tree: Renderer.ReactTestRenderer;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRefetch.mockResolvedValue({ isSuccess: true });
+  mockPostQuery.mockReturnValue({ data: post, refetch: mockRefetch });
+});
+afterEach(() => Renderer.act(() => tree?.unmount()));
+
+it.each([
+  ['clip', 'SharedClip', 'clipId'],
+  ['flash', 'SharedFlashPost', 'postId'],
+] as const)(
+  'previews and opens the exact %s after rechecking access',
+  async (kind, route, idParam) => {
+    await Renderer.act(async () => {
+      tree = Renderer.create(
+        <SharedKnockPostCard kind={kind} id={post.id} viewer={viewer} />,
+      );
+    });
+    expect(mockPostQuery).toHaveBeenCalledWith(
+      kind,
+      post.id,
+      viewer,
+      'preview',
+    );
+    expect(tree.root.findByType(Image).props.source.uri).toBe(post.posterUrl);
+    expect(
+      tree.root
+        .findAllByType(Text)
+        .some(text => text.props.children === 'Creator'),
+    ).toBe(true);
+    await Renderer.act(async () =>
+      tree.root.findByType(PressableScale).props.onPress(),
+    );
+    expect(mockRefetch).toHaveBeenCalledWith({ cancelRefetch: false });
+    expect(mockNavigate).toHaveBeenCalledWith(route, {
+      [idParam]: post.id,
+      viewer,
+    });
+  },
+);
+
+it('removes the preview on revocation and refuses to open it', async () => {
+  const element = (
+    <SharedKnockPostCard kind="clip" id={post.id} viewer={viewer} />
+  );
+  await Renderer.act(async () => {
+    tree = Renderer.create(element);
+  });
+  mockRefetch.mockResolvedValue({
+    isSuccess: false,
+    error: mockDenied,
+    data: post,
+  });
+  await Renderer.act(async () =>
+    tree.root.findByType(PressableScale).props.onPress(),
+  );
+  expect(mockNavigate).not.toHaveBeenCalled();
+
+  mockPostQuery.mockReturnValue({
+    data: post,
+    isError: true,
+    error: mockDenied,
+    refetch: mockRefetch,
+  });
+  await Renderer.act(async () => tree.update(React.cloneElement(element)));
+  expect(tree.root.findAllByType(Image)).toHaveLength(0);
+  expect(tree.root.findAllByType(PressableScale)).toHaveLength(0);
+  expect(tree.root.findByType(Text).props.children).toBe('Content unavailable');
+});

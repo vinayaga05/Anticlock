@@ -140,8 +140,8 @@ export async function profilesAreBlocked(a: PublisherRef, b: PublisherRef, execu
   return Boolean(row);
 }
 
-export async function hasAcceptedFollow(follower: PublisherRef, followed: PublisherRef) {
-  const [row] = await db
+export async function hasAcceptedFollow(follower: PublisherRef, followed: PublisherRef, executor: Pick<typeof db, 'select'> = db) {
+  const [row] = await executor
     .select({ id: profileFollows.id })
     .from(profileFollows)
     .where(
@@ -264,12 +264,12 @@ export async function syncAcceptedConversationsForUser(userId: string) {
 }
 
 /** The content gate shared by feeds, direct post reads, comments and lists. */
-export async function canProfileViewContent(viewer: PublisherRef, followed: PublisherRef) {
+export async function canProfileViewContent(viewer: PublisherRef, followed: PublisherRef, executor: Pick<typeof db, 'select'> = db) {
   if (same(viewer, followed)) return true;
   try {
-    if (await profilesAreBlocked(viewer, followed)) return false;
-    const privacy = await getProfilePrivacy(followed);
-    return !privacy.isPrivate || hasAcceptedFollow(viewer, followed);
+    if (await profilesAreBlocked(viewer, followed, executor)) return false;
+    const privacy = await getProfilePrivacy(followed, executor);
+    return !privacy.isPrivate || hasAcceptedFollow(viewer, followed, executor);
   } catch (error) {
     if ((error as { code?: string }).code === 'not_found') return false;
     throw error;

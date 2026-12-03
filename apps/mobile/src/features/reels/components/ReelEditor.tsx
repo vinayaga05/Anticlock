@@ -59,6 +59,7 @@ type Props = {
   onAddClip: () => void;
   onRemoveSource: (id: string) => void;
   onExported: (result: ClipExportResult) => void;
+  paused?: boolean;
 };
 
 function errorCode(error: unknown) {
@@ -74,6 +75,7 @@ export function ReelEditor({
   onAddClip,
   onRemoveSource,
   onExported,
+  paused = false,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('trim');
@@ -215,7 +217,7 @@ export function ReelEditor({
             trimEndMs={edit.trimEndMs}
             originalVolume={edit.originalVolume}
             music={edit.music}
-            paused={scrubbing || exporting || musicOpen}
+            paused={paused || scrubbing || exporting || musicOpen}
             onTimeUpdate={setPlayheadMs}
           />
         ) : null}

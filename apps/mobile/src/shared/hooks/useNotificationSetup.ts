@@ -80,6 +80,9 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
     const removeForeground = setForegroundNotificationHandler(({ notificationId, type, kind }) => {
       if (!current.current.userId || !notificationId) return;
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (kind === 'knock_rewards') {
+        void queryClient.invalidateQueries({ queryKey: ['referrals', 'rewards', current.current.userId] });
+      }
       if (kind === 'group_message' && type === 'new_message') {
         void queryClient.invalidateQueries({ queryKey: ['group-chat'] });
         if (current.current.navigationReady && typeof notificationId === 'string' && uuid.test(notificationId) && notificationId !== handled) {

@@ -13,8 +13,11 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
+import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { palette } from '@/shared/theme/colors';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { CURRENT_USER } from '@/shared/data/flash';
 import { FlashComment } from '@/shared/data/flash/types';
@@ -54,6 +57,8 @@ export function CommentsSheet({
   commentsEnabled = true,
 }: CommentsSheetProps) {
   const theme = useTheme();
+  const { active } = useActiveProfile();
+  const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
   const insets = useSafeAreaInsets();
   const comments = useEngagementStore(s => s.comments);
   const createComment = useEngagementStore(s => s.createComment);
@@ -186,7 +191,7 @@ export function CommentsSheet({
                     <CommentRow
                       comment={item}
                       onReply={() => setReplyTo(item)}
-                      onLike={() => toggleCommentLike(item.id)}
+                      onLike={() => toggleCommentLike(item.id, viewer)}
                     />
                     {replies.length > 0 && !open ? (
                       <PressableScale
@@ -210,7 +215,7 @@ export function CommentsSheet({
                             <CommentRow
                               comment={r}
                               onReply={() => setReplyTo(item)}
-                              onLike={() => toggleCommentLike(r.id)}
+                              onLike={() => toggleCommentLike(r.id, viewer)}
                             />
                           </View>
                         ))
@@ -326,16 +331,24 @@ function CommentRow({
           ) : null}
           <PressableScale
             onPress={onLike}
-            accessibilityLabel="Like comment"
+            hitSlop={8}
+            accessibilityLabel={comment.liked ? 'Unlike comment' : 'Like comment'}
+            accessibilityState={{ selected: comment.liked }}
             style={styles.heartHit}>
             <AppIcon
               name="heart"
               size={16}
-              color={comment.liked ? theme.colors.like : theme.colors.textTertiary}
+              color={comment.liked ? palette.error : theme.colors.textTertiary}
+              fill={comment.liked ? palette.error : 'none'}
               strokeWidth={comment.liked ? 2.2 : 1.7}
             />
           </PressableScale>
         </View>
+        {comment.likeFailed ? (
+          <Text accessibilityLiveRegion="polite" style={[theme.typography.caption, { color: palette.error }]}>
+            Couldn’t update like. Tap the heart to retry.
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -412,6 +425,10 @@ const styles = StyleSheet.create({
   },
   heartHit: {
     marginLeft: 'auto',
+    width: 36,
+    minHeight: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   viewReplies: {
     marginLeft: 46,

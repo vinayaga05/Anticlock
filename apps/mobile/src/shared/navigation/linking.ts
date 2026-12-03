@@ -1,8 +1,20 @@
 import { CommonActions, getActionFromState, getStateFromPath, type LinkingOptions } from '@react-navigation/native';
-import { RootStackParamList } from '@/shared/navigation/types';
+import type { PathConfig } from '@react-navigation/core';
+import type { RootStackParamList, SettingsStackParamList } from '@/shared/navigation/types';
 import { normalizeBusinessNavigationState } from './businessNavigation';
 
 let promotionVisit = 0;
+
+const settingsConfig = {
+  initialRouteName: 'AccountSettings',
+  screens: {
+    AccountSettings: 'settings',
+    ReferEarn: 'refer-and-earn',
+    MyRewards: 'rewards',
+  },
+} satisfies PathConfig<SettingsStackParamList>;
+// The linking types can infer an empty param list for a nested navigator.
+const settingsLinks: Pick<typeof settingsConfig, 'screens'> = settingsConfig;
 
 /**
  * Deep linking configuration for Knock.
@@ -51,6 +63,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
               reelId: (reelId: string | undefined) => reelId || '',
             },
           },
+          Settings: settingsLinks,
           Needs: 'needs',
           Community: 'community',
           Knock: { path: 'knock', alias: ['knock/chat'] },
@@ -74,7 +87,6 @@ export const linking: LinkingOptions<RootStackParamList> = {
           userId: (userId: string) => userId || undefined,
         },
       },
-      AccountSettings: 'settings',
       EditProfile: 'edit-profile',
       InfluencerPublic: 'influencers/:username',
       InfluencerPromotion: {
@@ -125,6 +137,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Inbox: 'inbox',
       Notifications: { path: 'notifications', alias: ['knock/notifications'] },
       Thread: 'thread/:conversationId',
+      SharedFlashPost: 'flash/:postId',
 
       // Services
       ServiceTree: { path: 'services/:treeId', alias: ['needs/:treeId'] },

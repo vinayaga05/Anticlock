@@ -1,161 +1,47 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Alert,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-} from 'react-native';
-import { useTheme } from '@/shared/hooks/useTheme';
-import { PressableScale } from '@/shared/components/PressableScale';
+import React from 'react';
+import { Share } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
+import type { GroupProfileRef } from '@anticlock/contracts';
+import { KnockShareSheet } from '@/features/messages/components/KnockShareSheet';
+import { useContentProfileQuery } from '@/shared/api/storyHooks';
+import type { FlashPost } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 
 type Props = {
-  postId: string;
-  visible: boolean;
+  post: FlashPost;
+  viewerProfile?: GroupProfileRef;
   onClose: () => void;
-  onSendKnock?: (caption: string) => void;
-  showAlert?: typeof Alert.alert;
 };
 
-export function FlashShareSheet({ postId, visible, onClose, onSendKnock, showAlert = Alert.alert }: Props) {
-  const theme = useTheme();
-  const shareContent = useEngagementStore(s => s.shareContent);
-  const [quote, setQuote] = useState('');
-
-  const link = useMemo(() => `https://anticlock.app/flash/${postId}`, [postId]);
-
-  const close = () => {
-    setQuote('');
-    onClose();
-  };
+export function FlashShareSheet({ post, viewerProfile, onClose }: Props) {
+  const shareContent = useEngagementStore(state => state.shareContent);
+  const postId = post.id;
+  const publicPost = post.source === 'api' && post.visibility === 'public';
+  const publisherType = post.publisherProfileType ?? post.author.profileType;
+  const publisherId = post.publisherProfileId ?? post.author.id;
+  const publisher = useContentProfileQuery(
+    publicPost ? publisherType : undefined,
+    publicPost ? publisherId : undefined,
+    viewerProfile,
+  );
+  const link = publicPost && !publisher.isError && publisher.data?.isPrivate === false
+    ? `https://anticlock.online/flash/${encodeURIComponent(postId)}`
+    : undefined;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <Pressable style={styles.backdrop} onPress={close}>
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}
-          onPress={e => e.stopPropagation()}>
-          <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
-            Share
-          </Text>
-          <TextInput
-            value={quote}
-            onChangeText={setQuote}
-            placeholder="Add a thought (optional)"
-            placeholderTextColor={theme.colors.textTertiary}
-            style={[
-              styles.input,
-              {
-                color: theme.colors.textPrimary,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface,
-                borderRadius: theme.radius.md,
-              },
-            ]}
-            multiline
-          />
-          {(
-            [
-              {
-                key: 'flash',
-                label: 'Share to Flash',
-                onPress: () => {
-                  shareContent(postId, { toFlash: true, quote });
-                  close();
-                },
-              },
-              {
-                key: 'community',
-                label: 'Share to a Community',
-                onPress: () => {
-                  showAlert('Coming soon', 'Community share will land in a later pass.');
-                  close();
-                },
-              },
-              {
-                key: 'knock',
-                label: 'Send through Knock',
-                onPress: () => {
-                  shareContent(postId);
-                  onSendKnock?.(quote);
-                  close();
-                },
-              },
-              {
-                key: 'native',
-                label: 'Share externally',
-                onPress: async () => {
-                  shareContent(postId);
-                  await Share.share({ message: quote ? `${quote}\n${link}` : link });
-                  close();
-                },
-              },
-              {
-                key: 'copy',
-                label: 'Copy link',
-                onPress: async () => {
-                  shareContent(postId);
-                  await Share.share({ message: link });
-                  close();
-                },
-              },
-            ] as const
-          ).map(action => (
-            <PressableScale
-              key={action.key}
-              onPress={action.onPress}
-              style={[
-                styles.row,
-                {
-                  borderColor: theme.colors.borderSoft,
-                  borderRadius: theme.radius.md,
-                },
-              ]}>
-              <Text style={[theme.typography.body, { color: theme.colors.textPrimary }]}>
-                {action.label}
-              </Text>
-            </PressableScale>
-          ))}
-        </Pressable>
-      </Pressable>
-      </KeyboardAvoidingView>
-    </Modal>
+    <KnockShareSheet
+      item={{ kind: 'flash', id: postId }}
+      viewerProfile={viewerProfile}
+      onClose={onClose}
+      onShared={() => shareContent(postId)}
+      shareLink={link}
+      onCopyLink={link ? () => Clipboard.setString(link) : undefined}
+      onShareExternally={link ? async caption => {
+        const result = await Share.share({
+          message: caption.trim() ? `${caption.trim()}\n${link}` : link,
+        });
+        if (result.action === Share.sharedAction) shareContent(postId);
+      } : undefined}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  sheet: {
-    padding: 20,
-    gap: 10,
-    paddingBottom: 36,
-  },
-  input: {
-    minHeight: 72,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 12,
-    textAlignVertical: 'top',
-  },
-  row: {
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-});

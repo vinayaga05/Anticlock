@@ -22,6 +22,7 @@ import {
   claimUsername as persistUsername,
 } from '@/shared/services/auth/authService';
 import type { MobileUser, OtpSendResult, ProfileUpdate, OtpRequestOptions } from '@/shared/services/auth/types';
+import type { ReferralVerification } from '@/features/referrals/api';
 import { setUnauthorizedHandler } from '@/shared/api/client';
 import { ensureUserAvatar } from '@/shared/services/auth/avatar';
 
@@ -34,7 +35,7 @@ type AuthState = {
     code: string,
     requestId: string,
     options?: OtpRequestOptions,
-  ) => Promise<void>;
+  ) => Promise<ReferralVerification | undefined>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
   updateProfile: (input: ProfileUpdate) => Promise<void>;
@@ -133,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('This sign-in attempt is no longer active.');
       }
       setUser(session.user);
+      return session.referral;
     },
     [],
   );

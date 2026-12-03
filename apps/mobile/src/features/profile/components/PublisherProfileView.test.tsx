@@ -8,6 +8,7 @@ jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').them
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('./FollowSuggestionsSection', () => ({ FollowSuggestionsSection: 'FollowSuggestionsSection' }));
+jest.mock('@/features/referrals/ReferralProfileTiles', () => ({ ReferralProfileTiles: 'ReferralProfileTiles' }));
 jest.mock('@/shared/services/storage', () => ({ storage: { getString: jest.fn(), set: jest.fn(), remove: jest.fn() } }));
 const mockFollowMutate = jest.fn();
 const mockCreateOrGetChannel = jest.fn();

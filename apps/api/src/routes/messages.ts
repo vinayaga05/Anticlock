@@ -23,6 +23,7 @@ import { db } from '../db/client.js';
 import { and, eq } from 'drizzle-orm';
 import { directMessageReports } from '../db/schema.js';
 import { bookingCallIsAuthorized } from '../messages/bookingCallAuthorization.js';
+import { openDirectProfileChannel } from '../messages/directChatAccess.js';
 
 const messagesRoutes = new Hono<AppEnv>();
 
@@ -247,56 +248,12 @@ messagesRoutes.post('/channels', requireAuth, async (c) => {
   }
 
   const { otherProfile, viewerProfile } = parsed.data;
-  const streamClient = getStreamClient();
-  const service = new StreamChatService(streamClient);
 
   try {
     const viewer = await resolveOwnedPublisher(userId, viewerProfile);
-    const target = { id: otherProfile.id, type: otherProfile.type } as const;
-    const targetProfile = await loadPublisher(target);
-    if (!targetProfile) {
-      return c.json({ error: { code: 'not_found', message: 'Profile unavailable' } }, 404);
-    }
-    const targetPrivacy = await getProfilePrivacy(target);
-    if (await profilesAreBlocked(viewer.ref, target)) {
-      return c.json(
-        { error: { code: 'profile_blocked', message: 'Conversation unavailable' } },
-        403,
-      );
-    }
     // Direct messages require an accepted follow in either direction. Public
     // visibility alone never grants messaging access.
-    if (!(await canProfilesMessage(viewer.ref, target))) {
-      return c.json(
-        { error: { code: 'messaging_not_allowed', message: 'Follow this profile, or accept their follow, before messaging' } },
-        403,
-      );
-    }
-    const channelId = await service.createOrGetProfileChannel({
-      viewerUserId: userId,
-      targetUserId: targetPrivacy.ownerUserId,
-      viewerProfile: {
-        id: viewer.ref.id,
-        type: viewer.ref.type,
-        name: viewer.publisher.displayName,
-        handle: viewer.publisher.handle,
-        image: viewer.publisher.avatarUrl,
-      },
-      targetProfile: {
-        id: target.id,
-        type: target.type,
-        name: targetProfile.displayName,
-        handle: targetProfile.handle,
-        image: targetProfile.avatarUrl,
-      },
-    });
-
-    const response = createChannelResponseSchema.parse({
-      channelId,
-      profile: targetProfile,
-    });
-
-    return c.json(response);
+    return c.json(createChannelResponseSchema.parse(await openDirectProfileChannel(userId, viewer, otherProfile)));
   } catch (error: any) {
     console.error('Stream channel error:', error);
     

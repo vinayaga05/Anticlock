@@ -1,3 +1,4 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
@@ -5,7 +6,6 @@ import { messagingUnavailableReason } from '@/features/messages/profileMessaging
 import {
   Alert,
   ActivityIndicator,
-  FlatList,
   Image,
   Platform,
   StyleSheet,
@@ -39,7 +39,7 @@ import {
   useProfileFollowMutation,
   type ProfileRelationship,
 } from '@/shared/api/profileFollows';
-import { UserCallActions } from '@/features/calls/components/UserCallActions';
+import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
 import { softFill } from '@/shared/theme/colors';
 import { FollowSuggestionsSection } from './FollowSuggestionsSection';
 
@@ -357,6 +357,14 @@ export function PublisherProfileView({
         </View>
       ) : null}
 
+      {isOwnProfile && activeRef?.type === 'personal' ? (
+        <ReferralProfileTiles
+          userId={activeRef.id}
+          onRefer={() => navigation.navigate('Main', { screen: 'Settings', params: { screen: 'ReferEarn', initial: false } })}
+          onRewards={() => navigation.navigate('Main', { screen: 'Settings', params: { screen: 'MyRewards', initial: false } })}
+        />
+      ) : null}
+
       {canAddBusinessProduct && activeRef ? (
         <View style={[styles.productActions, { borderColor: theme.colors.borderSoft, backgroundColor: theme.colors.surface }]}>
           <PressableScale
@@ -420,12 +428,6 @@ export function PublisherProfileView({
             </View>
             <Text style={[styles.messageButtonText, { color: theme.colors.textPrimary }]}>Message</Text>
           </PressableScale>
-          <UserCallActions
-            name={publisher?.displayName ?? 'User'}
-            profileId={publisher?.id}
-            profileType={publisher?.type}
-            avatarUrl={publisher?.avatarUrl}
-          />
         </View>
       ) : null}
       {showSocialActions && relationship?.canMessage !== true ? (

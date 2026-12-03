@@ -10,7 +10,7 @@ import {
   type ChatKnockItem,
   type GroupProfileRef,
 } from '@anticlock/contracts';
-import { apiClient } from '@/shared/api/client';
+import { ApiError, apiClient } from '@/shared/api/client';
 import type { ApiContentPost } from '@/shared/publishing/contentPostMappers';
 import { storage } from '@/shared/services/storage';
 
@@ -200,10 +200,23 @@ export async function loadKnockPost(
   });
   return (
     await apiClient.get<{ post: ApiContentPost }>(
-      `/v1/content/posts/${id}?${query}`,
+      `/v1/content/posts/${encodeURIComponent(id)}?${query}`,
       { signal },
     )
   ).post;
+}
+
+export async function loadSharedKnockPost(
+  kind: 'clip' | 'flash',
+  id: string,
+  viewer: GroupProfileRef,
+  signal?: AbortSignal,
+) {
+  const post = await loadKnockPost(id, viewer, signal);
+  if (!post || post.id !== id || post.format !== kind) {
+    throw new ApiError(404, 'not_found', 'Content unavailable');
+  }
+  return post;
 }
 
 /** Always use the signed-in profile and the original resource's visibility check. */
@@ -232,8 +245,7 @@ export async function inspectKnockItem(
     );
     return product.name;
   }
-  const post = await loadKnockPost(item.id, viewer, signal);
-  if (post.format !== item.kind) throw new Error('This post is unavailable.');
+  const post = await loadSharedKnockPost(item.kind, item.id, viewer, signal);
   return post.caption?.trim().slice(0, 140) || knockItemLabel[item.kind];
 }
 

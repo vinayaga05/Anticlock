@@ -18,6 +18,7 @@ export function routeForNotification(
   data: Record<string, unknown> | null | undefined,
 ): NotificationRoute | null {
   if (!data) return null;
+  if (data.kind === 'knock_rewards') return { screen: 'Main', params: { screen: 'Settings', params: { screen: 'MyRewards', initial: false } } };
   if (data.type === 'new_message' && data.kind === 'group_unavailable') {
     return { screen: 'Inbox' };
   }

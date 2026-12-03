@@ -121,6 +121,7 @@ export const MobileOtpVerifyRequestSchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'Enter the six-digit code.'),
   requestId: z.string().uuid(),
   deviceId: z.string().trim().min(8).max(128).optional(),
+  referralCode: z.string().trim().optional().catch(undefined),
 });
 export type MobileOtpVerifyRequest = z.infer<typeof MobileOtpVerifyRequestSchema>;
 

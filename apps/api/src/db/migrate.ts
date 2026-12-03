@@ -643,6 +643,10 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS content_post_likes_user_created_idx
       ON content_post_likes (mobile_user_id, created_at DESC)
   `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS content_post_likes_post_created_idx
+      ON content_post_likes (content_post_id, created_at DESC, mobile_user_id DESC)
+  `;
 
   await sql`
     CREATE TABLE IF NOT EXISTS content_post_reports (
@@ -1598,6 +1602,15 @@ async function migrate() {
       ON content_post_comments (content_post_id, created_at)
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS content_comment_likes (
+      comment_id uuid NOT NULL REFERENCES content_post_comments(id) ON DELETE CASCADE,
+      mobile_user_id uuid NOT NULL REFERENCES mobile_users(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (comment_id, mobile_user_id)
+    )
+  `;
+
   // content_post_reports was created without the resolution columns that the
   // Drizzle schema (and the moderation routes) use, so every content report
   // insert failed. Additive and nullable, therefore safe on live data.
@@ -2056,16 +2069,25 @@ async function migrate() {
   await sql.begin(async transaction => { await transaction.unsafe(influencerSchema); });
   await applyInfluencerCommerceSchema();
 
+  const knockReferrals = await readFile(new URL('../../src/db/migrations/knock-referrals.sql', import.meta.url), 'utf8');
+  const bookingSettlements = await readFile(new URL('../../src/db/migrations/booking-settlements.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => {
+    await transaction.unsafe(knockReferrals).simple();
+    await transaction.unsafe(bookingSettlements).simple();
+  });
+
   const messageReadSchema = await readFile(new URL('../../src/db/migrations/message-notification-reads.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(messageReadSchema); });
 
   const groupChatSchema = await readFile(new URL('../../src/db/migrations/group-chat.sql', import.meta.url), 'utf8');
   const groupPushSchema = await readFile(new URL('../../src/db/migrations/group-message-push.sql', import.meta.url), 'utf8');
+  const groupReactionsSchema = await readFile(new URL('../../src/db/migrations/group-message-reactions.sql', import.meta.url), 'utf8');
   const chatSharingSchema = await readFile(new URL('../../src/db/migrations/chat-sharing.sql', import.meta.url), 'utf8');
   const chatPollSchema = await readFile(new URL('../../src/db/migrations/chat-polls.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => {
     await transaction.unsafe(groupChatSchema);
     await transaction.unsafe(groupPushSchema);
+    await transaction.unsafe(groupReactionsSchema);
     await transaction.unsafe(chatSharingSchema);
     await transaction.unsafe(chatPollSchema);
   });

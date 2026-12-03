@@ -4,6 +4,10 @@ jest.mock('@react-navigation/native', () => ({
 
 import { routeForNotification } from './rootNavigation';
 
+test('opens My Rewards from a credit notification', () => {
+  expect(routeForNotification({ type: 'status_update', kind: 'knock_rewards' })).toEqual({ screen: 'Main', params: { screen: 'Settings', params: { screen: 'MyRewards', initial: false } } });
+});
+
 test('opens an influencer approval or invitation for the correct campaign identity', () => {
   expect(routeForNotification({ feature: 'influencer', role: 'seller', collaborationId: 'campaign-1', businessId: 'business-1' })).toEqual({
     screen: 'InfluencerCollaboration', params: { collaborationId: 'campaign-1', businessId: 'business-1' },

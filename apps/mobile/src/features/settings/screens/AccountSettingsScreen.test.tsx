@@ -10,6 +10,11 @@ jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('react-native-safe-area-context', () => require('@/test/componentMocks').safeAreaModule);
+let mockReferralEnabled = false;
+jest.mock('@/features/referrals/api', () => ({
+  useReferralOffer: () => ({ data: { enabled: mockReferralEnabled, offer: { referrerRewardPaise: 5000, newUserRewardPaise: 2500 } } }),
+  useRewards: () => ({ data: { availablePaise: 5000 } }),
+}));
 
 jest.mock('@/features/fitness/api/fitnessApi', () => ({
   useFitnessQuery: () => ({ data: undefined, isPending: false, isError: false, refetch: jest.fn() }),
@@ -100,12 +105,13 @@ jest.mock('@/shared/api/profileFollows', () => ({
 }));
 
 const renderers: ReactTestRenderer.ReactTestRenderer[] = [];
-function render() {
+function render(expandAccount = true) {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
     renderer = ReactTestRenderer.create(<AccountSettingsScreen />);
   });
   renderers.push(renderer);
+  if (expandAccount) ReactTestRenderer.act(() => byTestId(renderer, 'row-account-settings').props.onPress());
   const texts = () =>
     renderer.root.findAllByType(Text).map(node => [node.props.children].flat().join(''));
   return { renderer, texts };
@@ -117,6 +123,7 @@ beforeEach(() => {
   mockUpdatePrivacy.mockClear();
   mockProfilePrivacy.showInFollowSuggestions = true;
   mockActive = personal;
+  mockReferralEnabled = false;
 });
 
 afterEach(() => {
@@ -125,6 +132,15 @@ afterEach(() => {
 });
 
 describe('AccountSettingsScreen (profile hub)', () => {
+  it('opens both referral tiles from the profile hub when enabled', () => {
+    mockReferralEnabled = true;
+    const { renderer } = render();
+    for (const label of ['Refer & Earn, Give ₹25. Get ₹50.', 'My Rewards, ₹50 available']) {
+      const action = renderer.root.findAll(node => node.props.accessibilityLabel === label && !!node.props.onPress)[0];
+      ReactTestRenderer.act(() => action.props.onPress());
+    }
+    expect(mockNavigate.mock.calls).toEqual([['ReferEarn'], ['MyRewards']]);
+  });
   it('opens My Bookings and Notifications directly from their Settings shortcuts', () => {
     const { renderer } = render();
     const bookings = byTestId(renderer, 'tile-bookings');
@@ -232,3 +248,18 @@ jest.mock('@/shared/services/notificationService', () => ({
   openNotificationSettings: jest.fn(),
   requestNotificationPermission: jest.fn(),
 }));
+
+
+it('combines account options in a collapsed group while keeping logout available', () => {
+  const { renderer } = render(false);
+  expect(countTestId(renderer, 'row-help')).toBe(0);
+  expect(countTestId(renderer, 'row-privacy-policy')).toBe(0);
+  expect(countTestId(renderer, 'row-assistant-privacy')).toBe(0);
+  expect(countTestId(renderer, 'row-logout')).toBeGreaterThan(0);
+  ReactTestRenderer.act(() => byTestId(renderer, 'row-account-settings').props.onPress());
+  for (const id of ['row-help', 'row-privacy-policy', 'row-terms', 'row-assistant-privacy', 'row-close-account']) {
+    expect(countTestId(renderer, id)).toBeGreaterThan(0);
+  }
+  ReactTestRenderer.act(() => byTestId(renderer, 'row-account-settings').props.onPress());
+  expect(countTestId(renderer, 'row-help')).toBe(0);
+});

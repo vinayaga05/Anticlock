@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -45,14 +45,92 @@ type Props = {
   segments: ClipSource[];
   onSegmentsChange: (segments: ClipSource[]) => void;
   onDone: (segments: ClipSource[]) => void;
+  onCaptureBusyChange?: (busy: boolean) => void;
 };
 
 const RING = 96;
 const MIN_TAKE_MS = 300;
 const HOLD_THRESHOLD_MS = 450;
+const DEFAULT_LIMIT: RecordLimitSeconds = 30;
 
 function makeId() {
   return `take-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function DurationChoices({
+  limit,
+  recordedMs = 0,
+  onChange,
+}: {
+  limit: RecordLimitSeconds;
+  recordedMs?: number;
+  onChange?: (value: RecordLimitSeconds) => void;
+}) {
+  return (
+    <View style={styles.pills}>
+      {RECORD_LIMITS_S.map(value => {
+        const disabled = value * 1000 < recordedMs;
+        const active = value === limit;
+        return (
+          <PressableScale
+            key={value}
+            onPress={onChange ? () => onChange(value) : undefined}
+            disabled={disabled}
+            accessibilityLabel={`${value} second limit`}
+            style={active ? [styles.pill, styles.pillActive] : disabled ? [styles.pill, styles.pillDisabled] : styles.pill}
+          >
+            <Text style={[styles.pillText, active && styles.pillTextActive]}>{value}</Text>
+          </PressableScale>
+        );
+      })}
+    </View>
+  );
+}
+
+function ClipGalleryButton({ onPress }: { onPress?: () => void }) {
+  return (
+    <PressableScale onPress={onPress} accessibilityLabel="Open gallery" style={styles.gallery}>
+      {onPress ? <GlassFill radius={10} /> : null}
+      <AppIcon name="images" size={22} color="#fff" strokeWidth={2} />
+    </PressableScale>
+  );
+}
+
+/** Renders the uploader during a swipe without mounting native camera or recorder hooks. */
+export function ClipCameraSwipePreview() {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      testID="clip-camera-swipe-preview"
+      style={styles.root}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={styles.placeholder}>
+        <AppIcon name="camera" size={40} color="rgba(255,255,255,0.9)" strokeWidth={1.5} />
+      </View>
+      <View style={[styles.topBar, { top: insets.top + 8 }]}>
+        <GlassIconButton icon="close" accessibilityLabel="Close creator" iconSize={24} bare />
+      </View>
+      <View style={[styles.rail, { top: insets.top + 8 }]}>
+        <GlassIconButton icon="switch-camera" accessibilityLabel="Switch camera" bare />
+        <GlassIconButton icon="timer" accessibilityLabel="Duration" badge={String(DEFAULT_LIMIT)} bare />
+      </View>
+      <View style={[styles.bottom, { paddingBottom: insets.bottom }]}>
+        <DurationChoices limit={DEFAULT_LIMIT} />
+        <View style={styles.captureRow}>
+          <View style={styles.side}><ClipGalleryButton /></View>
+          <View style={styles.captureWrap}>
+            <RecordProgressRing size={RING} strokeWidth={5} recorded={0} live={0} marks={[]} />
+            <View style={styles.captureOuter}><View style={styles.captureInner} /></View>
+          </View>
+          <View style={styles.side} />
+        </View>
+        <CreationModePicker mode="reel" />
+      </View>
+    </View>
+  );
 }
 
 /**
@@ -68,15 +146,17 @@ export function ClipCameraScreen({
   segments,
   onSegmentsChange,
   onDone,
+  onCaptureBusyChange,
 }: Props) {
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [position, setPosition] = useState<'back' | 'front'>('back');
   const [torch, setTorch] = useState(false);
-  const [limitS, setLimitS] = useState<RecordLimitSeconds>(30);
+  const [limitS, setLimitS] = useState(DEFAULT_LIMIT);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [finishingTake, setFinishingTake] = useState(false);
   const [liveMs, setLiveMs] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [durationsOpen, setDurationsOpen] = useState(true);
@@ -102,6 +182,10 @@ export function ClipCameraScreen({
   const remainingMs = Math.max(0, limitMs - recordedMs);
   const full = remainingMs < 500 || segments.length >= MAX_CLIP_SEGMENTS;
 
+  useLayoutEffect(() => {
+    onCaptureBusyChange?.(recording || busy || finishingTake);
+  }, [busy, finishingTake, onCaptureBusyChange, recording]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', next => setAppActive(next === 'active'));
     return () => sub.remove();
@@ -126,6 +210,7 @@ export function ClipCameraScreen({
     async (filePath: string) => {
       const elapsed = Date.now() - startedAtRef.current;
       recorderRef.current = null;
+      setFinishingTake(true);
       setRecording(false);
       const uri = toMediaUri(filePath);
       let durationMs = elapsed;
@@ -141,11 +226,13 @@ export function ClipCameraScreen({
       } catch {
         // Fall back to the wall-clock duration.
       }
-      if (durationMs < MIN_TAKE_MS) return;
-      onSegmentsChange([
-        ...segmentsRef.current,
-        { id: makeId(), uri, durationMs, width, height, hasAudio, origin: 'camera' },
-      ]);
+      if (durationMs >= MIN_TAKE_MS) {
+        onSegmentsChange([
+          ...segmentsRef.current,
+          { id: makeId(), uri, durationMs, width, height, hasAudio, origin: 'camera' },
+        ]);
+      }
+      setFinishingTake(false);
     },
     [onSegmentsChange],
   );
@@ -164,7 +251,7 @@ export function ClipCameraScreen({
   }, []);
 
   const start = useCallback(async () => {
-    if (recording || busy || full || !device) return;
+    if (recording || busy || finishingTake || full || !device) return;
     setBusy(true);
     stopRequestedRef.current = false;
     try {
@@ -195,7 +282,7 @@ export function ClipCameraScreen({
     } finally {
       setBusy(false);
     }
-  }, [busy, device, finishTake, full, micPermission, recording, remainingMs, stop, videoOutput]);
+  }, [busy, device, finishTake, finishingTake, full, micPermission, recording, remainingMs, stop, videoOutput]);
 
   const onCapturePressIn = () => {
     pressAtRef.current = Date.now();
@@ -250,7 +337,7 @@ export function ClipCameraScreen({
 
   const hasTakes = segments.length > 0;
   const flip = () => setPosition(value => (value === 'back' ? 'front' : 'back'));
-  const shutterDisabled = !hasCamera || (full && !recording);
+  const shutterDisabled = !hasCamera || finishingTake || (full && !recording);
 
   return (
     <View style={styles.root}>
@@ -343,33 +430,12 @@ export function ClipCameraScreen({
       {/* Bottom: duration pills, capture row, mode picker */}
       <View style={[styles.bottom, { paddingBottom: insets.bottom }]} pointerEvents="box-none">
         {!recording && durationsOpen ? (
-          <View style={styles.pills}>
-            {RECORD_LIMITS_S.map(value => {
-              const disabled = value * 1000 < recordedMs;
-              const active = value === limitS;
-              return (
-                <PressableScale
-                  key={value}
-                  onPress={() => setLimitS(value)}
-                  disabled={disabled}
-                  accessibilityLabel={`${value} second limit`}
-                  style={active ? [styles.pill, styles.pillActive] : disabled ? [styles.pill, styles.pillDisabled] : styles.pill}
-                >
-                  <Text style={[styles.pillText, active && styles.pillTextActive]}>{value}</Text>
-                </PressableScale>
-              );
-            })}
-          </View>
+          <DurationChoices limit={limitS} recordedMs={recordedMs} onChange={setLimitS} />
         ) : null}
 
         <View style={styles.captureRow}>
           <View style={styles.side}>
-            {!recording ? (
-              <PressableScale onPress={onGallery} accessibilityLabel="Open gallery" style={styles.gallery}>
-                <GlassFill radius={10} />
-                <AppIcon name="images" size={22} color="#fff" strokeWidth={2} />
-              </PressableScale>
-            ) : null}
+            {!recording ? <ClipGalleryButton onPress={onGallery} /> : null}
             {hasTakes && !recording ? (
               <GlassIconButton icon="undo" accessibilityLabel="Delete last take" onPress={undo} />
             ) : null}

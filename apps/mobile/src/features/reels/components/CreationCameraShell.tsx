@@ -100,14 +100,15 @@ export function CreationModePicker({
   onChange,
 }: {
   mode: CreationMode;
-  onChange: (mode: CreationMode) => void;
+  onChange?: (mode: CreationMode) => void;
 }) {
   const move = (direction: number) => {
     const index = MODES.findIndex(item => item.id === mode);
     const next = MODES[index + direction];
-    if (next) onChange(next.id);
+    if (next) onChange?.(next.id);
   };
   const pan = Gesture.Pan()
+    .enabled(Boolean(onChange))
     .activeOffsetX([-12, 12])
     .failOffsetY([-20, 20])
     .onEnd(e => {
@@ -121,7 +122,7 @@ export function CreationModePicker({
         {MODES.map(item => (
           <PressableScale
             key={item.id}
-            onPress={() => onChange(item.id)}
+            onPress={onChange ? () => onChange(item.id) : undefined}
             accessibilityLabel={`${item.label} mode`}
             accessibilityState={{selected: item.id === mode}}
           >

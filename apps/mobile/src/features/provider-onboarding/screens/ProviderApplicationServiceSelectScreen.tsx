@@ -1,6 +1,7 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';

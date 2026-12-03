@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import {
-  chatMessageInputSchema, chatUploadSessionSchema, groupProfileRefSchema, hasChatMessageContent,
+  chatContentShareRequestSchema, chatMessageInputSchema, chatUploadSessionSchema, groupProfileRefSchema, hasChatMessageContent,
   hasValidChatAttachments, MAX_CHAT_ATTACHMENT_BYTES, type GroupProfileRef,
 } from '@anticlock/contracts';
 import { ApiError, httpError } from '../lib/httpError.js';
@@ -10,6 +10,7 @@ import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import { chatAttachmentResponse, completeChatUpload, createChatUpload } from '../messages/chatAttachments.js';
 import { listDirectChatSharedItems, loadDirectChatAttachment, loadDirectChatShare, sendDirectChatShare } from '../messages/directChatShares.js';
 import { resolveOwnedPublisher } from '../publishing/publisher.js';
+import { sendChatContentShares } from '../messages/chatContentShares.js';
 
 const uuid = z.string().uuid();
 const streamId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -66,6 +67,11 @@ chatSharingRoutes.put('/uploads/:id/content', bodyLimit({
 chatSharingRoutes.post('/direct/:id', async c => {
   const input = directInput.parse(await json(c));
   return c.json(await sendDirectChatShare(c.get('auth').sub, streamId.parse(c.req.param('id')), input.viewerProfile, input));
+});
+
+chatSharingRoutes.post('/content', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const input = chatContentShareRequestSchema.parse(await json(c));
+  return c.json(await sendChatContentShares(c.get('auth').sub, input));
 });
 
 chatSharingRoutes.get('/direct/:id/shared', async c => c.json(await listDirectChatSharedItems(

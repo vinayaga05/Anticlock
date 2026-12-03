@@ -59,6 +59,9 @@ jest.mock('@/features/assistant/store/assistantStore', () => ({
 jest.mock('@/shared/navigation/FloatingPillTabBar', () => ({
   TAB_BAR_VISIBLE_HEIGHT: 66,
 }));
+jest.mock('@/shared/components/ScrollToTopButton', () => ({
+  ScrollToTopButton: (props: any) => require('react').createElement('icon-button', props),
+}));
 jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: () => null }));
 jest.mock('@/shared/components/FilterPills', () => ({
   FilterPills: () => null,
@@ -303,4 +306,23 @@ test('bounds silent preparation to the next nearby post and clears it for overla
   expect(
     cards().filter(n => n.props.preparationEnabled || n.props.playbackActive),
   ).toHaveLength(0);
+});
+
+ test('shows scroll to top beyond a viewport, returns to the header, and hides near the top', () => {
+  const buttons = () => tree.root.findAllByProps({ testID: 'flash-scroll-to-top' })
+    .filter(node => node.type === ('icon-button' as any));
+  const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  layout(700);
+  scroll(650);
+  expect(buttons()).toHaveLength(0);
+  scroll(800);
+  expect(buttons()).toHaveLength(1);
+  Renderer.act(() => buttons()[0].props.onPress());
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: true });
+  mockComments = true;
+  rerender();
+  expect(buttons()).toHaveLength(0);
+  mockComments = false;
+  scroll(0);
+  expect(buttons()).toHaveLength(0);
 });

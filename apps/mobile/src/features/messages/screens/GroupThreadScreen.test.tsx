@@ -4,6 +4,7 @@ import Renderer from 'react-test-renderer';
 import type { GroupMessage } from '@anticlock/contracts';
 import { GroupThreadScreen } from './GroupThreadScreen';
 import { GroupComposer } from '../components/GroupComposer';
+import { GroupMessageReactionPicker } from '../components/GroupMessageReactionPicker';
 
 const mockViewer = { id: 'viewer', type: 'personal' as const };
 const mockOwnProfile = {
@@ -17,6 +18,7 @@ const mockRead = jest.fn();
 const mockSend = jest.fn();
 const mockRefresh = jest.fn();
 const mockInvalidate = jest.fn();
+const mockToggleReaction = jest.fn();
 let mockMessages: GroupMessage[];
 let mockVerified = true;
 let mockRetained = true;
@@ -48,6 +50,18 @@ jest.mock('@/shared/publishing/ProfileAvatar', () => ({
 }));
 jest.mock('../groupDocuments', () => ({ saveGroupDocument: jest.fn() }));
 jest.mock('../components/GroupComposer', () => ({ GroupComposer: () => null }));
+jest.mock('../components/GroupMessageReactionPicker', () => ({
+  GroupMessageReactionBadges: () => null,
+  GroupMessageReactionPicker: () => null,
+}));
+jest.mock('@react-native-clipboard/clipboard', () => ({ setString: jest.fn() }));
+jest.mock('../useGroupMessageReactions', () => ({
+  useGroupMessageReactions: () => ({
+    reactionsById: {},
+    toggleReaction: mockToggleReaction,
+    clearError: jest.fn(),
+  }),
+}));
 jest.mock('../components/ChatAttachmentView', () => ({ ChatAttachmentView: () => null, pauseChatPlayback: jest.fn() }));
 jest.mock('../chatDraftExtras', () => {
   const setPayload = jest.fn();
@@ -130,6 +144,25 @@ beforeEach(() => {
   mockSend.mockResolvedValue({ message: message(3, true), joinedSequence: 1 });
 });
 afterEach(() => Renderer.act(() => renderer?.unmount()));
+
+it('opens a reaction picker from a regular group message and sends its existing selection to the toggle', async () => {
+  const reactions = { counts: { love: 2 }, viewerReaction: 'love' as const };
+  mockMessages = [{ ...message(2), reactions }];
+  await render();
+  expect(renderer.root.findAll(node =>
+    node.props.accessibilityLabel === 'React to Peer’s message' && typeof node.props.onPress === 'function',
+  ).length).toBeGreaterThan(0);
+  const bubble = renderer.root.findAll(node =>
+    node.props.testID === 'group-message-message-2' && typeof node.props.onLongPress === 'function',
+  )[0];
+  expect(bubble).toBeDefined();
+  await Renderer.act(async () => bubble!.props.onLongPress());
+  const picker = renderer.root.findByType(GroupMessageReactionPicker);
+  expect(picker.props.summary).toEqual(reactions);
+  await Renderer.act(async () => picker.props.onSelect('love'));
+  expect(mockToggleReaction).toHaveBeenCalledWith('message-2', 'love', reactions);
+  expect(renderer.root.findAllByType(GroupMessageReactionPicker)).toHaveLength(0);
+});
 
 it('retains the draft picker across a permission interruption and hides it on route blur or access loss', async () => {
   const draftPicker = () => renderer.root.findAllByType(View).find(node => node.props.testID === 'draft-attachment-picker');

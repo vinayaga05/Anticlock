@@ -13,6 +13,8 @@ import { getApiToken, ApiError } from '@/shared/api/client';
 import { Button } from '@/shared/components/Button';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { isBookingCreditError, useBookingCredits } from '@/shared/api/bookingHooks';
+import { BookingCredits } from '@/features/booking/components/BookingCredits';
 import { DateField } from '@/features/provider-onboarding/components/DateTimeFields';
 import {
   BusinessWorkspace,
@@ -77,6 +79,12 @@ export function BusinessBookingScreen() {
   const create = useCreateBusinessBookingMutation(providerId);
   const selectedSlot = availability.data?.slots.find(
     slot => slot.startsAt === startsAt && slot.available,
+  );
+  const credits = useBookingCredits(
+    signedIn ? user?.id : undefined,
+    mode && service?.available && service.modes.includes(mode) && selectedSlot
+      ? { providerId, categoryId, serviceMode: mode }
+      : null,
   );
   useEffect(() => {
     mounted.current = true;
@@ -163,6 +171,7 @@ export function BusinessBookingScreen() {
         endsAt: selectedSlot.endsAt,
         durationMinutes: duration,
         amount: service.price,
+        ...(credits.creditQuote ? { creditQuote: credits.creditQuote } : {}),
         detail: {
           providerName: business.name,
           serviceTitle: service.title,
@@ -185,7 +194,10 @@ export function BusinessBookingScreen() {
       navigation.replace('BookingDetail', { bookingId: booking.id });
     } catch (problem) {
       if (!stillHere()) return;
-      if (problem instanceof ApiError && problem.status === 409) {
+      if (isBookingCreditError(problem)) {
+        setError(problem.message);
+        credits.refresh();
+      } else if (problem instanceof ApiError && problem.status === 409) {
         setStartsAt(null);
         setError('That time is no longer available. Choose another time.');
         void availability.refetch();
@@ -465,6 +477,14 @@ export function BusinessBookingScreen() {
                     : `Listed price: ${businessPrice(service.price)}.`}
                 </WorkspaceMessage>
               </WorkspaceCard>
+              {selectedSlot && credits.data ? (
+                <BookingCredits
+                  quote={credits.data}
+                  checked={credits.checked}
+                  disabled={pending || credits.isFetching}
+                  onChange={credits.setChecked}
+                />
+              ) : null}
             </>
           ) : null}
         </>

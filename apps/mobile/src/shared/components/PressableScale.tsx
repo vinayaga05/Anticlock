@@ -17,6 +17,7 @@ type Props = PropsWithChildren<{
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
   accessibilityLabel?: string;
+  accessibilityRole?: PressableProps['accessibilityRole'];
   accessibilityState?: AccessibilityState;
   testID?: string;
   hitSlop?: number;
@@ -31,6 +32,7 @@ export function PressableScale({
   style,
   disabled,
   accessibilityLabel,
+  accessibilityRole = 'button',
   accessibilityState,
   testID,
   hitSlop,
@@ -47,7 +49,7 @@ export function PressableScale({
 
   return (
     <AnimatedPressable
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityState}
       testID={testID}

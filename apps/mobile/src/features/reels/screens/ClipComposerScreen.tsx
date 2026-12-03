@@ -1,7 +1,8 @@
 import { creatorRoute, finishCreation } from '@/shared/publishing/creationNavigation';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Image,
   StyleSheet,
   Text,
@@ -9,8 +10,11 @@ import {
   View,
 } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import type { RootStackParamList } from '@/shared/navigation/types';
+import { useIsFocused, useNavigation, useNavigationState, useRoute, type RouteProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { MainTabParamList, RootStackParamList } from '@/shared/navigation/types';
+import { ClipUploadSwipeContext } from '@/shared/navigation/ClipUploadSwipeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { Button } from '@/shared/components/Button';
@@ -43,7 +47,7 @@ import { STORAGE_KEYS } from '@/shared/constants';
 import { storage } from '@/shared/services/storage';
 import type { ClipExportResult } from '@anticlock/react-native-clip-editor';
 import type { CreationMode } from '@/features/reels/components/CreationCameraShell';
-import { ClipCameraScreen } from '@/features/reels/camera/ClipCameraScreen';
+import { ClipCameraScreen, ClipCameraSwipePreview } from '@/features/reels/camera/ClipCameraScreen';
 import { ReelEditor } from '@/features/reels/components/ReelEditor';
 import {
   MAX_CLIP_DURATION_MS,
@@ -94,6 +98,14 @@ type UploadStatus = {
   message?: string;
 };
 
+type HostedClipComposer = {
+  focused: boolean;
+  blockSwipe: ((blocked: boolean) => void) | null;
+  close: () => void;
+  finish: () => void;
+  openCreator: (target: ReturnType<typeof creatorRoute>) => void;
+};
+
 function loadDraft(): RestoredDraft | null {
   const raw = storage.getString(STORAGE_KEYS.CLIP_COMPOSER_DRAFT);
   if (!raw) return null;
@@ -126,11 +138,55 @@ function phaseTitle(status: UploadStatus) {
 }
 
 export function ClipComposerScreen() {
+  const { params } = useRoute<RouteProp<RootStackParamList, 'ClipComposer'>>();
+  return <ClipComposer params={params} />;
+}
+
+export function ClipUploadTabScreen() {
+  const focused = useIsFocused();
+  const selected = useNavigationState(state => state.routes[state.index]?.name === 'ClipUpload');
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList, 'ClipUpload'>>();
+  const blockSwipe = useContext(ClipUploadSwipeContext);
+  const [entered, setEntered] = useState(focused);
+
+  useLayoutEffect(() => {
+    if (focused) setEntered(true);
+    else if (!selected) setEntered(false);
+  }, [focused, selected]);
+
+  if (!focused && !(selected && entered)) {
+    return <ClipCameraSwipePreview />;
+  }
+
+  return (
+    <ClipComposer hosted={{
+      focused,
+      blockSwipe,
+      close: () => navigation.jumpTo('PlayFeed'),
+      finish: () => navigation.jumpTo('PlayFeed', {
+        profileType: undefined,
+        profileId: undefined,
+        reelId: undefined,
+        q: undefined,
+      }),
+      openCreator: target => {
+        const parent = navigation.getParent<NativeStackNavigationProp<RootStackParamList>>();
+        if (!parent) return;
+        navigation.jumpTo('PlayFeed');
+        parent.navigate(target.screen, target.params);
+      },
+    }} />
+  );
+}
+
+function ClipComposer({ params, hosted }: {
+  params?: RootStackParamList['ClipComposer'];
+  hosted?: HostedClipComposer;
+}) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
-  const route = useRoute<RouteProp<RootStackParamList, 'ClipComposer'>>();
-  const requestedPublisherId = route.params?.publisherProfileId?.trim();
-  const requestedPublisherType = route.params?.publisherProfileType;
+  const requestedPublisherId = params?.publisherProfileId?.trim();
+  const requestedPublisherType = params?.publisherProfileType;
   const insets = useSafeAreaInsets();
   const publishContent = usePublishContentMutation();
   // Persisted per format; a restored draft re-asserts its own profile and
@@ -149,13 +205,18 @@ export function ClipComposerScreen() {
   const changeCreationMode = (mode: CreationMode) => {
     if (mode === 'reel') return;
     if (requestedPublisherId && identity?.id !== requestedPublisherId) { Alert.alert('Publishing profile unavailable', 'Wait for the selected profile to load before switching.'); return; }
-    const open = () => { const target = creatorRoute(mode, identity); navigation.replace(target.screen, target.params); };
+    const open = () => {
+      const target = creatorRoute(mode, identity);
+      if (hosted) hosted.openCreator(target);
+      else navigation.replace(target.screen, target.params);
+    };
     if (segments.length || edit) {
       Alert.alert('Switch creator?', 'Your recorded clip takes will not be transferred. Save your clip draft before switching if you want to keep it.', [{text:'Keep editing',style:'cancel'},{text:'Switch',onPress:open}]);
     } else open();
   };
   /** Takes recorded in the camera (kept when returning from the editor). */
   const [segments, setSegments] = useState<ClipSource[]>([]);
+  const [captureBusy, setCaptureBusy] = useState(false);
   /** Current editor state; the source of truth for trim/music/volume. */
   const [edit, setEdit] = useState<ClipEditState | null>(null);
   /** Exported MP4 (what gets uploaded) and the edit that produced it. */
@@ -180,6 +241,8 @@ export function ClipComposerScreen() {
   /** In-flight upload: lets the creator cancel and discards its draft. */
   const uploadAbortRef = useRef<AbortController | null>(null);
   const uploadDraftIdRef = useRef<string | null>(null);
+  const uploadPhaseRef = useRef(uploadStatus.phase);
+  uploadPhaseRef.current = uploadStatus.phase;
   const mountedRef = useRef(true);
   const scrollRef = useRef<ScrollView>(null);
   useEffect(
@@ -214,20 +277,71 @@ export function ClipComposerScreen() {
     uploadStatus.phase !== 'complete' &&
     uploadStatus.phase !== 'error';
 
-  const cancelUpload = () => {
+  const cancelUpload = useCallback(() => {
     const controller = uploadAbortRef.current;
     if (!controller || controller.signal.aborted) return;
     controller.abort();
     const draftId = uploadDraftIdRef.current;
     uploadDraftIdRef.current = null;
     if (draftId) void discardContentDraft('clip', draftId);
+    uploadPhaseRef.current = 'idle';
     if (mountedRef.current) setUploadStatus({ phase: 'idle', progress: 0 });
-  };
+  }, []);
+
+  const confirmUploadExit = useCallback((exit: () => void) => {
+    if (!canCancelUpload(uploadPhaseRef.current)) return;
+    Alert.alert('Discard this clip?', 'Your upload will stop.', [
+      { text: 'Keep uploading', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          cancelUpload();
+          exit();
+        },
+      },
+    ]);
+  }, [cancelUpload]);
+
+  const { close, blockSwipe, focused } = hosted ?? {};
+  const hasEdits = segments.length > 0 || edit != null;
+  const swipeBlocked = captureBusy || hasEdits || stage !== 'capture';
+  useLayoutEffect(() => { blockSwipe?.(swipeBlocked); }, [blockSwipe, swipeBlocked]);
+  useLayoutEffect(() => () => blockSwipe?.(false), [blockSwipe]);
+
+  const closeCreator = useCallback(() => {
+    if (!close) {
+      navigation.goBack();
+      return;
+    }
+    if (captureBusy) return;
+    const phase = uploadPhaseRef.current;
+    if (phase === 'publishing' || canCancelUpload(phase)) {
+      confirmUploadExit(close);
+      return;
+    }
+    if (hasEdits && phase !== 'complete') {
+      Alert.alert('Discard this clip?', 'Unsaved edits will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: close },
+      ]);
+      return;
+    }
+    close();
+  }, [captureBusy, close, confirmUploadExit, hasEdits, navigation]);
+
+  useEffect(() => {
+    if (!close || !focused) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stage === 'editor') setStage('capture');
+      else closeCreator();
+      return true;
+    });
+    return () => back.remove();
+  }, [close, closeCreator, focused, stage]);
 
   // Leaving mid-upload would orphan the upload (and its draft) and could let
   // a second upload reuse the same draft. Ask first; cancelling discards it.
-  const uploadPhaseRef = useRef(uploadStatus.phase);
-  uploadPhaseRef.current = uploadStatus.phase;
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event: any) => {
       const phase = uploadPhaseRef.current;
@@ -239,23 +353,10 @@ export function ClipComposerScreen() {
         return;
       }
       event.preventDefault();
-      if (!canCancelUpload(phase)) return; // publishing: finishes in a moment
-      Alert.alert('Discard this clip?', 'Your upload will stop.', [
-        { text: 'Keep uploading', style: 'cancel' },
-        {
-          text: 'Discard',
-          style: 'destructive',
-          onPress: () => {
-            cancelUpload();
-            navigation.dispatch(event.data.action);
-          },
-        },
-      ]);
+      confirmUploadExit(() => navigation.dispatch(event.data.action));
     });
     return unsubscribe;
-    // `cancelUpload` only reads refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigation]);
+  }, [confirmUploadExit, navigation]);
 
   /** Any change to the edit invalidates a previous export. */
   const changeEdit = (next: ClipEditState) => {
@@ -483,7 +584,8 @@ export function ClipComposerScreen() {
       uploadPhaseRef.current = 'complete';
       setUploadStatus({ phase: 'complete', progress: 100 });
       const pendingReview = result?.post.contentStatus === 'pending_review';
-      finishCreation(navigation, 'clip');
+      if (hosted) hosted.finish();
+      else finishCreation(navigation, 'clip');
       Alert.alert(
         pendingReview ? 'Clip submitted' : 'Clip published',
         pendingReview
@@ -538,10 +640,11 @@ export function ClipComposerScreen() {
       <ClipCameraScreen
         mode={creationMode}
         onModeChange={changeCreationMode}
-        onClose={() => navigation.goBack()}
+        onClose={closeCreator}
         onGallery={chooseFromGallery}
         segments={segments}
         onSegmentsChange={setSegments}
+        onCaptureBusyChange={hosted ? setCaptureBusy : undefined}
         onDone={takes => {
           // Keep gallery sources already in the edit after the new takes.
           const extras = (edit?.sources ?? []).filter(
@@ -562,6 +665,7 @@ export function ClipComposerScreen() {
         onAddClip={chooseFromGallery}
         onRemoveSource={removeSource}
         onExported={onExported}
+        paused={focused === false}
       />
     );
   }
@@ -587,7 +691,7 @@ export function ClipComposerScreen() {
           <Button
             icon="close"
             variant="icon"
-            onPress={() => navigation.goBack()}
+            onPress={closeCreator}
             accessibilityLabel="Close Clip creator"
           />
         </View>

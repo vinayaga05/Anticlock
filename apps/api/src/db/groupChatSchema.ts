@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, customType, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { ChatSharePayload, GroupAttachment, GroupProfile, GroupProfileRef } from '@anticlock/contracts';
+import { boolean, check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { ChatSharePayload, GroupAttachment, GroupMessageReactionType, GroupProfile, GroupProfileRef } from '@anticlock/contracts';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 const profileType = (name: string) => text(name).$type<GroupProfileRef['type']>();
@@ -83,6 +83,20 @@ export const groupMessages = pgTable('group_messages', {
   unique('group_messages_client_key').on(table.groupId, table.senderProfileType, table.senderProfileId, table.clientMessageId),
   check('group_messages_sequence_check', sql`${table.sequence} > 0`),
   check('group_messages_kind_check', sql`${table.kind} IN ('message', 'system')`),
+]);
+
+export const groupMessageReactions = pgTable('group_message_reactions', {
+  messageId: uuid('message_id').notNull().references(() => groupMessages.id, { onDelete: 'cascade' }),
+  profileType: profileType('profile_type').notNull(),
+  profileId: uuid('profile_id').notNull(),
+  reaction: text('reaction').$type<GroupMessageReactionType>().notNull(),
+}, table => [
+  primaryKey({ name: 'group_message_reactions_key', columns: [table.messageId, table.profileType, table.profileId] }),
+  check('group_message_reactions_profile_check', sql`${table.profileType} IN ('personal', 'business')`),
+  check('group_message_reactions_type_check', sql`
+    ${table.reaction} IN ('like', 'love', 'laugh', 'wow', 'sad', 'thanks')
+    OR ${table.reaction} ~ '^U[+][A-F0-9]{4,6}(-U[+][A-F0-9]{4,6}){0,15}$'
+  `),
 ]);
 
 export const directChatShares = pgTable('direct_chat_shares', {

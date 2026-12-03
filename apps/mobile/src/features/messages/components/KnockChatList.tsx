@@ -1,3 +1,4 @@
+import { ScrollView, FlatList } from '@/shared/components/ScrollToTop';
 import React, {
   useCallback,
   useEffect,
@@ -7,7 +8,6 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Keyboard,
   StyleSheet,
   Text,
@@ -37,6 +37,7 @@ import { useGroupInbox, type GroupViewer } from '../groupInbox';
 import { groupMediaSource } from '../groupChatClient';
 import { GroupAvatar, groupDisplayName } from './GroupChatUI';
 import { NewChatSheet } from './NewChatSheet';
+import { useConversationPreferences } from '../directConversationPreferences';
 
 type ProfileMember = {
   user_id?: string;
@@ -48,8 +49,8 @@ type ProfileMember = {
 };
 
 const PAGE_SIZE = 30;
-const INBOX_FILTERS = ['All', 'Unread', 'Groups'] as const;
-type InboxFilter = (typeof INBOX_FILTERS)[number];
+const INBOX_FILTERS = ['All', 'Unread', 'Groups', 'Favourites'] as const;
+type InboxFilter = (typeof INBOX_FILTERS)[number] | `list:${string}`;
 
 type InboxRow =
   | { type: 'direct'; key: string; date: number; channel: Channel }
@@ -166,7 +167,13 @@ export function KnockChatList({
   const { client, isReady, isConnecting, error, retry } = useStreamChat();
   const { user } = useAuth();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<InboxFilter>('All');
+  const [selectedFilter, setFilter] = useState<InboxFilter>('All');
+  const preferences = useConversationPreferences(user?.id);
+  const lists = useMemo(() => [...new Set(Object.values(preferences).flatMap(item => item.list ? [item.list] : []))].sort(), [preferences]);
+  const filtersForDisplay: InboxFilter[] = [...INBOX_FILTERS, ...lists.map(name => `list:${name}` as const)];
+  const filter = filtersForDisplay.includes(selectedFilter) ? selectedFilter : 'All';
+  const listFilter = filter.startsWith('list:') ? filter.slice(5) : undefined;
+  const directOnly = filter === 'Favourites' || !!listFilter;
   const [chatSheet, setChatSheet] = useState(false);
   const groupInbox = useGroupInbox();
   const groupViewer = groupInbox.viewer;
@@ -360,6 +367,8 @@ export function KnockChatList({
       channels.filter(channel => {
         if (
           filter === 'Groups' ||
+          (filter === 'Favourites' && !preferences[channel.id ?? '']?.favorite) ||
+          (listFilter && preferences[channel.id ?? '']?.list !== listFilter) ||
           (filter === 'Unread' && !channel.countUnread())
         )
           return false;
@@ -371,6 +380,7 @@ export function KnockChatList({
           ? channel.state.members[peer.user_id]?.user
           : undefined;
         return [
+          preferences[channel.id ?? '']?.alias,
           channelNames[channel.cid],
           peer?.name,
           peer?.handle,
@@ -384,14 +394,14 @@ export function KnockChatList({
             value.toLocaleLowerCase().includes(query),
         );
       }),
-    [channels, channelNames, filter, query, client?.userID],
+    [channels, channelNames, filter, listFilter, preferences, query, client?.userID],
   );
 
   // Search older pages, even when the first page has no matching rows.
   useEffect(() => {
     if (
       filter !== 'Groups' &&
-      (query || filter === 'Unread') &&
+      (query || filter === 'Unread' || directOnly) &&
       isReady &&
       hasMore &&
       !loading &&
@@ -401,6 +411,7 @@ export function KnockChatList({
       void loadMore();
   }, [
     filter,
+    directOnly,
     query,
     isReady,
     hasMore,
@@ -417,7 +428,7 @@ export function KnockChatList({
       date: channelActivity(channel),
       channel,
     }));
-    if (groupViewer) {
+    if (groupViewer && !directOnly) {
       for (const group of groups ?? []) {
         if (filter === 'Unread' && !group.unreadCount) continue;
         const title = groupDisplayName(
@@ -436,7 +447,7 @@ export function KnockChatList({
     return combined.sort(
       (first, second) => (second.date || 0) - (first.date || 0),
     );
-  }, [filtered, filter, groups, groupViewer, query]);
+  }, [filtered, filter, directOnly, groups, groupViewer, query]);
 
   const recents = useMemo(
     () => recentPeers(channels, groupViewer, user?.id),
@@ -531,11 +542,11 @@ export function KnockChatList({
         emphasized={false}
         showVoiceControls={false}
       />
-      <View style={styles.actions}>
-        {INBOX_FILTERS.map(label => (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.actionFilters}>
+        {filtersForDisplay.map(label => (
           <PressableScale
             key={label}
-            accessibilityLabel={label}
+            accessibilityLabel={label.startsWith('list:') ? label.slice(5) : label}
             accessibilityState={{ selected: label === filter }}
             onPress={() => {
               Keyboard.dismiss();
@@ -567,11 +578,11 @@ export function KnockChatList({
                 },
               ]}
             >
-              {label}
+              {label.startsWith('list:') ? label.slice(5) : label}
             </Text>
           </PressableScale>
         ))}
-      </View>
+      </ScrollView>
       {groupInbox.data && (requestCount > 0 || filter === 'Groups') ? (
         <PressableScale
           accessibilityLabel={
@@ -587,6 +598,7 @@ export function KnockChatList({
         </PressableScale>
       ) : null}
       <FlatList
+        mainTabPagingEnabled
         data={rows}
         keyExtractor={item => item.key}
         contentContainerStyle={styles.list}
@@ -622,21 +634,23 @@ export function KnockChatList({
                     ? 'No groups yet'
                     : filter === 'Unread'
                     ? 'No unread chats'
+                    : directOnly
+                    ? 'No conversations in this list'
                     : 'No messages yet'
                 }
                 description={
                   query
                     ? 'Try a different name.'
-                    : filter === 'Unread'
+                    : filter === 'Unread' || directOnly
                     ? undefined
                     : filter === 'Groups'
                     ? 'Start a group or check your group requests.'
                     : 'Start a conversation from New chat.'
                 }
                 actionLabel={
-                  !query && filter !== 'Unread' ? 'New chat' : undefined
+                  !query && filter !== 'Unread' && !directOnly ? 'New chat' : undefined
                 }
-                onAction={!query && filter !== 'Unread' ? compose : undefined}
+                onAction={!query && filter !== 'Unread' && !directOnly ? compose : undefined}
               />
             ))
           )
@@ -716,6 +730,11 @@ export function KnockChatList({
           canCreateGroup={groupInbox.data?.canCreate}
           directAvailable={directAvailable}
           onClose={closeChatSheet}
+          referralUserId={user?.id}
+          onInviteFriends={() => {
+            closeChatSheet();
+            navigation.navigate('Main', { screen: 'Settings', params: { screen: 'ReferEarn', initial: false, params: { openInvite: true } } });
+          }}
           onNewGroup={() => {
             closeChatSheet();
             navigation.navigate('NewGroup', {
@@ -898,11 +917,13 @@ function ConversationRow({
   );
   const publisher = profileQuery.data?.publisher;
   const refetchProfile = profileQuery.refetch;
-  const title =
+  const preferences = useConversationPreferences(client?.userID);
+  const profileName =
     publisher?.displayName ??
     (peer?.profile_type === 'personal' ? peerUser?.name : undefined) ??
     peer?.name ??
     'Conversation';
+  const title = preferences[channel.id ?? '']?.alias ?? profileName;
   const avatarUrl = publisher
     ? publisher.avatarUrl
     : peer?.profile_type === 'personal'
@@ -915,8 +936,8 @@ function ConversationRow({
     return () => listener?.unsubscribe();
   }, [client, peer?.user_id, refetchProfile]);
   useEffect(() => {
-    onTitle(channel.cid, title);
-  }, [channel.cid, title, onTitle]);
+    onTitle(channel.cid, profileName);
+  }, [channel.cid, profileName, onTitle]);
   const time = formatTime(
     message?.created_at ??
       channel.data?.last_message_at ??
@@ -938,7 +959,7 @@ function ConversationRow({
               ? {
                   id: peer.profile_id,
                   type: peer.profile_type,
-                  displayName: title,
+                  displayName: profileName,
                   avatarUrl: avatarUrl ?? null,
                   verified: false,
                 }
@@ -1055,9 +1076,9 @@ function directMessagePreview(
 }
 
 const styles = StyleSheet.create({
+  actionFilters: { flexDirection: 'row', gap: 12 },
   container: { flex: 1, gap: 12 },
   shareHint: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   filter: {
     minHeight: 48,
     minWidth: 56,

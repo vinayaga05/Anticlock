@@ -1,6 +1,7 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { followSuggestionKey } from '@/shared/api/followSuggestionCache';
 import { useFollowSuggestionActions, useFollowSuggestions, useFollowSuggestionViewer } from '@/shared/api/followSuggestions';

@@ -1,7 +1,8 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 
 type Pill = { id: string; label: string; tone?: 'primary' | 'success' | 'muted' };
 
@@ -19,8 +20,7 @@ export function FilterPills({ pills, activeId, onChange, accent }: FilterPillsPr
 
   return (
     <View style={styles.wrap}>
-      <ScrollView
-        horizontal
+      <MainTabHorizontalScrollView
         showsHorizontalScrollIndicator={false}
         style={styles.scroll}
         contentContainerStyle={styles.row}>
@@ -56,7 +56,7 @@ export function FilterPills({ pills, activeId, onChange, accent }: FilterPillsPr
             </PressableScale>
           );
         })}
-      </ScrollView>
+      </MainTabHorizontalScrollView>
     </View>
   );
 }

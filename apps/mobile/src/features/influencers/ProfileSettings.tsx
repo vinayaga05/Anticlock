@@ -152,6 +152,14 @@ const payoutSetupLabels: Record<PayoutSetup['status'], string> = {
 
 export function InfluencerSettingsTab() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const openAccountSettings = () => {
+    const parent = navigation.getParent();
+    if (parent?.getState().routeNames.includes('AccountSettings')) {
+      parent.dispatch(StackActions.popToTop());
+    } else {
+      navigation.navigate('Main', { screen: 'Settings', params: { screen: 'AccountSettings', pop: true } });
+    }
+  };
   const { identities, setActive } = useActiveProfile();
   const setup = usePayoutSetup();
   const action = useInfluencerAction();
@@ -204,7 +212,7 @@ export function InfluencerSettingsTab() {
             variant="secondary"
             onPress={() => {
               setActive(identity);
-              navigation.dispatch(StackActions.popTo('AccountSettings'));
+              openAccountSettings();
             }}
           />
         ))}
@@ -212,7 +220,7 @@ export function InfluencerSettingsTab() {
       <Section title="Notifications and privacy">
         <Copy>Your Influencer profile and published promotions are public.</Copy>
         <Button title="Knock notifications" variant="secondary" onPress={() => navigation.navigate('Notifications')} />
-        <Button title="Account privacy" variant="secondary" onPress={() => navigation.navigate('AccountSettings')} />
+        <Button title="Account privacy" variant="secondary" onPress={() => openAccountSettings()} />
       </Section>
     </Page>
   );

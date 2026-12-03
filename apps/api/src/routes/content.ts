@@ -26,7 +26,7 @@ import {
   SetContentClipLikeRequestSchema,
   UpdateContentDraftRequestSchema,
 } from "@anticlock/contracts";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { db } from "../db/client.js";
 import { isMobileSessionActive } from '../lib/mobileSessions.js';
 import { groupEventForViewer } from '../realtime/groupEvents.js';
@@ -70,6 +70,8 @@ import {
   getDraft,
   getProfileSummary,
   listComments,
+  listFlashPostLikers,
+  setCommentLike,
   listMine,
   listPosts,
   listProviderCategoryClips,
@@ -902,6 +904,19 @@ contentMobileRoutes.get("/profiles/:type/:id/posts", async (c) => {
   }
 });
 
+contentMobileRoutes.get("/posts/:id/likes", async (c) => {
+  try {
+    const userId = await requireActiveMobile(c.get('auth'));
+    const postId = z.string().uuid().parse(c.req.param('id'));
+    const limit = z.coerce.number().int().min(1).max(50).default(25).parse(c.req.query('limit'));
+    const viewer = await clipViewerProfile(c, userId);
+    return c.json(await listFlashPostLikers(userId, postId, viewer, limit, c.req.query('cursor')));
+  } catch (error) {
+    const { status, body } = errorResponse(error);
+    return c.json(body, status);
+  }
+});
+
 contentMobileRoutes.get("/posts/:id/comments", async (c) => {
   try {
     const mobileUserId = await requireActiveMobile(c.get("auth"));
@@ -909,6 +924,20 @@ contentMobileRoutes.get("/posts/:id/comments", async (c) => {
     return c.json(
       await listComments(mobileUserId, c.req.param("id"), viewerProfile)
     );
+  } catch (error) {
+    const { status, body } = errorResponse(error);
+    return c.json(body, status);
+  }
+});
+
+contentMobileRoutes.put("/posts/:id/comments/:commentId/like", async (c) => {
+  try {
+    const mobileUserId = await requireActiveMobile(c.get("auth"));
+    const body = SetContentClipLikeRequestSchema.parse(await c.req.json());
+    const viewerProfile = await clipViewerProfile(c, mobileUserId);
+    return c.json({ data: await setCommentLike(
+      mobileUserId, c.req.param("id"), c.req.param("commentId"), body.liked, viewerProfile,
+    ) });
   } catch (error) {
     const { status, body } = errorResponse(error);
     return c.json(body, status);
@@ -997,6 +1026,7 @@ contentMobileRoutes.get("/feeds/provider-clips", requireAuth, async (c) => {
 
 /** One Clip as the viewer's feed would show it (share links, live updates). */
 contentMobileRoutes.get("/posts/:id", async (c) => {
+  c.header('Cache-Control', 'private, no-store');
   try {
     const mobileUserId = await requireActiveMobile(c.get("auth"));
     const viewerProfile = await clipViewerProfile(c, mobileUserId);

@@ -20,8 +20,10 @@ import {
   ContentFormatSchema,
   ContentMediaTypeSchema,
   refineContentShape,
+  type ChatContentShareItem,
   type ContentFormat,
   type ContentPublisher,
+  type ContentPostLikersPage,
   type ContentLifecycleStatus,
   type CreateContentCommentRequest,
   type CreateContentDraftRequest,
@@ -33,6 +35,7 @@ import { notifyInfluencerClipModeration, promotionCardsForClips } from "../influ
 import {
   contentContainers,
   contentPostComments,
+  contentCommentLikes,
   contentPostLikes,
   contentPosts,
   exploreSaves,
@@ -151,12 +154,13 @@ async function viewerCanSeePublishedPost(
   viewer: ViewerContext,
   row: Post,
   viewerProfile: PublisherRef = { type: "personal", id: viewer.userId },
+  executor: Pick<typeof db, 'select'> = db,
 ) {
   if (viewerCanManage(viewer, row)) return true;
   const publisher = refOf(row);
-  if (!(await canProfileViewContent(viewerProfile, publisher))) return false;
+  if (!(await canProfileViewContent(viewerProfile, publisher, executor))) return false;
   if (row.visibility === "public") return true;
-  if (row.visibility === "followers") return hasAcceptedFollow(viewerProfile, publisher);
+  if (row.visibility === "followers") return hasAcceptedFollow(viewerProfile, publisher, executor);
   return false;
 }
 
@@ -1266,6 +1270,47 @@ export async function requireVisiblePost(
   return { post, viewer, publisher, ref };
 }
 
+/** Apply the same live content and audience rules to every intended chat viewer. */
+export async function requireShareablePost(
+  item: ChatContentShareItem,
+  audience: ReadonlyArray<{ userId: string; profile: PublisherRef }>,
+  executor: Pick<typeof db, 'select'> = db,
+) {
+  const unavailable = () => appError('This content can’t be shared with this conversation.', 'chat_content_unavailable', 404);
+  const [post] = await executor.select().from(contentPosts).where(and(
+    eq(contentPosts.id, item.id), eq(contentPosts.status, 'published'),
+    eq(contentPosts.format, item.kind), liveCondition(new Date()),
+  )).limit(1);
+  if (!post) throw unavailable();
+
+  const author = publisherRefFromAuthor(post);
+  if (!author) throw unavailable();
+  try {
+    await getProfilePrivacy(author, executor);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'not_found') throw unavailable();
+    throw error;
+  }
+  if (post.mediaType !== 'text' || item.kind === 'clip') {
+    if (!post.mediaIds.length) throw unavailable();
+    const [media] = await executor.select({ id: mediaAssets.id }).from(mediaAssets).where(and(
+      inArray(mediaAssets.id, post.mediaIds),
+      item.kind === 'clip' ? eq(mediaAssets.kind, 'video') : inArray(mediaAssets.kind, ['image', 'video']),
+      eq(mediaAssets.processingStatus, 'ready'), isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt),
+      inArray(mediaAssets.moderationStatus, ['approved', 'not_required']),
+    )).limit(1);
+    if (!media) throw unavailable();
+  }
+  for (const { userId, profile } of audience) {
+    const [viewer, blocked] = await Promise.all([
+      loadViewerContext(userId, executor), loadBlockedPublisherKeys(userId, executor),
+    ]);
+    if (publisherIsBlocked(blocked, post) || !(await viewerCanSeePublishedPost(viewer, post, profile, executor))) {
+      throw unavailable();
+    }
+  }
+}
+
 
 /**
  * Whether this viewer could see the post before it was removed: same
@@ -1335,7 +1380,15 @@ export async function deletePost(viewerUserId: string, postId: string) {
 
 type CommentRow = typeof contentPostComments.$inferSelect;
 
-async function serializeComments(rows: CommentRow[]) {
+async function serializeComments(rows: CommentRow[], viewerUserId: string) {
+  const likes = rows.length ? await db.select({
+    commentId: contentCommentLikes.commentId,
+    likeCount: sql<number>`count(*)::int`,
+    viewerHasLiked: sql<boolean>`bool_or(${contentCommentLikes.mobileUserId} = ${viewerUserId})`,
+  }).from(contentCommentLikes)
+    .where(inArray(contentCommentLikes.commentId, rows.map(row => row.id)))
+    .groupBy(contentCommentLikes.commentId) : [];
+  const likesById = new Map(likes.map(like => [like.commentId, like]));
   const publishers = await loadPublishers(rows.map((row) => refOf(row)));
   return rows
     .map((row) => {
@@ -1346,6 +1399,8 @@ async function serializeComments(rows: CommentRow[]) {
         id: row.id,
         postId: row.contentPostId,
         body: row.body,
+        likeCount: likesById.get(row.id)?.likeCount ?? 0,
+        viewerHasLiked: likesById.get(row.id)?.viewerHasLiked ?? false,
         publisherProfileId: ref.id,
         publisherProfileType: ref.type,
         publisher,
@@ -1376,9 +1431,62 @@ export async function listComments(
     .limit(200);
   return {
     items: await serializeComments(
-      rows.filter((row) => !blocked.has(publisherKey(refOf(row))))
+      rows.filter((row) => !blocked.has(publisherKey(refOf(row)))),
+      viewerUserId
     ),
   };
+}
+
+const PostLikersCursor = z.tuple([z.string().datetime(), z.string().uuid()]);
+
+export async function listFlashPostLikers(
+  userId: string,
+  postId: string,
+  viewerProfile: PublisherRef,
+  limit: number,
+  cursor?: string,
+): Promise<ContentPostLikersPage> {
+  const [post] = await db.select().from(contentPosts).where(and(
+    eq(contentPosts.id, postId), eq(contentPosts.format, 'flash'), eq(contentPosts.status, 'published'),
+  )).limit(1);
+  if (!post) throw appError('Post not found', 'not_found', 404);
+  const viewer = await loadViewerContext(userId);
+  if (!viewerCanManage(viewer, post)) throw appError('Only the post owner can see likes', 'forbidden', 403);
+
+  const blocked = await loadBlockedPublisherKeys(userId);
+  const items: ContentPostLikersPage['items'] = [];
+  let boundary = cursor === undefined ? undefined : PostLikersCursor.parse(cursor.split(','));
+  let nextCursor: string | null = null;
+  // Keep sub-millisecond precision so equal timestamps and removed cursor rows paginate correctly.
+  const exactTime = sql<string>`to_char(${contentPostLikes.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+  const batchSize = Math.max(limit + 1, 30);
+  for (;;) {
+    const rows = await db.select({ id: contentPostLikes.mobileUserId, time: exactTime })
+      .from(contentPostLikes)
+      .innerJoin(mobileUsers, and(eq(mobileUsers.id, contentPostLikes.mobileUserId), eq(mobileUsers.isActive, true)))
+      .where(and(eq(contentPostLikes.contentPostId, postId), boundary
+        ? sql`(${contentPostLikes.createdAt}, ${contentPostLikes.mobileUserId}) < (${boundary[0]}::timestamptz, ${boundary[1]}::uuid)`
+        : undefined))
+      .orderBy(desc(contentPostLikes.createdAt), desc(contentPostLikes.mobileUserId)).limit(batchSize);
+    const refs = rows.map(row => ({ type: 'personal' as const, id: row.id }));
+    const profiles = await loadPublishers(refs);
+    const visible = await Promise.all(refs.map(async ref => {
+      const key = publisherKey(ref);
+      const profile = profiles.get(key);
+      if (profile && !blocked.has(key) && await canProfileViewContent(viewerProfile, ref)) return profile;
+      return null;
+    }));
+    for (const [index, profile] of visible.entries()) {
+      if (!profile) continue;
+      if (items.length === limit) return { items, nextCursor };
+      const { id, displayName, handle, avatarUrl } = profile;
+      items.push({ id, displayName, handle, avatarUrl });
+      nextCursor = `${rows[index]!.time},${id}`;
+    }
+    if (rows.length < batchSize) return { items, nextCursor: null };
+    const last = rows[rows.length - 1]!;
+    boundary = [last.time, last.id];
+  }
 }
 
 /** Comment as the personal profile (default) or an owned business profile. */
@@ -1415,8 +1523,43 @@ export async function createComment(
       .where(eq(contentPosts.id, post.id));
     return created!;
   });
-  const [serialized] = await serializeComments([comment]);
+  const [serialized] = await serializeComments([comment], viewerUserId);
   return serialized!;
+}
+
+/** Idempotent, account-scoped comment likes, subject to the post visibility gate. */
+export async function setCommentLike(
+  viewerUserId: string,
+  postId: string,
+  commentId: string,
+  liked: boolean,
+  viewerProfile?: PublisherRef,
+) {
+  await requireVisiblePost(viewerUserId, postId, viewerProfile);
+  const blocked = await loadBlockedPublisherKeys(viewerUserId);
+  return db.transaction(async tx => {
+    // Serialize changes to this comment so counts match the committed state.
+    const [comment] = await tx.select().from(contentPostComments).where(and(
+      eq(contentPostComments.id, commentId),
+      eq(contentPostComments.contentPostId, postId),
+      eq(contentPostComments.status, "published"),
+    )).limit(1).for("update");
+    if (!comment || blocked.has(publisherKey(refOf(comment)))) {
+      throw appError("Comment not found", "not_found", 404);
+    }
+    if (liked) {
+      await tx.insert(contentCommentLikes).values({ commentId, mobileUserId: viewerUserId })
+        .onConflictDoNothing();
+    } else {
+      await tx.delete(contentCommentLikes).where(and(
+        eq(contentCommentLikes.commentId, commentId),
+        eq(contentCommentLikes.mobileUserId, viewerUserId),
+      ));
+    }
+    const [count] = await tx.select({ value: sql<number>`count(*)::int` })
+      .from(contentCommentLikes).where(eq(contentCommentLikes.commentId, commentId));
+    return { liked, likeCount: count?.value ?? 0 };
+  });
 }
 
 // ── Admin review (only used when CONTENT_REQUIRE_REVIEW=true) ─────────────

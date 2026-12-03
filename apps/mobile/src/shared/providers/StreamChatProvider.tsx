@@ -179,10 +179,10 @@ export function StreamChatProvider({ children }: { children: React.ReactNode }) 
 }
 
 /** Scope the SDK to conversation content, keeping application navigation stable. */
-export function ConversationChatProvider({ children }: { children: React.ReactNode }) {
+export function ConversationChatProvider({ children, accent }: { children: React.ReactNode; accent?: string }) {
   const { client, isReady } = useStreamChat();
   const theme = useTheme();
-  const streamTheme = useMemo(() => createStreamChatTheme(theme), [theme]);
+  const streamTheme = useMemo(() => createStreamChatTheme(theme, accent), [theme, accent]);
   if (!client || !isReady) return null;
   return <Chat client={client} enableOfflineSupport style={streamTheme}>{children}</Chat>;
 }

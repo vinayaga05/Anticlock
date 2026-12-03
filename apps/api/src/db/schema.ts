@@ -902,6 +902,19 @@ export const contentPostComments = pgTable(
   ]
 );
 
+/** One account has at most one like per comment, matching post likes. */
+export const contentCommentLikes = pgTable(
+  "content_comment_likes",
+  {
+    commentId: uuid("comment_id").notNull()
+      .references(() => contentPostComments.id, { onDelete: "cascade" }),
+    mobileUserId: uuid("mobile_user_id").notNull()
+      .references(() => mobileUsers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.commentId, table.mobileUserId] })]
+);
+
 /**
  * Server-managed music for the Clip editor. Rows are inactive by default; an
  * operator activates only tracks they hold the rights to. Audio is either a
@@ -1065,6 +1078,7 @@ export const contentPostLikes = pgTable(
       table.mobileUserId,
       table.createdAt
     ),
+    index("content_post_likes_post_created_idx").on(table.contentPostId, table.createdAt.desc(), table.mobileUserId.desc()),
   ]
 );
 
@@ -1383,6 +1397,10 @@ export const bookings = pgTable(
     durationMinutes: integer("duration_minutes"),
     amount: integer("amount"),
     paymentStatus: text("payment_status").notNull().default("pending"),
+    creditDiscountPaise: integer("credit_discount_paise"),
+    creditPayablePaise: integer("credit_payable_paise"),
+    creditStatus: text("credit_status").$type<"reserved" | "applied" | "released" | "restored">(),
+    creditReservationExpiresAt: timestamp("credit_reservation_expires_at", { withTimezone: true }),
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true })

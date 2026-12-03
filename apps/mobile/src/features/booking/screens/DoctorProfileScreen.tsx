@@ -1,7 +1,7 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useMemo, useState } from 'react';
 import {
   Image,
-  ScrollView,
   StyleSheet,
   Text,
   View,

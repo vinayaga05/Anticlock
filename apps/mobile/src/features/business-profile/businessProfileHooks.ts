@@ -391,6 +391,7 @@ export function useCreateBusinessBookingMutation(providerId: string) {
       ).booking,
     () => {
       void client.invalidateQueries({ queryKey: ['bookings'] });
+      void client.invalidateQueries({ queryKey: ['referrals', 'rewards'] });
       void client.invalidateQueries({
         queryKey: ['business-availability', providerId],
       });

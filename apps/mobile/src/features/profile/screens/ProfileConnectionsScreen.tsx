@@ -1,3 +1,4 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, {
   useCallback,
@@ -9,7 +10,6 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   StyleSheet,
   Text,
   View,

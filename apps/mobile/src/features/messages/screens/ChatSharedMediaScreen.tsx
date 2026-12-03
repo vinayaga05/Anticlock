@@ -1,5 +1,6 @@
+import { FlatList } from '@/shared/components/ScrollToTop';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Alert, FlatList, Linking, StyleSheet, Text, View } from 'react-native';
+import { AppState, Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,7 +14,8 @@ import { ChatAttachmentView, pauseChatPlayback, type ChatAttachmentItem } from '
 import { GroupButton, GroupPage, GroupStatus } from '../components/GroupChatUI';
 import { chatSharingClient, directMediaSource, type SharedChatPage } from '../chatSharingClient';
 import { groupErrorMessage, groupMediaSource } from '../groupChatClient';
-import { saveChatDocument } from '../groupDocuments';
+import { readDirectHistoryCleared } from '../directChatHistory';
+import { saveChatDocument, saveChatMediaToPhotos } from '../groupDocuments';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChatSharedMedia'>;
 type Tab = 'Media' | 'Links' | 'Documents';
@@ -30,11 +32,13 @@ function unavailable(error: unknown) {
 
 export function ChatSharedMediaScreen({ navigation, route }: Props) {
   const theme = useTheme();
-  const { type, conversationId, viewerProfile } = route.params;
+  const { type, conversationId, viewerProfile, photosOnly = false } = route.params;
   const { id: profileId, type: profileType } = viewerProfile;
   const focused = useIsFocused();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>('Media');
+  const [selectedTab, setTab] = useState<Tab>('Media');
+  const tab = photosOnly ? 'Media' : selectedTab;
+  const title = photosOnly ? 'Save to Photos' : 'Media, links and documents';
   const [revoked, setRevoked] = useState(false);
   const [saving, setSaving] = useState<string>();
   const download = useRef<AbortController | null>(null);
@@ -89,6 +93,25 @@ export function ChatSharedMediaScreen({ navigation, route }: Props) {
       }).finally(() => { download.current = null; setSaving(undefined); });
   };
 
+  const savePhoto = (item: ChatAttachmentItem) => {
+    if (download.current || !item.source?.uri || (item.kind !== 'image' && item.kind !== 'video')) return;
+    pauseChatPlayback();
+    const request = new AbortController();
+    download.current = request;
+    setSaving(item.id);
+    void saveChatMediaToPhotos(item.source, { ...item, kind: item.kind }, request.signal)
+      .then(saved => {
+        if (saved && !request.signal.aborted) Alert.alert('Saved to Photos');
+      })
+      .catch(error => {
+        if (!request.signal.aborted) Alert.alert('Couldn’t save to Photos', groupErrorMessage(error));
+      })
+      .finally(() => {
+        download.current = null;
+        setSaving(undefined);
+      });
+  };
+
   const attachmentsFor = (message: SharedMessage) => {
     const sourceFor = (id: string, thumbnail = false) => type === 'group'
       ? groupMediaSource(viewerProfile, conversationId, id, thumbnail)
@@ -101,32 +124,39 @@ export function ChatSharedMediaScreen({ navigation, route }: Props) {
     for (const [index, item] of (message.legacyAttachments ?? []).entries()) {
       if (item.kind) items.push({ ...item, kind: item.kind, id: `${message.id}:${index}`, source: { uri: item.url } });
     }
+    if (photosOnly) return items.filter(item => item.kind === 'image' || item.kind === 'video');
     return items.filter(item => tab === 'Documents' ? item.kind === 'file' : item.kind !== 'file');
   };
+  const cutoff = type === 'direct'
+    ? readDirectHistoryCleared(viewerProfile, `messaging:${conversationId}`)
+    : 0;
   const data = revoked || unavailable(query.error) ? [] : query.data?.pages.flatMap(page => page.items) ?? [];
-  const rows = data.map(message => ({ message, links: linksIn(message.text), attachments: attachmentsFor(message) }))
+  const rows = data
+    .filter(message => !cutoff || Date.parse(message.createdAt) > cutoff)
+    .map(message => ({ message, links: linksIn(message.text), attachments: attachmentsFor(message) }))
     .filter(row => tab === 'Links' ? row.links.length : row.attachments.length);
+  const emptyTitle = photosOnly ? 'No photos or videos found' : `No ${tab.toLowerCase()} found`;
   if (revoked || unavailable(query.error)) {
-    return <GroupPage title="Media, links and documents" onBack={navigation.goBack}>
+    return <GroupPage title={title} onBack={navigation.goBack}>
       <GroupStatus title={type === 'group' ? 'This group is no longer available' : 'This conversation is no longer available'} />
     </GroupPage>;
   }
   return (
-    <GroupPage title="Media, links and documents" onBack={navigation.goBack}>
-      <View style={[styles.tabs, { borderBottomColor: theme.colors.borderSoft }]}>
+    <GroupPage title={title} onBack={navigation.goBack}>
+      {photosOnly ? null : <View style={[styles.tabs, { borderBottomColor: theme.colors.borderSoft }]}>
         {tabs.map(label => <PressableScale key={label} accessibilityState={{ selected: tab === label }}
           onPress={() => { if (tab !== label) { pauseChatPlayback(); setTab(label); } }}
           style={[styles.tab, { borderBottomColor: tab === label ? theme.colors.primary : 'transparent' }]}>
           <Text style={[theme.typography.body, { color: tab === label ? theme.colors.primary : theme.colors.textSecondary }]}>{label}</Text>
         </PressableScale>)}
-      </View>
+      </View>}
       <FlatList
         data={rows}
         keyExtractor={row => row.message.id}
         contentContainerStyle={styles.list}
         refreshing={query.isRefetching}
         onRefresh={() => void query.refetch()}
-        ListEmptyComponent={<GroupStatus loading={query.isLoading} title={query.isError ? 'Couldn’t load shared items' : !query.isLoading ? `No ${tab.toLowerCase()} found` : undefined}
+        ListEmptyComponent={<GroupStatus loading={query.isLoading} title={query.isError ? 'Couldn’t load shared items' : !query.isLoading ? emptyTitle : undefined}
           action={query.isError ? <GroupButton title="Try again" onPress={() => void query.refetch()} /> : undefined} />}
         ListFooterComponent={query.hasNextPage ? <GroupButton title="Load older items" busy={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
         renderItem={({ item }) => <View style={[styles.item, { borderBottomColor: theme.colors.borderSoft }]}>
@@ -134,7 +164,19 @@ export function ChatSharedMediaScreen({ navigation, route }: Props) {
             onPress={() => void Linking.openURL(link).catch(() => Alert.alert('Couldn’t open link'))} style={styles.link}>
             <AppIcon name="link" size={18} color={theme.colors.primary} />
             <Text style={[theme.typography.body, styles.linkText, { color: theme.colors.primary }]} numberOfLines={2}>{link}</Text>
-          </PressableScale>) : <ChatAttachmentView items={item.attachments} onOpenDocument={openDocument} savingAttachmentId={saving} />}
+          </PressableScale>) : <>
+            <ChatAttachmentView items={item.attachments} onOpenDocument={openDocument} savingAttachmentId={saving} />
+            {photosOnly ? item.attachments.map(attachment => (
+              <GroupButton
+                key={attachment.id}
+                title={item.attachments.length === 1 ? 'Save to Photos' : `Save ${attachment.name} to Photos`}
+                icon="images"
+                disabled={Boolean(saving) || !attachment.source?.uri}
+                busy={saving === attachment.id}
+                onPress={() => savePhoto(attachment)}
+              />
+            )) : null}
+          </>}
           {item.message.createdAt ? <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
             {new Date(item.message.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
           </Text> : null}

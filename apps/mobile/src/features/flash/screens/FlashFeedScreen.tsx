@@ -30,6 +30,7 @@ import {
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import type { FlashPost } from '@/shared/data/flash/types';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollToTopButton } from '@/shared/components/ScrollToTopButton';
 import { AppHeader } from '@/shared/components/AppHeader';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -44,6 +45,7 @@ import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { TAB_BAR_VISIBLE_HEIGHT } from '@/shared/navigation/FloatingPillTabBar';
+import { MainTabVerticalScrollBoundary } from '@/shared/navigation/MainTabGestures';
 
 const FEED_PILLS = [
   { id: 'forYou', label: 'For You' },
@@ -100,6 +102,7 @@ export function FlashFeedScreen() {
     return () => sub.remove();
   }, []);
   const insets = useSafeAreaInsets();
+  const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
   const [searchingPeople, setSearchingPeople] = useState(false);
@@ -157,11 +160,12 @@ export function FlashFeedScreen() {
   }`;
   useLayoutEffect(() => {
     viewport.current.offset = 0;
+    setShowScrollToTop(false);
     rows.current.clear();
     mediaBounds.current.clear();
     setActivePostId(null);
     setPreparedPostId(null);
-  }, [feedScope]);
+  }, [feedScope, recent]);
 
   feedRef.current = feed;
   eligible.current =
@@ -272,65 +276,74 @@ export function FlashFeedScreen() {
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <GeometryContext.Provider value={geometryContext}>
-        <FlatList
-          ref={listRef}
-          onScrollToIndexFailed={({index,averageItemLength})=>listRef.current?.scrollToOffset({offset:index*averageItemLength,animated:true})}
-          key={`${feedScope}:${recent}`}
-          data={feed}
-          CellRendererComponent={FeedCell}
-          extraData={[activePostId, preparedPostId, playbackEnabled]}
-          scrollEventThrottle={16}
-          onLayout={event => {
-            viewport.current.height = event.nativeEvent.layout.height;
-            calculate();
-          }}
-          onScroll={event => {
-            viewport.current.offset = event.nativeEvent.contentOffset.y;
-            calculate();
-          }}
-          onContentSizeChange={calculate}
-          windowSize={5}
-          initialNumToRender={3}
-          keyExtractor={item => item.id}
-          scrollEnabled={!commentsOpen}
-          refreshing={isApiEnabled ? isRefetching : false}
-          onRefresh={isApiEnabled ? refreshFeed : undefined}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingTop: insets.top + 10,
-            paddingBottom: bottomPad,
-          }}
-          keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={
-            <View style={styles.headerBlock}>
-              <AppHeader title="Flash" />
-              <FlashProfileSearch onActiveChange={setSearchingPeople} />
-              <StoryTray />
-              {!searchingPeople ? (
-                <FollowSuggestionsSection surface="flash" />
-              ) : null}
-              <FilterPills
-                activeId={tab}
-                onChange={id => setTab(id as FeedTab)}
-                pills={FEED_PILLS}
+        <MainTabVerticalScrollBoundary>
+          <FlatList
+            ref={listRef}
+            onScrollToIndexFailed={({index,averageItemLength})=>listRef.current?.scrollToOffset({offset:index*averageItemLength,animated:true})}
+            key={`${feedScope}:${recent}`}
+            data={feed}
+            CellRendererComponent={FeedCell}
+            extraData={[activePostId, preparedPostId, playbackEnabled]}
+            scrollEventThrottle={16}
+            onLayout={event => {
+              viewport.current.height = event.nativeEvent.layout.height;
+              calculate();
+            }}
+            onScroll={event => {
+              viewport.current.offset = event.nativeEvent.contentOffset.y;
+              setShowScrollToTop(viewport.current.offset > Math.max(600, viewport.current.height));
+              calculate();
+            }}
+            onContentSizeChange={calculate}
+            windowSize={5}
+            initialNumToRender={3}
+            keyExtractor={item => item.id}
+            scrollEnabled={!commentsOpen}
+            refreshing={isApiEnabled ? isRefetching : false}
+            onRefresh={isApiEnabled ? refreshFeed : undefined}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingTop: insets.top + 10,
+              paddingBottom: bottomPad,
+            }}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <View style={styles.headerBlock}>
+                <AppHeader title="Flash" />
+                <FlashProfileSearch onActiveChange={setSearchingPeople} />
+                <StoryTray />
+                {!searchingPeople ? (
+                  <FollowSuggestionsSection surface="flash" />
+                ) : null}
+                <FilterPills
+                  activeId={tab}
+                  onChange={id => setTab(id as FeedTab)}
+                  pills={FEED_PILLS}
+                />
+                <SearchFilterChips filters={{sort:recent?'recent':undefined}} onClear={()=>setRecent(false)} />
+                <FlashComposerBar />
+                {error && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>Could not load posts. Pull to retry.</Text> :
+                  !isLoading && !feed.length && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>No matching posts.</Text> : null}
+              </View>
+            }
+            renderItem={({ item }) => (
+              <FlashPostCard
+                post={item}
+                preparationEnabled={playbackEnabled && item.id === preparedPostId}
+                playbackActive={playbackEnabled && item.id === activePostId}
+                onMediaLayout={recordMedia}
+                onOverlayChange={overlayChange}
               />
-              <SearchFilterChips filters={{sort:recent?'recent':undefined}} onClear={()=>setRecent(false)} />
-              <FlashComposerBar />
-              {error && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>Could not load posts. Pull to retry.</Text> :
-                !isLoading && !feed.length && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>No matching posts.</Text> : null}
-            </View>
-          }
-          renderItem={({ item }) => (
-            <FlashPostCard
-              post={item}
-              preparationEnabled={playbackEnabled && item.id === preparedPostId}
-              playbackActive={playbackEnabled && item.id === activePostId}
-              onMediaLayout={recordMedia}
-              onOverlayChange={overlayChange}
-            />
-          )}
-        />
+            )}
+          />
+        </MainTabVerticalScrollBoundary>
       </GeometryContext.Provider>
+      {showScrollToTop && !commentsOpen && !searchingPeople && !assistantOpen && overlays.size === 0 ? (
+        <ScrollToTopButton
+          testID="flash-scroll-to-top"
+          onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+        />
+      ) : null}
     </View>
   );
 }

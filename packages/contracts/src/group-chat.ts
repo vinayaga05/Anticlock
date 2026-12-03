@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { chatProfileRefSchema } from './chat-location.js';
 import { chatAttachmentSchema, chatMessageInputSchema, chatSharePayloadSchema, hasChatMessageContent, hasValidChatAttachments } from './chat-sharing.js';
+import { decodeMessageReactionEmoji } from './message-reaction.js';
 
 const uuid = z.string().uuid();
 const role = z.enum(['admin', 'member']);
@@ -15,6 +16,17 @@ export const groupProfileSchema = groupProfileRefSchema.extend({
   avatarUrl: z.string().nullable(),
 });
 export const groupAttachmentSchema = chatAttachmentSchema;
+export const groupMessageReactionTypeSchema = z.union([
+  z.enum(['like', 'love', 'laugh', 'wow', 'sad', 'thanks']),
+  z.custom<`U+${string}`>(
+    type => typeof type === 'string' && decodeMessageReactionEmoji(type) !== undefined,
+    { message: 'Expected an emoji reaction' },
+  ),
+]);
+export const groupMessageReactionSummarySchema = z.object({
+  counts: z.record(groupMessageReactionTypeSchema, z.number().int().nonnegative()),
+  viewerReaction: groupMessageReactionTypeSchema.nullable(),
+});
 export const groupMessageSchema = z.object({
   id: uuid,
   sequence,
@@ -26,6 +38,7 @@ export const groupMessageSchema = z.object({
   payload: chatSharePayloadSchema.nullable().optional(),
   replyTo: z.object({ id: uuid, text: z.string(), sender: groupProfileSchema }).nullable(),
   createdAt: z.string().datetime(),
+  reactions: groupMessageReactionSummarySchema.optional(),
 });
 export const groupSummarySchema = z.object({
   id: uuid,
@@ -60,6 +73,8 @@ export const groupInboxSchema = z.object({
 export const groupMessagePageSchema = z.object({ messages: z.array(groupMessageSchema), hasMore: z.boolean(), joinedSequence: sequence });
 
 const viewer = z.object({ viewerProfile: groupProfileRefSchema });
+export const groupMessageReactionSchema = viewer.extend({ reaction: groupMessageReactionTypeSchema.nullable() });
+export const groupMessageReactionQuerySchema = z.array(uuid).min(1).max(100);
 const messagePayload = chatMessageInputSchema.extend({
   replyToId: uuid.optional(),
 });
@@ -100,6 +115,8 @@ export type GroupProfileRef = z.infer<typeof groupProfileRefSchema>;
 export type GroupProfile = z.infer<typeof groupProfileSchema>;
 export type GroupAttachment = z.infer<typeof groupAttachmentSchema>;
 export type GroupMessage = z.infer<typeof groupMessageSchema>;
+export type GroupMessageReactionType = z.infer<typeof groupMessageReactionTypeSchema>;
+export type GroupMessageReactionSummary = z.infer<typeof groupMessageReactionSummarySchema>;
 export type GroupSummary = z.infer<typeof groupSummarySchema>;
 export type GroupInvitation = z.infer<typeof groupInvitationSchema>;
 export type GroupInbox = z.infer<typeof groupInboxSchema>;

@@ -30,6 +30,7 @@ import { getMobileUserContext } from '../lib/mobileUserContext.js';
 import { ApiError, httpError } from '../lib/httpError.js';
 import { mediaService } from '../media/MediaService.js';
 import { MAX_AVATAR_BYTES } from '../media/validateAvatarUpload.js';
+import { attributeReferral } from '../referrals/ReferralService.js';
 
 async function syncUsername(user: typeof mobileUsers.$inferSelect) {
   // The database commit is authoritative; provider failures must not undo a claim.
@@ -53,6 +54,19 @@ function displayNameFromPhone(phone: string) {
   const digits = phone.replace(/\D/g, '');
   const local = digits.slice(-4);
   return `User ${local}`;
+}
+
+async function findOrCreateVerifiedUser(
+  phone: string,
+  executor: Pick<typeof db, 'insert' | 'select'> = db,
+) {
+  const [created] = await executor.insert(mobileUsers)
+    .values({ phone, displayName: displayNameFromPhone(phone) })
+    .onConflictDoNothing({ target: mobileUsers.phone })
+    .returning();
+  if (created) return { user: created, created: true };
+  const [existing] = await executor.select().from(mobileUsers).where(eq(mobileUsers.phone, phone));
+  return { user: existing, created: false };
 }
 
 async function issueMobileSession(user: typeof mobileUsers.$inferSelect, context: OtpContext) {
@@ -341,15 +355,16 @@ authRoutes.post('/mobile/otp/verify', async c => {
 
     const normalized = normalizePhone(body.phone);
 
-    let [user] = await db
-        .insert(mobileUsers)
-        .values({
-          phone: normalized,
-          displayName: displayNameFromPhone(normalized),
+    let referral: Awaited<ReturnType<typeof attributeReferral>> | undefined;
+    const { user } = body.referralCode
+      ? await db.transaction(async tx => {
+          const verified = await findOrCreateVerifiedUser(normalized, tx);
+          referral = verified.user && verified.created
+            ? await attributeReferral(tx, verified.user.id, body.referralCode!)
+            : { status: 'ineligible' };
+          return verified;
         })
-        .onConflictDoNothing({ target: mobileUsers.phone })
-        .returning();
-    if (!user) [user] = await db.select().from(mobileUsers).where(eq(mobileUsers.phone, normalized));
+      : await findOrCreateVerifiedUser(normalized);
     if (!user || !user.isActive) {
       return c.json(
         { error: { code: 'account_disabled', message: 'This account is disabled' } },
@@ -367,7 +382,7 @@ authRoutes.post('/mobile/otp/verify', async c => {
       entityId: user.id,
     });
 
-    return c.json(session);
+    return c.json({ ...session, ...(referral ? { referral } : {}) });
   } catch (err) {
     return otpErrorResponse(c, err);
   }

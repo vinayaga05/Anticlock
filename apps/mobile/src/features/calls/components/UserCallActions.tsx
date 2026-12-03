@@ -13,13 +13,15 @@ type Props = {
   profileType?: PublisherProfileType;
   avatarUrl?: string | null;
   showVideo?: boolean;
+  viewerProfile?: { id: string; type: PublisherProfileType };
 };
 
-/** Audio and video calls are available for every other user. */
-export function UserCallActions({ name, profileId, profileType, avatarUrl, showVideo = true }: Props) {
+/** Call controls for an open direct conversation. */
+export function UserCallActions({ name, profileId, profileType, avatarUrl, showVideo = true, viewerProfile }: Props) {
   const navigation = useNavigation<any>();
   const { active } = useActiveProfile();
-  const disabled = !profileId || !profileType || !active;
+  const viewer = viewerProfile ?? (active ? { id: active.id, type: identityProfileType(active) } : null);
+  const disabled = !profileId || !profileType || !viewer;
 
   const start = (mode: CallMode) => {
     if (disabled) return;
@@ -28,7 +30,7 @@ export function UserCallActions({ name, profileId, profileType, avatarUrl, showV
       name,
       avatarUrl: avatarUrl ?? null,
       targetProfile: { id: profileId, type: profileType },
-      viewerProfile: { id: active.id, type: identityProfileType(active) },
+      viewerProfile: viewer,
     });
   };
 

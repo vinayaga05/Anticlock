@@ -12,6 +12,7 @@ const mockCreate = jest.fn();
 const mockCancel = jest.fn();
 const mockSetQueryData = jest.fn();
 const mockInvalidate = jest.fn();
+const mockUseGroupViewer = jest.fn((_override?: { id: string; type: string }) => ({ viewer: mockViewer }));
 
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
@@ -47,7 +48,7 @@ jest.mock('../groupInbox', () => ({
   },
 }));
 jest.mock('../groupChatClient', () => ({
-  useGroupViewer: () => ({ viewer: mockViewer }),
+  useGroupViewer: (override?: { id: string; type: string }) => mockUseGroupViewer(override),
   profileKey: (profile: GroupProfile) => `${profile.type}:${profile.id}`,
   createGroupChatId: () => 'create-request',
   groupChatClient: { create: (...args: unknown[]) => mockCreate(...args) },
@@ -73,6 +74,20 @@ const nameField = () => renderer.root.findByType(TextInput);
 
 beforeEach(() => jest.clearAllMocks());
 afterEach(() => Renderer.act(() => renderer?.unmount()));
+
+it('opens new group with the direct chat profile selected and uses the chat viewer', async () => {
+  await Renderer.act(async () => {
+    renderer = Renderer.create(<NewGroupScreen {...props} route={{
+      ...props.route,
+      params: { selectedProfile: people[0], viewerProfile: mockViewer },
+    }} />);
+  });
+  expect(mockUseGroupViewer).toHaveBeenCalledWith(mockViewer);
+  expect(renderer.root.findByType(GroupPeoplePicker).props.selected).toEqual([people[0]]);
+  expect(button('Next').props.disabled).toBe(true);
+  Renderer.act(() => renderer.root.findByType(GroupPeoplePicker).props.onChange(people.slice(0, 2)));
+  expect(button('Next').props.disabled).toBe(false);
+});
 
 it('creates without a message, keeps the draft for retry and opens the group with its share draft', async () => {
   let failFirstRequest!: (error: Error) => void;

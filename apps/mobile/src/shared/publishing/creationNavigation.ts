@@ -27,7 +27,7 @@ export function creatorRoute(
           publisherProfileType: identityProfileType(identity),
         }
       : undefined,
-  };
+  } as const;
 }
 /** Pop the creator stack only after the server has acknowledged publication.
  * Stories live in the Flash story tray. Pending review keeps its truthful notice.

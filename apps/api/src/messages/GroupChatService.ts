@@ -1,18 +1,20 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type {
   ChatShareScope, CreateGroupRequest, GroupInbox, GroupManagementRequest, GroupMessage,
-  GroupMessagePage, GroupMessageQuery, GroupProfile, GroupProfileRef, GroupSummary, SendGroupMessageRequest,
+  GroupMessagePage, GroupMessageQuery, GroupMessageReactionSummary, GroupMessageReactionType,
+  GroupProfile, GroupProfileRef, GroupSummary, SendGroupMessageRequest,
 } from '@anticlock/contracts';
 import { chatSharePreview } from '@anticlock/contracts';
 import { db } from '../db/client.js';
-import { directMessageReports, groupAttachments, groupConversations, groupInvitations, groupMemberships, groupMessages, mobileUserBlocks, notifications } from '../db/schema.js';
+import { directMessageReports, groupAttachments, groupConversations, groupInvitations, groupMemberships, groupMessages, groupMessageReactions, notifications } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
 import { enqueueGroupMessagePush } from '../notifications/groupMessagePush.js';
 import { loadPublishers, publisherKey, type OwnedPublisher } from '../publishing/publisher.js';
 import { publishGroupChange } from '../realtime/groupEvents.js';
-import { getProfilePrivacy, hasAcceptedFollowEitherDirection, lockProfiles, profilesAreBlocked } from '../social/ProfileFollowService.js';
+import { getProfilePrivacy, hasAcceptedFollowEitherDirection, lockProfiles } from '../social/ProfileFollowService.js';
 import { bindChatAttachments, chatAttachmentFields } from './chatAttachments.js';
 import { bindChatLocation, revokeGroupLocationMembership } from './ChatLocationService.js';
+import { confirmChatContentAudience, confirmChatContentRetry, participantsAreBlocked, type ChatParticipant } from './chatContentShareAccess.js';
 
 export type GroupTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type GroupViewer = OwnedPublisher & { userId: string };
@@ -24,7 +26,6 @@ type Message = typeof groupMessages.$inferSelect;
 type Attachment = typeof groupAttachments.$inferSelect;
 type EventTarget = Pick<Membership, 'userId' | 'profileId' | 'profileType'>;
 type MessageInput = Omit<SendGroupMessageRequest, 'viewerProfile'>;
-type Participant = { profile: GroupProfileRef; userId: string };
 
 const unavailable = () => new ApiError(404, 'group_unavailable', 'This group is no longer available');
 const inviteUnavailable = () => new ApiError(409, 'group_invite_unavailable', 'This invitation is no longer available.');
@@ -119,21 +120,6 @@ async function loadParticipantCards(participants: GroupProfileRef[]) {
   });
 }
 
-async function participantsAreBlocked(tx: GroupTransaction, left: Participant, right: Participant) {
-  if (await profilesAreBlocked(left.profile, right.profile, tx)) return true;
-  const blocksTarget = (blocker: Participant, target: Participant) => and(
-    eq(mobileUserBlocks.blockerMobileUserId, blocker.userId),
-    or(
-      eq(mobileUserBlocks.blockedMobileUserId, target.userId),
-      target.profile.type === 'business' ? eq(mobileUserBlocks.blockedProviderId, target.profile.id) : undefined,
-    ),
-  );
-  const [block] = await tx.select({ id: mobileUserBlocks.id }).from(mobileUserBlocks).where(
-    or(blocksTarget(left, right), blocksTarget(right, left)),
-  ).limit(1);
-  return Boolean(block);
-}
-
 async function addParticipants(tx: GroupTransaction, group: Conversation, actor: Membership, actorUserId: string, candidates: GroupProfile[]) {
   const [members, invitations] = await Promise.all([presentMembers(tx, group.id), pendingInvites(tx, group.id)]);
   await ensureCapacity(group.id, tx, candidates.length);
@@ -141,7 +127,7 @@ async function addParticipants(tx: GroupTransaction, group: Conversation, actor:
   const actorPrivacy = await getProfilePrivacy(actor.profile, tx);
   if (!actorPrivacy.allowMessages) throw new ApiError(403, 'group_messaging_disabled', 'Turn on messaging to add people.');
   const affected = new Set([actorUserId, ...[...members, ...invitations].map(row => row.userId)]);
-  const active: Participant[] = [...members];
+  const active: ChatParticipant[] = [...members];
   if (actorUserId !== actor.userId) active.push({ profile: actor.profile, userId: actorUserId });
   const added: GroupProfile[] = [];
   for (const candidate of candidates) {
@@ -190,6 +176,9 @@ async function sendMessage(
   tx: GroupTransaction, group: Conversation, member: Membership, viewer: GroupViewer, input: MessageInput,
   scope: ChatShareScope = { type: 'group', conversationId: group.id },
 ) {
+  if (input.payload?.kind === 'knock') {
+    await confirmChatContentAudience(input.payload, { userId: viewer.userId, profile: viewer.ref }, await presentMembers(tx, group.id), tx);
+  }
   if (input.replyToId) {
     const [reply] = await tx.select({ id: groupMessages.id }).from(groupMessages).where(and(
       eq(groupMessages.id, input.replyToId), eq(groupMessages.groupId, group.id),
@@ -216,22 +205,101 @@ async function sendMessage(
   return message;
 }
 
-async function hydrateMessages(executor: Reader, groupId: string, joinSequence: number, messages: Message[]): Promise<GroupMessage[]> {
+async function hydrateMessages(executor: Reader, groupId: string, joinSequence: number, messages: Message[], viewer?: GroupProfileRef): Promise<GroupMessage[]> {
   if (!messages.length) return [];
   const ids = messages.map(row => row.id);
   const replyIds = messages.flatMap(row => row.replyToId ? [row.replyToId] : []);
-  const [attachments, replies] = await Promise.all([
+  const [attachments, replies, reactions] = await Promise.all([
     executor.select({ ...chatAttachmentFields, messageId: groupAttachments.messageId }).from(groupAttachments)
       .where(inArray(groupAttachments.messageId, ids)).orderBy(asc(groupAttachments.position)),
     replyIds.length ? executor.select({ id: groupMessages.id, text: groupMessages.text, sender: groupMessages.senderProfile })
       .from(groupMessages).where(and(eq(groupMessages.groupId, groupId), inArray(groupMessages.id, replyIds), gte(groupMessages.sequence, joinSequence))) : [],
+    viewer ? loadGroupReactionSummaries(executor, messages.filter(row => row.kind === 'message').map(row => row.id), viewer) : undefined,
   ]);
   return messages.map(row => ({
     id: row.id, sequence: row.sequence, clientMessageId: row.clientMessageId, kind: row.kind,
     text: row.text, sender: row.senderProfile, payload: row.payload,
     attachments: attachments.filter(item => item.messageId === row.id).map(({ messageId: _, ...item }) => item),
     replyTo: replies.find(reply => reply.id === row.replyToId) ?? null, createdAt: row.createdAt.toISOString(),
+    ...(reactions?.[row.id] ? { reactions: reactions[row.id] } : {}),
   }));
+}
+
+async function loadGroupReactionSummaries(executor: Reader, messageIds: string[], viewer: GroupProfileRef) {
+  const summaries: Record<string, GroupMessageReactionSummary> = Object.fromEntries(
+    messageIds.map(id => [id, { counts: {}, viewerReaction: null }]),
+  );
+  if (!messageIds.length) return summaries;
+
+  const rows = await executor.select({
+    messageId: groupMessageReactions.messageId,
+    reaction: groupMessageReactions.reaction,
+    count: sql<number>`count(*)::int`,
+    viewer: sql<boolean>`bool_or(${groupMessageReactions.profileType} = ${viewer.type} AND ${groupMessageReactions.profileId} = ${viewer.id})`,
+  }).from(groupMessageReactions)
+    .where(inArray(groupMessageReactions.messageId, messageIds))
+    .groupBy(groupMessageReactions.messageId, groupMessageReactions.reaction);
+
+  for (const { messageId, reaction, count, viewer: isViewer } of rows) {
+    const summary = summaries[messageId]!;
+    summary.counts[reaction] = count;
+    if (isViewer) summary.viewerReaction = reaction;
+  }
+  return summaries;
+}
+
+function reactableGroupMessages(groupId: string, joinSequence: number) {
+  return and(
+    eq(groupMessages.groupId, groupId),
+    eq(groupMessages.kind, 'message'),
+    gte(groupMessages.sequence, joinSequence),
+  );
+}
+
+export function getGroupMessageReactions(groupId: string, viewer: GroupProfileRef, messageIds: string[]) {
+  return db.transaction(async tx => {
+    const { member } = await groupAccess(tx, groupId, viewer, 'share');
+    const rows = await tx.select({ id: groupMessages.id }).from(groupMessages).where(and(
+      reactableGroupMessages(groupId, member.joinSequence), inArray(groupMessages.id, messageIds),
+    ));
+    return { reactions: await loadGroupReactionSummaries(tx, rows.map(row => row.id), viewer) };
+  });
+}
+
+export async function setGroupMessageReaction(
+  groupId: string, messageId: string, viewer: GroupProfileRef, reaction: GroupMessageReactionType | null,
+) {
+  const outcome = await db.transaction(async tx => {
+    const { member } = await groupAccess(tx, groupId, viewer, 'share');
+    // Serialize writes on this message while keeping other messages available.
+    const [message] = await tx.select({ id: groupMessages.id }).from(groupMessages).where(and(
+      reactableGroupMessages(groupId, member.joinSequence), eq(groupMessages.id, messageId),
+    )).for('update');
+    if (!message) throw new ApiError(404, 'group_message_unavailable', 'This message is no longer available.');
+    const profile = {
+      messageId: message.id,
+      profileType: viewer.type,
+      profileId: viewer.id,
+    };
+    const changed = reaction === null
+      ? await tx.delete(groupMessageReactions).where(and(
+          eq(groupMessageReactions.messageId, profile.messageId),
+          eq(groupMessageReactions.profileType, profile.profileType),
+          eq(groupMessageReactions.profileId, profile.profileId),
+        )).returning({ messageId: groupMessageReactions.messageId })
+      : await tx.insert(groupMessageReactions).values({ ...profile, reaction }).onConflictDoUpdate({
+          target: [groupMessageReactions.messageId, groupMessageReactions.profileType, groupMessageReactions.profileId],
+          set: { reaction },
+          setWhere: ne(groupMessageReactions.reaction, reaction),
+        }).returning({ messageId: groupMessageReactions.messageId });
+    const summaries = await loadGroupReactionSummaries(tx, [message.id], viewer);
+    return {
+      reaction: summaries[message.id]!,
+      accounts: changed.length ? (await presentMembers(tx, groupId)).map(eventTarget) : [],
+    };
+  });
+  if (outcome.accounts.length) emit(outcome.accounts);
+  return { reaction: outcome.reaction };
 }
 
 /** The same predicate drives per-group and aggregate unread counts. */
@@ -327,7 +395,7 @@ export function getGroupMessages(groupId: string, ref: GroupProfileRef, input: G
       input.after === undefined ? undefined : gt(groupMessages.sequence, input.after),
     )).orderBy(forward ? asc(groupMessages.sequence) : desc(groupMessages.sequence)).limit(input.limit + 1);
     const page = rows.slice(0, input.limit);
-    const messages = await hydrateMessages(tx, groupId, member.joinSequence, forward ? page : page.reverse());
+    const messages = await hydrateMessages(tx, groupId, member.joinSequence, forward ? page : page.reverse(), ref);
     return { messages, hasMore: rows.length > input.limit, joinedSequence: member.joinSequence };
   });
 }
@@ -418,6 +486,7 @@ export async function postGroupMessage(groupId: string, viewer: GroupViewer, inp
     if (existing && existing.sequence < member.joinSequence) {
       throw new ApiError(409, 'group_message_unavailable', 'Send the message again from this conversation.');
     }
+    if (existing) confirmChatContentRetry(input, existing);
     const row = existing ?? await sendMessage(tx, group, member, viewer, input);
     const [message] = await hydrateMessages(tx, groupId, member.joinSequence, [row]);
     return {

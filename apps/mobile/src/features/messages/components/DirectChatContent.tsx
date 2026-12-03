@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useIsFocused } from '@react-navigation/native';
-import { MessageComposer, MessageList, WithComponents, useMessageContext, useMessageInputContext, useOwnCapabilitiesContext, useStateStore } from 'stream-chat-react-native';
+import { MessageComposer, MessageList, WithComponents, useChannelContext, useMessageContext, useMessageInputContext, useOwnCapabilitiesContext, useStateStore } from 'stream-chat-react-native';
 import type { Channel } from 'stream-chat';
 import type { ChatAttachment, ChatRichPayload, ChatSharePayload, GroupProfileRef } from '@anticlock/contracts';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -59,12 +59,14 @@ function DirectShareBody({ frame, shareId }: { frame: ShareDisplay; shareId: str
 
 const overrides = { MessageContentBottomView: DirectShareMessage };
 
-export function DirectChatContent({ channel, frame, visible, sharePayload, shareCaption }: {
+export function DirectChatContent({ channel, frame, visible, sharePayload, shareCaption, targetMessageId, onTargetMessageHandled }: {
   channel: Channel;
   frame: Frame;
   visible: boolean;
   sharePayload?: ChatRichPayload;
   shareCaption?: string;
+  targetMessageId?: string;
+  onTargetMessageHandled?: () => void;
 }) {
   const [saving, setSaving] = useState<string>();
   const document = useRef<AbortController | null>(null);
@@ -86,10 +88,25 @@ export function DirectChatContent({ channel, frame, visible, sharePayload, share
     <DirectShareContext.Provider value={context}>
       <WithComponents overrides={overrides}>
         {visible ? <MessageList /> : null}
+        {visible && targetMessageId ? (
+          <JumpToDirectMessage messageId={targetMessageId} onHandled={onTargetMessageHandled} />
+        ) : null}
         <DirectChatComposer channel={channel} frame={frame} visible={visible} sharePayload={sharePayload} shareCaption={shareCaption} />
       </WithComponents>
     </DirectShareContext.Provider>
   );
+}
+
+function JumpToDirectMessage({ messageId, onHandled }: {
+  messageId: string;
+  onHandled?: () => void;
+}) {
+  const { loadChannelAroundMessage } = useChannelContext();
+  useEffect(() => {
+    void loadChannelAroundMessage({ messageId });
+    onHandled?.();
+  }, [loadChannelAroundMessage, messageId, onHandled]);
+  return null;
 }
 
 type DirectDraft = {

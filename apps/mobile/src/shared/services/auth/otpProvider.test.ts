@@ -73,6 +73,13 @@ test('verification sends the code to the backend and accepts only a matching ser
   ).rejects.toMatchObject({ code: 'invalid_response' });
 });
 
+test('sends the optional referral only with verification and returns the server result', async () => {
+  const result = { ...session, referral: { status: 'accepted' } };
+  mockRequest.mockResolvedValue(result);
+  await expect(provider.verifyOtp(phone, '567890', challenge.requestId, { referralCode: 'KNOCK7F' })).resolves.toEqual(result);
+  expect(JSON.parse(mockRequest.mock.calls[0][1].body)).toMatchObject({ referralCode: 'KNOCK7F' });
+});
+
 test('no code or session is fabricated when the API is disabled, including the legacy development export', async () => {
   expect(createOtpProvider()).toBeInstanceOf(ApiOtpProvider);
   mockEnabled = false;

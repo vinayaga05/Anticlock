@@ -1,7 +1,12 @@
+jest.mock('@/shared/services/storage', () => ({
+  storage: { getString: jest.fn(), set: jest.fn() },
+}));
 import React from 'react';
 import Renderer from 'react-test-renderer';
 import { FlatList, SectionList, Text, TextInput } from 'react-native';
 import { KnockChatList } from './KnockChatList';
+import { storage } from '@/shared/services/storage';
+import { updateConversationPreferences } from '../directConversationPreferences';
 import { ApiError } from '@/shared/api/client';
 
 const mockNavigate = jest.fn();
@@ -12,6 +17,7 @@ const mockProfileRetry = jest.fn();
 let mockQueryError = false;
 let mockReady = true;
 let mockGroupInbox: any;
+let mockReferral: { enabled: boolean; code: string; inviteUrl: string } | undefined;
 const mockChannel = {
   id: 'existing', cid: 'messaging:existing',
   data: { profile_members: [
@@ -36,6 +42,7 @@ jest.mock('@/shared/providers/StreamChatProvider', () => ({ useStreamChat: () =>
 const mockUser = { id: 'owner' };
 const mockActive = { id: 'owner', kind: 'personal', name: 'Owner' };
 jest.mock('@/shared/context/AuthProvider', () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock('@/features/referrals/api', () => ({ useReferralOffer: () => ({ data: mockReferral }) }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({ useActiveProfile: () => ({ active: mockActive, identities: [mockActive] }) }));
 jest.mock('@/shared/publishing/publisherSelection', () => ({ identityProfileType: (identity: any) => identity.kind }));
 jest.mock('@/shared/api/profileSearch', () => ({ useProfileSearch: (...args: unknown[]) => mockSearch(...args) }));
@@ -59,10 +66,13 @@ jest.mock('@/shared/components/EmptyState', () => { const { Text: Label } = requ
 let renderer: Renderer.ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(storage.getString).mockReset();
+  jest.mocked(storage.set).mockReset();
   mockListeners.clear();
   mockQueryError = false;
   mockReady = true;
   mockGroupInbox = undefined;
+  mockReferral = undefined;
   mockClient.queryChannels.mockResolvedValue([mockChannel]);
   mockCreate.mockResolvedValue({ channelId: 'new-chat', profile: mockPerson });
   mockSearch.mockImplementation((query: string, _viewer: unknown, options: { enabled?: boolean; profiles?: { id: string }[] }) => {
@@ -89,6 +99,15 @@ const type = (value: string, label: string = 'Search conversations') => Renderer
 });
 const inboxKeys = () => renderer.root.findByType(FlatList).props.data.map((item: { key: string }) => item.key);
 const textValues = () => renderer.root.findAllByType(Text).map(node => node.props.children);
+
+it('opens the invite sheet from New chat when sharing is available', async () => {
+  mockReferral = { enabled: true, code: 'KNOCK7F', inviteUrl: 'https://site.anticlock.online/r/KNOCK7F' };
+  await render();
+  await tap('New chat');
+  await tap('Invite friends');
+  expect(mockNavigate).toHaveBeenCalledWith('Main', { screen: 'Settings', params: { screen: 'ReferEarn', initial: false, params: { openInvite: true } } });
+  expect(withLabel('Invite friends')).toHaveLength(0);
+});
 
 it('shows existing conversations with current business avatars and opens their existing channel', async () => {
   await render();
@@ -275,4 +294,24 @@ it('finds groups by name and opens the right profile-scoped thread with Stream u
   expect(mockNavigate).toHaveBeenCalledWith('GroupRequests');
   await type('no-match');
   expect(withLabel('Open group Weekend Plans, 2 unread, muted')).toHaveLength(0);
+});
+
+
+it('shows a chat in its favourite and named list and uses its private nickname', async () => {
+  jest.mocked(storage.set).mockImplementation((_key, value) => {
+    jest.mocked(storage.getString).mockReturnValue(String(value));
+  });
+  await render();
+  await Renderer.act(async () => {
+    updateConversationPreferences('owner', 'existing', { alias: 'Yoga', favorite: true, list: 'Work' });
+  });
+  await tap('Favourites');
+  expect(action(/^Open chat with Yoga/)).toBeDefined();
+  await tap('Work');
+  expect(action(/^Open chat with Yoga/)).toBeDefined();
+  await Renderer.act(async () => {
+    updateConversationPreferences('owner', 'existing', { favorite: false });
+  });
+  await tap('Favourites');
+  expect(action(/^Open chat with Yoga/)).toBeUndefined();
 });

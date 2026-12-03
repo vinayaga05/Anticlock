@@ -526,6 +526,82 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal(commentAsOther.status, 403);
   });
 
+  it('lists Flash likes newest first only for the owner and reflects unlikes', async () => {
+    const { postId } = await publish('A', { contentType: 'flash', publisherProfileId: A, caption: 'Liked by' });
+    const path = `/v1/content/posts/${postId}`;
+    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: true })).status, 200);
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
+    const first = await call('A', 'GET', `${path}/likes?limit=1`);
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.deepEqual(first.json.items.map((item: Json) => item.id), [B]);
+    assert.equal(typeof first.json.items[0].displayName, 'string');
+    assert.ok(first.json.nextCursor);
+    assert.equal((await call('B', 'GET', `${path}/likes`)).status, 403);
+    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: false })).status, 200);
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: false })).status, 200);
+    assert.deepEqual((await call('A', 'GET', `${path}/likes`)).json, { items: [], nextCursor: null });
+
+    // A cursor continues working even when the row at the boundary is removed.
+    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: true })).status, 200);
+    assert.deepEqual((await call('A', 'GET', `${path}/likes?cursor=${encodeURIComponent(first.json.nextCursor)}`)).json.items, []);
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
+    const next = await call('A', 'GET', `${path}/likes?limit=1`);
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: false })).status, 200);
+    const older = await call('A', 'GET', `${path}/likes?limit=1&cursor=${encodeURIComponent(next.json.nextCursor)}`);
+    assert.deepEqual(older.json.items.map((item: Json) => item.id), [A]);
+    assert.equal(older.json.nextCursor, null);
+
+    const { eq } = await import('drizzle-orm');
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
+    await db.update(schema.mobileUsers).set({ isPrivate: true }).where(eq(schema.mobileUsers.id, B));
+    try {
+      const privateList = await call('A', 'GET', `${path}/likes?limit=1`);
+      assert.deepEqual(privateList.json.items.map((item: Json) => item.id), [A]);
+      assert.equal(privateList.json.nextCursor, null);
+    } finally {
+      await db.update(schema.mobileUsers).set({ isPrivate: false }).where(eq(schema.mobileUsers.id, B));
+    }
+    const blockId = randomUUID();
+    await db.insert(schema.profileBlocks).values({ id: blockId, blockerProfileId: B, blockerProfileType: 'personal', blockedProfileId: A, blockedProfileType: 'personal' });
+    try {
+      const blockedList = await call('A', 'GET', `${path}/likes`);
+      assert.deepEqual(blockedList.json.items.map((item: Json) => item.id), [A]);
+    } finally {
+      await db.delete(schema.profileBlocks).where(eq(schema.profileBlocks.id, blockId));
+    }
+  });
+
+  it("persists comment likes across reloads, deduplicates retries, and scopes them to the viewer", async () => {
+    const { postId } = await publish("A", { contentType: "flash", publisherProfileId: A, caption: "Comment likes" });
+    const created = await call("A", "POST", `/v1/content/posts/${postId}/comments`, { body: "Like this" });
+    assert.equal(created.status, 201);
+    const commentId = created.json.comment.id;
+    const likeUrl = `/v1/content/posts/${postId}/comments/${commentId}/like`;
+    for (let i = 0; i < 2; i++) {
+      const liked = await call("B", "PUT", likeUrl, { liked: true });
+      assert.equal(liked.status, 200, JSON.stringify(liked.json));
+      assert.deepEqual(liked.json.data, { liked: true, likeCount: 1 });
+    }
+    const reload = await call("B", "GET", `/v1/content/posts/${postId}/comments`);
+    assert.equal(reload.json.items[0].viewerHasLiked, true);
+    assert.equal(reload.json.items[0].likeCount, 1);
+    const otherViewer = await call("A", "GET", `/v1/content/posts/${postId}/comments`);
+    assert.equal(otherViewer.json.items[0].viewerHasLiked, false);
+    assert.equal(otherViewer.json.items[0].likeCount, 1);
+    const businessLike = await call("B", "PUT", `${likeUrl}?viewerProfileType=business&viewerProfileId=${BIZ1}`, { liked: true });
+    assert.equal(businessLike.status, 403);
+    const wrongPost = await publish("A", { contentType: "flash", publisherProfileId: A, caption: "Wrong post" });
+    const mismatch = await call("B", "PUT", `/v1/content/posts/${wrongPost.postId}/comments/${commentId}/like`, { liked: true });
+    assert.equal(mismatch.status, 404);
+    for (let i = 0; i < 2; i++) {
+      const unliked = await call("B", "PUT", likeUrl, { liked: false });
+      assert.deepEqual(unliked.json.data, { liked: false, likeCount: 0 });
+    }
+    const afterUnlike = await call("B", "GET", `/v1/content/posts/${postId}/comments`);
+    assert.equal(afterUnlike.json.items[0].viewerHasLiked, false);
+    assert.equal(afterUnlike.json.items[0].likeCount, 0);
+  });
+
   it("10) publisher name/avatar/handle/businessCategory are server-derived everywhere, including comments", async () => {
     const { postId } = await publish("A", { contentType: "flash", publisherProfileId: BIZ1, caption: "Comment on me" });
     const asBusiness = await call("A", "POST", `/v1/content/posts/${postId}/comments`, {

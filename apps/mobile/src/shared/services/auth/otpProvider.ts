@@ -120,7 +120,10 @@ export class ApiOtpProvider implements OtpProvider {
       throw new AuthError('invalid_otp', 'Enter the six-digit code.');
     const result = await this.request<AuthSession>(
       '/auth/mobile/otp/verify',
-      { phone, code, requestId, deviceId: getOtpInstallationId() },
+      {
+        phone, code, requestId, deviceId: getOtpInstallationId(),
+        ...(options?.referralCode ? { referralCode: options.referralCode } : {}),
+      },
       options,
     );
     if (

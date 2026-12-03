@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { BlurView } from '@react-native-community/blur';
 import { IconButton } from '@/shared/components/IconButton';
 import Video, {
   ViewType,
@@ -28,9 +30,38 @@ import Video, {
 } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
+import type { ClipSeekController } from '@/shared/store/clipPlaybackStore';
 import { MediaTapArea } from './MediaTapArea';
 
+const clipPlaySize = 64;
+const clipSpeakerSize = 48;
+
+function ClipControlGlass({ size, children }: React.PropsWithChildren<{ size: number }>) {
+  return (
+    <View style={[styles.clipGlass, { width: size, height: size, borderRadius: size / 2 }]}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <BlurView
+          style={StyleSheet.absoluteFill}
+          blurType="dark"
+          blurAmount={16}
+          {...(Platform.OS === 'android'
+            ? { overlayColor: 'transparent' }
+            : { reducedTransparencyFallbackColor: '#29292E' })}
+        />
+        <View style={[styles.clipGlassTint, { borderRadius: size / 2 }]} />
+      </View>
+      {children}
+    </View>
+  );
+}
+
 export type VideoSource = string | number;
+type PlaybackStartup = {
+  sourceStartedAt: number | null;
+  playRequestedAt: number;
+  firstFrameAt: number;
+  prepared: boolean;
+};
 
 interface VideoPlayerProps {
   uri: VideoSource;
@@ -46,15 +77,17 @@ interface VideoPlayerProps {
   onMutedChange?: (muted: boolean) => void;
   muteControlStyle?: StyleProp<ViewStyle>;
   transparentControls?: boolean;
+  centeredControls?: boolean;
+  controlsEnabled?: boolean;
   controlsBackdrop?: React.ReactNode;
   poster?: string;
   /** ID used by an external full-screen Clip playback controller. */
   seekControllerId?: string;
-  /** Registers or clears an external seek handler for the current video. */
+  /** Registers an external seek controller for this playback attempt. */
   onSeekControllerChange?: (
     id: string,
-    seekToTime: ((seconds: number) => void) | null,
-  ) => void;
+    controller: ClipSeekController,
+  ) => () => void;
   /** Optional, non-blocking playback signal for product analytics. */
   onPlaybackProgress?: (currentTime: number, duration: number) => void;
   /** Fired once each time native playback reaches the end. */
@@ -63,8 +96,8 @@ interface VideoPlayerProps {
   onPlaybackError?: (message: string) => void;
   /** Prepare a nearby feed item without exposing controls or playing audio. */
   preloading?: boolean;
-  /** Time from native load start until the first decoded frame. */
-  onPlaybackReady?: (startupMs: number) => void;
+  /** Captures native load, play intent and first frame for the current source. */
+  onPlaybackReady?: (startup: PlaybackStartup) => void;
   onBufferingChange?: (isBuffering: boolean) => void;
   onMediaDoubleTap?: () => void;
 }
@@ -125,6 +158,8 @@ export function VideoPlayer({
   onMutedChange,
   muteControlStyle,
   transparentControls = false,
+  centeredControls = false,
+  controlsEnabled = true,
   controlsBackdrop,
   onPausedChange,
   initialPositionSeconds = 0,
@@ -142,6 +177,10 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const ref = useRef<VideoRef>(null);
   const durationRef = useRef(0);
+  const positionRef = useRef(0);
+  const pendingSeek = useRef<{ seconds: number; until: number } | null>(null);
+  const scrub = useRef<{ key: string; shouldResume: boolean } | null>(null);
+  const [scrubbingAttempt, setScrubbingAttempt] = useState<string | null>(null);
   const isFocused = useIsFocused();
   const [appActive, setAppActive] = useState(
     () => AppState.currentState === 'active',
@@ -159,11 +198,29 @@ export function VideoPlayer({
   const [duration, setDuration] = useState(0);
   const [showLoading, setShowLoading] = useState(false);
   const posterOpacity = useRef(new Animated.Value(1)).current;
-  const loadStartedAtRef = useRef(Date.now());
-  const firstFrameReportedRef = useRef(false);
-
   const playbackUri = useMemo(() => resolvePlaybackUri(uri), [uri]);
   const attemptKey = `${playbackUri}:${attempt}`;
+  const startup = useRef<{
+    key: string;
+    sourceStartedAt: number | null;
+    playRequestedAt: number | null;
+    firstFrameAt: number | null;
+    prepared: boolean;
+    reported: boolean;
+    failedWhilePreparing: boolean;
+  } | null>(null);
+  if (startup.current?.key !== attemptKey) {
+    startup.current = {
+      key: attemptKey,
+      sourceStartedAt: null,
+      playRequestedAt: null,
+      firstFrameAt: null,
+      prepared: false,
+      reported: false,
+      failedWhilePreparing: false,
+    };
+  }
+  const timing = startup.current;
   const currentAttempt = useRef(attemptKey);
   currentAttempt.current = attemptKey;
   const mounted = useRef(true);
@@ -183,7 +240,7 @@ export function VideoPlayer({
   );
   // Pause on tab blur / navigation away / app background so audio does not
   // keep playing under other screens.
-  const isPaused =
+  const playbackPaused =
     preloading ||
     failed ||
     interrupted ||
@@ -191,6 +248,17 @@ export function VideoPlayer({
     paused ||
     !isFocused ||
     !appActive;
+  const isPaused = playbackPaused || scrubbingAttempt === attemptKey;
+  const latestPlaybackPaused = useRef(playbackPaused);
+  latestPlaybackPaused.current = playbackPaused;
+  const latestControlsEnabled = useRef(controlsEnabled);
+  latestControlsEnabled.current = controlsEnabled;
+
+  useLayoutEffect(() => {
+    // The `paused` prop transitions to false in this commit. Keep the last
+    // play request if the view blurs before it can present a frame.
+    if (!isPaused && !timing.reported) timing.playRequestedAt = Date.now();
+  }, [isPaused, timing]);
 
   const latestPaused = useRef(isPaused);
   latestPaused.current = isPaused;
@@ -216,15 +284,24 @@ export function VideoPlayer({
     setInterrupted(false);
     restoredPosition.current = false;
     durationRef.current = 0;
+    positionRef.current = 0;
+    pendingSeek.current = null;
+    scrub.current = null;
+    setScrubbingAttempt(null);
     setDuration(0);
     setShowLoading(false);
     posterOpacity.stopAnimation();
     posterOpacity.setValue(1);
-    loadStartedAtRef.current = Date.now();
-    firstFrameReportedRef.current = false;
     // Reset mute to the caller's default only when the clip source changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- muted is an initial value per uri
   }, [playbackUri, posterOpacity, attempt]);
+
+  useEffect(() => {
+    if (!preloading && controlsEnabled && timing.failedWhilePreparing) {
+      timing.failedWhilePreparing = false;
+      setAttempt(value => value + 1);
+    }
+  }, [controlsEnabled, preloading, timing]);
 
   useEffect(() => {
     if (ready || failed || preloading || userPaused || paused) {
@@ -269,29 +346,32 @@ export function VideoPlayer({
 
   const handleReadyForDisplay = useCallback(() => {
     if (failed) return;
+    timing.firstFrameAt ??= Date.now();
+    if (preloading) timing.prepared = true;
     setReady(true);
     setShowLoading(false);
+  }, [failed, preloading, timing]);
+
+  useEffect(() => {
+    if (!ready || failed || preloading) return;
     Animated.timing(posterOpacity, {
       toValue: 0,
       duration: 140,
       useNativeDriver: true,
     }).start();
-    if (!preloading && !firstFrameReportedRef.current) {
-      firstFrameReportedRef.current = true;
-      onPlaybackReady?.(Math.max(0, Date.now() - loadStartedAtRef.current));
-    }
-  }, [onPlaybackReady, posterOpacity, preloading, failed]);
+  }, [failed, posterOpacity, preloading, ready]);
 
   useEffect(() => {
-    if (preloading || !ready || firstFrameReportedRef.current) return;
-    // A prepared next player can already have a decoded frame when its cell
-    // becomes active. Record that as an effectively warm start.
-    firstFrameReportedRef.current = true;
-    onPlaybackReady?.(0);
-  }, [onPlaybackReady, preloading, ready]);
+    if (!ready || isPaused || timing.reported || !onPlaybackReady) return;
+    const { sourceStartedAt, playRequestedAt, firstFrameAt, prepared } = timing;
+    if (playRequestedAt === null || firstFrameAt === null) return;
+    timing.reported = true;
+    onPlaybackReady({ sourceStartedAt, playRequestedAt, firstFrameAt, prepared });
+  }, [isPaused, onPlaybackReady, ready, timing]);
 
   const handleLoad = (data: OnLoadData) => {
     const mediaDuration = Number.isFinite(data.duration) ? data.duration : 0;
+    if (preloading) timing.prepared = true;
     durationRef.current = mediaDuration;
     setDuration(mediaDuration);
     setFailed(false);
@@ -304,6 +384,7 @@ export function VideoPlayer({
             Math.max(0, mediaDuration - 0.05),
           )
         : 0;
+      positionRef.current = position;
       if (position > 0) ref.current?.seek(position);
     }
     // An audio source has no video frame to emit onReadyForDisplay.
@@ -313,25 +394,60 @@ export function VideoPlayer({
   const handleProgress = (data: OnProgressData) => {
     const mediaDuration = Math.max(0, durationRef.current);
     const currentTime = Math.min(Math.max(0, data.currentTime), mediaDuration);
-    if (!isCurrentAttempt() || latestPaused.current) return;
+    if (
+      !isCurrentAttempt() || latestPaused.current || scrub.current?.key === attemptKey
+    ) return;
+    const pending = pendingSeek.current;
+    if (pending && Math.abs(currentTime - pending.seconds) > 1 && Date.now() < pending.until) return;
+    pendingSeek.current = null;
+    positionRef.current = currentTime;
     onPlaybackProgress?.(currentTime, mediaDuration);
   };
 
-  const seekToTime = useCallback((seconds: number) => {
-    const maxDuration = Math.max(0, durationRef.current);
-    if (maxDuration <= 0) return;
-    const target = Math.min(maxDuration, Math.max(0, seconds));
-    ref.current?.seek(target);
-  }, []);
-
   useEffect(() => {
-    if (!seekControllerId || !onSeekControllerChange || duration <= 0) return;
-    onSeekControllerChange(seekControllerId, seekToTime);
-    return () => onSeekControllerChange(seekControllerId, null);
-  }, [duration, onSeekControllerChange, seekControllerId, seekToTime]);
+    if (
+      !seekControllerId || !onSeekControllerChange || failed ||
+      duration <= 0 || durationRef.current <= 0
+    ) return;
+    const current = () => mounted.current && currentAttempt.current === attemptKey;
+    return onSeekControllerChange(seekControllerId, {
+      duration,
+      getPosition: () => positionRef.current,
+      pauseForScrub: () => {
+        if (!current() || !ref.current || !latestControlsEnabled.current) return false;
+        scrub.current = { key: attemptKey, shouldResume: !latestPlaybackPaused.current };
+        ref.current.pause?.();
+        setScrubbingAttempt(attemptKey);
+        return true;
+      },
+      finishScrub: (seconds, resume = true) => {
+        if (!current() || !ref.current) return;
+        const wasScrubbing = scrub.current?.key === attemptKey ? scrub.current : null;
+        if (wasScrubbing) scrub.current = null;
+        let target: number | undefined;
+        if (seconds !== undefined && durationRef.current > 0 && latestControlsEnabled.current) {
+          target = Math.min(Math.max(0, durationRef.current - 0.05), Math.max(0, seconds));
+          pendingSeek.current = { seconds: target, until: Date.now() + 800 };
+          positionRef.current = target;
+          ref.current.seek(target, 0);
+        }
+        if (wasScrubbing) {
+          setScrubbingAttempt(null);
+          if (
+            resume && wasScrubbing.shouldResume && latestControlsEnabled.current &&
+            !latestPlaybackPaused.current &&
+            AppState.currentState === 'active'
+          ) {
+            ref.current.resume?.();
+          }
+        }
+        return target;
+      },
+    });
+  }, [attemptKey, duration, failed, onSeekControllerChange, seekControllerId]);
 
   const togglePlayback = () => {
-    if (failed || preloading) return;
+    if (failed || preloading || !controlsEnabled) return;
     // Permanent Android focus loss requires an explicit Play to request focus again.
     if (interrupted) {
       setInterrupted(false);
@@ -343,6 +459,29 @@ export function VideoPlayer({
     else setLocalPaused(value => !value);
   };
   const playbackLabel = `${isPaused ? 'Play' : 'Pause'} ${mediaKind}`;
+  const showClipPauseControls = centeredControls && (userPaused || paused || interrupted)
+    && isFocused && appActive && ready && !failed;
+  const showPauseOverlay = centeredControls ? showClipPauseControls : (userPaused || interrupted) && ready;
+  const playIconColor = transparentControls && !centeredControls ? palette.black : palette.white;
+  const playIcon = (
+    <AppIcon name="play" size={transparentControls ? 30 : 36} color={playIconColor} fill={playIconColor} strokeWidth={0} />
+  );
+  const muteButton = (
+    <IconButton
+      testID="media-mute-toggle"
+      name={isMuted ? 'mute' : 'volume'}
+      variant={centeredControls ? 'plain' : transparentControls ? 'over-media' : 'media'}
+      color={centeredControls ? palette.white : undefined}
+      accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
+      active={isMuted}
+      hitSlop={transparentControls || centeredControls ? undefined : 8}
+      onPress={event => {
+        event.stopPropagation();
+        if (onMutedChange) onMutedChange(!isMuted);
+        else setLocalMuted(value => !value);
+      }}
+    />
+  );
 
   return (
     <View style={[styles.container, poster ? styles.transparent : null]}>
@@ -367,11 +506,10 @@ export function VideoPlayer({
           ignoreSilentSwitch="ignore"
           mixWithOthers="mix"
           shutterColor="transparent"
-          preferredForwardBufferDuration={preloading ? 3 : 5}
+          preferredForwardBufferDuration={preloading ? 1 : 5}
           reportBandwidth={!preloading && Platform.OS === 'android'}
           onLoadStart={() => {
-            loadStartedAtRef.current = Date.now();
-            firstFrameReportedRef.current = false;
+            if (isCurrentAttempt()) timing.sourceStartedAt = Date.now();
           }}
           onLoad={data => {
             if (isCurrentAttempt()) handleLoad(data);
@@ -381,6 +519,7 @@ export function VideoPlayer({
               setInterrupted(!hasAudioFocus);
           }}
           onAudioBecomingNoisy={() => {
+            if (!isCurrentAttempt() || preloading || !controlsEnabled) return;
             if (onPausedChange) onPausedChange(true);
             else setLocalPaused(true);
           }}
@@ -389,7 +528,7 @@ export function VideoPlayer({
           }}
           onProgress={handleProgress}
           onEnd={() => {
-            if (!isCurrentAttempt() || latestPaused.current) return;
+            if (!isCurrentAttempt() || latestPaused.current || scrub.current?.key === attemptKey) return;
             onPlaybackComplete?.(Math.max(0, durationRef.current));
           }}
           onError={e => {
@@ -407,6 +546,7 @@ export function VideoPlayer({
               );
             }
             onPlaybackError?.(msg);
+            timing.failedWhilePreparing = preloading;
             posterOpacity.stopAnimation();
             posterOpacity.setValue(1);
             setFailed(true);
@@ -433,28 +573,28 @@ export function VideoPlayer({
         </View>
       ) : null}
       {controlsBackdrop}
-      {onMediaDoubleTap && !failed ? (
+      {controlsEnabled && !preloading && onMediaDoubleTap && !failed ? (
         <MediaTapArea
           onDoubleTap={onMediaDoubleTap}
-          onSingleTap={preloading ? undefined : togglePlayback}
-          accessibilityLabel={preloading ? undefined : playbackLabel}
+          onSingleTap={togglePlayback}
+          accessibilityLabel={playbackLabel}
         />
-      ) : (
+      ) : controlsEnabled && !preloading ? (
         <Pressable
           testID="video-playback-toggle"
           style={styles.playbackToggle}
           onPress={togglePlayback}
           accessibilityRole="button"
           accessibilityLabel={playbackLabel}
-          accessibilityState={{ disabled: failed || preloading }}
+          accessibilityState={{ disabled: failed }}
         />
-      )}
+      ) : null}
       {showLoading && !ready && !failed ? (
         <View style={styles.loadingBadge} pointerEvents="none">
           <ActivityIndicator color="#fff" />
         </View>
       ) : null}
-      {failed ? (
+      {failed && controlsEnabled && !preloading ? (
         <View style={styles.recovery}>
           <Text style={styles.failText}>Unable to load this {mediaKind}</Text>
           <Pressable
@@ -473,34 +613,18 @@ export function VideoPlayer({
           ) : null}
         </View>
       ) : null}
-      {!preloading && userPaused && ready ? (
-        <View style={styles.pauseOverlay} pointerEvents="none">
-          <View style={[styles.pauseButton, transparentControls && styles.lightPauseButton]}>
-            <AppIcon
-              name="play"
-              size={transparentControls ? 30 : 36}
-              color={transparentControls ? palette.black : palette.white}
-              fill={transparentControls ? palette.black : palette.white}
-              strokeWidth={0}
-            />
-          </View>
+      {controlsEnabled && !preloading && showPauseOverlay ? (
+        <View style={styles.pauseOverlay} pointerEvents="none" testID="video-play-overlay">
+          {centeredControls ? (
+            <ClipControlGlass size={clipPlaySize}>{playIcon}</ClipControlGlass>
+          ) : (
+            <View style={[styles.pauseButton, transparentControls && styles.lightPauseButton]}>{playIcon}</View>
+          )}
         </View>
       ) : null}
-      {!preloading && source && !failed ? (
-        <View style={[styles.muteButton, muteControlStyle]} pointerEvents="box-none">
-          <IconButton
-            testID="media-mute-toggle"
-            name={isMuted ? 'mute' : 'volume'}
-            variant={transparentControls ? 'over-media' : 'media'}
-            accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
-            active={isMuted}
-            hitSlop={transparentControls ? undefined : 8}
-            onPress={event => {
-              event.stopPropagation();
-              if (onMutedChange) onMutedChange(!isMuted);
-              else setLocalMuted(value => !value);
-            }}
-          />
+      {controlsEnabled && !preloading && source && !failed && (!centeredControls || showClipPauseControls) ? (
+        <View style={[centeredControls ? styles.centerMuteButton : styles.muteButton, muteControlStyle]} pointerEvents="box-none">
+          {centeredControls ? <ClipControlGlass size={clipSpeakerSize}>{muteButton}</ClipControlGlass> : muteButton}
         </View>
       ) : null}
     </View>
@@ -563,10 +687,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pauseControls: {
-    alignItems: 'center',
-    gap: 14,
-  },
   pauseButton: {
     width: 72,
     height: 72,
@@ -587,6 +707,24 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 12,
     bottom: 16,
+  },
+  centerMuteButton: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '50%',
+    marginTop: -(clipPlaySize / 2 + 8 + clipSpeakerSize),
+  },
+  clipGlass: {
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.16)',
+  },
+  clipGlassTint: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(12,12,16,0.36)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
   },
   audioPresentation: {
     ...StyleSheet.absoluteFill,

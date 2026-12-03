@@ -7,6 +7,7 @@ import {
   Text,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CLIP_SEEK_TAB_GAP, CLIP_SEEK_TOUCH_HEIGHT, useTabBarTopInset } from '@/shared/navigation/tabBarInset';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { stopGenieSpeech } from '../services/speechOutput';
@@ -83,8 +84,11 @@ export function FloatingAssistantButton() {
   const { width, height } = useWindowDimensions();
   const enabled = useAssistantStore(s => s.enabled &&
     s.currentScreen !== 'ProfileClips' && s.currentScreen !== 'ProviderVideos' &&
+    s.currentScreen !== 'ClipUpload' &&
     !CHAT_SCREENS.has(s.currentScreen ?? ''));
+  const onClipsTab = useAssistantStore(s => s.currentScreen === 'PlayFeed');
   const compact = useAssistantStore(s => s.currentScreen === 'PlayFeed' || s.currentScreen === 'ProviderClips');
+  const tabBarTop = useTabBarTopInset();
   const open = useAssistantStore(s => s.open);
   const speaking = useAssistantStore(s => s.speaking);
   const openAssistant = useAssistantStore(s => s.openAssistant);
@@ -99,9 +103,14 @@ export function FloatingAssistantButton() {
   const dockPosition = positionFromSaved(null, bounds);
   // A saved position can put Genie over the Clips action rail. Keep the
   // saved coordinates for other screens and use the dock below the rail.
-  const visiblePosition = compact && position.x + BUTTON_SIZE > width - CLIP_ACTION_EDGE_WIDTH && position.y < dockPosition.y
+  const dockedPosition = compact && position.x + BUTTON_SIZE > width - CLIP_ACTION_EDGE_WIDTH && position.y < dockPosition.y
     ? dockPosition
     : position;
+  // Leave the entire seek hit area available even with a saved Genie position.
+  const seekClearance = tabBarTop + CLIP_SEEK_TAB_GAP + CLIP_SEEK_TOUCH_HEIGHT;
+  const visiblePosition = onClipsTab
+    ? { ...dockedPosition, y: Math.min(dockedPosition.y, Math.max(bounds.minY, height - BUTTON_SIZE - seekClearance)) }
+    : dockedPosition;
   const positionRef = React.useRef(position);
   const visiblePositionRef = React.useRef(visiblePosition);
   visiblePositionRef.current = visiblePosition;

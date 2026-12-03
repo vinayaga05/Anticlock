@@ -1,0 +1,177 @@
+import React, { useContext, useLayoutEffect, useState } from 'react';
+import Renderer from 'react-test-renderer';
+import { Dimensions, Text } from 'react-native';
+import { NavigationContainer, useIsFocused } from '@react-navigation/native';
+import { MainTabPager } from './MainTabPager';
+import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
+
+type PanEvent = { translationX: number; velocityX: number };
+type PanCallbacks = {
+  start: (event: PanEvent) => void;
+  update: (event: PanEvent) => void;
+  finalize: (event: PanEvent, success: boolean) => void;
+};
+let mockPan: PanCallbacks;
+let mockFinishTiming: (finished: boolean) => void;
+let mockPosition: {value: number};
+let mockCommentsOpen = false;
+let mockPagerEnabled = false;
+
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Pan: () => {
+      mockPan = {} as PanCallbacks;
+      return {
+        enabled(value: boolean) { mockPagerEnabled = value; return this; },
+        maxPointers() { return this; },
+        activeOffsetX() { return this; },
+        failOffsetY() { return this; },
+        onTouchesDown() { return this; },
+        onStart(fn: PanCallbacks['start']) { mockPan.start = fn; return this; },
+        onUpdate(fn: PanCallbacks['update']) { mockPan.update = fn; return this; },
+        onFinalize(fn: PanCallbacks['finalize']) { mockPan.finalize = fn; return this; },
+      };
+    },
+  },
+  GestureDetector: ({ children }: React.PropsWithChildren) => children,
+}));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: require('react-native').View },
+  cancelAnimation: jest.fn(),
+  Easing: { out: jest.fn(), cubic: jest.fn() },
+  runOnJS: (fn: Function) => fn,
+  useAnimatedStyle: (getStyle: () => { transform: { translateX: number }[] }) => {
+    mockPosition = { get value() { return -getStyle().transform[0].translateX; } };
+    return getStyle();
+  },
+  useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
+  withTiming: (to: number, _config: unknown, finish: (finished: boolean) => void) => {
+    mockFinishTiming = finish;
+    return to;
+  },
+}));
+jest.mock('./MainTabGestureProvider', () => ({ MainTabGestureProvider: ({ children }: React.PropsWithChildren) => children }));
+jest.mock('./FloatingPillTabBar', () => ({
+  FloatingPillTabBar: ({ state }: { state: { index: number } }) => {
+    const {Text: Label} = require('react-native');
+    return <Label testID="fixed-tab-bar">{state.index}</Label>;
+  },
+}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
+jest.mock('@/features/assistant/store/assistantStore', () => ({ useAssistantStore: () => false }));
+jest.mock('@/shared/store/commentsSheetStore', () => ({ useCommentsSheetStore: () => mockCommentsOpen }));
+jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
+
+function Clips() {
+  return <Text testID="clips-focus">{String(useIsFocused())}</Text>;
+}
+
+function Upload() {
+  const focused = useIsFocused();
+  const [blocked, setBlocked] = useState(false);
+  const setSwipeBlocked = useContext(ClipUploadSwipeContext);
+  useLayoutEffect(() => {
+    setSwipeBlocked?.(focused && blocked);
+  }, [blocked, focused, setSwipeBlocked]);
+  return <Text testID="upload-focus" onPress={() => setBlocked(!blocked)}>{String(focused)}</Text>;
+}
+
+function Flash() {
+  return <Text testID="flash-focus">{String(useIsFocused())}</Text>;
+}
+
+function Needs() {
+  return <Text testID="needs-focus">{String(useIsFocused())}</Text>;
+}
+
+function App() {
+  return (
+    <NavigationContainer>
+      <MainTabPager.Navigator initialRouteName="PlayFeed" backBehavior="initialRoute">
+        <MainTabPager.Screen name="ClipUpload" component={Upload} />
+        <MainTabPager.Screen name="PlayFeed" component={Clips} />
+        <MainTabPager.Screen name="Flash" component={Flash} />
+        <MainTabPager.Screen name="Needs" component={Needs} />
+      </MainTabPager.Navigator>
+    </NavigationContainer>
+  );
+}
+
+let renderer: Renderer.ReactTestRenderer;
+beforeEach(() => {
+  mockCommentsOpen = false;
+  Renderer.act(() => { renderer = Renderer.create(<App />); });
+});
+afterEach(() => Renderer.act(() => renderer.unmount()));
+
+function byID(id: string) {
+  return renderer.root.findAllByProps({ testID: id })[0];
+}
+
+test('moves the pager during a drag and transfers focus only after the settle animation', () => {
+  expect(byID('clips-focus').props.children).toBe('true');
+  expect(byID('flash-focus').props.children).toBe('false');
+  expect(byID('needs-focus')).toBeUndefined();
+  expect(byID('main-tab-pager').findAllByProps({ testID: 'fixed-tab-bar' })).toHaveLength(0);
+  const restingPosition = Dimensions.get('window').width + 12;
+  expect(mockPosition.value).toBe(restingPosition);
+  const touch = { translationX: -240, velocityX: 0 };
+  Renderer.act(() => {
+    mockPan.start({ ...touch, translationX: -15 });
+    mockPan.update(touch);
+  });
+  expect(mockPosition.value).toBeCloseTo(restingPosition + 240);
+  expect(byID('fixed-tab-bar').props.children).toBe(1);
+  Renderer.act(() => mockPan.finalize(touch, true));
+  expect(byID('flash-focus').props.children).toBe('false');
+  Renderer.act(() => mockFinishTiming(true));
+  expect(byID('fixed-tab-bar').props.children).toBe(2);
+  expect(byID('clips-focus').props.children).toBe('false');
+  expect(byID('flash-focus').props.children).toBe('true');
+  expect(byID('needs-focus').props.children).toBe('false');
+});
+
+test('returns to the current tab when a drag is cancelled', () => {
+  const touch = { translationX: -240, velocityX: 0 };
+  Renderer.act(() => {
+    mockPan.start(touch);
+    mockPan.finalize(touch, false);
+    mockFinishTiming(true);
+  });
+  expect(mockPosition.value).toBe(Dimensions.get('window').width + 12);
+  expect(byID('fixed-tab-bar').props.children).toBe(1);
+});
+
+test('reveals the uploader with a rightward drag and focuses it only after settling', () => {
+  const touch = { translationX: 250, velocityX: 0 };
+  expect(byID('upload-focus').props.children).toBe('false');
+  Renderer.act(() => {
+    mockPan.start(touch);
+    mockPan.finalize(touch, true);
+  });
+  expect(byID('clips-focus').props.children).toBe('true');
+  Renderer.act(() => mockFinishTiming(true));
+  expect(byID('upload-focus').props.children).toBe('true');
+  expect(byID('clips-focus').props.children).toBe('false');
+  expect(mockPosition.value).toBe(0);
+  Renderer.act(() => byID('upload-focus').props.onPress());
+  expect(mockPagerEnabled).toBe(false);
+  Renderer.act(() => byID('upload-focus').props.onPress());
+  expect(mockPagerEnabled).toBe(true);
+
+  const backSwipe = { translationX: -250, velocityX: 0 };
+  Renderer.act(() => {
+    mockPan.start(backSwipe);
+    mockPan.finalize(backSwipe, true);
+    mockFinishTiming(true);
+  });
+  expect(byID('clips-focus').props.children).toBe('true');
+});
+
+test('disables the pager while the comments overlay is open', () => {
+  expect(mockPagerEnabled).toBe(true);
+  mockCommentsOpen = true;
+  Renderer.act(() => renderer.update(<App />));
+  expect(mockPagerEnabled).toBe(false);
+});

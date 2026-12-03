@@ -359,8 +359,8 @@ export async function listOwnedPublishers(
   return [personal, ...businesses];
 }
 
-export async function loadViewerContext(userId: string): Promise<ViewerContext> {
-  const rows = await db
+export async function loadViewerContext(userId: string, executor: Pick<typeof db, 'select'> = db): Promise<ViewerContext> {
+  const rows = await executor
     .select({ providerId: providerMemberships.providerId })
     .from(providerMemberships)
     .innerJoin(providers, eq(providerMemberships.providerId, providers.id))
@@ -413,8 +413,8 @@ export function postVisibleToViewer(viewer: ViewerContext): SQL {
 }
 
 /** Publisher keys the viewer has blocked (personal or business). */
-export async function loadBlockedPublisherKeys(viewerUserId: string) {
-  const rows = await db
+export async function loadBlockedPublisherKeys(viewerUserId: string, executor: Pick<typeof db, 'select'> = db) {
+  const rows = await executor
     .select({
       blockerMobileUserId: mobileUserBlocks.blockerMobileUserId,
       blockedMobileUserId: mobileUserBlocks.blockedMobileUserId,

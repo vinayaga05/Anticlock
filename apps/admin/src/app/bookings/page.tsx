@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BookingAdminListItem } from '@anticlock/contracts';
+import Link from 'next/link';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
 import { apiFetch } from '@/lib/api';
@@ -124,6 +125,13 @@ export default function BookingsPage() {
                   </td>
                   <td>
                     <span className="badge">{booking.paymentStatus}</span>
+                    {hasPermission('orders.manage') && (
+                      <div>
+                        <Link className="btn secondary small" href={`/bookings/${encodeURIComponent(booking.id)}/settlements`} aria-label={`Settlements for booking ${booking.id}`}>
+                          Settlements
+                        </Link>
+                      </div>
+                    )}
                   </td>
                   <td>
                     {hasPermission('catalog.write') ? (

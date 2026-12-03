@@ -1,0 +1,55 @@
+import React from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '@/shared/hooks/useTheme';
+import { AppIcon } from './AppIcon';
+import { TAB_BAR_VISIBLE_HEIGHT } from '@/shared/navigation/tabBarInset';
+
+export function ScrollToTopButton({
+  onPress,
+  testID = 'scroll-to-top',
+}: {
+  onPress: () => void;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Scroll to top"
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        {
+          bottom: TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 20,
+          backgroundColor: theme.colors.backgroundElevated,
+          borderColor: theme.colors.borderSoft,
+          opacity: pressed ? 0.65 : 1,
+        },
+      ]}
+    >
+      <AppIcon name="arrow-up" size={24} color={theme.colors.primary} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    position: 'absolute',
+    left: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    zIndex: 1,
+  },
+});

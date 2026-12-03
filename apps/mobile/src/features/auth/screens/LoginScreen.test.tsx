@@ -1,12 +1,24 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Text, TextInput } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import { LoginScreen } from './LoginScreen';
 import { ApiError } from '@/shared/api/client';
 
 const mockSend = jest.fn();
 const mockVerify = jest.fn();
 let mockUser: any = null;
+let mockPendingReferral = '';
+const mockClearReferral = jest.fn();
+const mockCampaign = jest.fn();
+const mockValidate = jest.fn();
+jest.mock('@/features/referrals/incomingReferral', () => ({
+  usePendingReferralCode: () => mockPendingReferral,
+  clearPendingReferralCode: () => mockClearReferral(),
+}));
+jest.mock('@/features/referrals/api', () => ({
+  getReferralCampaign: () => mockCampaign(),
+  validateReferralCode: (...args: unknown[]) => mockValidate(...args),
+}));
 jest.mock('@/shared/context/AuthProvider', () => ({
   useAuth: () => ({
     requestOtp: mockSend,
@@ -66,6 +78,10 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(mockNow);
   mockUser = null;
+  mockPendingReferral = '';
+  mockClearReferral.mockReset();
+  mockCampaign.mockReset().mockResolvedValue({ enabled: false, offer: null });
+  mockValidate.mockReset();
   mockSend.mockReset().mockImplementation(async () => result());
   mockVerify.mockReset().mockResolvedValue(undefined);
   ReactTestRenderer.act(() => {
@@ -87,6 +103,48 @@ test('submits pasted E.164 input unchanged and never truncates an unsupported co
   expect(mockSend.mock.calls[0][0]).toBe('+919876543210');
   expect(text()).toContain('+91 98••••3210');
   expect(text()).not.toContain('OTP 123456');
+});
+
+test('prefills a link code, verifies it at OTP signup, and reports the server result', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockPendingReferral = 'KNOCK7F';
+  mockVerify.mockResolvedValue({ status: 'accepted' });
+  await ReactTestRenderer.act(async () => renderer.update(<LoginScreen />));
+  expect(field('Referral code').props.value).toBe('KNOCK7F');
+  expect(alert).not.toHaveBeenCalled();
+  fill('Mobile number', '9876543210');
+  await press('Get OTP');
+  expect(mockSend.mock.calls[0][1]).not.toHaveProperty('referralCode');
+  fill('One-time code', '765432');
+  await press('Verify & continue');
+  expect(mockVerify.mock.calls[0][3]).toMatchObject({ referralCode: 'KNOCK7F' });
+  expect(mockClearReferral).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledWith('Referral accepted', expect.stringContaining('first eligible paid booking'));
+  alert.mockRestore();
+});
+
+test('continues verification when a referral is rejected', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockPendingReferral = 'EXPIRED7';
+  mockVerify.mockResolvedValue({ status: 'ineligible' });
+  await ReactTestRenderer.act(async () => renderer.update(<LoginScreen />));
+  fill('Mobile number', '9876543210');
+  await press('Get OTP');
+  fill('One-time code', '765432');
+  await press('Verify & continue');
+  expect(mockVerify).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledWith('Referral unavailable', expect.stringContaining('eligible new'));
+  alert.mockRestore();
+});
+
+test('checking a referral code leaves eligibility to verified signup', async () => {
+  mockPendingReferral = 'KNOCK7F';
+  mockValidate.mockResolvedValue({ enabled: true, valid: true });
+  await ReactTestRenderer.act(async () => renderer.update(<LoginScreen />));
+  await press('Check referral code');
+  expect(mockValidate).toHaveBeenCalledWith('KNOCK7F', expect.any(AbortSignal));
+  expect(text()).toContain('We’ll confirm your eligibility after phone verification.');
+  expect(mockVerify).not.toHaveBeenCalled();
 });
 
 test('server cooldown gates resend and a successful resend replaces the verification challenge', async () => {

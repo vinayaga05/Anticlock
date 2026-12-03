@@ -1,3 +1,4 @@
+import { ScrollView } from '@/shared/components/ScrollToTop';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import React, {
@@ -10,7 +11,6 @@ import React, {
 import {
   ActivityIndicator,
   Image,
-  ScrollView,
   RefreshControl,
   StyleSheet,
   Text,

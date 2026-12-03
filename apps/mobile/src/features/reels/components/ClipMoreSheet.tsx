@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect } from 'react';
 import {
   Modal,
   Pressable,
@@ -6,11 +6,27 @@ import {
   Switch,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+
+const SPRING = { damping: 22, stiffness: 220, mass: 0.85 };
 
 export type ClipMoreAction =
   | 'save'
@@ -65,6 +81,67 @@ export function ClipMoreSheet({
 }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const translateY = useSharedValue(screenHeight);
+  const sheetHeight = useSharedValue(screenHeight);
+  const dragStartY = useSharedValue(0);
+  const backdropOpacity = useSharedValue(0);
+  const dismissing = useSharedValue(false);
+
+  useEffect(() => {
+    if (!visible) {
+      translateY.value = screenHeight;
+      backdropOpacity.value = 0;
+      dismissing.value = false;
+    }
+  }, [visible, screenHeight, translateY, backdropOpacity, dismissing]);
+
+  const openSheet = () => {
+    translateY.value = withSpring(0, SPRING);
+    backdropOpacity.value = withSpring(0.45, SPRING);
+  };
+
+  const dismissSheet = useCallback(() => {
+    if (dismissing.value) return;
+    dismissing.value = true;
+    translateY.value = withTiming(screenHeight, { duration: 260 }, finished => {
+      if (finished) runOnJS(onClose)();
+    });
+    backdropOpacity.value = withTiming(0, { duration: 240 });
+  }, [backdropOpacity, dismissing, onClose, screenHeight, translateY]);
+
+  const pan = Gesture.Pan()
+    .activeOffsetY([-10, 10])
+    .onStart(() => {
+      if (dismissing.value) return;
+      cancelAnimation(translateY);
+      dragStartY.value = translateY.value;
+    })
+    .onUpdate(event => {
+      if (dismissing.value) return;
+      translateY.value = Math.max(0, dragStartY.value + event.translationY);
+      backdropOpacity.value = 0.45 * Math.max(0, 1 - translateY.value / sheetHeight.value);
+    })
+    .onEnd(event => {
+      if (dismissing.value) return;
+      if (event.velocityY > 1200 || event.translationY > sheetHeight.value * 0.28) {
+        runOnJS(dismissSheet)();
+      } else {
+        translateY.value = withSpring(0, SPRING);
+        backdropOpacity.value = withSpring(0.45, SPRING);
+      }
+    })
+    .onFinalize((_event, success) => {
+      if (!success && !dismissing.value) {
+        translateY.value = withSpring(0, SPRING);
+        backdropOpacity.value = withSpring(0.45, SPRING);
+      }
+    });
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }));
   const actions: Array<{
     key: Exclude<ClipMoreAction, 'auto_scroll'>;
     label: string;
@@ -88,120 +165,142 @@ export function ClipMoreSheet({
     : ACTIONS;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-              paddingBottom: Math.max(insets.bottom, 16) + 8,
-            },
-          ]}
-          onPress={e => e.stopPropagation()}>
-          <View style={styles.handle} />
-          <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
-            More
-          </Text>
-          {actions.map(action => {
-            const active = action.key === 'save' && saved;
-            const label =
-              action.key === 'save' ? (saved ? 'Saved' : 'Save') : action.label;
-
-            return (
-              <PressableScale
-                key={action.key}
-                accessibilityLabel={label}
-                onPress={() => onAction(action.key)}
-                style={[
-                  styles.row,
-                  {
-                    borderColor: theme.colors.borderSoft,
-                    borderRadius: theme.radius.md,
-                    backgroundColor: theme.colors.surface,
-                  },
-                ]}>
-                <AppIcon
-                  name={action.icon}
-                  size={20}
-                  color={
-                    action.destructive
-                      ? theme.colors.error
-                      : active
-                        ? theme.colors.primary
-                        : theme.colors.textPrimary
-                  }
-                  strokeWidth={1.85}
-                  fill={action.key === 'save' && saved ? theme.colors.primary : 'none'}
-                />
-                <Text
-                  style={[
-                    theme.typography.body,
-                    {
-                      color: action.destructive
-                        ? theme.colors.error
-                        : theme.colors.textPrimary,
-                      fontWeight: '500',
-                      flex: 1,
-                    },
-                  ]}>
-                  {label}
-                </Text>
-              </PressableScale>
-            );
-          })}
-
-          <View
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onShow={openSheet}
+      onRequestClose={dismissSheet}>
+      <GestureHandlerRootView style={styles.container}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel="Close clip menu"
+            onPress={dismissSheet}
+          />
+        </Animated.View>
+        <GestureDetector gesture={pan}>
+          <Animated.View
+            onLayout={event => {
+              sheetHeight.value = event.nativeEvent.layout.height;
+            }}
+            accessibilityViewIsModal
+            onAccessibilityEscape={dismissSheet}
             style={[
-              styles.row,
+              styles.sheet,
+              sheetStyle,
               {
-                borderColor: theme.colors.borderSoft,
-                borderRadius: theme.radius.md,
-                backgroundColor: theme.colors.surface,
+                backgroundColor: theme.colors.backgroundElevated,
+                borderTopLeftRadius: theme.radius.xl,
+                borderTopRightRadius: theme.radius.xl,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
               },
             ]}>
-            <AppIcon
-              name="auto-scroll"
-              size={20}
-              color={autoScroll ? theme.colors.primary : theme.colors.textPrimary}
-              strokeWidth={1.85}
-            />
-            <Text
+            <View style={styles.handle} />
+            <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
+              More
+            </Text>
+            {actions.map(action => {
+              const active = action.key === 'save' && saved;
+              const label =
+                action.key === 'save' ? (saved ? 'Saved' : 'Save') : action.label;
+
+              return (
+                <PressableScale
+                  key={action.key}
+                  accessibilityLabel={label}
+                  onPress={() => onAction(action.key)}
+                  style={[
+                    styles.row,
+                    {
+                      borderColor: theme.colors.borderSoft,
+                      borderRadius: theme.radius.md,
+                      backgroundColor: theme.colors.surface,
+                    },
+                  ]}>
+                  <AppIcon
+                    name={action.icon}
+                    size={20}
+                    color={
+                      action.destructive
+                        ? theme.colors.error
+                        : active
+                          ? theme.colors.primary
+                          : theme.colors.textPrimary
+                    }
+                    strokeWidth={1.85}
+                    fill={action.key === 'save' && saved ? theme.colors.primary : 'none'}
+                  />
+                  <Text
+                    style={[
+                      theme.typography.body,
+                      {
+                        color: action.destructive
+                          ? theme.colors.error
+                          : theme.colors.textPrimary,
+                        fontWeight: '500',
+                        flex: 1,
+                      },
+                    ]}>
+                    {label}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+
+            <View
               style={[
-                theme.typography.body,
+                styles.row,
                 {
-                  color: theme.colors.textPrimary,
-                  fontWeight: '500',
-                  flex: 1,
+                  borderColor: theme.colors.borderSoft,
+                  borderRadius: theme.radius.md,
+                  backgroundColor: theme.colors.surface,
                 },
               ]}>
-              Auto scroll
-            </Text>
-            <Switch
-              value={autoScroll}
-              onValueChange={() => onAction('auto_scroll')}
-              trackColor={{
-                false: theme.colors.borderSoft,
-                true: theme.colors.primary,
-              }}
-              thumbColor="#FFFFFF"
-              ios_backgroundColor={theme.colors.borderSoft}
-              accessibilityLabel="Auto scroll"
-            />
-          </View>
-        </Pressable>
-      </Pressable>
+              <AppIcon
+                name="auto-scroll"
+                size={20}
+                color={autoScroll ? theme.colors.primary : theme.colors.textPrimary}
+                strokeWidth={1.85}
+              />
+              <Text
+                style={[
+                  theme.typography.body,
+                  {
+                    color: theme.colors.textPrimary,
+                    fontWeight: '500',
+                    flex: 1,
+                  },
+                ]}>
+                Auto scroll
+              </Text>
+              <Switch
+                value={autoScroll}
+                onValueChange={() => onAction('auto_scroll')}
+                trackColor={{
+                  false: theme.colors.borderSoft,
+                  true: theme.colors.primary,
+                }}
+                thumbColor="#FFFFFF"
+                ios_backgroundColor={theme.colors.borderSoft}
+                accessibilityLabel="Auto scroll"
+              />
+            </View>
+          </Animated.View>
+        </GestureDetector>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  container: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  backdrop: {
+    backgroundColor: '#000000',
   },
   sheet: {
     paddingHorizontal: 16,

@@ -13,7 +13,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { profileDestination } from '@/shared/navigation/businessNavigation';
-import { TabSwipeScrollView } from '@/shared/navigation/TabSwipeNavigator';
+import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { palette } from '@/shared/theme/colors';
@@ -64,7 +64,7 @@ export function FollowSuggestionsSection({
       </View>
       <FollowSuggestionFeedback actions={actions} horizontalInset={horizontalInset} />
       {items.length > 0 ? (
-        <TabSwipeScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        <MainTabHorizontalScrollView nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.carousel, { paddingHorizontal: horizontalInset }]}
         >
           {items.map(item => (
@@ -73,7 +73,7 @@ export function FollowSuggestionsSection({
               openSuggestionProfile(navigation, item.profile);
             }} />
           ))}
-        </TabSwipeScrollView>
+        </MainTabHorizontalScrollView>
       ) : null}
     </View>
   );

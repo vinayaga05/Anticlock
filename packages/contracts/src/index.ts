@@ -34,6 +34,7 @@ export * from './username.js';
 export * from './provider-registration.js';
 
 export * from './group-chat.js';
+export * from './message-reaction.js';
 export * from './chat-sharing.js';
 export * from './chat-location.js';
 export * from './chat-rich-content.js';

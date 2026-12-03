@@ -9,8 +9,10 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -19,7 +21,15 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { CHAT_ATTACHMENT_LIMIT, chatSharePreview, type ChatSharePayload, type GroupAttachment, type GroupMessage } from '@anticlock/contracts';
+import Clipboard from '@react-native-clipboard/clipboard';
+import {
+  CHAT_ATTACHMENT_LIMIT,
+  chatSharePreview,
+  type ChatSharePayload,
+  type GroupAttachment,
+  type GroupMessage,
+  type GroupMessageReactionSummary,
+} from '@anticlock/contracts';
 import { ApiError } from '@/shared/api/client';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
@@ -56,6 +66,11 @@ import { ChatAttachmentView, pauseChatPlayback } from '../components/ChatAttachm
 import { ChatSharedPayload, useChatDraftExtras } from '../chatDraftExtras';
 import { confirmChatLiveLocationSent } from '../chatLiveLocation';
 import { uploadChatFiles } from '../chatSharingClient';
+import {
+  GroupMessageReactionBadges,
+  GroupMessageReactionPicker,
+} from '../components/GroupMessageReactionPicker';
+import { useGroupMessageReactions } from '../useGroupMessageReactions';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupThread'>;
 type Pending = {
@@ -77,6 +92,10 @@ const visibleMessageConfig = {
   minimumViewTime: 150,
 };
 const keepVisible = { minIndexForVisible: 0, autoscrollToTopThreshold: 48 };
+
+function hasMessageText(message: GroupMessage) {
+  return Boolean(message.text && (!message.payload || message.text !== chatSharePreview(message.payload)));
+}
 
 export function GroupThreadScreen(props: Props) {
   const { user } = useAuth();
@@ -137,6 +156,8 @@ function GroupThread({
   const [newMessages, setNewMessages] = useState(false);
   const lastArrival = useRef(0);
   const [visibleSequence, setVisibleSequence] = useState(0);
+  const [visibleMessageIds, setVisibleMessageIds] = useState<string[]>([]);
+  const [reactionMessageId, setReactionMessageId] = useState<string>();
   const [readInFlight, setReadInFlight] = useState(false);
   const lastRead = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -161,9 +182,20 @@ function GroupThread({
   const refreshChat = chat.refresh;
 
   const canViewGroup = Boolean(group);
+  const reactionMessage = messages?.find(message => message.id === reactionMessageId);
+  const reactionIds = useMemo(() => {
+    const ids = visibleMessageIds.length ? visibleMessageIds : (messages ?? [])
+      .filter(message => message.kind === 'message')
+      .slice(-20)
+      .map(message => message.id);
+    return reactionMessage && !ids.includes(reactionMessage.id) ? [...ids, reactionMessage.id] : ids;
+  }, [messages, reactionMessage, visibleMessageIds]);
+  const { reactionsById, toggleReaction, error: reactionError, clearError: clearReactionError } =
+    useGroupMessageReactions(id, viewer, reactionIds, focused && canViewGroup, interval);
   useEffect(() => {
     if (!canViewGroup) pauseChatPlayback();
-  }, [canViewGroup]);
+    if (!canViewGroup || !focused) setReactionMessageId(undefined);
+  }, [canViewGroup, focused]);
 
   useEffect(
     () => () => {
@@ -199,6 +231,8 @@ function GroupThread({
       setDraftPayload(null);
       setPending(null);
       setVisibleSequence(0);
+      setVisibleMessageIds([]);
+      setReactionMessageId(undefined);
       setNewMessages(false);
       setError('');
     }
@@ -237,6 +271,11 @@ function GroupThread({
           ...viewableItems.map(row => row.item.message?.sequence ?? 0),
         ),
       );
+      const ids = viewableItems.flatMap(({ item }) =>
+        item.message?.kind === 'message' ? [item.message.id] : [],
+      );
+      setVisibleMessageIds(previous => previous.length === ids.length &&
+        previous.every((value, index) => value === ids[index]) ? previous : ids);
     },
   ).current;
   useEffect(() => {
@@ -570,6 +609,12 @@ function GroupThread({
                 own={profileKey(item.message.sender) === profileKey(viewer)}
                 viewer={viewer}
                 conversationId={id}
+                reactionSummary={reactionsById[item.message.id] ?? item.message.reactions}
+                onReact={() => {
+                  Keyboard.dismiss();
+                  clearReactionError();
+                  setReactionMessageId(item.message!.id);
+                }}
                 savingAttachment={savingAttachment}
                 onOpenDocument={openDocument}
                 onReply={() => {
@@ -643,6 +688,11 @@ function GroupThread({
             <GroupError message={error} />
           </View>
         ) : null}
+        {reactionError ? (
+          <View style={styles.error}>
+            <GroupError message={groupErrorMessage(reactionError)} />
+          </View>
+        ) : null}
         <GroupComposer
           text={text}
           onChangeText={setText}
@@ -669,6 +719,22 @@ function GroupThread({
         />
       </KeyboardAvoidingView>
       {focused ? extras.picker : null}
+      {focused && group && reactionMessage ? (
+        <GroupMessageReactionPicker
+          summary={reactionsById[reactionMessage.id] ?? reactionMessage.reactions}
+          onClose={() => setReactionMessageId(undefined)}
+          onSelect={type => {
+            setReactionMessageId(undefined);
+            toggleReaction(reactionMessage.id, type, reactionMessage.reactions);
+          }}
+          onCopy={hasMessageText(reactionMessage)
+            ? () => {
+                Clipboard.setString(reactionMessage.text);
+                setReactionMessageId(undefined);
+              }
+            : undefined}
+        />
+      ) : null}
     </GroupPage>
   );
 }
@@ -679,6 +745,8 @@ function GroupBubble({
   viewer,
   conversationId,
   onReply,
+  onReact,
+  reactionSummary,
   savingAttachment,
   onOpenDocument,
 }: {
@@ -687,6 +755,8 @@ function GroupBubble({
   viewer: GroupViewer;
   conversationId: string;
   onReply: () => void;
+  onReact: () => void;
+  reactionSummary?: GroupMessageReactionSummary;
   savingAttachment?: string;
   onOpenDocument: (attachment: GroupAttachment) => void;
 }) {
@@ -718,7 +788,10 @@ function GroupBubble({
           business={message.sender.type === 'business'}
         />
       ) : null}
-      <View
+      <Pressable
+        testID={`group-message-${message.id}`}
+        accessible={false}
+        onLongPress={onReact}
         style={[
           styles.bubble,
           {
@@ -759,9 +832,8 @@ function GroupBubble({
             </Text>
           </View>
         ) : null}
-        {message.text && (!message.payload || message.text !== chatSharePreview(message.payload)) ? (
+        {hasMessageText(message) ? (
           <Text
-            selectable
             style={[theme.typography.body, { color: theme.colors.textPrimary }]}
           >
             {message.text}
@@ -779,6 +851,7 @@ function GroupBubble({
           }}
         /> : null}
         <ChatSharedPayload payload={message.payload} viewer={viewer} scope={{ type: 'group', conversationId }} messageId={message.id} />
+        <GroupMessageReactionBadges summary={reactionSummary} onPress={onReact} />
         <View style={styles.bubbleFooter}>
           <Text
             style={[
@@ -788,24 +861,24 @@ function GroupBubble({
           >
             {time}
           </Text>
-          <PressableScale
-            accessibilityLabel={`Reply to ${
-              own ? 'your message' : message.sender.displayName
-            }`}
-            onPress={onReply}
-            style={styles.replyAction}
-          >
-            <Text
-              style={[
-                theme.typography.caption,
-                { color: theme.colors.textPrimary },
-              ]}
+          <View style={styles.bubbleActions}>
+            <PressableScale
+              accessibilityLabel={`React to ${own ? 'your message' : `${message.sender.displayName}’s message`}`}
+              onPress={onReact}
+              style={styles.messageAction}
             >
-              Reply
-            </Text>
-          </PressableScale>
+              <Text style={[theme.typography.caption, { color: theme.colors.textPrimary }]}>React</Text>
+            </PressableScale>
+            <PressableScale
+              accessibilityLabel={`Reply to ${own ? 'your message' : message.sender.displayName}`}
+              onPress={onReply}
+              style={styles.messageAction}
+            >
+              <Text style={[theme.typography.caption, { color: theme.colors.textPrimary }]}>Reply</Text>
+            </PressableScale>
+          </View>
         </View>
-      </View>
+      </Pressable>
     </View>
   );
 }
@@ -850,12 +923,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  replyAction: {
+  messageAction: {
     minHeight: 48,
     minWidth: 48,
     justifyContent: 'center',
-    alignItems: 'flex-end',
+    alignItems: 'center',
   },
+  bubbleActions: { flexDirection: 'row', gap: 8 },
   media: {
     width: 220,
     maxWidth: '100%',

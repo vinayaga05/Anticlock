@@ -42,6 +42,8 @@ export function SettingsRow({
   iconTint,
   divider = true,
   testID,
+  description,
+  expanded,
 }: {
   icon: IconName;
   label: string;
@@ -53,6 +55,8 @@ export function SettingsRow({
   iconTint?: { fg: string; bg: string };
   divider?: boolean;
   testID?: string;
+  description?: string;
+  expanded?: boolean;
 }) {
   const theme = useTheme();
   const danger = tone === 'danger';
@@ -63,26 +67,27 @@ export function SettingsRow({
       <PressableScale
         testID={testID}
         accessibilityLabel={chip ? `${label}, ${chip.label}` : label}
+        accessibilityState={expanded === undefined ? undefined : { expanded }}
         onPress={onPress}
         scaleTo={0.985}
         style={styles.row}>
         <View style={[styles.iconWrap, { backgroundColor: bg }]}>
           <AppIcon name={icon} size={19} color={fg} strokeWidth={2} />
         </View>
-        <Text
+        <View style={styles.rowCopy}><Text
           numberOfLines={1}
           style={[
             styles.rowLabel,
             { color: danger ? theme.colors.error : theme.colors.textPrimary },
           ]}>
           {label}
-        </Text>
+        </Text>{description ? <Text style={[styles.rowDescription, { color: theme.colors.textSecondary }]}>{description}</Text> : null}</View>
         {chip ? <StatusChip label={chip.label} tone={chip.tone} style={styles.rowChip} /> : null}
         {value ? (
           <Text style={[styles.value, { color: theme.colors.textTertiary }]}>{value}</Text>
         ) : null}
-        {navigates ? (
-          <AppIcon name="chevron-right" size={18} color={theme.colors.textMuted} strokeWidth={2.25} />
+        {navigates || expanded !== undefined ? (
+          <View style={expanded ? { transform: [{ rotate: '180deg' }] } : undefined}><AppIcon name={expanded === undefined ? 'chevron-right' : 'chevron-down'} size={18} color={theme.colors.textMuted} strokeWidth={2.25} /></View>
         ) : null}
       </PressableScale>
       {divider ? (
@@ -154,7 +159,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowLabel: { flex: 1, fontSize: 16, fontWeight: '600' },
+  rowCopy: { flex: 1, minWidth: 0, gap: 4 },
+  rowDescription: { fontSize: 13, lineHeight: 19 },
+  rowLabel: { fontSize: 16, fontWeight: '600' },
   value: { fontSize: 14, fontWeight: '600' },
   rowChip: { alignSelf: 'center' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 62 },

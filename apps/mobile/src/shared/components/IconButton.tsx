@@ -24,6 +24,7 @@ type Props = {
   variant?: 'surface' | 'plain' | 'media' | 'over-media';
   layout?: 'row' | 'column';
   count?: string | number;
+  countColor?: string;
   label?: string;
   accessibilityLabel: string;
   style?: StyleProp<ViewStyle>;
@@ -35,7 +36,7 @@ export function IconButton({
   name, onPress, onLongPress, delayLongPress, size, color, active,
   filled = false, animateSelection = false, loading = false, busy = false,
   disabled = false, glass = false, variant = 'surface', layout = 'row',
-  count, label, accessibilityLabel, style, testID, hitSlop,
+  count, countColor, label, accessibilityLabel, style, testID, hitSlop,
 }: Props) {
   const theme = useTheme();
   const media = variant === 'media';
@@ -72,7 +73,7 @@ export function IconButton({
     </Animated.View>
   );
   const text = copy != null ? (
-    <Text numberOfLines={1} style={[styles.copy, count != null && !column && styles.inlineCount, column && styles.columnCopy, { color: iconColor }]}>
+    <Text numberOfLines={1} style={[styles.copy, count != null && !column && styles.inlineCount, column && styles.columnCopy, { color: count != null ? countColor ?? iconColor : iconColor }]}>
       {copy}
     </Text>
   ) : null;

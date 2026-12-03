@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import {
   BookingAdminQuerySchema,
+  BookingCreditPreviewRequestSchema,
   BookingListQuerySchema,
+  BookingSettlementRequestSchema,
   CancelBookingRequestSchema,
   CreateBookingRequestSchema,
   CustomerRescheduleBookingRequestSchema,
@@ -9,7 +11,9 @@ import {
   UpdateBookingRequestSchema,
 } from '@anticlock/contracts';
 import { bookingService } from '../booking/BookingService.js';
+import { bookingSettlementHistory, bookingSettlementsEnabled, recordBookingSettlement } from '../booking/BookingSettlementService.js';
 import {
+  requireAdminSession,
   requireAuth,
   requirePermission,
   type AppEnv,
@@ -57,6 +61,22 @@ bookingMobileRoutes.get('/', async c => {
     return c.json(result);
   } catch (err) {
     const { status, body } = httpError(err, 'bookings');
+    return c.json(body, status);
+  }
+});
+
+bookingMobileRoutes.get('/credit-preview', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const input = BookingCreditPreviewRequestSchema.parse({
+      providerId: c.req.query('providerId'),
+      categoryId: c.req.query('categoryId'),
+      serviceMode: c.req.query('serviceMode'),
+    });
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(await bookingService.previewCredits(auth.sub, input));
+  } catch (err) {
+    const { status, body } = httpError(err, 'booking-credit-preview');
     return c.json(body, status);
   }
 });
@@ -166,6 +186,46 @@ bookingMobileRoutes.post('/:id/confirm-reschedule', async c => {
 
 export const bookingAdminRoutes = new Hono<AppEnv>();
 bookingAdminRoutes.use('*', requireAuth);
+
+bookingAdminRoutes.get(
+  '/:id/settlements',
+  requireAdminSession,
+  requirePermission('orders.manage'),
+  async c => {
+    try {
+      const bookingId = c.req.param('id');
+      const booking = await bookingService.getBookingAdmin(bookingId);
+      if (!booking) return c.json({ error: { code: 'not_found', message: 'Booking not found.' } }, 404);
+      const settlements = await bookingSettlementHistory(bookingId);
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({
+        enabled: bookingSettlementsEnabled() || settlements.length > 0 || !!booking.credits,
+        settlements,
+      });
+    } catch (err) {
+      const { status, body } = httpError(err, 'booking-settlement-history');
+      return c.json(body, status);
+    }
+  },
+);
+
+bookingAdminRoutes.post(
+  '/:id/settlements',
+  requireAdminSession,
+  requirePermission('orders.manage'),
+  async c => {
+    try {
+      const actor = c.get('auth');
+      const input = BookingSettlementRequestSchema.parse(await c.req.json().catch(() => null));
+      const result = await recordBookingSettlement(c.req.param('id'), input, { id: actor.sub, email: actor.email });
+      if (!result.replayed) await bookingService.publishChange(result.booking);
+      return c.json({ settlements: result.settlements, replayed: result.replayed }, result.replayed ? 200 : 201);
+    } catch (err) {
+      const { status, body } = httpError(err, 'booking-settlement');
+      return c.json(body, status);
+    }
+  },
+);
 
 bookingAdminRoutes.get(
   '/',

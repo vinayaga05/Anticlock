@@ -10,6 +10,7 @@ export function LiveBookingSync() {
     const unsubscribe = subscribeLiveBookings(() => {
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['bookings'] }),
+        queryClient.invalidateQueries({ queryKey: ['referrals', 'rewards'] }),
         queryClient.invalidateQueries({ queryKey: ['notifications'] }),
         queryClient.invalidateQueries({ queryKey: ['provider', 'business'] }),
       ]);

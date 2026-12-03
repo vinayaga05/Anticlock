@@ -8,6 +8,7 @@ export type KnockShareDraft = {
 };
 
 export type MainTabParamList = {
+  ClipUpload: undefined;
   Flash: undefined;
   PlayFeed:
     | {
@@ -22,31 +23,19 @@ export type MainTabParamList = {
   Community: undefined;
   Knock: undefined;
   Shop: { q?: string; categoryId?: string } | undefined;
+  Settings: NavigatorScreenParams<SettingsStackParamList> | undefined;
 };
 
-export type RootStackParamList = {
+export type RootStackParamList = SharedSettingsRoutes & {
   Login: undefined;
   NameOnboarding: undefined;
   UsernameOnboarding: undefined;
   InterestOnboarding: undefined;
-  InterestPreferences: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
-  Profile:
-    | {
-        userId?: string;
-        /** Publisher profile (API): content published AS this profile. */
-        profileType?: 'personal' | 'business';
-        profileId?: string;
-      }
-    | undefined;
-  ProfileConnections: { profileId: string; profileType: 'personal' | 'business'; direction: 'followers' | 'following'; displayName?: string };
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
-  BusinessProfile: { providerId: string; categoryId?: string };
   BusinessBooking: { providerId: string; categoryId?: string };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };
-  AccountSettings: undefined;
-  EditProfile: undefined;
   Doctors: undefined;
   DoctorProfile: { doctorId: string };
   DiagnosticsHub: undefined;
@@ -54,18 +43,6 @@ export type RootStackParamList = {
   LabDetail: { labId: string; testId?: string };
   PhysioHub: undefined;
   FitnessFeed: { treeId: 'fitness' } | undefined;
-  FitnessHome: undefined;
-  FitnessAssessment: undefined;
-  FitnessPlan: { planId?: string; version?: number } | undefined;
-  FitnessWorkout: { workoutId?: string; planId?: string; day?: number; date?: string } | undefined;
-  FitnessMeals: { date?: string; logId?: string } | undefined;
-  FitnessLog: { kind: 'water' | 'weight' | 'sleep' | 'steps' | 'habit'; date?: string; logId?: string };
-  FitnessProgress: { from?: string; to?: string } | undefined;
-  FitnessPrivacy: undefined;
-  FitnessHistory: undefined;
-  FitnessExperts: { kind?: 'trainer' | 'nutritionist' } | undefined;
-  FitnessWorkspace: { clientId?: string; providerId?: string; resourceId?: string } | undefined;
-  FitnessSharing: { providerId?: string; providerName?: string; resourceType?: 'profile' | 'workout' | 'meal' | 'progress' | 'media'; resourceId?: string } | undefined;
   ClassDetail: { classId: string };
   Schedule: {
     kind: 'doctor' | 'lab' | 'fitness' | 'appointment' | 'class';
@@ -85,16 +62,13 @@ export type RootStackParamList = {
     fee: number;
     patientName?: string;
   };
-  MyBookings: undefined;
-  BookingDetail: { bookingId: string };
   Communities: undefined;
   Inbox: KnockShareDraft | undefined;
-  Notifications: undefined;
-  NewGroup: ({ recentProfiles?: GroupProfile[] } & KnockShareDraft) | undefined;
+  NewGroup: ({ recentProfiles?: GroupProfile[]; selectedProfile?: GroupProfile; viewerProfile?: GroupViewer } & KnockShareDraft) | undefined;
   GroupRequests: { viewerProfile?: GroupViewer } | undefined;
   GroupThread: { conversationId: string; viewerProfile?: GroupViewer } & KnockShareDraft;
   GroupDetails: { conversationId: string; viewerProfile?: GroupViewer };
-  ChatSharedMedia: { type: 'direct' | 'group'; conversationId: string; viewerProfile: GroupViewer };
+  ChatSharedMedia: { type: 'direct' | 'group'; conversationId: string; viewerProfile: GroupViewer; photosOnly?: boolean };
   Call: {
     mode: 'audio' | 'video';
     name: string;
@@ -135,7 +109,6 @@ export type RootStackParamList = {
   CourseDetail: { courseId: string };
   EventDetail: { eventId: string };
   ProductDetail: { productId: string; promotionId?: string };
-  InfluencerWorkspace: { initialTab?: 'Dashboard' | 'Knock' | 'Profile' | 'Settings' } | undefined;
   InfluencerPublic: { username: string };
   InfluencerPromotion: {
     promotionId: string;
@@ -149,11 +122,6 @@ export type RootStackParamList = {
   InfluencerCollaboration: { collaborationId: string; businessId?: string };
   InfluencerPromotionMetrics: { promotionId: string };
   Checkout: undefined;
-  MyLearning: undefined;
-  MyTrips: undefined;
-  MyServiceRequests: undefined;
-  MyOrders: undefined;
-  ComingSoon: { title: string };
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ClipComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ProfileClips: { profileType: 'personal' | 'business'; profileId: string; reelId?: string };
@@ -172,10 +140,10 @@ export type RootStackParamList = {
     providerHasClips?: boolean;
   };
   FlashComments: { postId: string };
-  SharedFlashPost: { postId: string; viewer: GroupViewer };
+  SharedClip: { clipId: string; viewer: GroupViewer };
+  SharedFlashPost: { postId: string; viewer?: GroupViewer };
   StoryViewer: { authorId: string };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
-  SavedHub: undefined;
   ExploreCreate: undefined;
   CreateComplaint: undefined;
   CreateExploreEvent: { challengeId?: string; itemId?: string; publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
@@ -196,12 +164,6 @@ export type RootStackParamList = {
   ChallengeDetail: { challengeId: string };
   ChallengeParticipate: { challengeId: string };
   ProviderApplicationIntro: undefined;
-  ProviderApplicationStart: { applicationId?: string } | undefined;
-  ProviderApplicationServices: { applicationId: string };
-  ProviderApplicationForm: { applicationId: string; focusField?: string };
-  ProviderApplicationReview: { applicationId: string };
-  ProviderApplicationStatus: { applicationId: string };
-  ProviderBusinesses: undefined;
   ProviderDashboard: { providerId?: string } | undefined;
 };
 
@@ -209,7 +171,7 @@ export type InfluencerTabParamList = {
   Dashboard: undefined;
   Knock: undefined;
   'Public profile': undefined;
-  Settings: undefined;
+  InfluencerSettings: undefined;
 };
 
 declare global {
@@ -217,3 +179,52 @@ declare global {
     interface RootParamList extends RootStackParamList {}
   }
 }
+
+type SharedSettingsRoutes = {
+  InterestPreferences: undefined;
+  Profile:
+    | {
+        userId?: string;
+        /** Publisher profile (API): content published AS this profile. */
+        profileType?: 'personal' | 'business';
+        profileId?: string;
+      }
+    | undefined;
+  ProfileConnections: { profileId: string; profileType: 'personal' | 'business'; direction: 'followers' | 'following'; displayName?: string };
+  BusinessProfile: { providerId: string; categoryId?: string };
+  EditProfile: undefined;
+  FitnessHome: undefined;
+  FitnessAssessment: undefined;
+  FitnessPlan: { planId?: string; version?: number } | undefined;
+  FitnessWorkout: { workoutId?: string; planId?: string; day?: number; date?: string } | undefined;
+  FitnessMeals: { date?: string; logId?: string } | undefined;
+  FitnessLog: { kind: 'water' | 'weight' | 'sleep' | 'steps' | 'habit'; date?: string; logId?: string };
+  FitnessProgress: { from?: string; to?: string } | undefined;
+  FitnessPrivacy: undefined;
+  FitnessHistory: undefined;
+  FitnessExperts: { kind?: 'trainer' | 'nutritionist' } | undefined;
+  FitnessWorkspace: { clientId?: string; providerId?: string; resourceId?: string } | undefined;
+  FitnessSharing: { providerId?: string; providerName?: string; resourceType?: 'profile' | 'workout' | 'meal' | 'progress' | 'media'; resourceId?: string } | undefined;
+  MyBookings: undefined;
+  BookingDetail: { bookingId: string };
+  Notifications: undefined;
+  InfluencerWorkspace: { initialTab?: 'Dashboard' | 'Knock' | 'Profile' | 'Settings' } | undefined;
+  MyLearning: undefined;
+  MyTrips: undefined;
+  MyServiceRequests: undefined;
+  MyOrders: undefined;
+  ComingSoon: { title: string };
+  SavedHub: undefined;
+  ProviderApplicationStart: { applicationId?: string } | undefined;
+  ProviderApplicationServices: { applicationId: string };
+  ProviderApplicationForm: { applicationId: string; focusField?: string };
+  ProviderApplicationReview: { applicationId: string };
+  ProviderApplicationStatus: { applicationId: string };
+  ProviderBusinesses: undefined;
+};
+
+export type SettingsStackParamList = SharedSettingsRoutes & {
+  AccountSettings: undefined;
+  ReferEarn: { openInvite?: boolean } | undefined;
+  MyRewards: undefined;
+};

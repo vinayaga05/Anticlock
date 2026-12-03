@@ -8,6 +8,38 @@ export const chatSharePayloadSchema = z.union([chatLocationPayloadSchema, chatRi
 export type ChatShareScope = z.infer<typeof chatShareScopeSchema>;
 export type ChatSharePayload = z.infer<typeof chatSharePayloadSchema>;
 
+export const chatContentShareItemSchema = z.object({ kind: z.enum(['clip', 'flash']), id: uuid });
+const chatContentShareRecipientSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('direct'), conversationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }),
+  z.object({ kind: z.literal('profile'), profile: chatProfileRefSchema }),
+  z.object({ kind: z.literal('group'), conversationId: uuid }),
+]);
+export const CHAT_CONTENT_SHARE_RECIPIENT_LIMIT = 10;
+export const chatContentShareRequestSchema = z.object({
+  viewerProfile: chatProfileRefSchema,
+  requestId: uuid,
+  item: chatContentShareItemSchema,
+  caption: z.string().trim().max(5000).optional(),
+  recipients: z.array(chatContentShareRecipientSchema).min(1).max(CHAT_CONTENT_SHARE_RECIPIENT_LIMIT),
+}).refine(({ recipients }) => new Set(recipients.map(chatContentShareRecipientKey)).size === recipients.length, {
+  path: ['recipients'],
+  message: 'Choose each recipient only once.',
+});
+
+export type ChatContentShareItem = z.infer<typeof chatContentShareItemSchema>;
+export type ChatContentShareRecipient = z.infer<typeof chatContentShareRecipientSchema>;
+export type ChatContentShareRequest = z.infer<typeof chatContentShareRequestSchema>;
+export type ChatContentShareResponse = { results: Array<
+  { recipient: ChatContentShareRecipient; status: 'sent'; messageId: string }
+  | { recipient: ChatContentShareRecipient; status: 'failed'; message: string; retryable: boolean }
+> };
+
+export function chatContentShareRecipientKey(recipient: ChatContentShareRecipient) {
+  return recipient.kind === 'profile'
+    ? `${recipient.kind}:${recipient.profile.type}:${recipient.profile.id}`
+    : `${recipient.kind}:${recipient.conversationId}`;
+}
+
 export const CHAT_ATTACHMENT_LIMIT = 10;
 export const MAX_CHAT_ATTACHMENT_BYTES = 40 * 1024 * 1024;
 export const chatAttachmentKindSchema = z.enum(['image', 'video', 'audio', 'voice_note', 'file']);

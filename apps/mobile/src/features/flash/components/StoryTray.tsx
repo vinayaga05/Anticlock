@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 import { StoryRing } from '@/features/flash/components/StoryRing';
 import { useStoryStore } from '@/shared/data/flash/storyStore';
 import { RootStackParamList } from '@/shared/navigation/types';
@@ -115,8 +115,7 @@ export function StoryTray() {
 
   return (
     <View style={styles.wrap}>
-      <ScrollView
-        horizontal
+      <MainTabHorizontalScrollView
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={maybeLoadMore}
@@ -143,7 +142,7 @@ export function StoryTray() {
             onAddPress={entry.isOwn ? openCreator : undefined}
           />
         ))}
-      </ScrollView>
+      </MainTabHorizontalScrollView>
       <View
         style={[styles.divider, { backgroundColor: theme.colors.borderSoft }]}
       />

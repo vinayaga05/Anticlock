@@ -11,6 +11,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 # Copy workspace files
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY patches ./patches
 COPY packages/tsconfig ./packages/tsconfig
 COPY apps/web/package.json ./apps/web/
 

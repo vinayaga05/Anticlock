@@ -131,6 +131,7 @@ class NotificationService {
         : channel === 'messages' ? payload.data?.channelId : undefined;
       const pushData = { notificationId, type: payload.type } as Record<string, string>;
       if (mayDeliver) pushData.kind = 'group_message';
+      if (payload.data?.kind === 'knock_rewards') pushData.kind = 'knock_rewards';
       if (typeof relatedId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(relatedId)) {
         pushData.entityId = relatedId;
       }

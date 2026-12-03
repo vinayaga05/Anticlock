@@ -48,6 +48,11 @@ export function executeAssistantNavigation(
     return;
   }
 
+  if (route === 'AccountSettings') {
+    navigation.navigate('Main', { screen: 'Settings', params: { screen: 'AccountSettings', pop: true } });
+    return;
+  }
+
   navigation.navigate(route, params as object);
 }
 

@@ -44,7 +44,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'NewGroup'>;
 
 export function NewGroupScreen(props: Props) {
   const { user } = useAuth();
-  const { viewer, isLoading } = useGroupViewer();
+  const { viewer, isLoading } = useGroupViewer(props.route.params?.viewerProfile);
   if (!viewer)
     return (
       <GroupPage title="New group" onBack={props.navigation.goBack}>
@@ -58,7 +58,7 @@ export function NewGroupScreen(props: Props) {
     );
   return (
     <NewGroupDraft
-      key={`${user?.id}:${profileKey(viewer)}`}
+      key={`${user?.id}:${profileKey(viewer)}:${props.route.params?.selectedProfile?.id ?? ''}`}
       {...props}
       viewer={viewer}
     />
@@ -74,7 +74,10 @@ function NewGroupDraft({
   const queryClient = useQueryClient();
   const inbox = useGroupInbox(viewer);
   const [step, setStep] = useState<'people' | 'details'>('people');
-  const [people, setPeople] = useState<GroupProfile[]>([]);
+  const [people, setPeople] = useState<GroupProfile[]>(() => {
+    const selected = route.params?.selectedProfile;
+    return selected && profileKey(selected) !== profileKey(viewer) ? [selected] : [];
+  });
   const [name, setName] = useState('');
   const [photo, setPhoto] = useState<PickedProfilePhoto | null>(null);
   const [photoId, setPhotoId] = useState<string>();

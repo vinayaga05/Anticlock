@@ -28,7 +28,7 @@ COPY --from=build /app /app
 COPY apps/api/docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
   && mkdir -p /app/apps/api/.media \
-  && chown -R node:node /app
+  && chown -R node:node /app/apps/api/.media
 USER node
 WORKDIR /app/apps/api
 EXPOSE 4000

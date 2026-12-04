@@ -158,6 +158,10 @@ function postMedia(post: ApiContentPost): PostMedia[] {
           ? ('audio' as const)
           : ('image' as const),
       url: item.url,
+      aspectRatio:
+        item.width && item.width > 0 && item.height && item.height > 0
+          ? item.width / item.height
+          : undefined,
       posterUrl:
         item.kind === 'video'
           ? item.posterUrl ??

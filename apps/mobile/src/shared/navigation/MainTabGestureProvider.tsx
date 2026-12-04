@@ -1,6 +1,7 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { I18nManager, ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { MediaGestureBoundary } from '@/shared/components/MediaGestureBoundary';
 import { useSharedValue } from 'react-native-reanimated';
 import {
   MainTabScrollViewContext,
@@ -70,7 +71,9 @@ function PriorityHorizontalScrollView({ onLayout, onContentSizeChange, onScroll,
     />
   );
   return nativeScrollGesture ? (
-    <GestureDetector gesture={nativeScrollGesture}>{scrollView}</GestureDetector>
+    <MediaGestureBoundary gesture={nativeScrollGesture}>
+      <GestureDetector gesture={nativeScrollGesture}>{scrollView}</GestureDetector>
+    </MediaGestureBoundary>
   ) : scrollView;
 }
 
@@ -79,7 +82,11 @@ function SimultaneousVerticalScroll({ children }: { children: React.ReactElement
   const gesture = useMemo(() => tabSwipe
     ? Gesture.Native().shouldCancelWhenOutside(false).simultaneousWithExternalGesture(tabSwipe)
     : null, [tabSwipe]);
-  return gesture ? <GestureDetector gesture={gesture}>{children}</GestureDetector> : children;
+  return gesture ? (
+    <MediaGestureBoundary gesture={gesture}>
+      <GestureDetector gesture={gesture}>{children}</GestureDetector>
+    </MediaGestureBoundary>
+  ) : children;
 }
 
 export function MainTabGestureProvider({

@@ -102,6 +102,19 @@ describe(
         .where(inArray(schema.mobileUsers.id, users));
       await connection.end({ timeout: 5 });
     });
+    it("filters matches and an empty provider directory by profile type", async () => {
+      const business = await search(A, term, "&profileType=business");
+      assert.equal(business.status, 200);
+      assert.deepEqual(business.data.items.map(({ id }: { id: string }) => id), [BUSINESS]);
+      const personal = await search(A, term, "&profileType=personal");
+      assert.equal(personal.status, 200);
+      assert.ok(personal.data.items.length > 0);
+      assert.ok(personal.data.items.every(({ type }: { type: string }) => type === "personal"));
+      const directory = await search(A, "", "&profileType=business");
+      assert.equal(directory.status, 200);
+      assert.ok(directory.data.items.some(({ id }: { id: string }) => id === BUSINESS));
+      assert.equal((await search(A, term, "&profileType=invalid")).status, 400);
+    });
     it("requires sign-in and rejects acting as someone else’s profile", async () => {
       assert.equal(
         (await app.request("/v1/profiles/search?q=someone")).status,

@@ -53,13 +53,11 @@ export function FlashActionRow({
   const iconColor = inFeed
     ? theme.colors.textPrimary
     : theme.colors.textSecondary;
-  const likesLabel = `Liked by, ${likeCount} ${
+  const likesLabel = `View likes and views, ${likeCount} ${
     likeCount === 1 ? 'like' : 'likes'
   }`;
   const likesCopy =
-    likeCount === 0
-      ? 'No likes yet'
-      : viewerReaction === 'like'
+    viewerReaction === 'like'
       ? likeCount === 1
         ? 'Liked by you'
         : `Liked by you and ${(likeCount - 1).toLocaleString()} ${
@@ -106,14 +104,14 @@ export function FlashActionRow({
                   }`
             }
           />
-          {onLikesPress && !inFeed ? (
+          {onLikesPress ? (
             <PressableScale
               onPress={onLikesPress}
               style={styles.count}
-              hitSlop={4}
+              accessibilityRole="button"
               accessibilityLabel={likesLabel}
             >
-              <Text style={[theme.typography.caption, { color: iconColor }]}>
+              <Text style={[theme.typography.label, { color: iconColor }]}>
                 {formatCount(likeCount)}
               </Text>
             </PressableScale>
@@ -151,15 +149,7 @@ export function FlashActionRow({
           accessibilityLabel={saved ? 'Remove from saved posts' : 'Save post'}
         />
       </View>
-      {inFeed && onLikesPress ? (
-        <PressableScale
-          onPress={onLikesPress}
-          style={styles.feedLikesTarget}
-          accessibilityLabel={likesLabel}
-        >
-          <Text style={likesTextStyle}>{likesCopy}</Text>
-        </PressableScale>
-      ) : inFeed && likeCount > 0 ? (
+      {inFeed && !onLikesPress && likeCount > 0 ? (
         <Text style={[likesTextStyle, styles.feedLikesCopy]}>{likesCopy}</Text>
       ) : null}
       <ActionFeedback
@@ -183,15 +173,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   feedWrap: { paddingVertical: 0 },
-  feedLikesTarget: {
-    minHeight: 48,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
   feedLikesCopy: { paddingBottom: 6 },
   count: {
-    minHeight: 44,
-    minWidth: 28,
+    minHeight: 48,
+    minWidth: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

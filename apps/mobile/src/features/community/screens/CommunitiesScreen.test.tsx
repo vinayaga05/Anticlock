@@ -29,13 +29,14 @@ jest.mock('@/shared/data/community', () => ({
   useCommunityStore: (selector: any) => selector({ getMyTeams: () => [], getDiscoverTeams: () => [], joinTeam: jest.fn(), isMember: jest.fn(), joinRequests: [], challenges: [], getEligibleTeamsForChallenge: () => [] }),
   SPORT_TAGS: [], CURRENT_USER_ID: 'user-1',
 }));
-let mockEventQuery: any; let mockProductQuery: any;
+let mockEventQuery: any; let mockProductQuery: any; let mockMyProducts: any[];
 jest.mock('@/shared/api/exploreHooks', () => ({ useExploreEventsQuery: () => mockEventQuery, useMyExploreEventsQuery: () => ({ data: { events: [] } }) }));
-jest.mock('@/shared/api/shopHooks', () => ({ useProductCategoriesQuery: () => ({ data: [] }), useExploreProductsQuery: () => mockProductQuery, useMyProductsQuery: () => ({ data: { products: [] } }) }));
+jest.mock('@/shared/api/shopHooks', () => ({ useProductCategoriesQuery: () => ({ data: [] }), useExploreProductsQuery: () => mockProductQuery, useMyProductsQuery: () => ({ data: { products: mockMyProducts } }) }));
 function render() { let renderer!: ReactTestRenderer.ReactTestRenderer; ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<CommunitiesScreen />); }); return renderer; }
 function action(renderer: ReactTestRenderer.ReactTestRenderer, label: string) { return renderer.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0]; }
 beforeEach(() => {
   mockNavigate.mockReset(); mockEventQuery = { data: { events: [] }, isLoading: false, error: null, refetch: jest.fn() }; mockProductQuery = { data: { products: [] }, isLoading: false, error: null, refetch: jest.fn() };
+  mockMyProducts = [];
 });
 
 test.each(['empty', 'loading', 'error', 'search'])('Events heading create action remains available in %s state without a bottom FAB', state => {
@@ -79,6 +80,16 @@ test('Used products is a top tab with its own catalog, creation and product deta
   const product = renderer.root.findAll(node => node.props.testID === 'product-product-1' && node.props.onPress)[0];
   ReactTestRenderer.act(() => product.props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('ProductDetail', { productId: 'product-1' });
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
+test('opens the listing management screen for an approved product under Your listings', () => {
+  mockMyProducts = [{ id: 'my-product', name: 'Exercise bike', images: [], price: 12000, reviewStatus: 'approved' }];
+  const renderer = render();
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  const listing = renderer.root.findAll(node => node.props.testID === 'product-my-product' && node.props.onPress)[0];
+  ReactTestRenderer.act(() => listing.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('ExploreSubmissionDetail', { kind: 'product', itemId: 'my-product' });
   ReactTestRenderer.act(() => renderer.unmount());
 });
 

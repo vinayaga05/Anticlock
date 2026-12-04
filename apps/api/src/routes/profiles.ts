@@ -11,6 +11,7 @@ const querySchema = z.object({
   viewerProfileId: z.string().uuid().optional(),
   viewerProfileType: z.enum(["personal", "business"]).optional(),
   purpose: z.enum(["direct", "group"]).optional(),
+  profileType: z.enum(["personal", "business"]).optional(),
 });
 const profileRefsSchema = z.array(z.string().transform(value => {
   const [type, id, ...extra] = value.split(":");
@@ -36,7 +37,7 @@ profilesRoutes.get("/search", async (c) => {
     });
     const items = await searchProfiles(auth.sub, ref, query.q, query.purpose
       ? { purpose: query.purpose, profiles }
-      : undefined);
+      : undefined, query.profileType);
     if (query.purpose) c.header("Cache-Control", "private, no-store");
     return c.json({ items });
   } catch (error) {

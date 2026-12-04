@@ -24,7 +24,6 @@ import { identityAvatarUrl } from '@/shared/publishing/ProfileSwitcherSheet';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { getTabBarBottomPadding, TAB_BAR_VISIBLE_HEIGHT } from './tabBarInset';
-import { flashFeedAccent } from '@/features/flash/flashFeedColors';
 
 export { TAB_BAR_VISIBLE_HEIGHT } from './tabBarInset';
 const BAR_PADDING = 4;
@@ -38,11 +37,6 @@ const TAB_ICONS: Record<string, IconName> = {
   Community: 'community',
   Knock: 'messages',
   Shop: 'shop',
-};
-
-const FLASH_TAB_ICONS: Partial<Record<string, IconName>> = {
-  PlayFeed: 'square-play',
-  Needs: 'grid',
 };
 
 function TabSelection({ index, itemWidth, dark }: { index: number; itemWidth: number; dark: boolean }) {
@@ -119,9 +113,7 @@ export function FloatingPillTabBar({
   const focusedRoute = state.routes[state.index]?.name;
   const onPlayFeed = focusedRoute === 'PlayFeed';
   const onFlash = focusedRoute === 'Flash';
-  const visibleRoutes = state.routes.filter(route =>
-    route.name !== 'ClipUpload' && !(onFlash && route.name === 'Settings'),
-  );
+  const visibleRoutes = state.routes.filter(route => route.name !== 'ClipUpload');
   const bottomPad = getTabBarBottomPadding(insets.bottom);
   const layoutHeight = TAB_BAR_VISIBLE_HEIGHT + bottomPad;
   const minItemWidth = Platform.OS === 'android' ? 48 : 44;
@@ -133,12 +125,8 @@ export function FloatingPillTabBar({
   const itemWidth = (barWidth - BAR_PADDING * 2) / visibleRoutes.length;
   const selectedIndex = visibleRoutes.findIndex(route => route.key === selectedKey);
   const dark = onPlayFeed || theme.mode === 'dark';
-  const inactiveColor = onFlash
-    ? theme.colors.textPrimary
-    : dark ? glassTokens.ink.dark : glassTokens.ink.light;
-  const activeColor = onFlash
-    ? flashFeedAccent(theme.mode)
-    : dark ? glassTokens.ink.selected : glassTokens.ink.tabSelectedLight;
+  const inactiveColor = dark ? glassTokens.ink.dark : glassTokens.ink.light;
+  const activeColor = dark ? glassTokens.ink.selected : glassTokens.ink.tabSelectedLight;
 
   const afterCommentsClose = (action: () => void) => {
     if (commentsOpen) requestClose(action);
@@ -151,8 +139,6 @@ export function FloatingPillTabBar({
   }, [onHeightChange]);
 
   if (focusedRoute === 'ClipUpload') return null;
-
-  const BarSurface = onFlash ? View : GlassSurface;
 
   return (
     <View
@@ -167,41 +153,33 @@ export function FloatingPillTabBar({
         importantForAccessibility="no-hide-descendants"
       />
       <View
-        pointerEvents={onFlash ? 'auto' : 'box-none'}
-        testID={onFlash ? 'flash-tab-dock' : undefined}
+        pointerEvents="box-none"
         style={[
           styles.wrap,
-          { paddingBottom: bottomPad },
-          onFlash
-            ? {
-              left: 0,
-              right: 0,
-              paddingLeft: insets.left,
-              paddingRight: insets.right,
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              borderTopWidth: StyleSheet.hairlineWidth,
-            }
-            : { left: insets.left + gutter, right: insets.right + gutter },
+          { paddingBottom: bottomPad, left: insets.left + gutter, right: insets.right + gutter },
         ]}
       >
-        <BarSurface
+        <GlassSurface
+          testID="main-tab-bar"
           pointerEvents="box-none"
-          {...(onFlash ? {} : {
-            variant: onPlayFeed ? 'media' as const : 'floating' as const,
-            radius: glassTokens.radius.tabBar,
-            optics: true,
-          })}
-          style={[styles.bar, onFlash ? styles.dockBar : [styles.glassBar, { width: barWidth }]]}>
-          {!onFlash && selectedIndex >= 0 && <TabSelection index={selectedIndex} itemWidth={itemWidth} dark={dark} />}
+          variant={onPlayFeed ? 'media' : 'floating'}
+          radius={glassTokens.radius.tabBar}
+          optics={!onFlash}
+          style={[
+            styles.bar,
+            styles.glassBar,
+            { width: barWidth },
+            // Keep the pill's surface stable as photos and videos scroll beneath it.
+            onFlash && { backgroundColor: theme.colors.surface },
+          ]}>
+          {selectedIndex >= 0 && <TabSelection index={selectedIndex} itemWidth={itemWidth} dark={dark} />}
           {visibleRoutes.map(route => {
             const focused = route.key === selectedKey;
             const isSettings = route.name === 'Settings';
             const { options } = descriptors[route.key];
-            const icon = (onFlash ? FLASH_TAB_ICONS[route.name] : undefined) ?? TAB_ICONS[route.name] ?? 'home';
+            const icon = TAB_ICONS[route.name] ?? 'home';
             const badgeCount = route.name === 'Shop' ? cartCount : route.name === 'Knock' ? unread.messages : 0;
-            const unreadDot = onFlash && route.name === 'Knock' && badgeCount > 0;
-            const label = onFlash && route.name === 'Community' ? 'Community' : String(
+            const label = String(
               typeof options.tabBarAccessibilityLabel === 'string'
                 ? options.tabBarAccessibilityLabel
                 : route.name,
@@ -235,7 +213,7 @@ export function FloatingPillTabBar({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: focused }}
                 scaleTo={0.96}
-                style={[styles.item, onFlash && styles.dockItem]}
+                style={styles.item}
               >
                 {isSettings ? (
                   <ProfileAvatar
@@ -253,19 +231,11 @@ export function FloatingPillTabBar({
                     <View style={styles.iconHit}>
                       <AppIcon
                         name={icon}
-                        size={onFlash ? 22 : 23}
+                        size={23}
                         color={focused ? activeColor : inactiveColor}
-                        fill={onFlash && focused ? activeColor : undefined}
                         strokeWidth={1.75}
                       />
-                      {unreadDot ? (
-                        <View
-                          testID="flash-tab-unread-dot"
-                          accessibilityElementsHidden
-                          importantForAccessibility="no-hide-descendants"
-                          style={[styles.unreadDot, { backgroundColor: theme.colors.like, borderColor: theme.colors.surface }]}
-                        />
-                      ) : badgeCount > 0 ? (
+                      {badgeCount > 0 ? (
                         <View style={styles.badge}>
                           <Text style={styles.badgeText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
                         </View>
@@ -289,7 +259,7 @@ export function FloatingPillTabBar({
               </PressableScale>
             );
           })}
-        </BarSurface>
+        </GlassSurface>
       </View>
 
       <View
@@ -339,9 +309,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: BAR_PADDING,
     boxShadow: glassTokens.tabShadow,
   },
-  dockBar: {
-    width: '100%',
-  },
   selection: {
     position: 'absolute',
     start: BAR_PADDING + PILL_INSET,
@@ -356,9 +323,6 @@ const styles = StyleSheet.create({
     gap: 3,
     paddingHorizontal: 2,
   },
-  dockItem: {
-    height: TAB_BAR_VISIBLE_HEIGHT,
-  },
   iconHit: {
     width: 28,
     height: 24,
@@ -368,15 +332,6 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontSize: 10,
     letterSpacing: 0.1,
-  },
-  unreadDot: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   badge: {
     position: 'absolute',

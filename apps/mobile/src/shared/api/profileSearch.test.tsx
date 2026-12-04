@@ -10,13 +10,13 @@ let latest!: ReturnType<typeof useProfileSearch>;
 let tree: Renderer.ReactTestRenderer;
 let client: QueryClient;
 const viewer = { id: 'viewer', type: 'personal' as const };
-function Probe({ query }: { query: string }) {
-  latest = useProfileSearch(query, viewer);
+function Probe({ query, profileType }: { query: string; profileType?: 'personal' | 'business' }) {
+  latest = useProfileSearch(query, viewer, { profileType });
   return null;
 }
-const view = (query: string) => (
+const view = (query: string, profileType?: 'personal' | 'business') => (
   <QueryClientProvider client={client}>
-    <Probe query={query} />
+    <Probe query={query} profileType={profileType} />
   </QueryClientProvider>
 );
 async function flush() {
@@ -88,4 +88,18 @@ test('clearing search removes results immediately and never queries an empty use
   });
   expect(request).not.toHaveBeenCalled();
   expect(latest.isLoading).toBe(false);
+});
+
+test('uses distinct requests for the two directories with an empty search', async () => {
+  request.mockResolvedValue({ items: [] });
+  await act(async () => {
+    tree = Renderer.create(view('', 'business'));
+    await flush();
+  });
+  expect(request.mock.calls[0][0]).toContain('profileType=business');
+  await act(async () => {
+    tree.update(view('', 'personal'));
+    await flush();
+  });
+  expect(request.mock.calls[1][0]).toContain('profileType=personal');
 });

@@ -1,5 +1,5 @@
 import { ProductDetailText as Text } from '@/features/services/components/ProductDetailText';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -9,6 +9,9 @@ import {
   View,
   type ImageSourcePropType,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { MediaGestureBoundary } from '@/shared/components/MediaGestureBoundary';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { useIsFocused } from '@react-navigation/native';
 import Video, { ViewType } from 'react-native-video';
 import type { ProductImage } from '@anticlock/contracts';
@@ -20,11 +23,11 @@ type GalleryProps = {
   media: ProductImage[];
   sampleMedia?: readonly { source: ImageSourcePropType; label: string }[];
   productName: string;
-  isTestProduct: boolean;
-  saved: boolean;
-  savePending: boolean;
-  onSave: () => void;
-  onShare: () => void;
+  isTestProduct?: boolean;
+  saved?: boolean;
+  savePending?: boolean;
+  onSave?: () => void;
+  onShare?: () => void;
 };
 
 type GalleryItem =
@@ -117,6 +120,7 @@ function ProductMedia({
   return (
     <View style={styles.media}>
       {imageSource && !imageFailed ? (
+        <PinchZoomMedia mediaKey={item?.id ?? productName}>
         <Image
           source={imageSource}
           resizeMode={sample ? 'cover' : 'contain'}
@@ -126,6 +130,7 @@ function ProductMedia({
           accessibilityLabel={isVideo ? undefined : item?.alt || productName}
           onError={() => setImageFailed(true)}
         />
+        </PinchZoomMedia>
       ) : !isVideo ? (
         <View style={styles.empty}>
           <AppIcon
@@ -195,6 +200,7 @@ function ProductGallery({
   const theme = useTheme();
   const { colors } = theme;
   const focused = useIsFocused();
+  const galleryScroll = useMemo(() => Gesture.Native().shouldCancelWhenOutside(false), []);
   const [width, setWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const activeIndexRef = useRef(0);
@@ -241,6 +247,8 @@ function ProductGallery({
     >
       <View style={styles.stage}>
         {multiple && width > 0 ? (
+          <MediaGestureBoundary gesture={galleryScroll}>
+          <GestureDetector gesture={galleryScroll}>
           <FlatList
             ref={list}
             data={media}
@@ -284,6 +292,8 @@ function ProductGallery({
               </View>
             )}
           />
+          </GestureDetector>
+          </MediaGestureBoundary>
         ) : (
           <ProductMedia
             item={media[0]}
@@ -305,20 +315,26 @@ function ProductGallery({
             </Text>
           </View>
         ) : null}
-        <View style={styles.actions}>
-          <GalleryControl
-            icon="bookmark"
-            label={saved ? 'Remove product from saved' : 'Save product'}
-            selected={saved}
-            busy={savePending}
-            onPress={onSave}
-          />
-          <GalleryControl
-            icon="share"
-            label="Share product"
-            onPress={onShare}
-          />
-        </View>
+        {onSave || onShare ? (
+          <View style={styles.actions}>
+            {onSave ? (
+              <GalleryControl
+                icon="bookmark"
+                label={saved ? 'Remove product from saved' : 'Save product'}
+                selected={saved}
+                busy={savePending}
+                onPress={onSave}
+              />
+            ) : null}
+            {onShare ? (
+              <GalleryControl
+                icon="share"
+                label="Share product"
+                onPress={onShare}
+              />
+            ) : null}
+          </View>
+        ) : null}
       </View>
       {multiple ? (
         <View style={styles.pagination}>

@@ -23,8 +23,8 @@ import {
   refineContentShape,
   type ChatContentShareItem,
   type ContentFormat,
-  type ContentPublisher,
   type ContentPostLikersPage,
+  type ContentPublisher,
   type ContentLifecycleStatus,
   type CreateContentCommentRequest,
   type CreateContentDraftRequest,
@@ -1279,17 +1279,18 @@ export async function listMine(
  * viewer, from an active publisher the viewer has not blocked. Returns 404
  * otherwise so hidden content is not disclosed.
  */
-export async function requireVisiblePost(
+export async function requireVisiblePostRow(
   viewerUserId: string,
   postId: string,
   viewerProfile?: PublisherRef,
+  executor: Pick<typeof db, 'select'> = db,
 ) {
   if (!UUID_RE.test(postId)) throw appError("Content not found", "not_found", 404);
   const now = new Date();
   const [viewer, blocked, rows] = await Promise.all([
-    loadViewerContext(viewerUserId),
-    loadBlockedPublisherKeys(viewerUserId),
-    db
+    loadViewerContext(viewerUserId, executor),
+    loadBlockedPublisherKeys(viewerUserId, executor),
+    executor
       .select()
       .from(contentPosts)
       .where(
@@ -1302,13 +1303,22 @@ export async function requireVisiblePost(
       .limit(1),
   ]);
   const post = rows[0];
-  if (!post || !(await viewerCanSeePublishedPost(viewer, post, viewerProfile))) {
+  if (!post || !(await viewerCanSeePublishedPost(viewer, post, viewerProfile, executor))) {
     throw appError("Content not found", "not_found", 404);
   }
   const ref = refOf(post);
   if (publisherIsBlocked(blocked, post)) {
     throw appError("Content not found", "not_found", 404);
   }
+  return { post, viewer, ref };
+}
+
+export async function requireVisiblePost(
+  viewerUserId: string,
+  postId: string,
+  viewerProfile?: PublisherRef,
+) {
+  const { post, viewer, ref } = await requireVisiblePostRow(viewerUserId, postId, viewerProfile);
   const publisher = await loadPublisher(ref);
   if (!publisher) throw appError("Content not found", "not_found", 404);
   return { post, viewer, publisher, ref };
@@ -1484,20 +1494,18 @@ export async function listComments(
 
 const PostLikersCursor = z.tuple([z.string().datetime(), z.string().uuid()]);
 
-export async function listFlashPostLikers(
+export async function listVisiblePostLikers(
   userId: string,
-  postId: string,
+  post: Post,
+  viewer: ViewerContext,
   viewerProfile: PublisherRef,
   limit: number,
   cursor?: string,
 ): Promise<ContentPostLikersPage> {
-  const [post] = await db.select().from(contentPosts).where(and(
-    eq(contentPosts.id, postId), eq(contentPosts.format, 'flash'), eq(contentPosts.status, 'published'),
-  )).limit(1);
-  if (!post) throw appError('Post not found', 'not_found', 404);
-  const viewer = await loadViewerContext(userId);
-  if (!viewerCanManage(viewer, post)) throw appError('Only the post owner can see likes', 'forbidden', 403);
-
+  const totals = { likeCount: post.likeCount, viewCount: post.viewCount };
+  if (post.clipSettings?.hideLikeCount && !viewerCanManage(viewer, post)) {
+    return { items: [], nextCursor: null, ...totals, likeCount: 0 };
+  }
   const blocked = await loadBlockedPublisherKeys(userId);
   const items: ContentPostLikersPage['items'] = [];
   let boundary = cursor === undefined ? undefined : PostLikersCursor.parse(cursor.split(','));
@@ -1509,7 +1517,7 @@ export async function listFlashPostLikers(
     const rows = await db.select({ id: contentPostLikes.mobileUserId, time: exactTime })
       .from(contentPostLikes)
       .innerJoin(mobileUsers, and(eq(mobileUsers.id, contentPostLikes.mobileUserId), eq(mobileUsers.isActive, true)))
-      .where(and(eq(contentPostLikes.contentPostId, postId), boundary
+      .where(and(eq(contentPostLikes.contentPostId, post.id), boundary
         ? sql`(${contentPostLikes.createdAt}, ${contentPostLikes.mobileUserId}) < (${boundary[0]}::timestamptz, ${boundary[1]}::uuid)`
         : undefined))
       .orderBy(desc(contentPostLikes.createdAt), desc(contentPostLikes.mobileUserId)).limit(batchSize);
@@ -1523,12 +1531,12 @@ export async function listFlashPostLikers(
     }));
     for (const [index, profile] of visible.entries()) {
       if (!profile) continue;
-      if (items.length === limit) return { items, nextCursor };
+      if (items.length === limit) return { ...totals, items, nextCursor };
       const { id, displayName, handle, avatarUrl } = profile;
       items.push({ id, displayName, handle, avatarUrl });
       nextCursor = `${rows[index]!.time},${id}`;
     }
-    if (rows.length < batchSize) return { items, nextCursor: null };
+    if (rows.length < batchSize) return { ...totals, items, nextCursor: null };
     const last = rows[rows.length - 1]!;
     boundary = [last.time, last.id];
   }

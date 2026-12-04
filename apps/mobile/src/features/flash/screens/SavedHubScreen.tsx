@@ -16,6 +16,8 @@ import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useSavedExploreEventsQuery } from '@/shared/api/exploreHooks';
 import { useSavedProductsQuery, useSaveProductMutation } from '@/shared/api/shopHooks';
 import { apiRequest } from '@/shared/api/client';
+import { mapApiFlashPost } from '@/shared/publishing/contentPostMappers';
+import { flashVideoRouteParams } from '../flashVideoItems';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SavedContent } from '@/shared/data/flash/types';
 import { Button } from '@/shared/components/Button';
@@ -147,9 +149,18 @@ export function SavedHubScreen() {
       case 'flash':
         navigation.navigate('Main', { screen: 'Flash' });
         break;
-      case 'clip':
+      case 'clip': {
+        const savedClip = clipsQuery.data?.pages.flatMap(page => page.items).find(clip => clip.id === refId);
+        if (savedClip?.format === 'flash') {
+          const post = mapApiFlashPost(savedClip);
+          const firstVideo = post.media.find(media => media.type === 'video');
+          const params = firstVideo && flashVideoRouteParams([post], post.id, firstVideo.id, viewer);
+          if (params) navigation.navigate('FlashVideos', params);
+          break;
+        }
         navigation.navigate('Main', { screen: 'PlayFeed', params: { reelId: refId, profileId: undefined, profileType: undefined, q: undefined } });
         break;
+      }
       case 'product':
         navigation.navigate('ProductDetail', { productId: refId });
         break;

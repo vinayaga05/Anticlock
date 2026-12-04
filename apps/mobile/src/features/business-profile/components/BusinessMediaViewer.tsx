@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -40,9 +42,9 @@ export function BusinessMediaViewer({
       animationType="fade"
       presentationStyle="fullScreen"
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView style={styles.root}>
         {selected?.kind === 'video' ? (
-          <VideoPlayer key={selected.id} uri={selected.url} muted={false} />
+          <VideoPlayer key={selected.id} uri={selected.url} muted={false} pinchToZoom />
         ) : selected ? (
           failedUrl === selected.url ? (
             <View style={styles.failed}>
@@ -61,6 +63,7 @@ export function BusinessMediaViewer({
               </PressableScale>
             </View>
           ) : (
+            <PinchZoomMedia mediaKey={selected.url}>
             <Image
               key={`${selected.id}-${retry}`}
               source={{ uri: selected.url }}
@@ -69,6 +72,7 @@ export function BusinessMediaViewer({
               resizeMode="contain"
               accessibilityLabel="Business gallery image"
             />
+            </PinchZoomMedia>
           )
         ) : null}
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -112,7 +116,7 @@ export function BusinessMediaViewer({
             <AppIcon name="chevron-right" color="#FFFFFF" size={24} />
           </PressableScale>
         </View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

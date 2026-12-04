@@ -176,7 +176,7 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
 
     await db.insert(schema.mobileUsers).values([
       { id: A, phone: `+91a${runId}`, displayName: "Asha Personal", avatarUrl: "https://cdn.example.com/asha.png" },
-      { id: B, phone: `+91b${runId}`, displayName: "Bala Viewer" },
+      { id: B, phone: `+91b${runId}`, displayName: "Bala Viewer", handle: `balav_${runId}` },
       { id: C, phone: `+91c${runId}`, displayName: "Chitra Other" },
       { id: D, phone: `+91d${runId}`, displayName: "Bakery Holding" },
     ]);
@@ -526,49 +526,127 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal(commentAsOther.status, 403);
   });
 
-  it('lists Flash likes newest first only for the owner and reflects unlikes', async () => {
-    const { postId } = await publish('A', { contentType: 'flash', publisherProfileId: A, caption: 'Liked by' });
+  it('returns visible Flash likers and refreshes after like and unlike', async () => {
+    const { eq } = await import("drizzle-orm");
+    const { postId } = await publish('A', { contentType: 'flash', publisherProfileId: A });
     const path = `/v1/content/posts/${postId}`;
-    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: true })).status, 200);
     assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
-    const first = await call('A', 'GET', `${path}/likes?limit=1`);
-    assert.equal(first.status, 200, JSON.stringify(first.json));
-    assert.deepEqual(first.json.items.map((item: Json) => item.id), [B]);
-    assert.equal(typeof first.json.items[0].displayName, 'string');
-    assert.ok(first.json.nextCursor);
-    assert.equal((await call('B', 'GET', `${path}/likes`)).status, 403);
-    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: false })).status, 200);
-    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: false })).status, 200);
-    assert.deepEqual((await call('A', 'GET', `${path}/likes`)).json, { items: [], nextCursor: null });
-
-    // A cursor continues working even when the row at the boundary is removed.
-    assert.equal((await call('A', 'PUT', `${path}/like`, { liked: true })).status, 200);
-    assert.deepEqual((await call('A', 'GET', `${path}/likes?cursor=${encodeURIComponent(first.json.nextCursor)}`)).json.items, []);
-    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
-    const next = await call('A', 'GET', `${path}/likes?limit=1`);
-    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: false })).status, 200);
-    const older = await call('A', 'GET', `${path}/likes?limit=1&cursor=${encodeURIComponent(next.json.nextCursor)}`);
-    assert.deepEqual(older.json.items.map((item: Json) => item.id), [A]);
-    assert.equal(older.json.nextCursor, null);
-
-    const { eq } = await import('drizzle-orm');
-    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: true })).status, 200);
-    await db.update(schema.mobileUsers).set({ isPrivate: true }).where(eq(schema.mobileUsers.id, B));
-    try {
-      const privateList = await call('A', 'GET', `${path}/likes?limit=1`);
-      assert.deepEqual(privateList.json.items.map((item: Json) => item.id), [A]);
-      assert.equal(privateList.json.nextCursor, null);
-    } finally {
-      await db.update(schema.mobileUsers).set({ isPrivate: false }).where(eq(schema.mobileUsers.id, B));
+    for (const viewer of ['A', 'B', 'C'] as const) {
+      const result = await call(viewer, 'GET', `${path}/likes?limit=1&q=Bala`);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.json.items.map((item: Json) => item.id), [B]);
+      assert.equal(result.json.likeCount, 1);
+      const totals = await call(viewer, 'GET', `${path}/engagement-totals`);
+      assert.equal(totals.status, 200);
+      assert.deepEqual(totals.json, { likeCount: 1, viewCount: 0 });
     }
-    const blockId = randomUUID();
-    await db.insert(schema.profileBlocks).values({ id: blockId, blockerProfileId: B, blockerProfileType: 'personal', blockedProfileId: A, blockedProfileType: 'personal' });
+    assert.equal((await call('B', 'PUT', `${path}/like`, { liked: false })).status, 200);
+    assert.deepEqual((await call('C', 'GET', `${path}/likes`)).json.items, []);
+    await db.update(schema.contentPosts).set({ visibility: 'only_me' }).where(eq(schema.contentPosts.id, postId));
+    assert.equal((await call('B', 'GET', `${path}/likes`)).status, 404);
+  });
+
+  it('records a Story view for another account and deduplicates repeated views', async () => {
+    const { postId } = await publish('A', { contentType: 'story', publisherProfileId: A, media: ['image'] });
+    const path = `/v1/content/posts/${postId}/view-events`;
+    const view = { surface: 'story', eventId: randomUUID(), watchedMs: 2000 };
+    assert.deepEqual((await call('A', 'POST', path, view)).json.data, { recorded: false });
+    assert.deepEqual((await call('B', 'POST', path, view)).json.data, { recorded: true, viewCount: 1 });
+    assert.deepEqual((await call('B', 'POST', path, view)).json.data, { recorded: false });
+  });
+
+  it('lets the owner save a private Flash video without exposing it to other accounts', async () => {
+    const { postId } = await publish('A', {
+      contentType: 'flash', publisherProfileId: A, media: ['video'], visibility: 'only_me',
+    });
+    const path = `/v1/content/posts/${postId}/save`;
+    assert.equal((await call('A', 'PUT', path, { saved: true })).status, 200);
+    assert.deepEqual((await call('A', 'GET', path)).json, { saved: true });
+    assert.equal((await call('B', 'PUT', path, { saved: true })).status, 404);
+    const saved = await call('A', 'GET', '/v1/content/posts/saved/clips');
+    assert.ok(saved.json.items.some((item: Json) => item.id === postId));
+  });
+
+  it("counts visible Flash impressions once per account and returns the new total to the owner", async () => {
+    const { postId } = await publish("A", {
+      contentType: "flash",
+      publisherProfileId: A,
+      caption: "Flash view totals",
+    });
+    const postPath = `/v1/content/posts/${postId}`;
+    const viewPath = `${postPath}/view-events`;
+    const impression = () => ({ surface: "flash", eventId: randomUUID(), watchedMs: 2_000 });
+    const first = impression();
+    assert.equal((await call("A", "GET", `${postPath}/likes`)).json.viewCount, 0);
+    assert.deepEqual((await call("A", "POST", viewPath, impression())).json.data, { recorded: false });
+    assert.equal((await call("B", "POST", viewPath, { ...first, watchedMs: 500 })).status, 400);
+
+    const concurrent = await Promise.all([
+      call("B", "POST", viewPath, first),
+      call("B", "POST", viewPath, first),
+      call("B", "POST", viewPath, impression()),
+    ]);
+    assert.ok(concurrent.every(response => response.status === 200));
+    assert.equal(concurrent.filter(response => response.json.data.recorded).length, 1);
+    const reopened = await call("A", "GET", `${postPath}/likes`);
+    assert.equal(reopened.status, 200);
+    assert.deepEqual(reopened.json, { items: [], nextCursor: null, likeCount: 0, viewCount: 1 });
+    assert.deepEqual((await call("B", "GET", `${postPath}/likes`)).json, reopened.json);
+    assert.equal((await call("C", "POST", viewPath, impression())).json.data.viewCount, 2);
+    assert.equal((await call("A", "GET", `${postPath}/likes?q=unmatched`)).json.viewCount, 2);
+
+    const imagePost = await publish("A", {
+      contentType: "flash",
+      publisherProfileId: BIZ1,
+      publisherProfileType: "business",
+      media: ["image"],
+    });
+    const imageView = await call("B", "POST", `/v1/content/posts/${imagePost.postId}/view-events`, impression());
+    assert.equal(imageView.status, 200, JSON.stringify(imageView.json));
+    assert.deepEqual(imageView.json.data, { recorded: true, viewCount: 1 });
+  });
+
+  it("records Flash views only for a viewer allowed to see the post", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { postId } = await publish("C", {
+      contentType: "flash",
+      publisherProfileId: BIZ_C,
+      publisherProfileType: "business",
+      visibility: "followers",
+    });
+    const postPath = `/v1/content/posts/${postId}`;
+    const viewPath = `${postPath}/view-events`;
+    const asBusiness = `${viewPath}?viewerProfileType=business&viewerProfileId=${BIZ1}`;
+    const impression = () => ({ surface: "flash", eventId: randomUUID(), watchedMs: 2_000 });
+    assert.equal((await call("B", "POST", viewPath, impression())).status, 404);
+    assert.equal((await call("B", "POST", asBusiness, impression())).status, 403);
+    assert.deepEqual((await call("C", "POST", viewPath, impression())).json.data, { recorded: false });
+    const followId = randomUUID();
+    await db.insert(schema.profileFollows).values({
+      id: followId, followerProfileId: BIZ1, followerProfileType: "business",
+      followedProfileId: BIZ_C, followedProfileType: "business", status: "accepted",
+    });
     try {
-      const blockedList = await call('A', 'GET', `${path}/likes`);
-      assert.deepEqual(blockedList.json.items.map((item: Json) => item.id), [A]);
+      assert.equal((await call("A", "POST", viewPath, impression())).status, 404);
+      const view = await call("A", "POST", asBusiness, impression());
+      assert.equal(view.status, 200, JSON.stringify(view.json));
+      assert.deepEqual(view.json.data, { recorded: true, viewCount: 1 });
+      const blockId = randomUUID();
+      await db.insert(schema.profileBlocks).values({
+        id: blockId, blockerProfileId: BIZ_C, blockerProfileType: "business",
+        blockedProfileId: BIZ1, blockedProfileType: "business",
+      });
+      try {
+        assert.equal((await call("A", "POST", asBusiness, impression())).status, 404);
+      } finally {
+        await db.delete(schema.profileBlocks).where(eq(schema.profileBlocks.id, blockId));
+      }
     } finally {
-      await db.delete(schema.profileBlocks).where(eq(schema.profileBlocks.id, blockId));
+      await db.delete(schema.profileFollows).where(eq(schema.profileFollows.id, followId));
     }
+    assert.equal((await call("C", "GET", `${postPath}/likes`)).json.viewCount, 1);
+    assert.equal((await call("C", "DELETE", postPath)).status, 200);
+    assert.equal((await call("C", "POST", viewPath, impression())).status, 404);
   });
 
   it("persists comment likes across reloads, deduplicates retries, and scopes them to the viewer", async () => {
@@ -754,6 +832,12 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     const like = await call("B", "PUT", `${postPath}/like`, { liked: true });
     assert.equal(like.status, 200, JSON.stringify(like.json));
     assert.equal(like.json.data.likeCount, 0);
+    const likersPath = `${postPath}/likes?surface=clip`;
+    assert.equal((await call("B", "GET", likersPath)).json.likeCount, 0);
+    const ownerLikers = await call("A", "GET", likersPath);
+    assert.equal(ownerLikers.status, 200);
+    assert.equal(ownerLikers.json.likeCount, 1);
+    assert.deepEqual(ownerLikers.json.items.map((item: Json) => item.id), [B]);
     const feed = await call("B", "GET", "/v1/content/feeds/clip?limit=30");
     const item = (feed.json.items as Json[]).find(row => row.id === postId);
     assert.deepEqual(item?.clipSettings, clipSettings);
@@ -780,6 +864,28 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     await db.update(schema.contentPosts).set({ visibility: "only_me" }).where(eq(schema.contentPosts.id, postId));
     assert.equal((await call("B", "GET", pollPath)).status, 404);
     assert.equal((await call("B", "PUT", pollPath, { choice: 0 })).status, 404);
+  });
+
+  it("returns Clip likers to a viewer who can see the Clip", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { postId } = await publish("A", {
+      contentType: "clip",
+      publisherProfileId: A,
+      media: ["video"],
+    });
+    const postPath = `/v1/content/posts/${postId}`;
+    const likersPath = `${postPath}/likes?surface=clip`;
+    assert.equal((await call("B", "PUT", `${postPath}/like`, { liked: true })).status, 200);
+    const response = await call("C", "GET", likersPath);
+    assert.equal(response.status, 200);
+    assert.equal(response.json.likeCount, 1);
+    assert.deepEqual(response.json.items.map((item: Json) => item.id), [B]);
+    assert.equal((await call("C", "GET", `${postPath}/likes`)).status, 404);
+
+    assert.equal((await call("B", "PUT", `${postPath}/like`, { liked: false })).status, 200);
+    assert.deepEqual((await call("C", "GET", likersPath)).json.items, []);
+    await db.update(schema.contentPosts).set({ visibility: "only_me" }).where(eq(schema.contentPosts.id, postId));
+    assert.equal((await call("C", "GET", likersPath)).status, 404);
   });
 
   it("keeps the legacy container API working with a business identity", async () => {
@@ -1483,6 +1589,14 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     const view = await call("B", "POST", `${detailPath}/view-events`, { eventId: randomUUID(), watchedMs: 2000 });
     assert.equal(view.status, 200, JSON.stringify(view.json));
     assert.equal(view.json.data.recorded, true);
+    const flashView = await call("B", "POST", `${detailPath}/view-events`, {
+      surface: "flash", eventId: randomUUID(), watchedMs: 2_000,
+    });
+    assert.equal(flashView.status, 200, JSON.stringify(flashView.json));
+    assert.deepEqual(flashView.json.data, { recorded: false });
+    assert.equal((await call("A", "GET", `${detailPath}/likes`)).json.viewCount, 1);
+    assert.equal((await call("A", "GET", `${detailPath}/likes?surface=clip`)).json.viewCount, 1);
+    assert.deepEqual((await call("B", "GET", `${detailPath}/likes?surface=clip`)).json.items, []);
     assert.equal((await call("B", "POST", `${detailPath}/playback-events`, {
       eventId: randomUUID(), eventType: "first_frame", sourceType: "mp4", valueMs: 100,
     })).status, 200);

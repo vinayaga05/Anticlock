@@ -21,6 +21,7 @@ export function FilterPills({ pills, activeId, onChange, accent }: FilterPillsPr
   return (
     <View style={styles.wrap}>
       <MainTabHorizontalScrollView
+        keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false}
         style={styles.scroll}
         contentContainerStyle={styles.row}>
@@ -31,6 +32,8 @@ export function FilterPills({ pills, activeId, onChange, accent }: FilterPillsPr
               key={pill.id}
               onPress={() => onChange(pill.id)}
               accessibilityLabel={pill.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               style={[
                 styles.pill,
                 {

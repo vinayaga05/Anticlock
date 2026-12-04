@@ -66,6 +66,7 @@ export interface PostMedia {
   /** Remote URL or Metro `require()` asset id for bundled Canva / Stream clips. */
   url: string | number;
   posterUrl?: string;
+  aspectRatio?: number;
 }
 
 export interface PostLinkPreview {

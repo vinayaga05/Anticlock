@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { MediaTapArea } from '@/features/video/components/MediaTapArea';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
@@ -17,15 +18,28 @@ import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 
-const DEFAULT_ASPECT_RATIO = 4 / 5;
-const FEED_PHOTO_ASPECT_RATIO = 3 / 2;
+const DEFAULT_PHOTO_ASPECT_RATIO = 3 / 2;
+const DEFAULT_MEDIA_ASPECT_RATIO = 4 / 5;
+
+function frameAspectRatio(media: PostMedia[]) {
+  const first = media[0];
+  const ratio = first.aspectRatio;
+  // Limit extreme formats to a usable feed height. Media still fits uncropped.
+  if (first.type !== 'audio' && ratio && Number.isFinite(ratio) && ratio > 0) {
+    return Math.max(9 / 16, Math.min(2, ratio));
+  }
+  return media.every(item => item.type === 'image')
+    ? DEFAULT_PHOTO_ASPECT_RATIO
+    : DEFAULT_MEDIA_ASPECT_RATIO;
+}
 type Props = {
   postId: string;
   media: PostMedia[];
-  compactPhotos?: boolean;
   playbackActive?: boolean;
   preparationEnabled?: boolean;
   onMediaDoubleTap?: () => void;
+  onPhotoPress?: (id: string) => void;
+  onVideoPress?: (id: string) => void;
 };
 
 function ActiveMedia({
@@ -34,12 +48,14 @@ function ActiveMedia({
   postKey,
   active,
   onMediaDoubleTap,
+  onOpenFullscreen,
 }: {
   item: PostMedia;
   memoryKey: string;
   postKey: string;
   active: boolean;
   onMediaDoubleTap?: () => void;
+  onOpenFullscreen?: () => void;
 }) {
   const [intent, setIntent] = useState(() => ({
     ...feedMediaMemory.get(memoryKey),
@@ -54,10 +70,12 @@ function ActiveMedia({
       uri={item.url}
       preloading={!active}
       poster={item.posterUrl}
+      resizeMode="contain"
       mediaKind={item.type === 'audio' ? 'audio' : 'video'}
       muted={intent.muted}
       muteControlStyle={styles.muteControl}
       transparentControls={isVideo}
+      pinchToZoom={isVideo}
       controlsBackdrop={
         isVideo && active ? (
           <View
@@ -88,6 +106,7 @@ function ActiveMedia({
       paused={intent.paused}
       initialPositionSeconds={initialPosition}
       onMediaDoubleTap={onMediaDoubleTap}
+      onOpenFullscreen={onOpenFullscreen}
       onMutedChange={muted => {
         feedMediaMemory.update(memoryKey, { muted });
         feedMediaMemory.update(postKey, { muted });
@@ -115,18 +134,38 @@ function MediaSlide({
   active,
   prepare = false,
   onMediaDoubleTap,
+  onPhotoPress,
+  onVideoPress,
 }: {
   item: PostMedia;
   postId: string;
-  width: number;
+  width: number | '100%';
   aspectRatio: number;
   active: boolean;
   prepare?: boolean;
   onMediaDoubleTap?: () => void;
+  onPhotoPress?: (id: string) => void;
+  onVideoPress?: (id: string) => void;
 }) {
   const theme = useTheme();
   const playable = item.type === 'video' || item.type === 'audio';
   const hasPlayer = playable && (active || prepare);
+  const onOpen =
+    item.type === 'image'
+      ? onPhotoPress
+      : item.type === 'video'
+      ? onVideoPress
+      : undefined;
+  const openMedia = onOpen ? () => onOpen(item.id) : undefined;
+  const tapArea = (!hasPlayer || !active) && (onMediaDoubleTap || openMedia) ? (
+    <MediaTapArea
+      onDoubleTap={onMediaDoubleTap}
+      onSingleTap={openMedia}
+      testID={openMedia ? `flash-${item.type}-open` : undefined}
+      accessibilityLabel={openMedia ? `Open ${item.type === 'image' ? 'photo' : 'video'} full screen` : undefined}
+    />
+  ) : null;
+  const photoVisible = !hasPlayer && (item.type === 'image' || Boolean(item.posterUrl));
   return (
     <View
       style={[
@@ -146,8 +185,10 @@ function MediaSlide({
           memoryKey={`flash:${postId}:${item.id}`}
           postKey={`flash:${postId}:sound`}
           onMediaDoubleTap={onMediaDoubleTap}
+          onOpenFullscreen={openMedia}
         />
       ) : item.type === 'image' || item.posterUrl ? (
+        <PinchZoomMedia mediaKey={`${postId}:${item.id}:${item.url}`} overlay={tapArea}>
         <Image
           source={
             item.type === 'image'
@@ -157,8 +198,9 @@ function MediaSlide({
               : { uri: item.posterUrl }
           }
           style={styles.mediaImage}
-          resizeMode="cover"
+          resizeMode="contain"
         />
+        </PinchZoomMedia>
       ) : (
         <View style={styles.placeholder}>
           <AppIcon
@@ -176,9 +218,7 @@ function MediaSlide({
           <AppIcon name="play" size={20} color="#fff" fill="#fff" />
         </View>
       ) : null}
-      {!hasPlayer && onMediaDoubleTap ? (
-        <MediaTapArea onDoubleTap={onMediaDoubleTap} />
-      ) : null}
+      {!photoVisible ? tapArea : null}
     </View>
   );
 }
@@ -186,12 +226,15 @@ function MediaSlide({
 export function FlashMediaCarousel({
   postId,
   media,
-  compactPhotos = false,
   playbackActive = false,
   preparationEnabled = false,
   onMediaDoubleTap,
+  onPhotoPress,
+  onVideoPress,
 }: Props) {
-  const { width } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const width = measuredWidth || windowWidth;
   const [activeId, setActiveId] = useState<string | null>(media[0]?.id ?? null);
   const [moving, setMoving] = useState(false);
   useLayoutEffect(() => {
@@ -225,11 +268,8 @@ export function FlashMediaCarousel({
     [],
   );
   if (!media.length) return null;
-  // Keep a stable frame while paging, including carousels with video or audio.
-  const aspectRatio =
-    compactPhotos && media.every(item => item.type === 'image')
-      ? FEED_PHOTO_ASPECT_RATIO
-      : DEFAULT_ASPECT_RATIO;
+  // Size once from the first attachment so swiping does not move the feed.
+  const aspectRatio = frameAspectRatio(media);
   const currentId =
     !ownershipChanged && media.some(m => m.id === activeId) ? activeId : null;
   if (media.length === 1)
@@ -237,15 +277,20 @@ export function FlashMediaCarousel({
       <MediaSlide
         item={media[0]}
         postId={postId}
-        width={width}
+        width="100%"
         aspectRatio={aspectRatio}
         prepare={preparationEnabled}
         active={playbackActive}
         onMediaDoubleTap={onMediaDoubleTap}
+        onPhotoPress={onPhotoPress}
+        onVideoPress={onVideoPress}
       />
     );
   return (
-    <View style={[styles.wrap, { height: width / aspectRatio }]}>
+    <View
+      style={[styles.wrap, { aspectRatio }]}
+      onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}
+    >
       <FlatList
         data={media}
         horizontal
@@ -259,7 +304,14 @@ export function FlashMediaCarousel({
         showsHorizontalScrollIndicator={false}
         style={styles.list}
         keyExtractor={item => item.id}
-        extraData={[playbackActive, preparationEnabled, currentId, moving]}
+        extraData={[
+          playbackActive,
+          preparationEnabled,
+          currentId,
+          moving,
+          onPhotoPress,
+          onVideoPress,
+        ]}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewability}
         onScrollBeginDrag={() => setMoving(true)}
@@ -285,6 +337,12 @@ export function FlashMediaCarousel({
             active={playbackActive && !moving && item.id === currentId}
             onMediaDoubleTap={
               !moving && item.id === currentId ? onMediaDoubleTap : undefined
+            }
+            onPhotoPress={
+              !moving && item.id === currentId ? onPhotoPress : undefined
+            }
+            onVideoPress={
+              !moving && item.id === currentId ? onVideoPress : undefined
             }
           />
         )}
@@ -313,7 +371,7 @@ const styles = StyleSheet.create({
     height: 94,
   },
   wrap: { width: '100%' },
-  list: { flexGrow: 0 },
+  list: { flex: 1 },
   slide: { overflow: 'hidden' },
   mediaImage: { width: '100%', height: '100%' },
   placeholder: {

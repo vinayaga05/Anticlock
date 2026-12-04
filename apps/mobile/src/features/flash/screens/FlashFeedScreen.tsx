@@ -30,6 +30,7 @@ import {
 } from 'react-native';
 import {
   visibleMediaOwner,
+  type FeedMediaBounds,
   type MediaBounds,
 } from '@/features/video/playback/feedVisibility';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
@@ -40,15 +41,16 @@ import { NotificationBell } from '@/shared/components/AppHeader';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { flashFeedAccent } from '@/features/flash/flashFeedColors';
+import { useFlashPostViews } from '@/features/flash/hooks/useFlashPostViews';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { FeedTab } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { FlashComposerBar } from '@/features/flash/components/FlashComposerBar';
-import { FlashProfileSearch } from '@/features/flash/components/FlashProfileSearch';
 import { StoryTray } from '@/features/flash/components/StoryTray';
 import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 import { FlashPostCard } from '@/features/flash/components/FlashPostCard';
+import { flashVideoRouteParams } from '@/features/flash/flashVideoItems';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
@@ -61,7 +63,7 @@ const FEED_PILLS = [
   { id: 'nearby', label: 'Nearby' },
 ];
 
-type Row = { y: number; index: number };
+type Row = { y: number; height: number; index: number };
 const GeometryContext = createContext<{
   record: (id: string, row: Row | null) => void;
 }>({ record: () => {} });
@@ -79,7 +81,8 @@ function FeedCell({
       style={style}
       onLayout={event => {
         onLayout?.(event);
-        record(item.id, { y: event.nativeEvent.layout.y, index });
+        const { y, height } = event.nativeEvent.layout;
+        record(item.id, { y, height, index });
       }}
     >
       {children}
@@ -104,7 +107,7 @@ export function FlashFeedScreen() {
   const [overlays, setOverlays] = useState<Set<string>>(() => new Set());
   const rows = useRef(new Map<string, Row>());
   const mediaBounds = useRef(new Map<string, MediaBounds>());
-  const viewport = useRef({ offset: 0, height: 0 });
+  const viewport = useRef({ offset: 0, height: 0, topInset: 0 });
   const feedRef = useRef<FlashPost[]>([]);
   const eligible = useRef(false);
   useEffect(() => {
@@ -114,13 +117,15 @@ export function FlashFeedScreen() {
     return () => sub.remove();
   }, []);
   const insets = useSafeAreaInsets();
+  viewport.current.topInset = insets.top;
   const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
-  const [headerPanel, setHeaderPanel] = useState<'search' | 'options' | null>(
+  const [headerPanel, setHeaderPanel] = useState<'options' | null>(
     null,
   );
-  const searchingPeople = headerPanel === 'search';
+  const viewCountingEnabled = useRef(false);
+  viewCountingEnabled.current = isApiEnabled && headerPanel === null;
   const closePanel = useCallback(() => setHeaderPanel(null), []);
   useEffect(() => {
     if (!focused || !headerPanel) return;
@@ -138,6 +143,9 @@ export function FlashFeedScreen() {
         type: identityProfileType(activeViewerProfile),
       }
     : null;
+  const reportVisiblePosts = useFlashPostViews(viewerProfile);
+  const reportVisiblePostsRef = useRef(reportVisiblePosts);
+  reportVisiblePostsRef.current = reportVisiblePosts;
   const posts = useEngagementStore(s => s.posts);
   const hiddenIds = useEngagementStore(s => s.hiddenIds);
   const upsertApiPosts = useEngagementStore(s => s.upsertApiPosts);
@@ -182,11 +190,16 @@ export function FlashFeedScreen() {
   const feedScope = `${tab}:${viewerProfile?.type ?? ''}:${
     viewerProfile?.id ?? ''
   }`;
+  const openVideo = (postId: string, mediaId: string) => {
+    const params = flashVideoRouteParams(feed, postId, mediaId, viewerProfile ?? undefined);
+    if (params) navigation.navigate('FlashVideos', params);
+  };
   useLayoutEffect(() => {
     viewport.current.offset = 0;
     setShowScrollToTop(false);
     rows.current.clear();
     mediaBounds.current.clear();
+    reportVisiblePostsRef.current([]);
     setActivePostId(null);
     setPreparedPostId(null);
   }, [feedScope, recent]);
@@ -197,23 +210,41 @@ export function FlashFeedScreen() {
     appActive &&
     !isRefetching &&
     !commentsOpen &&
-    !searchingPeople &&
     !assistantOpen &&
     overlays.size === 0;
   const tabClearance = TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8;
   const calculate = useCallback(() => {
     if (!eligible.current) {
+      reportVisiblePostsRef.current([]);
       setActivePostId(null);
       setPreparedPostId(null);
       return;
     }
-    const geometry = feedRef.current.flatMap((post, index) => {
+    const { offset, height, topInset } = viewport.current;
+    const visibleTop = offset + topInset;
+    const visibleBottom = offset + height - tabClearance;
+    const visibleHeight = visibleBottom - visibleTop;
+    const geometry: FeedMediaBounds[] = [];
+    const visiblePostIds: string[] = [];
+    for (const [index, post] of feedRef.current.entries()) {
       const row = rows.current.get(post.id);
+      if (!row || row.index !== index) continue;
+
       const media = mediaBounds.current.get(post.id);
-      return row && row.index === index && media
-        ? [{ id: post.id, rowY: row.y, media }]
-        : [];
-    });
+      if (media) geometry.push({ id: post.id, rowY: row.y, media });
+
+      if (viewCountingEnabled.current && post.source === 'api' && !post.isOwn) {
+        const overlap =
+          Math.min(row.y + row.height, visibleBottom) -
+          Math.max(row.y, visibleTop);
+        // Tall posts only have to fill half of the usable viewport.
+        if (overlap > 0 && overlap * 2 >= Math.min(row.height, visibleHeight)) {
+          visiblePostIds.push(post.id);
+        }
+      }
+    }
+    reportVisiblePostsRef.current(visiblePostIds);
+
     const owner = visibleMediaOwner(
       geometry,
       viewport.current.offset,
@@ -268,10 +299,11 @@ export function FlashFeedScreen() {
     calculate,
     feed,
     focused,
+    insets.top,
     appActive,
     isRefetching,
     commentsOpen,
-    searchingPeople,
+    headerPanel,
     assistantOpen,
     overlays,
   ]);
@@ -281,7 +313,6 @@ export function FlashFeedScreen() {
     appActive &&
     !isRefetching &&
     !commentsOpen &&
-    !searchingPeople &&
     !assistantOpen &&
     overlays.size === 0;
 
@@ -358,21 +389,20 @@ export function FlashFeedScreen() {
                     />
                   </PressableScale>
                   <View style={styles.headerActions}>
+                    <NotificationBell variant="plain" />
                     <PressableScale
                       accessibilityRole="button"
                       accessibilityLabel="Search people"
-                      accessibilityState={{ expanded: searchingPeople }}
-                      onPress={() =>
-                        setHeaderPanel(current =>
-                          current === 'search' ? null : 'search',
-                        )
-                      }
+                      onPress={() => {
+                        closePanel();
+                        navigation.navigate('FlashProfileSearch');
+                      }}
                       style={styles.headerButton}
                     >
                       <AppIcon
                         name="search"
                         size={24}
-                        color={searchingPeople ? accent : theme.colors.textPrimary}
+                        color={theme.colors.textPrimary}
                       />
                     </PressableScale>
                     <PressableScale
@@ -401,68 +431,29 @@ export function FlashFeedScreen() {
                       { borderBottomColor: theme.colors.borderSoft },
                     ]}
                   >
-                    <FilterPills
-                      activeId={tab}
-                      onChange={id => {
-                        setTab(id as FeedTab);
-                        closePanel();
-                      }}
-                      accent={accent}
-                      pills={FEED_PILLS}
-                    />
-                    <View style={styles.optionsRow}>
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel="Open Settings"
-                        onPress={() => {
-                          closePanel();
-                          navigation.navigate('Settings');
-                        }}
-                        style={styles.optionsAction}
-                      >
-                        <AppIcon
-                          name="settings"
-                          size={20}
-                          color={theme.colors.textSecondary}
-                        />
-                        <Text style={{ color: theme.colors.textPrimary }}>
-                          Settings
-                        </Text>
-                      </PressableScale>
-                      <NotificationBell />
-                    </View>
                     <FollowSuggestionsSection surface="flash" />
                   </View>
                 ) : null}
-                {searchingPeople ? (
-                  <View style={styles.headerPanel}>
-                    <FlashProfileSearch onClose={closePanel} />
-                  </View>
-                ) : (
-                  <>
-                    <StoryTray />
-                    <FlashComposerBar />
-                  </>
-                )}
-                {!searchingPeople && (tab !== 'forYou' || recent) ? (
-                  <View style={styles.headerPanel}>
-                    {tab !== 'forYou' ? (
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel="Clear feed filter"
-                        onPress={() => setTab('forYou')}
-                        style={styles.optionsAction}
-                      >
-                        <Text style={{ color: accent, fontWeight: '600' }}>
-                          {tab === 'following' ? 'Following' : 'Nearby'} ×
-                        </Text>
-                      </PressableScale>
-                    ) : null}
+                <StoryTray />
+                <FlashComposerBar />
+                <View style={styles.headerPanel}>
+                  <FilterPills
+                    activeId={tab}
+                    onChange={id => {
+                      setTab(id as FeedTab);
+                      closePanel();
+                    }}
+                    accent={accent}
+                    pills={FEED_PILLS}
+                  />
+                  {recent ? (
                     <SearchFilterChips
                       filters={{ sort: recent ? 'recent' : undefined }}
                       onClear={() => setRecent(false)}
                     />
-                    {error ? (
+                  ) : null}
+                  {tab !== 'forYou' || recent ? (
+                    error ? (
                       <Text style={{ color: theme.colors.textSecondary }}>
                         Could not load posts. Pull to retry.
                       </Text>
@@ -470,9 +461,9 @@ export function FlashFeedScreen() {
                       <Text style={{ color: theme.colors.textSecondary }}>
                         No matching posts.
                       </Text>
-                    ) : null}
-                  </View>
-                ) : null}
+                    ) : null
+                  ) : null}
+                </View>
               </View>
             }
             renderItem={({ item }) => (
@@ -483,12 +474,13 @@ export function FlashFeedScreen() {
                 playbackActive={playbackEnabled && item.id === activePostId}
                 onMediaLayout={recordMedia}
                 onOverlayChange={overlayChange}
+                onOpenVideo={openVideo}
               />
             )}
           />
         </MainTabVerticalScrollBoundary>
       </GeometryContext.Provider>
-      {showScrollToTop && !commentsOpen && !searchingPeople && !assistantOpen && overlays.size === 0 ? (
+      {showScrollToTop && !commentsOpen && !assistantOpen && overlays.size === 0 ? (
         <ScrollToTopButton
           testID="flash-scroll-to-top"
           onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
@@ -516,6 +508,4 @@ const styles = StyleSheet.create({
   headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   headerPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
   options: { borderBottomWidth: StyleSheet.hairlineWidth },
-  optionsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  optionsAction: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
 });

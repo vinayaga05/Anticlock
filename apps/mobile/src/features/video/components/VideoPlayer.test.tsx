@@ -4,12 +4,16 @@ import { AppState, StyleSheet, View } from 'react-native';
 import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { VideoPlayer, type PreviewPlayback } from './VideoPlayer';
 import { createClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 
 let mockFocused = true;
 const mockSeek = jest.fn();
 const mockPause = jest.fn();
 const mockResume = jest.fn();
 jest.mock('@/shared/components/GlassSurface', () => ({ GlassBackdrop: () => null }));
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
@@ -102,6 +106,38 @@ it('pauses and resumes on surface press without hiding the speaker during playba
   ReactTestRenderer.act(() => playback().props.onPress());
   expect(video().props.paused).toBe(false);
   expect(onMediaPress).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])('keeps the same native surface and playback intent with zoom enabled and paused=%s', paused => {
+  const uri = 'https://cdn.example.com/zoom.mp4';
+  render(<VideoPlayer uri={uri} paused={paused} muted={false} pinchToZoom />);
+  const original = video();
+  const zoom = () => renderer.root.findByType(PinchZoomMedia);
+  expect(zoom().props.enabled).toBe(true);
+  expect(zoom().props.overlay).toBeDefined();
+  expect(original.props.paused).toBe(paused);
+  expect(original.props.muted).toBe(false);
+  update(<VideoPlayer uri={uri} paused={paused} muted={false} pinchToZoom controlsEnabled={false} />);
+  expect(zoom().props.enabled).toBe(false);
+  expect(video() === original).toBe(true);
+  expect(video().props.paused).toBe(paused);
+  expect(video().props.muted).toBe(false);
+  expect(mockSeek).not.toHaveBeenCalled();
+});
+
+it('opens Flash video full screen without toggling the inline player and fits its poster', () => {
+  const onOpenFullscreen = jest.fn();
+  const onPausedChange = jest.fn();
+  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" poster="https://cdn.example.com/poster.jpg" resizeMode="contain" onOpenFullscreen={onOpenFullscreen} onPausedChange={onPausedChange} />);
+
+  expect(video().props.resizeMode).toBe('contain');
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })[0].props.resizeMode).toBe('contain');
+  expect(playback().props.accessibilityLabel).toBe('Open video full screen');
+  ReactTestRenderer.act(() => playback().props.onPress());
+
+  expect(onOpenFullscreen).toHaveBeenCalledTimes(1);
+  expect(onPausedChange).not.toHaveBeenCalled();
+  expect(video().props.paused).toBe(false);
 });
 
 it('only shows the glass Clips controls when paused and keeps the chosen audio state on resume', () => {

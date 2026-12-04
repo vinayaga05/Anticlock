@@ -1,9 +1,13 @@
 import React from 'react';
+import { Image, StyleSheet } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { FlashMediaCarousel } from './FlashMediaCarousel';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
 jest.mock(
   '@/shared/hooks/useTheme',
   () => require('@/test/componentMocks').themeModule,
@@ -73,10 +77,16 @@ it('routes double-taps through the visible Flash photo or through the existing v
   const photo: PostMedia = { id: 'photo', type: 'image', url: 'https://cdn.example/photo.jpg' };
   const movie = video('video');
   const onMediaDoubleTap = jest.fn();
-  const carousel = <FlashMediaCarousel postId="post" media={[photo, movie]} playbackActive onMediaDoubleTap={onMediaDoubleTap} />;
+  const onPhotoPress = jest.fn();
+  const onVideoPress = jest.fn();
+  const carousel = <FlashMediaCarousel postId="post" media={[photo, movie]} playbackActive onMediaDoubleTap={onMediaDoubleTap} onPhotoPress={onPhotoPress} onVideoPress={onVideoPress} />;
   Renderer.act(() => { tree = Renderer.create(carousel); });
   const tapAreas = () => tree.root.findAllByType('test-media-tap' as any);
   expect(tapAreas()).toHaveLength(1);
+  expect(tree.root.findAllByType(Image)[0]?.props.resizeMode).toBe('contain');
+  Renderer.act(() => tapAreas()[0].props.onSingleTap());
+  expect(onPhotoPress).toHaveBeenCalledWith('photo');
+  expect(onMediaDoubleTap).not.toHaveBeenCalled();
   Renderer.act(() => tapAreas()[0].props.onDoubleTap());
   Renderer.act(() => list().props.onScrollBeginDrag());
   expect(tapAreas()).toHaveLength(0);
@@ -88,9 +98,53 @@ it('routes double-taps through the visible Flash photo or through the existing v
   expect(decoder.props.transparentControls).toBe(true);
   expect(decoder.props.controlsBackdrop.props.pointerEvents).toBe('none');
   expect(tapAreas()).toHaveLength(0);
+  Renderer.act(() => decoder.props.onOpenFullscreen());
+  expect(onVideoPress).toHaveBeenCalledWith(movie.id);
   Renderer.act(() => decoder.props.onMediaDoubleTap());
   expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
   expect(players()[0]).toBe(decoder);
+});
+
+it('fits portrait photos and landscape videos using their dimensions', () => {
+  render('post', [{
+    id: 'portrait',
+    type: 'image',
+    url: 'https://cdn.example/portrait.jpg',
+    aspectRatio: 9 / 16,
+  }]);
+  const photo = tree.root.findByType(Image);
+  expect(photo.props.resizeMode).toBe('contain');
+  let frame = photo.parent;
+  while (frame && StyleSheet.flatten(frame.props.style)?.aspectRatio == null) frame = frame.parent;
+  expect(StyleSheet.flatten(frame?.props.style)?.aspectRatio).toBe(9 / 16);
+  update('post', [{ ...video('single'), aspectRatio: 16 / 9 }]);
+  expect(players()[0].props.resizeMode).toBe('contain');
+  expect(
+    tree.root.findAll(
+      node => StyleSheet.flatten(node.props.style)?.aspectRatio === 16 / 9,
+    ).length,
+  ).toBeGreaterThan(0);
+});
+
+it('uses the previous photo ratio when dimensions are missing and keeps carousel height stable', () => {
+  const photo: PostMedia = {
+    id: 'photo',
+    type: 'image',
+    url: 'https://cdn.example/photo.jpg',
+  };
+  const portrait: PostMedia = { ...photo, id: 'portrait', aspectRatio: 9 / 16 };
+  render('post', [photo, portrait]);
+  const frameRatio = () => {
+    const frame = tree.root.findAll(node => node.props.onLayout && node.props.style)[0];
+    return StyleSheet.flatten(frame?.props.style)?.aspectRatio;
+  };
+  expect(frameRatio()).toBe(3 / 2);
+  Renderer.act(() =>
+    list().props.onViewableItemsChanged({
+      viewableItems: [{ item: portrait, index: 1, isViewable: true }],
+    }),
+  );
+  expect(frameRatio()).toBe(3 / 2);
 });
 
 it('never mounts a playable native surface for an inactive vertical post or still image', () => {
@@ -287,4 +341,17 @@ it('promotes a paused warm player without replacing it or losing post preference
   expect(players()[0].props.preloading).toBe(false);
   update('post', media, false);
   expect(players()).toHaveLength(0);
+});
+
+it('opens a video full screen when its inline player is still preparing silently', () => {
+  const onVideoPress = jest.fn();
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <FlashMediaCarousel postId="post" media={[video('warm')]} preparationEnabled onVideoPress={onVideoPress} />,
+    );
+  });
+
+  expect(players()[0].props.preloading).toBe(true);
+  Renderer.act(() => tree.root.findByType('test-media-tap' as any).props.onSingleTap());
+  expect(onVideoPress).toHaveBeenCalledWith('warm');
 });

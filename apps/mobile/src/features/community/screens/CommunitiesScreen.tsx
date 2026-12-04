@@ -262,22 +262,26 @@ export function CommunitiesScreen() {
     });
   };
 
-  const renderItem = (item: ExploreItem, compact = false) =>
+  const renderItem = (item: ExploreItem, compact = false, onPress = () => openItem(item)) =>
     item.kind === 'event' ? (
       <ExploreEventCard
         key={item.id}
         item={item}
         compact={compact}
-        onPress={() => openItem(item)}
+        onPress={onPress}
       />
     ) : (
       <ExploreProductCard
         key={item.id}
         item={item}
         compact={compact}
-        onPress={() => openItem(item)}
+        onPress={onPress}
       />
     );
+  const renderOwnItem = (item: ExploreItem) =>
+    renderItem(item, true, item.kind === 'product'
+      ? () => navigation.navigate('ExploreSubmissionDetail', { kind: 'product', itemId: item.id })
+      : undefined);
 
   const loadedEvents = showEvents ? eventQuery.data?.events : undefined;
   const [feedClock, setFeedClock] = useState(Date.now);
@@ -819,7 +823,7 @@ export function CommunitiesScreen() {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ gap: 12 }}
                 >
-                  {mine.map(item => renderItem(item, true))}
+                  {mine.map(renderOwnItem)}
                 </ScrollView>
               </View>
             ) : null}
@@ -1110,7 +1114,7 @@ export function CommunitiesScreen() {
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.hRow}
                     >
-                      {mine.map(item => renderItem(item, true))}
+                      {mine.map(renderOwnItem)}
                     </ScrollView>
                   </View>
                 ) : null}

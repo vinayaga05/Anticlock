@@ -80,6 +80,36 @@ describe('mapApiFlashPost', () => {
     expect(mapped.text).toBe('Morning class');
   });
 
+  it('maps the dimensions of Flash photos and videos for feed sizing', () => {
+    const mapped = mapApiFlashPost(
+      post({
+        media: [
+          {
+            id: 'photo',
+            kind: 'image',
+            url: 'https://cdn.example/a.jpg',
+            width: 900,
+            height: 1600,
+          },
+          {
+            id: 'video',
+            kind: 'video',
+            url: 'https://cdn.example/b.mp4',
+            width: 1920,
+            height: 1080,
+          },
+          { id: 'old', kind: 'image', url: 'https://cdn.example/c.jpg' },
+        ],
+      }),
+      now,
+    );
+    expect(mapped.media.map(item => item.aspectRatio)).toEqual([
+      9 / 16,
+      16 / 9,
+      undefined,
+    ]);
+  });
+
   it('keeps audio attachments playable instead of treating them as images', () => {
     const mapped = mapApiFlashPost(
       post({

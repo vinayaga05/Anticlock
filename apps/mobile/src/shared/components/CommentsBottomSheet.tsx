@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Dimensions,
   Image,
   Keyboard,
   Platform,
@@ -9,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import {
   FlatList,
@@ -19,10 +19,12 @@ import Animated, {
   ReduceMotion,
   runOnJS,
   useAnimatedKeyboard,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -34,15 +36,18 @@ import { glassTokens } from '@/shared/theme/glassTokens';
 import { CURRENT_USER } from '@/shared/data/flash';
 import { FlashComment } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
+import type { ContentViewerProfile } from '@/shared/api/contentEngagement';
 import {
-  CommentsSourceType,
+  COMMENTS_SHEET_TOP_GAP,
+  getClipDetailsSheetTop,
   getSheetBottomInset,
+  type CommentsPostDetails,
+  type CommentsSourceType,
 } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-const TOP_GAP = 10;
 const DEFAULT_VISIBLE = 0.72;
 
 const SPRING = { ...glassTokens.motion.sheetSpring, reduceMotion: ReduceMotion.System };
@@ -69,14 +74,17 @@ export type CommentsBottomSheetProps = {
   visible: boolean;
   closing?: boolean;
   commentsEnabled?: boolean;
+  serverBacked?: boolean;
+  viewerProfile?: ContentViewerProfile;
+  postDetails?: CommentsPostDetails;
+  clipPreviewProgress?: SharedValue<number>;
   onCloseComplete: () => void;
   onPlaybackActiveChange?: (shouldPlay: boolean) => void;
 };
 
 /**
- * Instagram-style comments sheet shared by Clips and Flash.
- * Renders beneath the floating tab bar (parent supplies stacking).
- * Sheet bottom sits above the tab bar clearance.
+ * Comments and optional post details shared by Clips and Flash.
+ * The owning screen supplies the stacking context above feed content.
  */
 export function CommentsBottomSheet({
   sourceType: _sourceType,
@@ -85,11 +93,16 @@ export function CommentsBottomSheet({
   visible,
   closing = false,
   commentsEnabled = true,
+  serverBacked,
+  viewerProfile,
+  postDetails,
+  clipPreviewProgress,
   onCloseComplete,
   onPlaybackActiveChange,
 }: CommentsBottomSheetProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
   const keyboard = useAnimatedKeyboard();
   const bottomInset = getSheetBottomInset(insets.bottom);
 
@@ -97,23 +110,30 @@ export function CommentsBottomSheet({
   const createComment = useEngagementStore(s => s.createComment);
   const createReply = useEngagementStore(s => s.createReply);
   const toggleCommentLike = useEngagementStore(s => s.toggleCommentLike);
-  const { active } = useActiveProfile();
-  const activePublisher = useMemo(
-    () =>
-      active
-        ? {
-            id: active.id,
-            type: identityProfileType(active),
-            name: active.name,
-            avatarUrl: active.avatarUrl,
-          }
-        : undefined,
-    [active],
-  );
+  const { active, identities } = useActiveProfile();
+  const activePublisher = useMemo(() => {
+    const identity = viewerProfile
+      ? identities.find(item => item.id === viewerProfile.id && identityProfileType(item) === viewerProfile.type)
+      : active;
+    if (identity) {
+      return {
+        id: identity.id,
+        type: identityProfileType(identity),
+        name: identity.name,
+        avatarUrl: identity.avatarUrl,
+      };
+    }
+    return viewerProfile ? { ...viewerProfile, name: 'You', avatarUrl: null } : undefined;
+  }, [active, identities, viewerProfile]);
 
-  const expandedY = insets.top + TOP_GAP;
-  const closedY = SCREEN_HEIGHT;
-  const defaultY = expandedY + (1 - DEFAULT_VISIBLE) * (closedY - expandedY);
+  const hasClipPreview = Boolean(postDetails && clipPreviewProgress);
+  const expandedY = insets.top + COMMENTS_SHEET_TOP_GAP;
+  const closedY = screenHeight;
+  const defaultY = hasClipPreview
+    ? getClipDetailsSheetTop(screenHeight, insets.top)
+    : expandedY + (1 - DEFAULT_VISIBLE) * (closedY - expandedY);
+  const defaultScrim = hasClipPreview ? 0 : 0.45;
+  const expandedScrim = hasClipPreview ? 0 : 0.55;
 
   const translateY = useSharedValue(closedY);
   const backdrop = useSharedValue(0);
@@ -121,12 +141,23 @@ export function CommentsBottomSheet({
   const dragStartY = useSharedValue(defaultY);
   const snapAtDragStart = useSharedValue(0);
   const lastTranslationY = useSharedValue(0);
+  useAnimatedReaction(
+    () => Math.max(0, Math.min(1, (closedY - translateY.value) / Math.max(1, closedY - defaultY))),
+    progress => {
+      if (clipPreviewProgress) clipPreviewProgress.value = progress;
+    },
+    [closedY, defaultY, clipPreviewProgress],
+  );
+  useEffect(() => () => {
+    if (clipPreviewProgress) clipPreviewProgress.value = 0;
+  }, [clipPreviewProgress]);
 
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<FlashComment | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const [sheetMounted, setSheetMounted] = useState(false);
   const [snap, setSnap] = useState<Snap>('default');
+  const dismissing = useRef(false);
 
   const nativeGesture = useMemo(() => Gesture.Native(), []);
 
@@ -156,29 +187,32 @@ export function CommentsBottomSheet({
   );
 
   const finishClose = useCallback(() => {
+    if (clipPreviewProgress) clipPreviewProgress.value = 0;
     setSheetMounted(false);
     setSnap('default');
     setText('');
     setReplyTo(null);
     notifyPlayback(true);
     onCloseComplete();
-  }, [notifyPlayback, onCloseComplete]);
+  }, [clipPreviewProgress, notifyPlayback, onCloseComplete]);
 
   const snapToDefault = useCallback(() => {
     setSnap('default');
     notifyPlayback(true);
     translateY.value = withSpring(defaultY, SPRING);
-    backdrop.value = withSpring(0.45, SPRING);
-  }, [backdrop, defaultY, notifyPlayback, translateY]);
+    backdrop.value = withSpring(defaultScrim, SPRING);
+  }, [backdrop, defaultScrim, defaultY, notifyPlayback, translateY]);
 
   const snapToExpanded = useCallback(() => {
     setSnap('expanded');
     notifyPlayback(false);
     translateY.value = withSpring(expandedY, SPRING);
-    backdrop.value = withSpring(0.55, SPRING);
-  }, [backdrop, expandedY, notifyPlayback, translateY]);
+    backdrop.value = withSpring(expandedScrim, SPRING);
+  }, [backdrop, expandedScrim, expandedY, notifyPlayback, translateY]);
 
   const dismissSheet = useCallback(() => {
+    if (dismissing.current) return;
+    dismissing.current = true;
     Keyboard.dismiss();
     translateY.value = withTiming(closedY, DISMISS, finished => {
       if (finished) {
@@ -229,26 +263,24 @@ export function CommentsBottomSheet({
 
   useEffect(() => {
     if (visible && !closing) {
+      dismissing.current = false;
       setSheetMounted(true);
       setSnap('default');
       translateY.value = closedY;
       backdrop.value = 0;
       const id = requestAnimationFrame(() => {
         translateY.value = withSpring(defaultY, SPRING);
-        backdrop.value = withSpring(0.45, SPRING);
+        backdrop.value = withSpring(defaultScrim, SPRING);
         notifyPlayback(true);
       });
       return () => cancelAnimationFrame(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, contentId]);
+  }, [visible, contentId, closing, defaultY]);
 
   useEffect(() => {
-    if (closing && sheetMounted) {
-      dismissSheet();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [closing]);
+    if (closing) dismissSheet();
+  }, [closing, dismissSheet]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -257,7 +289,7 @@ export function CommentsBottomSheet({
       notifyPlayback(false);
       if (translateY.value > expandedY + 40) {
         translateY.value = withSpring(expandedY, SPRING);
-        backdrop.value = withSpring(0.55, SPRING);
+        backdrop.value = withSpring(expandedScrim, SPRING);
         setSnap('expanded');
       }
     });
@@ -268,7 +300,7 @@ export function CommentsBottomSheet({
       show.remove();
       hide.remove();
     };
-  }, [backdrop, expandedY, notifyPlayback, snap, translateY]);
+  }, [backdrop, expandedScrim, expandedY, notifyPlayback, snap, translateY]);
 
   const dismissKeyboard = () => {
     Keyboard.dismiss();
@@ -305,7 +337,7 @@ export function CommentsBottomSheet({
       const next = Math.min(closedY, Math.max(expandedY, dragStartY.value + e.translationY));
       translateY.value = next;
       const progress = 1 - (next - expandedY) / (closedY - expandedY);
-      backdrop.value = Math.max(0, Math.min(0.55, progress * 0.55));
+      backdrop.value = Math.max(0, Math.min(expandedScrim, progress * expandedScrim));
     })
     .onEnd(e => {
       runOnJS(endDrag)(
@@ -327,7 +359,7 @@ export function CommentsBottomSheet({
       const next = Math.min(closedY, Math.max(expandedY, dragStartY.value + e.translationY));
       translateY.value = next;
       const progress = 1 - (next - expandedY) / (closedY - expandedY);
-      backdrop.value = Math.max(0, Math.min(0.55, progress * 0.55));
+      backdrop.value = Math.max(0, Math.min(expandedScrim, progress * expandedScrim));
     })
     .onEnd(e => {
       runOnJS(endDrag)(
@@ -370,7 +402,7 @@ export function CommentsBottomSheet({
         contentId,
         trimmed,
         activePublisher,
-        _sourceType === 'clip',
+        serverBacked ?? (_sourceType === 'clip'),
       );
       if (!saved) {
         Alert.alert(
@@ -385,14 +417,14 @@ export function CommentsBottomSheet({
 
   return (
     <View style={styles.root} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <GestureDetector
-          gesture={Gesture.Tap().onEnd(() => {
-            runOnJS(dismissSheet)();
-          })}>
-          <Animated.View style={StyleSheet.absoluteFill} />
-        </GestureDetector>
-      </Animated.View>
+      <GestureDetector
+        gesture={Gesture.Tap().onEnd(() => {
+          runOnJS(dismissSheet)();
+        })}>
+        <View style={styles.backdrop} collapsable={false}>
+          <Animated.View style={[styles.scrim, backdropStyle]} pointerEvents="none" />
+        </View>
+      </GestureDetector>
 
       <Animated.View style={[styles.sheet, sheetStyle]}>
         <GlassBackdrop variant="sheet" squareBottom />
@@ -403,13 +435,15 @@ export function CommentsBottomSheet({
             </View>
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
-                <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
-                  Comments
+                <Text accessibilityRole="header" style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
+                  {postDetails ? 'Post details' : 'Comments'}
                 </Text>
-                <Text
-                  style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
-                  {formatCount(liveCount)} comments
-                </Text>
+                {!postDetails ? (
+                  <Text
+                    style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+                    {formatCount(liveCount)} comments
+                  </Text>
+                ) : null}
               </View>
               <PressableScale onPress={dismissSheet} accessibilityLabel="Close">
                 <View
@@ -428,7 +462,7 @@ export function CommentsBottomSheet({
           </View>
         </GestureDetector>
 
-        {!commentsEnabled ? (
+        {!commentsEnabled && !postDetails ? (
           <View style={styles.disabledWrap}>
             <Text
               style={[
@@ -443,10 +477,13 @@ export function CommentsBottomSheet({
             <Animated.View style={styles.listWrap}>
               <GestureDetector gesture={nativeGesture}>
                 <FlatList
-                  data={roots}
+                  data={commentsEnabled ? roots : []}
                   keyExtractor={item => item.id}
                   style={styles.list}
-                  contentContainerStyle={styles.listContent}
+                  contentContainerStyle={[
+                    styles.listContent,
+                    !commentsEnabled && { paddingBottom: bottomInset },
+                  ]}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode="on-drag"
                   onScroll={e => {
@@ -454,6 +491,12 @@ export function CommentsBottomSheet({
                   }}
                   scrollEventThrottle={16}
                   bounces
+                  ListHeaderComponent={postDetails ? (
+                    <PostDetailsHeader
+                      details={postDetails}
+                      commentCount={commentsEnabled ? liveCount : undefined}
+                    />
+                  ) : undefined}
                   ListEmptyComponent={
                     <Text
                       style={[
@@ -464,7 +507,9 @@ export function CommentsBottomSheet({
                           paddingVertical: 28,
                         },
                       ]}>
-                      No comments yet. Start the conversation.
+                      {commentsEnabled
+                        ? 'No comments yet. Start the conversation.'
+                        : 'Comments are turned off for this post.'}
                     </Text>
                   }
                   renderItem={({ item }) => {
@@ -583,6 +628,68 @@ export function CommentsBottomSheet({
   );
 }
 
+function PostDetailsHeader({
+  details,
+  commentCount,
+}: {
+  details: CommentsPostDetails;
+  commentCount?: number;
+}) {
+  const theme = useTheme();
+  const captionTags = new Set(
+    details.caption.toLowerCase().match(/#[\p{L}\p{N}_]+/gu) ?? [],
+  );
+  const extraTags = [
+    ...new Set(
+      details.hashtags?.map(tag => tag.trim().replace(/^#+/, '')).filter(Boolean) ?? [],
+    ),
+  ].map(tag => `#${tag}`).filter(tag => !captionTags.has(tag.toLowerCase()));
+  const meta = [details.locationName, details.timeLabel].filter(Boolean).join(' · ');
+
+  return (
+    <View style={styles.details}>
+      <View style={styles.detailsAuthor}>
+        <ProfileAvatar
+          name={details.authorName}
+          uri={details.authorAvatarUrl}
+          size={40}
+          plain
+        />
+        <View style={styles.detailsIdentity}>
+          <Text style={[theme.typography.body, styles.detailsName, { color: theme.colors.textPrimary }]}>
+            {details.authorName}
+          </Text>
+          {meta ? (
+            <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+              {meta}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {details.caption ? (
+        <Text style={[theme.typography.body, { color: theme.colors.textPrimary }]} selectable>
+          {details.caption}
+        </Text>
+      ) : null}
+      {extraTags.length > 0 ? (
+        <Text style={[theme.typography.bodySmall, { color: theme.colors.primary }]}>
+          {extraTags.join(' ')}
+        </Text>
+      ) : null}
+      {commentCount === undefined ? null : (
+        <View style={[styles.detailsComments, { borderTopColor: theme.colors.borderSoft }]}>
+          <Text accessibilityRole="header" style={[theme.typography.body, styles.detailsName, { color: theme.colors.textPrimary }]}>
+            Comments
+          </Text>
+          <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+            {formatCount(commentCount)}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
 function CommentRow({
   comment,
   onReply,
@@ -657,8 +764,11 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#000',
     zIndex: 40,
+  },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000',
   },
   sheet: {
     position: 'absolute',
@@ -711,6 +821,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     gap: 16,
+  },
+  details: {
+    gap: 12,
+  },
+  detailsAuthor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  detailsIdentity: {
+    flex: 1,
+    gap: 2,
+  },
+  detailsName: {
+    fontWeight: '700',
+  },
+  detailsComments: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   disabledWrap: {
     flex: 1,

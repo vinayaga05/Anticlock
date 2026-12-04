@@ -18,9 +18,10 @@ export async function searchProfiles(
   viewer: PublisherRef,
   query: string,
   directory?: MessagingDirectory,
+  profileType?: "personal" | "business",
 ) {
   const term = query.trim().replace(/^@+/, "").toLowerCase();
-  if (!term && !directory) return [];
+  if (!term && !directory && !profileType) return [];
   const privacy = directory ? await getProfilePrivacy(viewer) : undefined;
   if (privacy && !privacy.allowMessages) return [];
   const directoryEligibility = directory && privacy ? sql`
@@ -45,6 +46,7 @@ export async function searchProfiles(
     directoryRefs.map(ref => sql`(c.id = ${ref.id} AND c.type = ${ref.type})`),
     sql` OR `,
   )})` : sql``;
+  const typeFilter = profileType ? sql`AND c.type = ${profileType}` : sql``;
   // Filtering and ranking happen before LIMIT, so blocked matches never consume suggestions.
   const rows = await db.execute<{
     id: string;
@@ -63,6 +65,7 @@ export async function searchProfiles(
     ), visible AS (
       SELECT * FROM candidates c
       WHERE (${term} = '' OR strpos(lower(c.name), ${term}) > 0 OR strpos(lower(ltrim(c.handle, '@')), ${term}) > 0)
+        ${typeFilter}
         AND NOT EXISTS (SELECT 1 FROM profile_blocks b WHERE
           (b.blocker_profile_id = ${viewer.id} AND b.blocker_profile_type = ${viewer.type} AND b.blocked_profile_id = c.id AND b.blocked_profile_type = c.type)
           OR (b.blocked_profile_id = ${viewer.id} AND b.blocked_profile_type = ${viewer.type} AND b.blocker_profile_id = c.id AND b.blocker_profile_type = c.type))

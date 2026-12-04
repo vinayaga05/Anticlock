@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -31,6 +32,8 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { MediaGestureBoundary } from '@/shared/components/MediaGestureBoundary';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
@@ -68,13 +71,18 @@ import {
 } from '@/shared/publishing/contentQueryKeys';
 import { useStoriesQuery } from '@/shared/api/storyHooks';
 import { isApiEnabled } from '@/shared/api/config';
+import { useFlashPostViews } from '../hooks/useFlashPostViews';
 import { measureStoryTrayAnchor } from '../components/storyTrayAnchors';
+import {
+  MEDIA_VIEWER_TRANSITION,
+  minimizingMediaStyle,
+  shouldDismissMediaViewer,
+} from '../components/mediaViewerMotion';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 const AnimatedKeyboardView =
   Animated.createAnimatedComponent(KeyboardAvoidingView);
 const QUICK_EMOJIS = ['😍', '😂', '😮', '😢', '🙏', '👏', '🎉', '💯'];
-const STORY_TRANSITION = { duration: 240, reduceMotion: ReduceMotion.System };
 
 function StoryProgress({
   count,
@@ -325,6 +333,12 @@ export function StoryViewerScreen() {
     item?.viewerCanManage === true ||
     (viewer?.id === story?.author.id &&
       viewer?.type === (story?.author.profileType ?? 'personal'));
+  const reportStoryView = useFlashPostViews(viewer, 'story');
+  const visibleStoryId = !own && !paused && !buffering && !mediaFailed &&
+    story?.source === 'api' ? item?.id : undefined;
+  useLayoutEffect(() => {
+    reportStoryView(visibleStoryId ? [visibleStoryId] : []);
+  }, [reportStoryView, visibleStoryId]);
   const durationMs = Math.max(1000, item?.durationMs ?? 5000);
   useEffect(() => {
     if (!authorOrder.length && stories.length)
@@ -351,7 +365,7 @@ export function StoryViewerScreen() {
     }
   }, [navigation]);
   useEffect(() => {
-    openness.value = withTiming(1, STORY_TRANSITION);
+    openness.value = withTiming(1, MEDIA_VIEWER_TRANSITION);
     return () => clearTimeout(feedbackTimer.current);
   }, [openness]);
   const dismiss = useCallback(() => {
@@ -363,7 +377,7 @@ export function StoryViewerScreen() {
     setMinimizing(true);
     const minimize = (anchor?: typeof trayAnchor) => {
       motionAnchor.value = anchor;
-      openness.value = withTiming(0, STORY_TRANSITION, finished => {
+      openness.value = withTiming(0, MEDIA_VIEWER_TRANSITION, finished => {
         if (finished) runOnJS(exitViewer)();
       });
     };
@@ -380,35 +394,13 @@ export function StoryViewerScreen() {
     return () => back.remove();
   }, [dismiss, focused, showAuthor]);
   const viewerMotion = useAnimatedStyle(() => {
-    const fraction = 1 - openness.value;
-    const pull = Math.min(1, drag.value / Math.max(height * 0.65, 1));
-    const anchor = motionAnchor.value;
-    const anchorOnScreen =
-      anchor &&
-      anchor.x + anchor.width > 0 &&
-      anchor.x < width &&
-      anchor.y >= 0 &&
-      anchor.y < height;
-    const endScale = anchorOnScreen
-      ? Math.min(0.26, anchor.width / width)
-      : 0.62;
-    const endX = anchorOnScreen ? anchor.x + anchor.width / 2 - width / 2 : 0;
-    const endY = anchorOnScreen
-      ? anchor.y + anchor.height / 2 - height / 2
-      : height * 0.42;
-    return {
-      opacity: 1 - Math.max(0, (fraction - 0.63) / 0.37),
-      borderRadius: Math.min(32, pull * 130 + fraction * 125),
-      transform: [
-        { translateX: endX * fraction },
-        { translateY: drag.value * openness.value + endY * fraction },
-        {
-          scale:
-            (1 - pull * 0.22 * openness.value) *
-            (1 - (1 - endScale) * fraction),
-        },
-      ],
-    };
+    return minimizingMediaStyle(
+      openness.value,
+      drag.value,
+      width,
+      height,
+      motionAnchor.value,
+    );
   });
   const selectAuthor = useCallback(
     (id: string, last = false) => {
@@ -496,7 +488,7 @@ export function StoryViewerScreen() {
     },
     [],
   );
-  const panGesture = Gesture.Pan()
+  const panGesture = useMemo(() => Gesture.Pan()
     .enabled(!replyFocused && !showAuthor && !minimizing && !working)
     .minDistance(12)
     .onStart(event => {
@@ -512,13 +504,10 @@ export function StoryViewerScreen() {
         drag.value = Math.max(0, event.translationY);
       }
     })
-    .onEnd(event => {
-      if (closing.value) return;
+    .onEnd((event, success) => {
+      if (!success || closing.value) return;
       if (gestureAxis.value === 'vertical') {
-        if (
-          event.translationY > 90 ||
-          (event.translationY > 28 && event.velocityY > 800)
-        ) {
+        if (shouldDismissMediaViewer(event.translationY, event.velocityY)) {
           closing.value = true;
           runOnJS(dismiss)();
         }
@@ -530,10 +519,10 @@ export function StoryViewerScreen() {
     .onFinalize(() => {
       gestureAxis.value = 'none';
       if (!closing.value) {
-        drag.value = withTiming(0, STORY_TRANSITION);
+        drag.value = withTiming(0, MEDIA_VIEWER_TRANSITION);
         runOnJS(setDragging)(false);
       }
-    });
+    }), [closing, dismiss, drag, gestureAxis, minimizing, nextAuthor, previousAuthor, replyFocused, showAuthor, working]);
   const openAuthorConversation = async (text?: string, emoji = false) => {
     if (
       !story ||
@@ -689,16 +678,65 @@ export function StoryViewerScreen() {
         style={[styles.root, styles.clipped, viewerMotion]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <StoryMedia
-          item={item}
-          paused={paused}
-          onProgress={onPlaybackProgress}
-          onComplete={() => {
-            if (!playbackPaused.current) goNextItem();
-          }}
-          onBuffering={setBuffering}
-          onError={() => setMediaFailed(true)}
-        />
+        <MediaGestureBoundary gesture={panGesture}>
+          <PinchZoomMedia
+            mediaKey={item.id}
+            enabled={item.type !== 'text' && !showAuthor && !minimizing && !replyFocused}
+            overlay={
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous story item"
+                  style={[
+                    styles.tapLeft,
+                    { top: insets.top + 82, bottom: insets.bottom + 78 },
+                  ]}
+                  onPress={() => {
+                    if (!holdRef.current) goPrevItem();
+                  }}
+                  onPressIn={() => {
+                    holdRef.current = false;
+                    setHeld(true);
+                  }}
+                  onLongPress={() => {
+                    holdRef.current = true;
+                  }}
+                  onPressOut={() => setHeld(false)}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Next story item"
+                  style={[
+                    styles.tapRight,
+                    { top: insets.top + 82, bottom: insets.bottom + 78 },
+                  ]}
+                  onPress={() => {
+                    if (!holdRef.current) goNextItem();
+                  }}
+                  onPressIn={() => {
+                    holdRef.current = false;
+                    setHeld(true);
+                  }}
+                  onLongPress={() => {
+                    holdRef.current = true;
+                  }}
+                  onPressOut={() => setHeld(false)}
+                />
+              </>
+            }
+          >
+            <StoryMedia
+              item={item}
+              paused={paused}
+              onProgress={onPlaybackProgress}
+              onComplete={() => {
+                if (!playbackPaused.current) goNextItem();
+              }}
+              onBuffering={setBuffering}
+              onError={() => setMediaFailed(true)}
+            />
+          </PinchZoomMedia>
+        </MediaGestureBoundary>
         <View
           style={[styles.topFade, { height: insets.top + 120 }]}
           pointerEvents="none"
@@ -745,44 +783,6 @@ export function StoryViewerScreen() {
             />
           </Svg>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Previous story item"
-          style={[
-            styles.tapLeft,
-            { top: insets.top + 82, bottom: insets.bottom + 78 },
-          ]}
-          onPress={() => {
-            if (!holdRef.current) goPrevItem();
-          }}
-          onPressIn={() => {
-            holdRef.current = false;
-            setHeld(true);
-          }}
-          onLongPress={() => {
-            holdRef.current = true;
-          }}
-          onPressOut={() => setHeld(false)}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Next story item"
-          style={[
-            styles.tapRight,
-            { top: insets.top + 82, bottom: insets.bottom + 78 },
-          ]}
-          onPress={() => {
-            if (!holdRef.current) goNextItem();
-          }}
-          onPressIn={() => {
-            holdRef.current = false;
-            setHeld(true);
-          }}
-          onLongPress={() => {
-            holdRef.current = true;
-          }}
-          onPressOut={() => setHeld(false)}
-        />
         <View style={[styles.chrome, { paddingTop: insets.top + 8 }]}>
           <StoryProgress
             count={items.length}

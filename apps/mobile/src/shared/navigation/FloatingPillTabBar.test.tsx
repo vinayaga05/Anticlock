@@ -1,9 +1,11 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { PublishingIdentity } from '@/shared/api/publishingHooks';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassSurface } from '@/shared/components/GlassSurface';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { FloatingPillTabBar } from './FloatingPillTabBar';
 
@@ -89,22 +91,33 @@ test('excludes the swipe-only uploader from tabs and hides the bar when it is ac
   expect(tree.toJSON()).toBeNull();
 });
 
-test('uses a six-item dock on Flash with an accessible unread indicator', () => {
+test('keeps the common tab bar, icons, Settings and unread count when Flash takes focus', () => {
   mockUnread = 3;
-  const buttons = render({ ...props, state: { ...props.state, index: 1 } });
+  const buttons = render();
+  const pill = tree.root.findByType(GlassSurface);
+  const initialGeometry = StyleSheet.flatten(pill.props.style);
+  const initialIcons = tree.root.findAllByType(AppIcon).map(icon => icon.props.name);
+
+  Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index: 1 }} />));
+  expect(tree.root.findByType(GlassSurface)).toBe(pill);
+  expect(pill.props.optics).toBe(false);
+  expect(StyleSheet.flatten(pill.props.style)).toMatchObject(initialGeometry);
+  expect(StyleSheet.flatten(pill.props.style).backgroundColor).toBeDefined();
+  expect(tree.root.findAllByType(AppIcon).map(icon => icon.props.name)).toEqual(initialIcons);
   expect(buttons.map(button => button.props.accessibilityLabel)).toEqual([
-    'Clips', 'Flash', 'Needs', 'Community', 'Knock, 3 unread', 'Shop',
+    'Clips', 'Flash', 'Needs', 'Nexus', 'Knock, 3 unread', 'Shop', 'Settings',
   ]);
   expect(buttons[1].props.accessibilityState.selected).toBe(true);
-  expect(tree.root.findAllByProps({ testID: 'flash-tab-dock' }).length).toBeGreaterThan(0);
-  expect(tree.root.findAllByProps({ testID: 'flash-tab-unread-dot' }).length).toBeGreaterThan(0);
-  expect(tree.root.findAllByProps({ testID: 'tab-selection-pill' })).toHaveLength(0);
+  expect(tree.root.findByType(ProfileAvatar).props.uri).toBe('https://example.com/personal.png');
+  expect(tree.root.findAllByProps({ testID: 'tab-selection-pill' }).length).toBeGreaterThan(0);
+  Renderer.act(() => buttons[6].props.onPress());
+  expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'JUMP_TO', payload: { name: 'Settings', params: undefined } }));
   Renderer.act(() => buttons[4].props.onPress());
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'JUMP_TO', payload: { name: 'Knock', params: undefined } }));
-  Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index: 4 }} />));
-  expect(tree.root.findAllByProps({ testID: 'flash-tab-dock' })).toHaveLength(0);
-  expect(tree.root.findAllByProps({ testID: 'flash-tab-unread-dot' })).toHaveLength(0);
-  expect(tree.root.findAllByType(ProfileAvatar)).toHaveLength(1);
+  Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index: 0 }} />));
+  expect(tree.root.findByType(GlassSurface)).toBe(pill);
+  expect(pill.props.variant).toBe('media');
+  expect(pill.props.optics).toBe(true);
 });
 
 test('keeps one touch-through selection pill mounted as the latest tab takes focus', () => {
@@ -112,7 +125,7 @@ test('keeps one touch-through selection pill mounted as the latest tab takes foc
   const selection = () => tree.root.findAllByType(View).filter(view => view.props.testID === 'tab-selection-pill');
   const [pill] = selection();
   expect(pill.props.pointerEvents).toBe('none');
-  for (const index of [6, 0, 4, 2]) {
+  for (const index of [6, 0, 1, 4, 2]) {
     Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index }} />));
     expect(selection()).toEqual([pill]);
     expect(tree.root.findAllByType(PressableScale)[index].props.accessibilityState.selected).toBe(true);

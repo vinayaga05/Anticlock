@@ -1,7 +1,14 @@
 import React from 'react';
-import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ExploreEvent, Product } from '@anticlock/contracts';
+import { ProductDetailGallery } from '@/features/services/components/ProductDetailGallery';
+import {
+  DetailButton as ProductDetailButton,
+  ProductDetailContent,
+} from '@/features/services/screens/ProductDetailScreen';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
 import { Button } from '@/shared/components/Button';
@@ -18,59 +25,59 @@ import {
 } from '@/shared/api/exploreHooks';
 import {
   useManageUserProductMutation,
+  useProductCategoriesQuery,
   useProductQuery,
 } from '@/shared/api/shopHooks';
 
-type Item = ExploreEvent | Product;
+function SubmissionStatus({ item, children }: React.PropsWithChildren<{
+  item: ExploreEvent | Product;
+}>) {
+  const theme = useTheme();
+  return (
+    <Card style={styles.status}>
+      <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
+        {reviewStatusLabel(item.reviewStatus)}
+      </Text>
+      <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+        {visibilityLabel(item.requestedVisibility)}
+      </Text>
+      {item.reviewReason ? (
+        <Text style={[theme.typography.bodySmall, { color: theme.colors.warning }]}>
+          Reason: {item.reviewReason}
+        </Text>
+      ) : null}
+      {children}
+    </Card>
+  );
+}
 
-function SubmissionView({ item, kind, busy, onEdit, onArchive, onDelete }: {
-  item: Item;
-  kind: 'event' | 'product';
+function EventSubmissionView({ item, busy, onEdit, onArchive, onDelete }: {
+  item: ExploreEvent;
   busy: boolean;
   onEdit: () => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
   const theme = useTheme();
-  const isEvent = kind === 'event';
-  const event = isEvent ? item as ExploreEvent : null;
-  const product = isEvent ? null : item as Product;
-  const imageUrl = event?.media[0]?.url ?? product?.images[0]?.url;
-  const title = event?.title ?? product!.name;
-  const description = event?.description ?? product?.description;
+  const imageUrl = item.media[0]?.url;
   const editable = ['draft', 'changes_requested', 'rejected'].includes(item.reviewStatus);
   const canArchive = ['approved', 'suspended'].includes(item.reviewStatus);
 
   return (
     <ScreenContainer scrollable tabAware={false}>
-      <AppHeader title={isEvent ? 'My Event' : 'My Product'} showBrand={false} showActions={false} />
+      <AppHeader title="My Event" showBrand={false} showActions={false} />
       {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.hero} /> : null}
-      <Text style={[theme.typography.largeTitle, { color: theme.colors.textPrimary }]}>{title}</Text>
-      {description ? <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>{description}</Text> : null}
-
-      <Card style={{ gap: 8, marginTop: 12 }}>
-        <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
-          {reviewStatusLabel(item.reviewStatus)}
+      <Text style={[theme.typography.largeTitle, { color: theme.colors.textPrimary }]}>{item.title}</Text>
+      {item.description ? <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>{item.description}</Text> : null}
+      <SubmissionStatus item={item} />
+      <Card style={{ gap: 6, marginTop: 8 }}>
+        <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+          {new Date(item.startsAt).toLocaleString()}
         </Text>
         <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
-          {visibilityLabel(item.requestedVisibility)}
+          {item.availableCapacity} places available
         </Text>
-        {item.reviewReason ? (
-          <Text style={[theme.typography.bodySmall, { color: theme.colors.warning }]}>Reason: {item.reviewReason}</Text>
-        ) : null}
       </Card>
-
-      {event ? (
-        <Card style={{ gap: 6, marginTop: 8 }}>
-          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{new Date(event.startsAt).toLocaleString()}</Text>
-          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{event.availableCapacity} places available</Text>
-        </Card>
-      ) : (
-        <Card style={{ gap: 6, marginTop: 8 }}>
-          <Text style={[theme.typography.title, { color: theme.colors.primary }]}>₹{Math.round(product!.price / 100)}</Text>
-          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{product!.inventory} in stock</Text>
-        </Card>
-      )}
 
       <View style={{ marginTop: 16, gap: 10 }}>
         {editable ? <Button title="Edit" icon="wrench" disabled={busy} onPress={onEdit} /> : null}
@@ -95,7 +102,7 @@ function EventSubmission({ id }: { id: string }) {
     onSuccess: () => action === 'delete' ? navigation.goBack() : void query.refetch(),
     onError: error => Alert.alert('Could not update event', error instanceof Error ? error.message : 'Please try again.'),
   });
-  return <SubmissionView item={query.data} kind="event" busy={manage.isPending}
+  return <EventSubmissionView item={query.data} busy={manage.isPending}
     onEdit={() => navigation.navigate('CreateExploreEvent', { itemId: id })}
     onArchive={() => run('archive')}
     onDelete={() => Alert.alert('Delete event?', 'This cannot be undone.', [
@@ -104,23 +111,87 @@ function EventSubmission({ id }: { id: string }) {
 }
 
 function ProductSubmission({ id }: { id: string }) {
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const theme = useTheme();
   const { active } = useActiveProfile();
   const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
   const query = useProductQuery(id, viewer);
+  const product = query.data;
+  const { data: categories } = useProductCategoriesQuery({ enabled: Boolean(product?.categoryId) });
   const manage = useManageUserProductMutation();
-  if (query.isLoading) return <ScreenContainer tabAware={false}><EmptyState title="Loading product…" /></ScreenContainer>;
-  if (!query.data) return <ScreenContainer tabAware={false}><EmptyState title="Product unavailable" description={query.error instanceof Error ? query.error.message : undefined} /></ScreenContainer>;
+  const goBack = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Main', { screen: 'Community' });
+  };
   const run = (action: 'archive' | 'delete') => manage.mutate({ id, action }, {
-    onSuccess: () => action === 'delete' ? navigation.goBack() : void query.refetch(),
+    onSuccess: () => action === 'delete' ? goBack() : void query.refetch(),
     onError: error => Alert.alert('Could not update product', error instanceof Error ? error.message : 'Please try again.'),
   });
-  return <SubmissionView item={query.data} kind="product" busy={manage.isPending}
-    onEdit={() => navigation.navigate('CreateExploreProduct', { itemId: id })}
-    onArchive={() => run('archive')}
-    onDelete={() => Alert.alert('Delete product?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => run('delete') },
-    ])} />;
+  const editable = product && ['draft', 'changes_requested', 'rejected'].includes(product.reviewStatus);
+  const canArchive = product && ['approved', 'suspended'].includes(product.reviewStatus);
+  const canDelete = product && !canArchive && product.reviewStatus !== 'archived';
+  const accent = theme.mode === 'dark' ? '#9ABEFF' : theme.colors.primary;
+  const confirmDelete = () => Alert.alert('Delete product?', 'This cannot be undone.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: () => run('delete') },
+  ]);
+
+  return (
+    <SafeAreaView style={[styles.productScreen, { backgroundColor: theme.colors.surface }]}>
+      <View style={[styles.productFrame, styles.productHeader]}>
+        <AppHeader title="My Product" showBrand={false} showActions={false} onBack={goBack} />
+      </View>
+      {query.isLoading ? (
+        <View style={styles.productLoading}>
+          <ActivityIndicator color={accent} accessibilityLabel="Loading product" />
+        </View>
+      ) : (
+        <ScrollView style={styles.productScreen} contentContainerStyle={[styles.productFrame, styles.productScroll]}>
+          {product ? (
+            <>
+              <ProductDetailGallery media={product.images} productName={product.name} />
+              <ProductDetailContent
+                product={product}
+                name={product.name}
+                category={categories?.find(category => category.id === product.categoryId)?.name}
+                accent={accent}
+                listingStatus={
+                  <SubmissionStatus item={product}>
+                    <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
+                      {product.inventory} in stock
+                    </Text>
+                  </SubmissionStatus>
+                }
+              />
+            </>
+          ) : (
+            <EmptyState
+              title="Product unavailable"
+              description={query.error instanceof Error ? query.error.message : undefined}
+              actionLabel="Retry"
+              onAction={() => void query.refetch()}
+            />
+          )}
+        </ScrollView>
+      )}
+      {editable || canArchive || canDelete ? (
+        <View style={[styles.productFrame, styles.productFooter, { borderColor: theme.colors.borderSoft }]}>
+          {editable ? (
+            <ProductDetailButton label="Edit listing" icon="wrench" accent={theme.colors.primary} filled wide disabled={manage.isPending}
+              onPress={() => navigation.navigate('CreateExploreProduct', { itemId: id })} />
+          ) : null}
+          {canArchive ? (
+            <ProductDetailButton label="Archive listing" accent={accent} wide disabled={manage.isPending}
+              onPress={() => run('archive')} />
+          ) : null}
+          {canDelete ? (
+            <ProductDetailButton label="Delete listing" icon="trash" accent={theme.colors.error} wide disabled={manage.isPending}
+              onPress={confirmDelete} />
+          ) : null}
+        </View>
+      ) : null}
+    </SafeAreaView>
+  );
 }
 
 export function ExploreSubmissionDetailScreen() {
@@ -132,4 +203,17 @@ export function ExploreSubmissionDetailScreen() {
 
 const styles = StyleSheet.create({
   hero: { width: '100%', height: 220, borderRadius: 16, backgroundColor: '#EEE', marginBottom: 12 },
+  status: { gap: 6, marginTop: 8 },
+  productScreen: { flex: 1 },
+  productFrame: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  productHeader: { paddingHorizontal: 8 },
+  productScroll: { paddingHorizontal: 8, paddingBottom: 12, gap: 8 },
+  productLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  productFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
 });

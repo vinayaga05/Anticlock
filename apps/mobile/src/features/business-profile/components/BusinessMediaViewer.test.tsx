@@ -2,6 +2,12 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Image, Modal, Text } from 'react-native';
 import { BusinessMediaViewer } from './BusinessMediaViewer';
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: require('react-native').View,
+}));
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
 jest.mock(
   '@/shared/components/AppIcon',
   () => require('@/test/componentMocks').appIconModule,

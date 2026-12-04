@@ -98,10 +98,11 @@ export function selectFlashVideo(reel: ReelItem, videoId?: string): ReelItem {
 export function buildLoopedClipFeed(
   reels: ReelItem[],
   hasReachedEndOfServerFeed = true,
+  pageId = (reel: ReelItem) => reel.id,
 ): LoopedClipFeedEntry[] {
   const loaded = reels.map((reel, sourceIndex) => ({
     reel,
-    key: `clip:${reel.id}`,
+    key: `clip:${pageId(reel)}`,
     sourceIndex,
     loopSentinel: false,
   }));

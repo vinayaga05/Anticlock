@@ -13,6 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { GroupProfileRef } from '@anticlock/contracts';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { CaptionPreview } from '@/shared/components/CaptionPreview';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import {
@@ -33,11 +34,19 @@ import {
 } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
 import { FlashPostLikersSheet } from './FlashPostLikersSheet';
+import { FlashPhotoViewer } from './FlashPhotoViewer';
+import {
+  flashPostTime,
+  flashVideoRouteParams,
+} from '../flashVideoItems';
 import { FlashMediaCarousel } from '@/features/flash/components/FlashMediaCarousel';
 import { PostEndDivider } from '@/features/flash/components/PostEndDivider';
 import { ReactionPicker } from '@/features/flash/components/ReactionPicker';
 import { FlashShareSheet } from '@/features/flash/components/FlashShareSheet';
-import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
+import {
+  useCommentsSheetStore,
+  type CommentsPostDetails,
+} from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 
@@ -55,6 +64,7 @@ type Props = {
   post: FlashPost;
   presentation?: 'feed' | 'detail';
   viewerProfile?: GroupProfileRef;
+  commentsHostKey?: string;
   playbackActive?: boolean;
   preparationEnabled?: boolean;
   onMediaLayout?: (
@@ -62,16 +72,19 @@ type Props = {
     bounds: { y: number; height: number },
   ) => void;
   onOverlayChange?: (postId: string, open: boolean) => void;
+  onOpenVideo?: (postId: string, mediaId: string) => void;
 };
 
 export function FlashPostCard({
   post,
   presentation = 'detail',
   viewerProfile,
+  commentsHostKey,
   playbackActive = false,
   preparationEnabled = false,
   onMediaLayout,
   onOverlayChange,
+  onOpenVideo,
 }: Props) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
@@ -100,14 +113,30 @@ export function FlashPostCard({
   );
   const viewerReaction = likeState ? likeState.reaction : post.viewerReaction;
 
-  const [expanded, setExpanded] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [likersOpen, setLikersOpen] = useState(false);
+  const [selectedMedia, setSelectedMedia] = useState<{
+    postId: string;
+    mediaId: string;
+  } | null>(null);
+  const preview =
+    selectedMedia?.postId === post.id
+      ? post.media.find(
+          item => item.id === selectedMedia.mediaId && item.type === 'image',
+        )
+      : undefined;
+  useEffect(() => {
+    if (selectedMedia && !preview) setSelectedMedia(null);
+  }, [preview, selectedMedia]);
 
   const [dialog, setDialog] = useState<GlassDialogContent | null>(null);
   const overlayOpen =
-    reactionsOpen || shareOpen || Boolean(dialog) || likersOpen;
+    reactionsOpen ||
+    shareOpen ||
+    Boolean(dialog) ||
+    likersOpen ||
+    Boolean(preview);
   useEffect(() => {
     onOverlayChange?.(post.id, overlayOpen);
   }, [post.id, overlayOpen, onOverlayChange]);
@@ -149,9 +178,7 @@ export function FlashPostCard({
     if (!(current ? current.liked : latestPost.viewerReaction))
       chooseReaction('like');
   };
-  const longText = (post.text?.length ?? 0) > 160;
-  const displayText =
-    longText && !expanded ? `${post.text!.slice(0, 160)}…` : post.text;
+  const captionText = post.text?.trim();
   const togglePostSave = () => toggleSavePost(post.id, post);
 
   const openMenu = () => {
@@ -254,7 +281,6 @@ export function FlashPostCard({
   const metaLabel = inFeed
     ? [
         post.locationName,
-        post.timeLabel,
         post.visibility !== 'public' && VISIBILITY_LABEL[post.visibility],
         post.pinned && 'Pinned',
       ]
@@ -275,40 +301,42 @@ export function FlashPostCard({
     post.commentCount === 1
       ? 'View 1 comment'
       : `View all ${post.commentCount} comments`;
-  const caption = displayText ? (
-    <Pressable
-      onPress={longText ? () => setExpanded(value => !value) : undefined}
-      accessibilityRole={longText ? 'button' : undefined}
-      accessibilityState={longText ? { expanded } : undefined}
-      style={styles.bodyBlock}
-    >
-      <Text
-        style={[
-          captionBelowMedia
-            ? theme.typography.bodySmall
-            : theme.typography.body,
-          { color: theme.colors.textPrimary },
-        ]}
-      >
-        {captionBelowMedia ? (
-          <Text style={styles.captionAuthor}>{authorLabel} </Text>
-        ) : null}
-        {displayText}
-      </Text>
-      {longText ? (
-        <Text style={[styles.seeMore, { color: theme.colors.primary }]}>
-          {expanded ? 'Show less' : 'See more'}
-        </Text>
-      ) : null}
-    </Pressable>
-  ) : null;
-  const onComment = () =>
+  const showComments = (postDetails?: CommentsPostDetails) =>
     openComments({
       sourceType: 'flashPost',
       contentId: post.id,
       commentCount: post.commentCount,
       commentsEnabled: post.commentsEnabled !== false,
+      serverBacked: post.source === 'api',
+      hostKey: commentsHostKey,
+      postDetails,
     });
+  const onComment = () => showComments();
+  const caption = captionText ? (
+    <CaptionPreview
+      key={post.id}
+      text={captionText}
+      maxLines={3}
+      inlineExpandLimit={20}
+      leadingText={captionBelowMedia ? authorLabel : undefined}
+      leadingStyle={styles.captionAuthor}
+      onLeadingPress={captionBelowMedia ? openAuthorProfile : undefined}
+      textStyle={[
+        captionBelowMedia ? theme.typography.bodySmall : theme.typography.body,
+        { color: theme.colors.textPrimary },
+      ]}
+      moreStyle={[styles.seeMore, { color: theme.colors.textSecondary }]}
+      onMore={() =>
+        showComments({
+          authorName: post.author.name,
+          authorAvatarUrl: post.author.avatarUrl,
+          caption: captionText,
+          timeLabel: post.timeLabel,
+          locationName: post.locationName,
+        })
+      }
+    />
+  ) : null;
 
   return (
     <View
@@ -447,9 +475,24 @@ export function FlashPostCard({
             postId={post.id}
             preparationEnabled={preparationEnabled && !overlayOpen}
             media={post.media}
-            compactPhotos={inFeed}
             playbackActive={playbackActive && !overlayOpen}
             onMediaDoubleTap={overlayOpen ? undefined : likePost}
+            onPhotoPress={
+              overlayOpen
+                ? undefined
+                : mediaId => setSelectedMedia({ postId: post.id, mediaId })
+            }
+            onVideoPress={
+              overlayOpen
+                ? undefined
+                : mediaId => {
+                    if (onOpenVideo) onOpenVideo(post.id, mediaId);
+                    else {
+                      const params = flashVideoRouteParams([post], post.id, mediaId, viewer);
+                      if (params) navigation.navigate('FlashVideos', params);
+                    }
+                  }
+            }
           />
         </View>
       ) : null}
@@ -501,11 +544,7 @@ export function FlashPostCard({
         commentCount={post.commentCount}
         shareCount={post.shareCount}
         onLikePress={togglePostLike}
-        onLikesPress={
-          post.isOwn && post.source === 'api'
-            ? () => setLikersOpen(true)
-            : undefined
-        }
+        onLikesPress={() => setLikersOpen(true)}
         onLikeLongPress={() => setReactionsOpen(true)}
         onComment={onComment}
         onShare={() => setShareOpen(true)}
@@ -513,7 +552,9 @@ export function FlashPostCard({
       />
 
       {inFeed &&
-      ((captionBelowMedia && displayText) || post.commentCount > 0) ? (
+      ((captionBelowMedia && captionText) ||
+        post.commentCount > 0 ||
+        post.timeLabel) ? (
         <View style={styles.feedFooter}>
           {captionBelowMedia ? caption : null}
           {post.commentCount > 0 ? (
@@ -532,6 +573,17 @@ export function FlashPostCard({
                 {commentsLabel}
               </Text>
             </Pressable>
+          ) : null}
+          {post.timeLabel ? (
+            <Text
+              style={[
+                theme.typography.caption,
+                styles.timestamp,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {flashPostTime(post.timeLabel)}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -559,14 +611,21 @@ export function FlashPostCard({
           onClose={() => setShareOpen(false)}
         />
       ) : null}
+      {preview?.type === 'image' ? (
+        <FlashPhotoViewer
+          key={preview.url}
+          url={preview.url}
+          onClose={() => setSelectedMedia(null)}
+        />
+      ) : null}
       {likersOpen ? (
         <FlashPostLikersSheet
-          postId={post.id}
+          postId={post.source === 'api' ? post.id : undefined}
           viewer={viewer}
+          likeCount={likeState?.count ?? total}
+          viewCount={post.viewCount}
           onClose={() => setLikersOpen(false)}
-          onProfile={id =>
-            navigateToProfile(navigation, { id, type: 'personal' })
-          }
+          onProfile={id => navigateToProfile(navigation, { id, type: 'personal' })}
         />
       ) : null}
     </View>
@@ -590,6 +649,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   feedFooter: { paddingHorizontal: CONTENT_PAD, paddingBottom: 4 },
+  timestamp: { marginTop: 4 },
   captionAuthor: { fontWeight: '800' },
   commentsLink: {
     minHeight: 48,
@@ -635,13 +695,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  bodyBlock: {
-    gap: 2,
-  },
   seeMore: {
-    fontSize: 13,
     fontWeight: '600',
-    marginTop: 2,
   },
   link: {
     overflow: 'hidden',

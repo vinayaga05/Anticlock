@@ -72,7 +72,6 @@ import {
   getDraft,
   getProfileSummary,
   listComments,
-  listFlashPostLikers,
   setCommentLike,
   listMine,
   listPosts,
@@ -80,6 +79,8 @@ import {
   markDraftUploading,
   publishContainer,
   requireVisiblePost,
+  requireVisiblePostRow,
+  listVisiblePostLikers,
   updateDraft,
   getVisiblePost,
   viewerCouldSeePost,
@@ -92,7 +93,7 @@ import {
   musicAttributionFromEdit,
 } from "../content/musicTracks.js";
 import { canProfileViewContent, getProfilePrivacy, hasAcceptedFollow } from "../social/ProfileFollowService.js";
-import { clipPlaybackVideo, clipVideoPostCondition, isClipVideoPost } from "../content/clipVideoPost.js";
+import { canSaveClip, clipPlaybackVideo, clipVideoPostCondition, isClipVideoPost } from "../content/clipVideoPost.js";
 
 function errorResponse(error: unknown) {
   const err = error as { status?: number; code?: string; message?: string };
@@ -179,7 +180,7 @@ type PreparedClipCandidate = {
 
 const DELIVERY_CLAIM_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const CLIP_FEED_CANDIDATE_BATCH_SIZE = 120;
-/** One account can contribute one counted view to one Clip per day. */
+/** One account can contribute one counted view to one post per day. */
 export const CONTENT_CLIP_VIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function contentClipViewWindowStart(now = new Date()) {
@@ -532,7 +533,7 @@ contentMobileRoutes.get('/posts/:id/save', async c => {
     const userId = await requireActiveMobile(c.get('auth'));
     const viewer = await clipViewerProfile(c, userId);
     const post = await getVisiblePost(userId, c.req.param('id'), viewer);
-    if (!clipPlaybackVideo(post)) throw clipNotFoundError();
+    if (!canSaveClip(post)) throw clipNotFoundError();
     return c.json({ saved: await clipSaved(userId, post.id) });
   } catch (error) { const { status, body } = errorResponse(error); return c.json(body, status); }
 });
@@ -928,13 +929,26 @@ contentMobileRoutes.get("/profiles/:type/:id/posts", async (c) => {
   }
 });
 
-contentMobileRoutes.get("/posts/:id/likes", async (c) => {
+contentMobileRoutes.on("GET", ["/posts/:id/likes", "/posts/:id/engagement-totals"], async (c) => {
+  c.header("Cache-Control", "private, no-store");
   try {
     const userId = await requireActiveMobile(c.get('auth'));
     const postId = z.string().uuid().parse(c.req.param('id'));
-    const limit = z.coerce.number().int().min(1).max(50).default(25).parse(c.req.query('limit'));
-    const viewer = await clipViewerProfile(c, userId);
-    return c.json(await listFlashPostLikers(userId, postId, viewer, limit, c.req.query('cursor')));
+    const surface = z.enum(['flash', 'clip']).default('flash').parse(c.req.query('surface'));
+    const viewerProfile = await clipViewerProfile(c, userId);
+    const { post, viewer } = await requireVisiblePostRow(userId, postId, viewerProfile);
+    if (surface === 'clip' ? !isClipVideoPost(post) : post.format !== 'flash') {
+      throw clipNotFoundError();
+    }
+    if (c.req.path.endsWith('/likes')) {
+      const limit = z.coerce.number().int().min(1).max(50).default(25).parse(c.req.query('limit'));
+      return c.json(await listVisiblePostLikers(userId, post, viewer, viewerProfile, limit, c.req.query('cursor')));
+    }
+    const totals = {
+      likeCount: post.clipSettings?.hideLikeCount && !viewerCanManage(viewer, post) ? 0 : post.likeCount,
+      viewCount: post.viewCount,
+    };
+    return c.json(totals);
   } catch (error) {
     const { status, body } = errorResponse(error);
     return c.json(body, status);
@@ -1451,39 +1465,56 @@ contentMobileRoutes.delete("/posts/:id", async (c) => {
 });
 
 /**
- * Records one meaningful playback impression. A viewer can add at most one
- * count for a Clip per 24-hour window; reusing an event id remains a safe
- * retry, and new ids cannot be used to inflate the aggregate.
+ * Records one meaningful view of a Clip, Flash post, or Story. One account can add
+ * at most one count per post per 24 hours, even across both surfaces.
  */
 contentMobileRoutes.post("/posts/:id/view-events", async (c) => {
   try {
     const mobileUserId = await requireActiveMobile(c.get("auth"));
     const body = RecordContentClipViewRequestSchema.parse(await c.req.json());
     const now = new Date();
-    const { post, author } = await requireEligiblePublicClipForEngagement(
-      mobileUserId,
-      c.req.param("id"),
-      now
-    );
+    const requestedPostId = c.req.param("id").toLowerCase();
+    const flashViewer = body.surface === "flash" || body.surface === "story"
+      ? await clipViewerProfile(c, mobileUserId)
+      : undefined;
+    const clip = flashViewer
+      ? undefined
+      : await requireEligiblePublicClipForEngagement(mobileUserId, requestedPostId, now);
+    const postId = clip?.post.id ?? requestedPostId;
     const data = await db.transaction(async (tx) => {
-      // Serializing this exact viewer/Clip pair makes the window check and
-      // insert atomic even when a client retries from multiple devices.
+      // Keep the existing lock key so a Flash impression and a Clip play
+      // cannot both win the same account/post window.
       await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${`content-clip-view:${mobileUserId}:${post.id}`}))`
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`content-clip-view:${mobileUserId}:${postId}`}))`
       );
-      const [block] = await tx
-        .select({ id: mobileUserBlocks.id })
-        .from(mobileUserBlocks)
-        .where(blockConditionForAuthor(mobileUserId, author))
-        .limit(1);
-      if (block) throw clipNotFoundError();
+      let updateCondition: ReturnType<typeof publishedPublicClipCondition>;
+      if (clip) {
+        const [block] = await tx
+          .select({ id: mobileUserBlocks.id })
+          .from(mobileUserBlocks)
+          .where(blockConditionForAuthor(mobileUserId, clip.author))
+          .limit(1);
+        if (block) throw clipNotFoundError();
+        updateCondition = publishedPublicClipCondition(postId, now);
+      } else {
+        const { post, viewer } = await requireVisiblePostRow(mobileUserId, postId, flashViewer, tx);
+        if (post.format !== body.surface) throw clipNotFoundError();
+        if (viewerCanManage(viewer, post)) return { recorded: false };
+        updateCondition = and(
+          eq(contentPosts.id, post.id),
+          eq(contentPosts.format, post.format),
+          eq(contentPosts.status, "published"),
+          eq(contentPosts.visibility, post.visibility),
+          or(isNull(contentPosts.expiresAt), gt(contentPosts.expiresAt, now))
+        );
+      }
 
       const [recentView] = await tx
         .select({ id: contentPostViewEvents.id })
         .from(contentPostViewEvents)
         .where(
           and(
-            eq(contentPostViewEvents.contentPostId, post.id),
+            eq(contentPostViewEvents.contentPostId, postId),
             eq(contentPostViewEvents.mobileUserId, mobileUserId),
             gt(contentPostViewEvents.createdAt, contentClipViewWindowStart(now))
           )
@@ -1494,7 +1525,7 @@ contentMobileRoutes.post("/posts/:id/view-events", async (c) => {
       const [event] = await tx
         .insert(contentPostViewEvents)
         .values({
-          contentPostId: post.id,
+          contentPostId: postId,
           mobileUserId,
           eventId: body.eventId,
           watchedMs: body.watchedMs,
@@ -1506,7 +1537,7 @@ contentMobileRoutes.post("/posts/:id/view-events", async (c) => {
       const [updated] = await tx
         .update(contentPosts)
         .set({ viewCount: sql`${contentPosts.viewCount} + 1` })
-        .where(publishedPublicClipCondition(post.id, now))
+        .where(updateCondition)
         .returning({ viewCount: contentPosts.viewCount });
       if (!updated) throw clipNotFoundError();
       return { recorded: true, viewCount: updated.viewCount };

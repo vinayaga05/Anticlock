@@ -31,6 +31,7 @@ import Video, {
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import type { ClipSeekController } from '@/shared/store/clipPlaybackStore';
+import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { MediaTapArea } from './MediaTapArea';
 import { isMissingVideoSource, isVideoDecodeError } from '../playback/isVideoDecodeError';
 
@@ -84,7 +85,9 @@ interface VideoPlayerProps {
   centeredControls?: boolean;
   controlsEnabled?: boolean;
   controlsBackdrop?: React.ReactNode;
+  pinchToZoom?: boolean;
   poster?: string;
+  resizeMode?: 'cover' | 'contain';
   /** ID used by an external full-screen Clip playback controller. */
   seekControllerId?: string;
   /** Registers an external seek controller for this playback attempt. */
@@ -113,6 +116,7 @@ interface VideoPlayerProps {
   onBufferingChange?: (isBuffering: boolean) => void;
   onMediaDoubleTap?: () => void;
   onMediaPress?: () => void;
+  onOpenFullscreen?: () => void;
 }
 
 /** Metro serves assets on the host; emulator localhost ≠ host without adb reverse. */
@@ -183,10 +187,12 @@ export function VideoPlayer({
   centeredControls = false,
   controlsEnabled = true,
   controlsBackdrop,
+  pinchToZoom = false,
   onPausedChange,
   initialPositionSeconds = 0,
   mediaKind = 'video',
   poster,
+  resizeMode = 'cover',
   seekControllerId,
   onSeekControllerChange,
   onPlaybackProgress,
@@ -201,6 +207,7 @@ export function VideoPlayer({
   onBufferingChange,
   onMediaDoubleTap,
   onMediaPress,
+  onOpenFullscreen,
 }: VideoPlayerProps) {
   const ref = useRef<VideoRef>(null);
   const durationRef = useRef(0);
@@ -596,7 +603,10 @@ export function VideoPlayer({
     if (onPausedChange) onPausedChange(!userPaused);
     else setLocalPaused(value => !value);
   };
-  const playbackLabel = `${isPaused ? 'Play' : 'Pause'} ${mediaKind}`;
+  const playbackLabel = onOpenFullscreen
+    ? 'Open video full screen'
+    : `${isPaused ? 'Play' : 'Pause'} ${mediaKind}`;
+  const onTap = onOpenFullscreen ?? togglePlayback;
   const showClipPauseControls = centeredControls && (userPaused || paused || interrupted)
     && isFocused && appActive && ready && !failed;
   const showPauseOverlay = centeredControls ? showClipPauseControls : (userPaused || interrupted) && ready;
@@ -621,8 +631,9 @@ export function VideoPlayer({
     />
   );
 
-  return (
-    <View style={[styles.container, poster ? styles.transparent : null]}>
+  const zoomable = pinchToZoom && mediaKind === 'video';
+  const surface = (
+    <>
       {source && !failed ? (
         <Video
           key={`${playbackUri}:${attempt}`}
@@ -633,7 +644,7 @@ export function VideoPlayer({
             styles.video,
             !ready && poster ? styles.transparentFrame : null,
           ]}
-          resizeMode="cover"
+          resizeMode={resizeMode}
           controls={false}
           viewType={Platform.OS === 'android' ? ViewType.TEXTURE : undefined}
           hideShutterView
@@ -730,7 +741,7 @@ export function VideoPlayer({
         <Animated.Image
           testID="video-poster"
           source={{ uri: poster }}
-          resizeMode="cover"
+          resizeMode={resizeMode}
           style={[styles.poster, { opacity: posterOpacity }]}
         />
       ) : null}
@@ -740,18 +751,22 @@ export function VideoPlayer({
           <Text style={styles.audioLabel}>Audio</Text>
         </View>
       ) : null}
+    </>
+  );
+  const controls = (
+    <>
       {controlsBackdrop}
-      {controlsEnabled && !preloading && onMediaDoubleTap && !failed ? (
+      {controlsEnabled && !preloading && (onMediaDoubleTap || zoomable) && !failed ? (
         <MediaTapArea
           onDoubleTap={onMediaDoubleTap}
-          onSingleTap={togglePlayback}
+          onSingleTap={onTap}
           accessibilityLabel={playbackLabel}
         />
       ) : controlsEnabled && !preloading ? (
         <Pressable
           testID="video-playback-toggle"
           style={styles.playbackToggle}
-          onPress={togglePlayback}
+          onPress={onTap}
           accessibilityRole="button"
           accessibilityLabel={playbackLabel}
           accessibilityState={{ disabled: failed }}
@@ -793,6 +808,16 @@ export function VideoPlayer({
           {centeredControls ? <PlaybackControlGlass size={clipSpeakerSize}>{muteButton}</PlaybackControlGlass> : muteButton}
         </View>
       ) : null}
+    </>
+  );
+
+  return (
+    <View style={[styles.container, poster ? styles.transparent : null]}>
+      {zoomable ? (
+        <PinchZoomMedia mediaKey={attemptKey} enabled={controlsEnabled && !preloading && !failed} overlay={controls}>
+          {surface}
+        </PinchZoomMedia>
+      ) : <>{surface}{controls}</>}
     </View>
   );
 }

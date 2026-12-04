@@ -16,6 +16,7 @@ type ProfileSearchOptions = {
   enabled?: boolean;
   purpose?: 'direct' | 'group';
   profiles?: ProfileRef[];
+  profileType?: ProfileSearchItem['type'];
 };
 
 export function useProfileSearch(
@@ -27,13 +28,14 @@ export function useProfileSearch(
     enabled = true,
     purpose,
     profiles,
+    profileType,
   } = typeof options === 'boolean' ? { enabled: options } : options;
   const term = query.trim().replace(/^@+/, '').toLowerCase().slice(0, 80);
   const debounced = useDebouncedValue(term, 250);
   const refs = profiles?.map(profile => `${profile.type}:${profile.id}`);
   const ready =
     enabled &&
-    (purpose ? Boolean(viewer) && refs?.length !== 0 : Boolean(term));
+    (purpose ? Boolean(viewer) && refs?.length !== 0 : Boolean(term || profileType));
   const changing = term !== debounced;
   const result = useQuery({
     queryKey: [
@@ -44,6 +46,7 @@ export function useProfileSearch(
       debounced,
       purpose ?? '',
       refs ?? [],
+      profileType ?? '',
     ],
     enabled: ready && !changing,
     staleTime: 15_000,
@@ -54,6 +57,7 @@ export function useProfileSearch(
         params.set('viewerProfileType', viewer.type);
       }
       if (purpose) params.set('purpose', purpose);
+      if (profileType) params.set('profileType', profileType);
       for (const ref of refs ?? []) params.append('profile', ref);
       return apiRequest<{ items: ProfileSearchItem[] }>(
         `/v1/profiles/search?${params}`,

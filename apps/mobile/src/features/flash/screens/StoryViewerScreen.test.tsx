@@ -2,6 +2,14 @@ import React from 'react';
 import Renderer from 'react-test-renderer';
 import { Alert, AppState, Text, TextInput } from 'react-native';
 import { StoryViewerScreen } from './StoryViewerScreen';
+
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
+jest.mock('../hooks/useFlashPostViews', () => {
+  const report = jest.fn();
+  return { useFlashPostViews: () => report };
+});
 import type { UserStory } from '@/shared/data/flash/storyTypes';
 
 const mockBack = jest.fn();
@@ -257,7 +265,7 @@ test('swiping skips to the next account rather than its next segment', () => {
   Renderer.act(() => {
     const event = { translationX: -100, translationY: 0 };
     gesture.start(event);
-    gesture.handler(event);
+    gesture.handler(event, true);
     gesture.finalize();
   });
   expect(mockMarkViewed).toHaveBeenLastCalledWith('b', 'b-0');
@@ -406,7 +414,7 @@ test('a short downward drag pauses playback and returns to the same story', () =
     renderer.root.findByProps({ testID: 'story-video' }).props.paused,
   ).toBe(true);
   Renderer.act(() => {
-    gesture.handler(event);
+    gesture.handler(event, true);
     gesture.finalize();
   });
   expect(
@@ -417,7 +425,7 @@ test('a short downward drag pauses playback and returns to the same story', () =
     const swipe = { ...event, translationY: 110 };
     gesture.start(swipe);
     gesture.update(swipe);
-    gesture.handler(swipe);
+    gesture.handler(swipe, true);
     gesture.finalize();
   });
   expect(mockBack).toHaveBeenCalledTimes(1);

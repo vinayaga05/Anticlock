@@ -8,6 +8,8 @@ describe("Admin app user directory", { skip: !database }, () => {
   const prefix = `directory-${randomUUID()}`;
   let app: any, db: any, sql: any, schema: any;
   const tokens: Record<string, string> = {};
+  const mediaIds = Array.from({ length: 3 }, () => randomUUID());
+  const postId = randomUUID();
   const createdAt = new Date("2026-11-01T10:00:00Z");
   async function request(suffix: string, token: string | undefined = tokens.admin) {
     const response = await app.request(`/admin/app-users${suffix}`, {
@@ -43,13 +45,17 @@ describe("Admin app user directory", { skip: !database }, () => {
       roles: [],
       permissions: ["catalog.read"],
     });
+    tokens.content = await signToken({
+      kind: "admin", sub: randomUUID(), name: "App user content reader",
+      email: "content@example.test", roles: [], permissions: ["users.read", "media.read"],
+    });
     tokens.mobile = await signToken({
       kind: "mobile",
       sub: ids[0]!,
       name: "Mobile",
       email: "",
       roles: [],
-      permissions: ["users.read"],
+      permissions: ["users.read", "media.read"],
     });
     await db
       .insert(schema.mobileUsers)
@@ -67,6 +73,21 @@ describe("Admin app user directory", { skip: !database }, () => {
           allowMessages: index !== 0,
         }))
       );
+    await db.insert(schema.mediaAssets).values(mediaIds.map((id, index) => ({
+      id, kind: index === 1 ? "video" : "image", storageProvider: "local",
+      storageKey: `private/content-${ids[index === 2 ? 1 : 0]}/${id}/original`,
+      bucket: "private-documents", accessLevel: "private", processingStatus: "ready",
+    })));
+    await db.insert(schema.contentPosts).values({
+      id: postId, createdByMobileUserId: ids[0], authorMobileUserId: ids[0],
+      format: "flash", mediaType: "image", mediaIds: [mediaIds[0]], visibility: "only_me",
+      duplicateClusterId: postId, likeCount: 1, viewCount: 3,
+    });
+    await db.insert(schema.contentPostLikes).values({ contentPostId: postId, mobileUserId: ids[1] });
+    await db.insert(schema.contentPostViewEvents).values([ids[1], ids[1], ids[2]].map((mobileUserId, i) => ({
+      contentPostId: postId, mobileUserId, eventId: randomUUID(),
+      watchedMs: 2000, createdAt: new Date(createdAt.valueOf() + i * 60_000),
+    })));
   });
   after(async () => {
     if (!db) return;
@@ -74,7 +95,44 @@ describe("Admin app user directory", { skip: !database }, () => {
     await db
       .delete(schema.mobileUsers)
       .where(inArray(schema.mobileUsers.id, ids));
+    await db.delete(schema.mediaAssets).where(inArray(schema.mediaAssets.id, mediaIds));
     await sql.end({ timeout: 5 });
+  });
+  it("scopes uploads, private previews and posts to an authorized admin and the selected user", async () => {
+    const path = `/${ids[0]}`;
+    for (const resource of ["media", `media/${mediaIds[0]}`, "posts", `posts/${postId}/engagement?kind=views`]) {
+      assert.equal((await request(`${path}/${resource}`, tokens.mobile)).status, 403);
+      assert.equal((await request(`${path}/${resource}`, tokens.admin)).status, 403);
+      assert.equal((await request(`${path}/${resource}`, "")).status, 401);
+    }
+    const uploads = await request(`${path}/media?kind=image`, tokens.content);
+    assert.equal(uploads.status, 200);
+    assert.equal(uploads.headers.get("Cache-Control"), "private, no-store");
+    assert.deepEqual(uploads.body.data.map((row: { id: string }) => row.id), [mediaIds[0]]);
+    const videos = await request(`${path}/media?kind=video`, tokens.content);
+    assert.deepEqual(videos.body.data.map((row: { id: string }) => row.id), [mediaIds[1]]);
+    const posts = await request(`${path}/posts`, tokens.content);
+    assert.equal(posts.body.data[0].id, postId);
+    assert.deepEqual(posts.body.data[0].mediaIds, [mediaIds[0]]);
+    assert.equal((await request(`${path}/media/${mediaIds[0]}`, tokens.content)).status, 200);
+    assert.equal((await request(`${path}/media/${mediaIds[2]}`, tokens.content)).status, 404);
+    assert.equal((await request(`/${ids[1]}/posts/${postId}/engagement?kind=views`, tokens.content)).status, 404);
+  });
+  it("shows current likes and one row per recorded viewing account", async () => {
+    const path = `/${ids[0]}/posts/${postId}/engagement`;
+    const likes = await request(`${path}?kind=likes`, tokens.content);
+    assert.equal(likes.status, 200);
+    assert.deepEqual(likes.body.data.map((row: { id: string }) => row.id), [ids[1]]);
+    assert.deepEqual(likes.body.totals, { likes: 1, views: 3 });
+    const first = await request(`${path}?kind=views&limit=1`, tokens.content);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.meta.hasMore, true);
+    assert.equal(first.body.data[0].id, ids[2]);
+    const second = await request(`${path}?kind=views&limit=1&page=2`, tokens.content);
+    assert.equal(second.body.data[0].id, ids[1]);
+    assert.equal(second.body.data[0].recordedViews, 2);
+    assert.ok(second.body.data[0].firstViewedAt < second.body.data[0].lastViewedAt);
+    assert.equal(second.body.meta.hasMore, false);
   });
   it("requires a users.read admin session, not catalog permissions or a mobile session", async () => {
     assert.equal((await get("", "")).status, 401);

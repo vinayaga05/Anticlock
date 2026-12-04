@@ -354,27 +354,30 @@ export function ProductDetailScreen() {
   );
 }
 
-function ProductDetailContent({
+export function ProductDetailContent({
   product,
   name,
   category,
-  isTestProduct,
-  showBottleSample,
+  isTestProduct = false,
+  showBottleSample = false,
   onOpenTestCatalog,
   onOpenSeller,
   accent,
+  listingStatus,
 }: {
   product: Product;
   name: string;
   category?: string;
-  isTestProduct: boolean;
-  showBottleSample: boolean;
-  onOpenTestCatalog: () => void;
+  isTestProduct?: boolean;
+  showBottleSample?: boolean;
+  onOpenTestCatalog?: () => void;
   onOpenSeller?: () => void;
   accent: string;
+  listingStatus?: React.ReactNode;
 }) {
   const theme = useTheme();
   const metadata = product.metadata;
+  const openSeller = onOpenSeller ?? onOpenTestCatalog;
   const seller =
     product.publisher?.displayName ||
     (typeof metadata?.seller === 'string' ? metadata.seller.trim() : '') ||
@@ -455,13 +458,13 @@ function ProductDetailContent({
             Out of stock
           </Text>
         ) : null}
-        {product.status !== 'published' ||
+        {listingStatus ?? (product.status !== 'published' ||
         product.reviewStatus !== 'approved' ? (
           <Text style={body}>
             This followers-only listing is awaiting public approval. Contact the
             seller for details.
           </Text>
-        ) : null}
+        ) : null)}
       </View>
 
       {isTestProduct ? (
@@ -573,7 +576,7 @@ function ProductDetailContent({
           <Text style={label}>{seller}</Text>
           {isTestProduct ? <Text style={body}>Test seller</Text> : null}
         </View>
-        {onOpenSeller || isTestProduct ? (
+        {openSeller && (onOpenSeller || isTestProduct) ? (
           <DetailButton
             label={
               isTestProduct
@@ -584,7 +587,7 @@ function ProductDetailContent({
             }
             accent={accent}
             link
-            onPress={onOpenSeller ?? onOpenTestCatalog}
+            onPress={openSeller}
           />
         ) : null}
       </View>
@@ -736,7 +739,7 @@ function ProductDelivery({
   );
 }
 
-function DetailButton({
+export function DetailButton({
   label,
   icon,
   accent,

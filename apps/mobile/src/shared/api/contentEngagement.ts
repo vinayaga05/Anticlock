@@ -1,6 +1,6 @@
+import type { ContentPostLikersPage } from '@anticlock/contracts';
 import { apiRequest, getApiToken } from './client';
 import { isApiEnabled } from './config';
-import type { ContentPostLikersPage } from '@anticlock/contracts';
 
 export type ContentViewerProfile = {
   id: string;
@@ -14,7 +14,7 @@ function withViewerProfile(path: string, viewer?: ContentViewerProfile) {
   )}&viewerProfileType=${encodeURIComponent(viewer.type)}`;
 }
 
-type ContentClipViewResult = {
+type ContentPostViewResult = {
   data: {
     recorded: boolean;
     viewCount?: number;
@@ -36,16 +36,33 @@ type ContentClipLikeResult = {
 export async function recordContentClipView(
   postId: string,
   event: { eventId: string; watchedMs: number },
-): Promise<ContentClipViewResult['data'] | null> {
+) {
+  return recordContentPostView(postId, event);
+}
+
+export function recordContentFlashView(
+  postId: string,
+  event: { eventId: string; watchedMs: number },
+  viewer: ContentViewerProfile,
+  surface: 'flash' | 'story' = 'flash',
+) {
+  return recordContentPostView(postId, { ...event, surface }, viewer);
+}
+
+async function recordContentPostView(
+  postId: string,
+  event: { eventId: string; watchedMs: number; surface?: 'flash' | 'story' },
+  viewer?: ContentViewerProfile,
+): Promise<ContentPostViewResult['data'] | null> {
   if (!isApiEnabled || !getApiToken()) return null;
 
   try {
-    const response = await apiRequest<ContentClipViewResult>(
-      `/v1/content/posts/${encodeURIComponent(postId)}/view-events`,
+    const response = await apiRequest<ContentPostViewResult>(
+      withViewerProfile(`/v1/content/posts/${encodeURIComponent(postId)}/view-events`, viewer),
       {
         method: 'POST',
         body: JSON.stringify({
-          eventId: event.eventId,
+          ...event,
           watchedMs: Math.max(1_000, Math.round(event.watchedMs)),
         }),
       },
@@ -80,12 +97,17 @@ export async function setContentClipLike(
 /** Likes on any visible published post (Clip, Flash or Story). */
 export const setContentPostLike = setContentClipLike;
 
-export function fetchContentPostLikers(postId: string, viewer?: ContentViewerProfile, cursor?: string, signal?: AbortSignal) {
+export function fetchContentPostLikers(
+  postId: string,
+  viewer: ContentViewerProfile | undefined,
+  surface: 'flash' | 'clip',
+  cursor: string | undefined,
+  signal: AbortSignal,
+) {
   const path = withViewerProfile(`/v1/content/posts/${encodeURIComponent(postId)}/likes`, viewer);
-  return apiRequest<ContentPostLikersPage>(
-    cursor ? `${path}${viewer ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : path,
-    { signal },
-  );
+  const params = new URLSearchParams({ surface });
+  if (cursor) params.set('cursor', cursor);
+  return apiRequest<ContentPostLikersPage>(`${path}${viewer ? '&' : '?'}${params}`, { signal });
 }
 
 /** Read the viewer's confirmed reaction after a write with an uncertain outcome. */

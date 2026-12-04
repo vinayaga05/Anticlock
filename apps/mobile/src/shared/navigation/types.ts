@@ -1,3 +1,4 @@
+import type { ReelItem } from '@/shared/types';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { ChatRichPayload, FollowSuggestionsSurface, GroupProfile } from '@anticlock/contracts';
 
@@ -125,6 +126,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InfluencerPromotionMetrics: { promotionId: string };
   Checkout: undefined;
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
+  FlashProfileSearch: undefined;
   ClipComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ProfileClips: { profileType: 'personal' | 'business'; profileId: string; reelId?: string };
   ProviderVideos: {
@@ -142,6 +144,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
     providerHasClips?: boolean;
   };
   FlashComments: { postId: string };
+  FlashVideos: { reels: ReelItem[]; initialIndex: number; viewer?: GroupViewer };
   SharedClip: { clipId: string; viewer: GroupViewer };
   SharedFlashPost: { postId: string; viewer?: GroupViewer };
   StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };

@@ -68,7 +68,11 @@ export function AppHeader({
   );
 }
 
-export function NotificationBell() {
+export function NotificationBell({
+  variant,
+}: {
+  variant?: React.ComponentProps<typeof IconButton>['variant'];
+} = {}) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const { data } = useUnreadCount();
@@ -78,6 +82,7 @@ export function NotificationBell() {
     <View>
       <IconButton
         name="bell"
+        variant={variant}
         accessibilityLabel={unread > 0 ? `Open notifications, ${unread} unread` : 'Open notifications'}
         onPress={() => navigation.navigate('Notifications')}
       />

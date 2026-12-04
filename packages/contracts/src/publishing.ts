@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ReelCtaSchema } from "./reels.js";
 import { MAX_REEL_VIDEO_DURATION_MS } from "./media.js";
+import type { ProfileRelationship } from "./profile-follows.js";
 
 export const ProviderMembershipRoleSchema = z.enum([
   "owner",
@@ -111,8 +112,13 @@ export const ContentPublisherSchema = z.object({
 export type ContentPublisher = z.infer<typeof ContentPublisherSchema>;
 
 export type ContentPostLikersPage = {
-  items: Array<Pick<ContentPublisher, 'id' | 'displayName' | 'handle' | 'avatarUrl'>>;
+  items: Array<Pick<ContentPublisher, 'id' | 'displayName' | 'handle' | 'avatarUrl'> & {
+    relationship?: Pick<ProfileRelationship, 'canFollow' | 'followStatus'>;
+  }>;
   nextCursor: string | null;
+  /** Aggregate post counts, independent of the liker search and pagination. */
+  likeCount?: number;
+  viewCount?: number;
 };
 
 export const PublishingIdentitySchema = z.object({
@@ -442,6 +448,7 @@ export type ContentFeedQuery = z.infer<typeof ContentFeedQuerySchema>;
 export const RecordContentClipViewRequestSchema = z
   .object({
     eventId: z.string().uuid(),
+    surface: z.enum(["clip", "flash", "story"]).optional(),
     watchedMs: z
       .number()
       .int()

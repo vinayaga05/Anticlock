@@ -96,6 +96,7 @@ import { MyServiceRequestsScreen } from '@/features/services/screens/MyServiceRe
 import { MyOrdersScreen } from '@/features/services/screens/MyOrdersScreen';
 import { ComingSoonScreen } from '@/features/services/screens/ComingSoonScreen';
 import { FlashComposerScreen } from '@/features/flash/screens/FlashComposerScreen';
+import { FlashProfileSearchScreen } from '@/features/flash/screens/FlashProfileSearchScreen';
 import { ClipComposerScreen } from '@/features/reels/screens/ClipComposerScreen';
 import { ReelFeedScreen } from '@/features/reels/screens/ReelFeedScreen';
 import { SharedClipScreen } from '@/features/reels/screens/SharedClipScreen';
@@ -466,6 +467,11 @@ export function RootNavigator() {
               options={{ title: 'Create Flash' }}
             />
             <Stack.Screen
+              name="FlashProfileSearch"
+              component={FlashProfileSearchScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
               name="ClipComposer"
               component={ClipComposerScreen}
               options={{
@@ -478,6 +484,11 @@ export function RootNavigator() {
             />
             <Stack.Screen
               name="ProfileClips"
+              component={ReelFeedScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="FlashVideos"
               component={ReelFeedScreen}
               options={{ headerShown: false, animation: 'slide_from_right' }}
             />

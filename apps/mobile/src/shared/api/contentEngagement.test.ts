@@ -9,6 +9,8 @@ import {
   createContentComment,
   fetchContentComments,
   fetchContentPostLike,
+  recordContentClipView,
+  recordContentFlashView,
   setContentClipLike,
 } from './contentEngagement';
 
@@ -34,6 +36,24 @@ describe('content engagement API', () => {
     );
   });
 
+  it('records Flash and Clip exposures against the same post counter with distinct eligibility', async () => {
+    const event = { eventId: 'event-1', watchedMs: 2_000 };
+    request.mockResolvedValue({ data: { recorded: true, viewCount: 8 } });
+
+    await expect(recordContentFlashView('post/id', event, business)).resolves.toEqual({
+      recorded: true, viewCount: 8,
+    });
+    await recordContentClipView('post/id', event);
+
+    expect(request).toHaveBeenNthCalledWith(1,
+      `/v1/content/posts/post%2Fid/view-events?viewerProfileId=${business.id}&viewerProfileType=business`,
+      { method: 'POST', body: JSON.stringify({ ...event, surface: 'flash' }) },
+    );
+    expect(request).toHaveBeenNthCalledWith(2, '/v1/content/posts/post%2Fid/view-events',
+      { method: 'POST', body: JSON.stringify(event) },
+    );
+  });
+
   it('loads comments using the same viewer profile as the feed', async () => {
     request.mockResolvedValue({ items: [] });
 
@@ -48,6 +68,16 @@ describe('content engagement API', () => {
     request.mockResolvedValue({ post: { viewerHasLiked: true, likeCount: 9 } });
     await expect(fetchContentPostLike('post/id', business)).resolves.toEqual({ liked: true, likeCount: 9 });
     expect(request).toHaveBeenCalledWith(`/v1/content/posts/post%2Fid?viewerProfileId=${business.id}&viewerProfileType=business`);
+  });
+
+  it('records a story view with the selected profile', async () => {
+    request.mockResolvedValue({ data: { recorded: true, viewCount: 1 } });
+    const event = { eventId: 'event-1', watchedMs: 2000 };
+    await expect(recordContentFlashView('story-1', event, business, 'story')).resolves.toEqual({ recorded: true, viewCount: 1 });
+    expect(request).toHaveBeenCalledWith(
+      `/v1/content/posts/story-1/view-events?viewerProfileId=${business.id}&viewerProfileType=business`,
+      { method: 'POST', body: JSON.stringify({ ...event, surface: 'story' }) },
+    );
   });
 
   it('publishes a comment as the selected business', async () => {

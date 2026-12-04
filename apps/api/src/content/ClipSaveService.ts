@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { exploreSaves } from '../db/schema.js';
 import { getVisiblePost } from './ContentPublishingService.js';
-import { clipPlaybackVideo } from './clipVideoPost.js';
+import { canSaveClip } from './clipVideoPost.js';
 import type { PublisherRef } from '../publishing/publisher.js';
 
 const cursorSchema = z.object({ at: z.string().datetime(), id: z.string().uuid() });
@@ -23,7 +23,7 @@ export async function clipSaved(userId: string, postId: string) {
 export async function setClipSaved(userId: string, postId: string, saved: boolean, viewerProfile?: PublisherRef) {
   if (saved) {
     const post = await getVisiblePost(userId, postId, viewerProfile);
-    if (!clipPlaybackVideo(post)) throw Object.assign(new Error('Clip not found'), { status: 404, code: 'not_found' });
+    if (!canSaveClip(post)) throw Object.assign(new Error('Clip not found'), { status: 404, code: 'not_found' });
     await db.insert(exploreSaves).values({ mobileUserId: userId, entityType: 'clip', entityId: postId }).onConflictDoNothing();
   } else {
     // Unsave remains possible after deletion, blocking, or a privacy change.
@@ -46,7 +46,7 @@ export async function savedClips(userId: string, limit: number, cursor?: string,
   const items = await Promise.all(page.map(async row => {
     try {
       const post = await getVisiblePost(userId, row.entityId, viewerProfile);
-      return clipPlaybackVideo(post) ? { ...post, viewerHasSaved: true, savedAt: row.createdAt.toISOString() } : null;
+      return canSaveClip(post) ? { ...post, viewerHasSaved: true, savedAt: row.createdAt.toISOString() } : null;
     } catch (error) {
       if ((error as { status?: number }).status === 404) return null;
       throw error;

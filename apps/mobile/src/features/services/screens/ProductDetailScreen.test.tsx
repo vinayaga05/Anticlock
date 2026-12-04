@@ -3,6 +3,8 @@ import Renderer, { act } from 'react-test-renderer';
 import { Alert, Share, Text, TextInput } from 'react-native';
 import type { Product } from '@anticlock/contracts';
 import { ProductDetailScreen } from './ProductDetailScreen';
+import { ExploreSubmissionDetailScreen } from '@/features/community/screens/ExploreSubmissionDetailScreen';
+import { ProductDetailGallery } from '@/features/services/components/ProductDetailGallery';
 
 const productId = '92dbf822-a145-4a20-8f58-60c766903713';
 const categoryId = 'b02bbee5-894b-4653-ba59-18194afad0f5';
@@ -38,13 +40,21 @@ const mockSave = jest.fn();
 const mockAdd = jest.fn();
 const mockUseProductQuery = jest.fn();
 const mockUseSaveProductMutation = jest.fn();
+const mockManage = jest.fn();
 let mockProduct: Product;
 let tree: Renderer.ReactTestRenderer | undefined;
 
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: { Native: () => ({ shouldCancelWhenOutside: () => ({}) }) },
+  GestureDetector: ({ children }: any) => children,
+}));
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
-  useRoute: () => ({ params: { productId } }),
+  useRoute: () => ({ params: { productId, itemId: productId, kind: 'product' } }),
   useIsFocused: () => true,
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -74,6 +84,8 @@ jest.mock(
   () => require('@/test/componentMocks').themeModule,
 );
 jest.mock('@/features/influencers/ui', () => ({ Disclosure: () => null }));
+jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('@/shared/api/exploreHooks', () => ({}));
 jest.mock('@/shared/components/EmptyState', () => {
   const { Text: NativeText } = require('react-native');
   return {
@@ -96,6 +108,8 @@ jest.mock('@/shared/api', () => ({
     mockUseSaveProductMutation(...args),
 }));
 jest.mock('@/shared/api/shopHooks', () => ({
+  useProductQuery: (...args: unknown[]) => mockUseProductQuery(...args),
+  useManageUserProductMutation: () => ({ mutate: mockManage, isPending: false }),
   useProductCategoriesQuery: () => ({
     data: [{ id: categoryId, name: 'Sports' }],
   }),
@@ -122,10 +136,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function render() {
+function render(screen = <ProductDetailScreen />) {
   let renderer!: Renderer.ReactTestRenderer;
   act(() => {
-    renderer = Renderer.create(<ProductDetailScreen />);
+    renderer = Renderer.create(screen);
   });
   tree = renderer;
   const { root } = renderer;
@@ -157,6 +171,20 @@ function render() {
     },
   };
 }
+
+it('uses the Shop gallery and exact price for an owned product while exposing listing actions', () => {
+  mockProduct = { ...product, price: 39950, status: 'draft', reviewStatus: 'changes_requested', reviewReason: 'Add a clearer cover' };
+  const listing = render(<ExploreSubmissionDetailScreen />);
+  expect(tree?.root.findByType(ProductDetailGallery).props.media).toBe(product.images);
+  expect(listing.text()).toContain('₹399.5');
+  expect(listing.text()).toContain('Add a clearer cover');
+  expect(listing.text()).toContain('3 in stock');
+  expect(listing.text()).not.toContain('Add to cart');
+  act(() => listing.button('Edit listing').props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct', { itemId: productId });
+  act(() => listing.button('Delete listing').props.onPress());
+  expect(Alert.alert).toHaveBeenCalledWith('Delete product?', 'This cannot be undone.', expect.any(Array));
+});
 
 test('shows sample detail only for the tagged bottle and checks demo pincodes locally', () => {
   mockProduct = {

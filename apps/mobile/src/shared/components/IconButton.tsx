@@ -77,7 +77,7 @@ export function IconButton({
     </Animated.View>
   );
   const text = copy != null ? (
-    <Text numberOfLines={1} style={[styles.copy, count != null && !column && styles.inlineCount, column && styles.columnCopy, { color: count != null ? countColor ?? iconColor : iconColor }]}>
+    <Text numberOfLines={1} adjustsFontSizeToFit={overMedia && column} style={[styles.copy, count != null && !column && styles.inlineCount, column && styles.columnCopy, overMedia && column && styles.mediaColumnCopy, { color: count != null ? countColor ?? iconColor : iconColor }]}>
       {copy}
     </Text>
   ) : null;
@@ -133,6 +133,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.55 },
   copy: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   inlineCount: { minWidth: 36 },
+  mediaColumnCopy: { maxWidth: '100%' },
   columnCopy: {
     fontSize: 11,
     fontWeight: '700',

@@ -22,6 +22,7 @@ import {
   mobileUsers,
 } from "../db/schema.js";
 import { mediaService } from "../media/MediaService.js";
+import { adminAppUserContentRoutes } from "./admin-app-user-content.js";
 import { writeAudit } from "../lib/audit.js";
 import { searchService } from "../assistant/SearchService.js";
 import { interestService } from "../interests/InterestService.js";
@@ -160,6 +161,7 @@ catalogRoutes.get("/search", async (c) => {
 export const adminRoutes = new Hono<AppEnv>();
 
 adminRoutes.use("*", requireAuth);
+adminRoutes.route('/app-users', adminAppUserContentRoutes);
 
 const appUserQuery = z.object({
   q: z.string().trim().max(100).default(''),

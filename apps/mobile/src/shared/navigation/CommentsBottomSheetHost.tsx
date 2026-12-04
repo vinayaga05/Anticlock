@@ -1,69 +1,104 @@
 import React from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import {
+  BackHandler,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import type { ContentViewerProfile } from '@/shared/api/contentEngagement';
 import { CommentsBottomSheet } from '@/shared/components/CommentsBottomSheet';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-
-/**
- * Mounts the shared comments sheet in the tab-bar stacking context so it
- * paints under the floating pill (zIndex 30) and above feed content.
- */
-export function CommentsBottomSheetHost() {
+/** Mounts the comments sheet over the owning tab or standalone screen. */
+export function CommentsBottomSheetHost({
+  hostKey,
+  viewerProfile,
+}: {
+  hostKey?: string;
+  viewerProfile?: ContentViewerProfile;
+} = {}) {
+  const { height } = useWindowDimensions();
   const open = useCommentsSheetStore(s => s.open);
   const closing = useCommentsSheetStore(s => s.closing);
   const sourceType = useCommentsSheetStore(s => s.sourceType);
   const contentId = useCommentsSheetStore(s => s.contentId);
   const commentCount = useCommentsSheetStore(s => s.commentCount);
   const commentsEnabled = useCommentsSheetStore(s => s.commentsEnabled);
+  const serverBacked = useCommentsSheetStore(s => s.serverBacked);
+  const ownerKey = useCommentsSheetStore(s => s.hostKey);
+  const postDetails = useCommentsSheetStore(s => s.postDetails);
+  const clipPreviewProgress = useCommentsSheetStore(s => s.clipPreviewProgress);
+  const requestClose = useCommentsSheetStore(s => s.requestClose);
   const completeClose = useCommentsSheetStore(s => s.completeClose);
   const setPlaybackActive = useCommentsSheetStore(s => s.setPlaybackActive);
   const syncApiComments = useEngagementStore(s => s.syncApiComments);
   const setKnownCommentCount = useEngagementStore(s => s.setKnownCommentCount);
   const { active } = useActiveProfile();
+  const viewerId = viewerProfile?.id ?? active?.id;
+  const viewerType =
+    viewerProfile?.type ?? (active ? identityProfileType(active) : undefined);
   const viewer = React.useMemo(
     () =>
-      active
-        ? { id: active.id, type: identityProfileType(active) }
-        : undefined,
-    [active],
+      viewerId && viewerType ? { id: viewerId, type: viewerType } : undefined,
+    [viewerId, viewerType],
   );
+  const ownsSheet = ownerKey === hostKey && (open || closing);
 
-  // Clips are all server-published content posts. Flash posts synchronize
-  // when their store row is API-backed; local demo posts stay local.
+  // A shared Flash detail can be API-backed without a cached feed row.
   React.useEffect(() => {
-    if (open && contentId) {
+    if (ownsSheet && open && contentId && commentsEnabled) {
       setKnownCommentCount(contentId, commentCount);
-      syncApiComments(contentId, viewer, sourceType === 'clip');
+      void syncApiComments(
+        contentId,
+        viewer,
+        serverBacked ?? sourceType === 'clip',
+      );
     }
   }, [
     open,
+    ownsSheet,
     sourceType,
     contentId,
     commentCount,
+    commentsEnabled,
+    serverBacked,
     setKnownCommentCount,
     syncApiComments,
     viewer,
   ]);
+  React.useEffect(() => {
+    if (!ownsSheet) return;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        if (!closing) requestClose();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [closing, ownsSheet, requestClose]);
 
-  if ((!open && !closing) || !sourceType || !contentId) {
+  if (!ownsSheet || !sourceType || !contentId) {
     return null;
   }
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.host, { height: SCREEN_HEIGHT }]}>
+    <View pointerEvents="box-none" style={[styles.host, { height }]}>
       <CommentsBottomSheet
+        key={`${sourceType}:${contentId}`}
         sourceType={sourceType}
         contentId={contentId}
         commentCount={commentCount}
         visible={open}
         closing={closing}
         commentsEnabled={commentsEnabled}
+        serverBacked={serverBacked}
+        viewerProfile={viewerProfile ? viewer : undefined}
+        postDetails={postDetails}
+        clipPreviewProgress={clipPreviewProgress}
         onCloseComplete={completeClose}
         onPlaybackActiveChange={setPlaybackActive}
       />

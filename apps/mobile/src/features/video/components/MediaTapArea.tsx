@@ -1,19 +1,22 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { AppIcon } from '@/shared/components/AppIcon';
 
+import { MediaPinchGesture } from '@/shared/components/MediaGestureBoundary';
+
 const TAP_INTERVAL_MS = 250;
 const HEART_DURATION_MS = 550;
 
 type Props = {
-  onDoubleTap: () => void;
+  onDoubleTap?: () => void;
   onSingleTap?: () => void;
   accessibilityLabel?: string;
+  testID?: string;
 };
 
-export function MediaTapArea({ onDoubleTap, onSingleTap, accessibilityLabel }: Props) {
+export function MediaTapArea({ onDoubleTap, onSingleTap, accessibilityLabel, testID }: Props) {
   const [showHeart, setShowHeart] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const actions = useRef({ onDoubleTap, onSingleTap });
@@ -21,16 +24,18 @@ export function MediaTapArea({ onDoubleTap, onSingleTap, accessibilityLabel }: P
   const scale = useSharedValue(1);
   const heartStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const hasSingleTap = Boolean(onSingleTap);
+  const hasDoubleTap = Boolean(onDoubleTap);
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
+  const pinch = useContext(MediaPinchGesture);
   const gesture = useMemo(() => {
     const doubleTap = Gesture.Tap().numberOfTaps(2).maxDelay(TAP_INTERVAL_MS).maxDistance(12).runOnJS(true)
       .onEnd((_event, success) => {
         if (!success) return;
-        actions.current.onDoubleTap();
+        actions.current.onDoubleTap?.();
         setShowHeart(true);
         scale.value = withSequence(
           ReduceMotion.System,
@@ -40,21 +45,23 @@ export function MediaTapArea({ onDoubleTap, onSingleTap, accessibilityLabel }: P
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => setShowHeart(false), HEART_DURATION_MS);
       });
+    if (pinch) doubleTap.requireExternalGestureToFail(pinch);
     if (!hasSingleTap) return doubleTap;
     const singleTap = Gesture.Tap().maxDistance(12).runOnJS(true)
       .onEnd((_event, success) => {
         if (success) actions.current.onSingleTap?.();
       });
-    // The play/pause action waits for the second tap to either land or expire.
-    return Gesture.Exclusive(doubleTap, singleTap);
-  }, [hasSingleTap, scale]);
+    if (pinch) singleTap.requireExternalGestureToFail(pinch);
+    // Wait for a second tap only when this surface also supports double-tap.
+    return hasDoubleTap ? Gesture.Exclusive(doubleTap, singleTap) : singleTap;
+  }, [hasDoubleTap, hasSingleTap, pinch, scale]);
 
   return (
     <>
       <GestureDetector gesture={gesture}>
         <View
           collapsable={false}
-          testID={hasSingleTap ? 'video-playback-toggle' : undefined}
+          testID={testID ?? (hasSingleTap ? 'video-playback-toggle' : undefined)}
           style={StyleSheet.absoluteFill}
           accessible={hasSingleTap}
           accessibilityRole={hasSingleTap ? 'button' : undefined}

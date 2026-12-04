@@ -10,6 +10,7 @@ import { apiFetch, ApiClientError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { CopyUserId, displayName, formatActivityTime, formatJoinedDate, formatPhone, StatusBadge, UserAvatar, type AppUser } from '../app-user';
 import styles from './user-details.module.css';
+import { UserContent } from './UserContent';
 
 type PrivacySetting = { label: string; value: string; tone: 'blue' | 'positive' | 'neutral'; icon: IconName };
 
@@ -115,6 +116,7 @@ export default function AppUserDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const { hasPermission } = useAuth();
   const permitted = hasPermission('users.read');
+  const canReadContent = permitted && hasPermission('media.read');
   const user = useQuery({
     queryKey: ['admin', 'app-users', 'detail', id],
     enabled: permitted && Boolean(id),
@@ -132,6 +134,9 @@ export default function AppUserDetailsPage() {
       <Link href="/app-users" className={styles.backLink}><Icon name="arrow-left" size={18} /> Back to users</Link>
       <div className={`page-header ${styles.pageHeader}`}>
         <h1 className="page-title">User details</h1>
+        {canReadContent && record && (
+          <a href="#user-content-heading" className="btn secondary"><Icon name="image" size={18} /> Media and posts</a>
+        )}
         {permitted && (
           <button type="button" className="icon-button" aria-label="Refresh user details" title="Refresh user details"
             onClick={() => void user.refetch()} disabled={user.isFetching}>
@@ -149,6 +154,7 @@ export default function AppUserDetailsPage() {
         </div>
       )}
       {permitted && record && <UserProfile user={record} />}
+      {canReadContent && record && <UserContent key={record.id} userId={record.id} />}
     </AdminShell>
   );
 }

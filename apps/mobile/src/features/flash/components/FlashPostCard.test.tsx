@@ -1,13 +1,18 @@
 import React from 'react';
-import { Pressable, Text } from 'react-native';
+import { Image, Modal, Pressable } from 'react-native';
 import Renderer from 'react-test-renderer';
+import { CaptionPreview } from '@/shared/components/CaptionPreview';
 import { FlashPostCard } from './FlashPostCard';
+import { FlashMediaCarousel } from './FlashMediaCarousel';
 import type { FlashPost } from '@/shared/data/flash/types';
 
 const mockOpenComments = jest.fn();
 const mockToggleSave = jest.fn();
 const mockNavigate = jest.fn();
 
+jest.mock('@/shared/components/PinchZoomMedia', () => ({
+  PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
+}));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
@@ -61,6 +66,55 @@ jest.mock('@/shared/store/commentsSheetStore', () => ({
 jest.mock('@/shared/publishing/useActiveProfile', () => ({
   useActiveProfile: () => ({}),
 }));
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: require('react-native').View,
+  SafeAreaProvider: require('react-native').View,
+}));
+jest.mock('react-native-reanimated', () => ({
+  ...require('@/test/componentMocks').reanimatedModule,
+  runOnJS: (fn: () => void) => fn,
+  withTiming: (
+    value: number,
+    _config: unknown,
+    complete?: (finished: boolean) => void,
+  ) => {
+    complete?.(true);
+    return value;
+  },
+}));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: require('react-native').View,
+  GestureDetector: ({ children, gesture }: any) =>
+    require('react').createElement('photo-gesture', { gesture }, children),
+  Gesture: {
+    Pan: () => {
+      const gesture = {
+        update: (_event: unknown) => {},
+        end: (_event: unknown, _success: boolean) => {},
+        finalize: () => {},
+        activeOffsetY() {
+          return this;
+        },
+        failOffsetX() {
+          return this;
+        },
+        onUpdate(fn: (event: unknown) => void) {
+          this.update = fn;
+          return this;
+        },
+        onEnd(fn: (event: unknown, success: boolean) => void) {
+          this.end = fn;
+          return this;
+        },
+        onFinalize(fn: () => void) {
+          this.finalize = fn;
+          return this;
+        },
+      };
+      return gesture;
+    },
+  },
+}));
 jest.mock('./FlashMediaCarousel', () => {
   const { View } = require('react-native');
   return { FlashMediaCarousel: () => <View testID="mock-post-media" /> };
@@ -72,7 +126,9 @@ jest.mock('./ReactionPicker', () => ({
 }));
 jest.mock('./FlashPostLikersSheet', () => {
   const { View } = require('react-native');
-  return { FlashPostLikersSheet: () => <View testID="mock-post-likers" /> };
+  return {
+    FlashPostLikersSheet: () => <View testID="mock-post-like-totals" />,
+  };
 });
 
 const post: FlashPost = {
@@ -98,6 +154,83 @@ const post: FlashPost = {
   source: 'api',
 };
 
+test.each([
+  [
+    'image',
+    'personal',
+    'Profile',
+    { profileType: 'personal', profileId: 'publisher' },
+  ],
+  ['video', 'business', 'BusinessProfile', { providerId: 'publisher' }],
+] as const)(
+  'opens the %s caption author profile for a %s publisher',
+  (type, publisherProfileType, screen, params) => {
+    let tree!: Renderer.ReactTestRenderer;
+    Renderer.act(() => {
+      tree = Renderer.create(
+        <FlashPostCard
+          presentation="feed"
+          post={{
+            ...post,
+            publisherProfileType,
+            publisherProfileId: 'publisher',
+            media: [{ ...post.media[0], type }],
+          }}
+        />,
+      );
+    });
+    const link = tree.root
+      .findByType(CaptionPreview)
+      .findAllByProps({ accessibilityRole: 'link' })[0];
+    Renderer.act(() => link.props.onPress());
+    expect(mockNavigate).toHaveBeenLastCalledWith(screen, params);
+    Renderer.act(() => tree.unmount());
+  },
+);
+
+test('keeps the photo open after short or cancelled drags and restores feed playback after a flick', () => {
+  let tree!: Renderer.ReactTestRenderer;
+  const onOverlayChange = jest.fn();
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <FlashPostCard
+        post={post}
+        playbackActive
+        onOverlayChange={onOverlayChange}
+      />,
+    );
+  });
+  const carousel = () => tree.root.findByType(FlashMediaCarousel);
+  expect(carousel().props.playbackActive).toBe(true);
+  Renderer.act(() => carousel().props.onPhotoPress('photo'));
+
+  const modal = tree.root.findByType(Modal);
+  expect(modal.props.presentationStyle).toBe('overFullScreen');
+  const photo = modal.findByType(Image);
+  expect(photo.props.source.uri).toBe('https://example.test/photo.jpg');
+  expect(photo.props.resizeMode).toBe('contain');
+  expect(carousel().props.playbackActive).toBe(false);
+  expect(onOverlayChange).toHaveBeenLastCalledWith(post.id, true);
+
+  const { gesture } = modal.findByType('photo-gesture' as any).props;
+  const drag = (translationY: number, velocityY: number, completed = true) =>
+    Renderer.act(() => {
+      const event = { translationY, velocityY };
+      gesture.update(event);
+      gesture.end(event, completed);
+      gesture.finalize();
+    });
+  drag(40, 0);
+  drag(110, 0, false);
+  expect(tree.root.findByType(Modal)).toBe(modal);
+
+  drag(36, 900);
+  expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+  expect(carousel().props.playbackActive).toBe(true);
+  expect(onOverlayChange).toHaveBeenLastCalledWith(post.id, false);
+  Renderer.act(() => tree.unmount());
+});
+
 test('keeps post media before its caption and opens comments and saves from the feed', () => {
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
@@ -105,19 +238,17 @@ test('keeps post media before its caption and opens comments and saves from the 
   });
   const nodes = tree.root.findAll(
     node =>
-      node.props.testID === 'mock-post-media' ||
-      (node.type === Text &&
-        Array.isArray(node.props.children) &&
-        node.props.children.includes(post.text)),
+      node.props.testID === 'mock-post-media' || node.type === CaptionPreview,
   );
   expect(nodes[0]?.props.testID).toBe('mock-post-media');
-  expect(nodes.at(-1)?.props.children).toContain(post.text);
+  expect(nodes.at(-1)?.props.text).toBe(post.text);
+  expect(nodes.at(-1)?.props.leadingText).toBe(post.author.handle);
   expect(
-    tree.root.findAllByProps({ children: 'Chennai · 12m' }).length,
+    tree.root.findAllByProps({ children: 'Chennai' }).length,
   ).toBeGreaterThan(0);
   expect(
-    tree.root.findAllByProps({ accessibilityLabel: 'Liked by, 8 likes' }),
-  ).toHaveLength(0);
+    tree.root.findAllByProps({ children: '12 minutes ago' }).length,
+  ).toBeGreaterThan(0);
 
   const comments = tree.root.findAllByProps({
     accessibilityLabel: 'View all 3 comments',
@@ -127,6 +258,7 @@ test('keeps post media before its caption and opens comments and saves from the 
     expect.objectContaining({
       contentId: 'flash-post',
       commentCount: 3,
+      postDetails: undefined,
     }),
   );
 
@@ -139,20 +271,66 @@ test('keeps post media before its caption and opens comments and saves from the 
   Renderer.act(() => tree.unmount());
 });
 
-test('lets the author open the actual liker list from the feed count', () => {
-  let tree!: Renderer.ReactTestRenderer;
-  Renderer.act(() => {
-    tree = Renderer.create(
-      <FlashPostCard post={{ ...post, isOwn: true }} presentation="feed" />,
+test.each([
+  [true, 'mock-post-like-totals'],
+  [false, 'mock-post-like-totals'],
+])(
+  'opens likes and views from the Flash feed count with isOwn=%s',
+  (isOwn, expectedSheet) => {
+    let tree!: Renderer.ReactTestRenderer;
+    Renderer.act(() => {
+      tree = Renderer.create(
+        <FlashPostCard post={{ ...post, isOwn }} presentation="feed" />,
+      );
+    });
+    Renderer.act(() =>
+      tree.root
+        .findAllByProps({
+          accessibilityLabel: 'View likes and views, 8 likes',
+        })[0]
+        .props.onPress(),
     );
-  });
-  Renderer.act(() =>
-    tree.root
-      .findAllByProps({ accessibilityLabel: 'Liked by, 8 likes' })[0]
-      ?.props.onPress(),
-  );
-  expect(
-    tree.root.findAllByProps({ testID: 'mock-post-likers' }).length,
-  ).toBeGreaterThan(0);
-  Renderer.act(() => tree.unmount());
-});
+    expect(
+      tree.root.findAllByProps({ testID: expectedSheet }).length,
+    ).toBeGreaterThan(0);
+    Renderer.act(() => tree.unmount());
+  },
+);
+
+test.each(['feed', 'detail'] as const)(
+  'opens the %s caption details with full text even when comments are disabled',
+  presentation => {
+    const caption = 'A long caption from a local author. '.repeat(15).trim();
+    let tree!: Renderer.ReactTestRenderer;
+    Renderer.act(() => {
+      tree = Renderer.create(
+        <FlashPostCard
+          post={{ ...post, text: caption, commentsEnabled: false }}
+          presentation={presentation}
+          commentsHostKey={
+            presentation === 'detail' ? 'standalone-flash' : undefined
+          }
+        />,
+      );
+    });
+    const preview = tree.root.findByType(CaptionPreview);
+    expect(preview.props.text).toBe(caption);
+    Renderer.act(() => preview.props.onMore());
+    expect(mockOpenComments).toHaveBeenLastCalledWith({
+      sourceType: 'flashPost',
+      contentId: post.id,
+      commentCount: post.commentCount,
+      commentsEnabled: false,
+      serverBacked: true,
+      hostKey: presentation === 'detail' ? 'standalone-flash' : undefined,
+      postDetails: {
+        authorName: post.author.name,
+        authorAvatarUrl: post.author.avatarUrl,
+        caption,
+        timeLabel: post.timeLabel,
+        locationName: post.locationName,
+      },
+    });
+    Renderer.act(() => tree.unmount());
+  },
+);

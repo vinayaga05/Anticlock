@@ -45,3 +45,9 @@ export function clipVideoPostCondition() {
 export function clipPlaybackVideo<T extends { kind: string }>(post: PostKind & { media: T[] }) {
   return isClipVideoPost(post) ? post.media.find(item => item.kind === "video") : undefined;
 }
+
+/** Call only after checking the post's audience for the active viewer. */
+export function canSaveClip(post: PostKind & { media: Array<{ kind: string }> }) {
+  return Boolean(clipPlaybackVideo(post)) ||
+    (post.format === "flash" && post.media.some(item => item.kind === "video"));
+}

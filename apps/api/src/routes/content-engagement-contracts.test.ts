@@ -36,6 +36,13 @@ describe("content Clip engagement contracts", () => {
     );
   });
 
+  it("accepts Flash impressions on the shared view-events endpoint", () => {
+    const event = { eventId: "c20bc6aa-309f-4cc1-ae56-8d720c8f6f1d", watchedMs: 2_000 };
+    assert.equal(RecordContentClipViewRequestSchema.safeParse({ ...event, surface: "flash" }).success, true);
+    assert.equal(RecordContentClipViewRequestSchema.safeParse({ ...event, surface: "unknown" }).success, false);
+    assert.equal(RecordContentClipViewRequestSchema.safeParse({ ...event, surface: "flash", watchedMs: 999 }).success, false);
+  });
+
   it("accepts bounded, URL-free playback quality telemetry", () => {
     const eventId = "c20bc6aa-309f-4cc1-ae56-8d720c8f6f1d";
     assert.equal(

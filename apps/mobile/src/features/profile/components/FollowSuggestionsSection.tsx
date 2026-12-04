@@ -45,7 +45,7 @@ export function FollowSuggestionsSection({
   const list = useFollowSuggestions(viewer, surface, surface === 'similar' ? 4 : 8, anchor, enabled);
   const actions = useFollowSuggestionActions(viewer);
   const items = actions.visibleItems(list.data?.pages);
-  if (!enabled || !viewer || (items.length === 0 && !actions.notice)) return null;
+  if (!enabled || (surface !== 'search' && (!viewer || (items.length === 0 && !actions.notice)))) return null;
 
   return (
     <View style={styles.section}>
@@ -63,6 +63,19 @@ export function FollowSuggestionsSection({
         ) : null}
       </View>
       <FollowSuggestionFeedback actions={actions} horizontalInset={horizontalInset} />
+      {surface === 'search' && items.length === 0 && !actions.notice ? (
+        <View style={{ paddingHorizontal: horizontalInset }}>
+          {list.isLoading ? (
+            <ActivityIndicator accessibilityLabel="Loading suggestions" color={theme.colors.primary} />
+          ) : list.isError ? (
+            <PressableScale accessibilityRole="button" onPress={() => void list.refetch()} style={styles.actionTouch}>
+              <Text style={{ color: actionColor }}>Couldn’t load suggestions. Retry</Text>
+            </PressableScale>
+          ) : (
+            <Text style={{ color: theme.colors.textSecondary }}>No suggestions right now.</Text>
+          )}
+        </View>
+      ) : null}
       {items.length > 0 ? (
         <MainTabHorizontalScrollView nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.carousel, { paddingHorizontal: horizontalInset }]}

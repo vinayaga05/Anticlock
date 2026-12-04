@@ -1,4 +1,7 @@
-jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
+jest.mock('react-native-reanimated', () => ({
+  ...require('@/test/componentMocks').reanimatedModule,
+  useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
+}));
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: { Native: () => ({ shouldCancelWhenOutside: () => ({}) }) },
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
@@ -6,11 +9,13 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ mutate: mockSaveClip, isPending: false }), useClipSaveStatus: (_id: string, fallback: boolean) => ({ data: { saved: mockSavedClip ?? fallback } }) }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, AppState, ScrollView, VirtualizedList, Platform, Share } from 'react-native';
+import { Alert, AppState, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
 import { ReelFeedScreen } from './ReelFeedScreen';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
 import { IconButton } from '@/shared/components/IconButton';
+import { CaptionPreview } from '@/shared/components/CaptionPreview';
+import { FlashPostLikersSheet } from '@/features/flash/components/FlashPostLikersSheet';
 import { GlassActionDialog } from '@/shared/components/GlassActionDialog';
 import { KnockShareSheet } from '@/features/messages/components/KnockShareSheet';
 import { palette } from '@/shared/theme/colors';
@@ -24,6 +29,7 @@ let mockFocused = true;
 let mockPreloadNetwork = false;
 let mockNativeSwipePreview = false;
 let mockSharedClip: ReelItem | undefined;
+let mockFlashVideos: RootStackParamList['FlashVideos'] | undefined;
 let mockProfile: any;
 const mockFollow = jest.fn();
 const mockSetContentPostLike = jest.fn();
@@ -34,7 +40,15 @@ let mockProfileClips: RootStackParamList['ProfileClips'] | undefined;
 let mockProviderVideos: RootStackParamList['ProviderVideos'] | undefined;
 let mockIntroReel: ReelItem | undefined;
 const mockProfileClipQuery = jest.fn();
-const mockComments = { open: false, closing: false, playbackActive: true, openComments: jest.fn() };
+const mockComments = {
+  open: false,
+  closing: false,
+  playbackActive: true,
+  hostKey: undefined as string | undefined,
+  clipPreviewProgress: null as { value: number } | null,
+  openComments: jest.fn(),
+  completeClose: jest.fn(),
+};
 const mockReels = ['one', 'two', 'three'].map(id => ({
   id, author: id, caption: id, videoUrl: `https://cdn.test/${id}.mp4`,
   likeCount: 0, commentCount: 0,
@@ -49,9 +63,9 @@ const mockLive = { pending: [], showPending: jest.fn(), revealClip: jest.fn() };
 const mockCommentCounts = {};
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
-  useRoute: () => mockSharedClip ? { name: 'SharedClip', params: { clipId: mockSharedClip.id, viewer: { type: 'personal', id: 'viewer' } } }
-    : mockProviderVideos ? { name: 'ProviderVideos', params: mockProviderVideos }
-    : mockProfileClips ? { name: 'ProfileClips', params: mockProfileClips } : { name: 'PlayFeed' },
+  useRoute: () => mockFlashVideos ? { key: 'flash-videos', name: 'FlashVideos', params: mockFlashVideos } : mockSharedClip ? { key: 'shared-clip', name: 'SharedClip', params: { clipId: mockSharedClip.id, viewer: { type: 'personal', id: 'viewer' } } }
+    : mockProviderVideos ? { key: 'provider-videos', name: 'ProviderVideos', params: mockProviderVideos }
+    : mockProfileClips ? { key: 'profile-clips', name: 'ProfileClips', params: mockProfileClips } : { key: 'play-feed', name: 'PlayFeed' },
   useIsFocused: () => mockFocused,
 }));
 jest.mock('./useClipPreload', () => ({ useClipPreload: (enabled: boolean) => enabled && mockPreloadNetwork }));
@@ -59,11 +73,13 @@ jest.mock('./AndroidClipSwipePreview', () => ({
   get AndroidClipSwipePreview() { return mockNativeSwipePreview ? 'AndroidClipSwipePreview' : null; },
 }));
 jest.mock('../sharedClipPlayback', () => ({ useSharedClipPlayback: () => mockSharedClip, useSharedClipRefresh: () => undefined }));
+jest.mock('@/features/messages/chatRichModel', () => ({ loadSharedKnockPost: jest.fn() }));
+jest.mock('@/features/messages/useSharedKnockPost', () => ({ isSharedPostUnavailable: () => false }));
 jest.mock('@/features/messages/components/KnockShareSheet', () => ({ KnockShareSheet: () => null }));
 jest.mock('@/features/video/components/VideoPlayer', () => ({ VideoPlayer: () => null }));
 jest.mock('@/features/reels/components/ClipSeekBar', () => ({ ClipSeekBar: () => null }));
 jest.mock('@/features/reels/components/ClipPollDialog', () => ({ ClipPollDialog: () => null }));
-jest.mock('@/features/reels/components/ClipDetailsDialog', () => ({ ClipDetailsDialog: () => null }));
+jest.mock('@/features/flash/components/FlashPostLikersSheet', () => ({ FlashPostLikersSheet: () => null }));
 jest.mock('../components/ClipMoreSheet', () => ({ ClipMoreSheet: () => null }));
 jest.mock('../components/GuidedReportVideoSheet', () => ({ GuidedReportVideoSheet: () => null }));
 jest.mock('@/shared/components/GlassActionDialog', () => ({ GlassActionDialog: () => null }));
@@ -71,7 +87,10 @@ jest.mock('@/features/assistant/store/assistantStore', () => ({
   useAssistantStore: (select: any) => select({ open: mockAssistantOpen }),
 }));
 jest.mock('@/shared/store/commentsSheetStore', () => ({
-  useCommentsSheetStore: (select: any) => select(mockComments),
+  getClipDetailsSheetTop: jest.requireActual('@/shared/store/commentsSheetStore').getClipDetailsSheetTop,
+  useCommentsSheetStore: Object.assign((select: any) => select(mockComments), {
+    getState: () => mockComments,
+  }),
 }));
 jest.mock('@/shared/services/engagementRepository', () => ({
   useEngagementStore: (select: any) => select({ commentCounts: mockCommentCounts }),
@@ -178,6 +197,7 @@ beforeEach(() => {
   mockFocused = true;
   mockPreloadNetwork = false;
   mockSharedClip = undefined;
+  mockFlashVideos = undefined;
   mockProfile = undefined;
   mockFollow.mockReset();
   mockSetContentPostLike.mockReset();
@@ -190,9 +210,12 @@ beforeEach(() => {
   mockProfileClipQuery.mockReset().mockReturnValue({ data: [] });
   mockNavigation.goBack.mockClear();
   mockNavigation.navigate.mockClear();
-  mockComments.openComments.mockClear();
+  mockComments.openComments.mockReset();
+  mockComments.completeClose.mockReset();
   mockComments.open = false;
   mockComments.closing = false;
+  mockComments.hostKey = undefined;
+  mockComments.clipPreviewProgress = null;
   mockQuery.data = { pages: [{ items: mockReels }] };
   mockQuery.refetch.mockReset().mockResolvedValue(undefined);
   AppState.currentState = 'active';
@@ -247,6 +270,21 @@ it('hides Create Reel only after a swipe changes clips and restores it on a play
   expect(hasCreate()).toBe(true);
   press('Create Reel');
   expect(mockNavigation.navigate).toHaveBeenCalledWith('ClipComposer');
+});
+
+it('uses the Clips pager, seek controls, and back action for Flash video attachments', async () => {
+  const first = { ...mockReels[0], title: '', posterUrl: '', id: 'flash-post', activeFlashVideoId: 'first', sourceFormat: 'flash' as const };
+  const second = { ...first, activeFlashVideoId: 'second', videoUrl: mockReels[1].videoUrl };
+  mockFlashVideos = { reels: [first, second], initialIndex: 1 };
+  await render();
+  expect(list().props.initialScrollIndex).toBe(1);
+  expect(pages()).toHaveLength(2);
+  expect(pages()[0].key).not.toBe(pages()[1].key);
+  view(1);
+  expect(players().some(player => player.props.uri === second.videoUrl && !player.props.paused)).toBe(true);
+  expect(tree.root.findAllByType(ClipSeekBar).some(bar => bar.props.active)).toBe(true);
+  press('Back to Flash');
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
 });
 
 it('opens the exact validated Clip from Messages with Back and without unrelated feed items or creation controls', async () => {
@@ -306,7 +344,10 @@ it('keeps ordered provider playback while attaching actions to the published int
   expect(players()[0]).toBe(player);
   expect(player.props.uri).toBe(mockReels[1].videoUrl);
   press('Clip comments, 0');
-  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({ contentId: 'published-clip' }));
+  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({
+    contentId: 'published-clip',
+    hostKey: 'provider-videos',
+  }));
   press('Buy product');
   expect(mockNavigation.navigate).toHaveBeenCalledWith('ProductDetail', { productId: 'product-1' });
   for (const label of ['Search', 'Coins', 'Create Reel']) {
@@ -318,6 +359,11 @@ it('keeps ordered provider playback while attaching actions to the published int
   expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
   press('Back to provider list');
   expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  mockComments.hostKey = 'provider-videos';
+  mockComments.open = true;
+  mockFocused = false;
+  update();
+  expect(mockComments.completeClose).toHaveBeenCalledTimes(1);
 });
 
 it('retains a paused decoder through visibility gaps and replaces it on a new page', async () => {
@@ -700,8 +746,8 @@ it('coalesces double-tap Likes and retains the active player, source, mute and p
   await Renderer.act(async () => { confirm({ liked: true, likeCount: 1 }); });
   Renderer.act(() => decoder.props.onMediaDoubleTap());
   expect(mockSetContentPostLike).toHaveBeenCalledTimes(1);
-  expect(tree.root.findAllByProps({ accessibilityLabel: 'Unlike clip, 1 like' }).length).toBeGreaterThan(0);
-  expect(tree.root.findAllByType(IconButton).find(button => button.props.accessibilityLabel === 'Unlike clip, 1 like')?.props).toMatchObject({ filled: true, color: palette.like, countColor: palette.white });
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'View likes and views, 1 like' }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByType(IconButton).find(button => button.props.accessibilityLabel === 'Unlike clip')?.props).toMatchObject({ filled: true, color: palette.like });
   expect(players()[0]).toBe(decoder);
   press('Save Clip');
   expect(mockSaveClip).toHaveBeenCalledWith({ id: 'like-playback-one', saved: true, previousSaved: false }, expect.any(Object));
@@ -749,8 +795,7 @@ it('pauses the retained player for tab blur, app background, comments and the as
   expect(players()[0].props.paused).toBe(false);
 });
 
-it('pauses throughout the more menu, report sheet and native caption alert', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+it('pauses throughout the more menu, report sheet and caption details sheet', async () => {
   await render();
   view(0);
   press('More options');
@@ -764,10 +809,62 @@ it('pauses throughout the more menu, report sheet and native caption alert', asy
   expect(players()).toHaveLength(1);
   press('More options');
   Renderer.act(() => tree.root.findByType(ClipMoreSheet).props.onAction('caption'));
+  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({
+    contentId: 'one',
+    postDetails: expect.objectContaining({ caption: 'one' }),
+  }));
   expect(players()).toHaveLength(1);
-  expect(players()[0].props.paused).toBe(true);
-  Renderer.act(() => alert.mock.calls[0][2]![0].onPress!());
-  expect(players()).toHaveLength(1);
+});
+
+it('opens the full caption with comments settings and resizes the same player until the sheet closes', async () => {
+  const caption = 'An entire clip caption. '.repeat(25);
+  const clip = {
+    ...mockReels[0],
+    caption,
+    authorAvatarUrl: 'https://cdn.test/author.jpg',
+    clipSettings: { commentsDisabled: true },
+    contentMetadata: { hashtags: ['knock'], location: { name: 'Chennai' } },
+  };
+  mockQuery.data = { pages: [{ items: [clip, ...mockReels.slice(1)] }] };
+  mockComments.openComments.mockImplementation(payload => {
+    mockComments.open = true;
+    mockComments.clipPreviewProgress = payload.clipPreviewProgress;
+    payload.clipPreviewProgress.value = 1;
+  });
+  await render();
+  view(0);
+  const decoder = playerFor('one');
+  const viewport = () => StyleSheet.flatten(decoder.parent?.props.style);
+  const fullHeight = viewport().height;
+  Renderer.act(() => decoder.props.onPlaybackProgress(4, 30));
+  const fullCaption = tree.root.findAllByType(CaptionPreview).find(node => node.props.text === caption);
+  Renderer.act(() => fullCaption!.props.onMore());
+  update();
+
+  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({
+    sourceType: 'clip',
+    contentId: 'one',
+    commentsEnabled: false,
+    postDetails: expect.objectContaining({
+      authorName: 'one',
+      authorAvatarUrl: 'https://cdn.test/author.jpg',
+      caption,
+      hashtags: ['knock'],
+      locationName: 'Chennai',
+    }),
+  }));
+  expect(playerFor('one')).toBe(decoder);
+  expect(decoder.props).toMatchObject({ paused: true, initialPositionSeconds: 4 });
+  expect(viewport().height).toBeLessThan(fullHeight);
+  expect(list().props.scrollEnabled).toBe(false);
+
+  mockComments.clipPreviewProgress!.value = 0;
+  mockComments.open = false;
+  mockComments.clipPreviewProgress = null;
+  update();
+  expect(playerFor('one')).toBe(decoder);
+  expect(decoder.props).toMatchObject({ paused: false, initialPositionSeconds: 4 });
+  expect(viewport().height).toBe(fullHeight);
 });
 
 it('opens the Knock recipient picker and resumes the same Clip after external sharing', async () => {
@@ -854,10 +951,35 @@ it('plays each Flash video on the same page and shares its canonical Flash post'
   expect(sheet.props.shareLink).toBe('https://anticlock.online/flash/one');
 });
 
+it('fits large engagement counts and opens totals without liking the Clip or dimming the player', async () => {
+  const clip = {
+    ...mockReels[0],
+    likeCount: 2_300_000,
+    commentCount: 12_300,
+    reportTarget: { kind: 'content_post', id: 'clip-for-likers' },
+    contentMetadata: { location: { name: 'Chennai' }, viewCount: 18 },
+  };
+  mockQuery.data = { pages: [{ items: [clip] }] };
+  await render();
+  view(0);
+  expect(players()[0].props.controlsBackdrop).toBeUndefined();
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Open Clip details' })).toHaveLength(0);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === '2.3M')).toBe(true);
+  expect(tree.root.findAllByType(IconButton).find(button => button.props.name === 'comment')?.props.count).toBe('12.3K');
+  press('View likes and views, 2300000 likes');
+  expect(mockSetContentPostLike).not.toHaveBeenCalled();
+  const sheet = tree.root.findByType(FlashPostLikersSheet);
+  expect(sheet.props).toMatchObject({ likeCount: 2_300_000, viewCount: 18 });
+  expect(players()[0].props.paused).toBe(true);
+  Renderer.act(() => sheet.props.onClose());
+  expect(players()[0].props.paused).toBe(false);
+});
+
 it.each([false, true])('applies private counters and comments controls for owner=%s', async viewerCanManage => {
   const clip = {
     ...mockReels[0],
     viewerCanManage,
+    reportTarget: { kind: 'content_post', id: 'private-count-clip' },
     likeCount: 40,
     contentMetadata: { shareCount: 30 },
     clipSettings: { hideLikeCount: true, hideShareCount: true, commentsDisabled: true, aiLabel: true },
@@ -866,7 +988,8 @@ it.each([false, true])('applies private counters and comments controls for owner
   await render();
   view(0);
   const buttons = tree.root.findAllByType(IconButton);
-  expect(buttons.find(button => button.props.name === 'heart')?.props.count).toBe(viewerCanManage ? '40' : undefined);
+  expect(buttons.find(button => button.props.name === 'heart')?.props.count).toBeUndefined();
+  expect(Boolean(tree.root.findAllByProps({ accessibilityLabel: 'View likes and views, 40 likes' }).length)).toBe(viewerCanManage);
   expect(buttons.find(button => button.props.name === 'send')?.props.count).toBe(viewerCanManage ? '30' : undefined);
   expect(buttons.some(button => button.props.name === 'comment')).toBe(false);
 });

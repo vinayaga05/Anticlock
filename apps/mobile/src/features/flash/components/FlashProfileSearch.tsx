@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -18,43 +18,19 @@ import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { useProfileSearch } from '@/shared/api/profileSearch';
 import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 
-export function FlashProfileSearch({
-  onActiveChange,
-}: {
-  onActiveChange: (active: boolean) => void;
-}) {
+export function FlashProfileSearch({ onClose }: { onClose: () => void }) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const { active } = useActiveProfile();
-  const input = useRef<TextInput>(null);
   const [query, setQuery] = useState('');
-  const [browsing, setBrowsing] = useState(false);
   const results = useProfileSearch(
     query,
     active ? { id: active.id, type: identityProfileType(active) } : null,
   );
   const searching = Boolean(query.trim());
-  const activeSearch = browsing || searching;
-  useEffect(() => {
-    onActiveChange(activeSearch);
-  }, [activeSearch, onActiveChange]);
-  useEffect(() => () => onActiveChange(false), [onActiveChange]);
-  useEffect(() => {
-    const hide = Keyboard.addListener('keyboardDidHide', () =>
-      setBrowsing(false),
-    );
-    const show = Keyboard.addListener('keyboardDidShow', () => {
-      if (input.current?.isFocused()) setBrowsing(true);
-    });
-    return () => {
-      hide.remove();
-      show.remove();
-    };
-  }, []);
   const closeSearch = () => {
     Keyboard.dismiss();
-    setQuery('');
-    setBrowsing(false);
+    onClose();
   };
   return (
     <View style={styles.container}>
@@ -70,13 +46,11 @@ export function FlashProfileSearch({
         >
           <AppIcon name="search" size={20} color={theme.colors.textSecondary} />
           <TextInput
-            ref={input}
+            autoFocus
             accessibilityLabel="Search people"
             placeholder="Search people"
             value={query}
             onChangeText={setQuery}
-            onFocus={() => setBrowsing(true)}
-            onBlur={() => setBrowsing(false)}
             autoCapitalize="none"
             autoCorrect={false}
             maxLength={80}
@@ -88,10 +62,7 @@ export function FlashProfileSearch({
             <PressableScale
               accessibilityLabel="Clear people search"
               style={styles.clear}
-              onPress={() => {
-                setQuery('');
-                setBrowsing(true);
-              }}
+              onPress={() => setQuery('')}
             >
               <AppIcon
                 name="close"
@@ -101,19 +72,18 @@ export function FlashProfileSearch({
             </PressableScale>
           ) : null}
         </View>
-        {activeSearch ? (
-          <PressableScale
-            accessibilityLabel="Cancel people search"
-            style={styles.cancel}
-            onPress={closeSearch}
+
+        <PressableScale
+          accessibilityLabel="Cancel people search"
+          style={styles.cancel}
+          onPress={closeSearch}
+        >
+          <Text
+            style={[theme.typography.label, { color: theme.colors.primary }]}
           >
-            <Text
-              style={[theme.typography.label, { color: theme.colors.primary }]}
-            >
-              Cancel
-            </Text>
-          </PressableScale>
-        ) : null}
+            Cancel
+          </Text>
+        </PressableScale>
       </View>
       {searching ? (
         <View
@@ -208,12 +178,12 @@ export function FlashProfileSearch({
             </Text>
           )}
         </View>
-      ) : browsing ? (
+      ) : (
         <FollowSuggestionsSection
           surface="search"
           onOpenProfile={closeSearch}
         />
-      ) : null}
+      )}
     </View>
   );
 }

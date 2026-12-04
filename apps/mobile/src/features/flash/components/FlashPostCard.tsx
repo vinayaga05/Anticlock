@@ -1,8 +1,7 @@
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import {
-  Alert,
   type AlertButton,
   Image,
   Pressable,
@@ -16,9 +15,22 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
-import { FlashPost, PostVisibility, type ReactionType } from '@/shared/data/flash/types';
+import {
+  GlassActionDialog,
+  type GlassDialogContent,
+} from '@/shared/components/GlassActionDialog';
+import {
+  FlashPost,
+  PostVisibility,
+  type ReactionType,
+} from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
-import { contentLikeTarget, currentContentReaction, requestContentReaction, useContentLikes } from '@/shared/services/contentLikeCoordinator';
+import {
+  contentLikeTarget,
+  currentContentReaction,
+  requestContentReaction,
+  useContentLikes,
+} from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
 import { FlashPostLikersSheet } from './FlashPostLikersSheet';
 import { FlashMediaCarousel } from '@/features/flash/components/FlashMediaCarousel';
@@ -41,6 +53,7 @@ const VISIBILITY_LABEL: Record<PostVisibility, string> = {
 
 type Props = {
   post: FlashPost;
+  presentation?: 'feed' | 'detail';
   viewerProfile?: GroupProfileRef;
   playbackActive?: boolean;
   preparationEnabled?: boolean;
@@ -53,6 +66,7 @@ type Props = {
 
 export function FlashPostCard({
   post,
+  presentation = 'detail',
   viewerProfile,
   playbackActive = false,
   preparationEnabled = false,
@@ -61,10 +75,13 @@ export function FlashPostCard({
 }: Props) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
+  const inFeed = presentation === 'feed';
   const toggleLike = useEngagementStore(s => s.toggleLike);
   const setReaction = useEngagementStore(s => s.setReaction);
   const toggleSavePost = useEngagementStore(s => s.toggleSavePost);
-  const saved = useEngagementStore(s => s.saved.some(item => item.kind === 'flash' && item.refId === post.id));
+  const saved = useEngagementStore(s =>
+    s.saved.some(item => item.kind === 'flash' && item.refId === post.id),
+  );
   const hidePost = useEngagementStore(s => s.hidePost);
   const deletePost = useEngagementStore(s => s.deletePost);
   const setPostVisibility = useEngagementStore(s => s.setPostVisibility);
@@ -73,11 +90,14 @@ export function FlashPostCard({
   const followAuthor = useEngagementStore(s => s.followAuthor);
   const openComments = useCommentsSheetStore(s => s.openComments);
   const { active } = useActiveProfile();
-  const viewer = viewerProfile ?? (active
-    ? { id: active.id, type: identityProfileType(active) }
-    : undefined);
-  const likeTarget = post.source === 'api' ? contentLikeTarget(post.id, viewer) : null;
-  const likeState = useContentLikes(state => likeTarget ? state[likeTarget.key] : undefined);
+  const viewer =
+    viewerProfile ??
+    (active ? { id: active.id, type: identityProfileType(active) } : undefined);
+  const likeTarget =
+    post.source === 'api' ? contentLikeTarget(post.id, viewer) : null;
+  const likeState = useContentLikes(state =>
+    likeTarget ? state[likeTarget.key] : undefined,
+  );
   const viewerReaction = likeState ? likeState.reaction : post.viewerReaction;
 
   const [expanded, setExpanded] = useState(false);
@@ -85,9 +105,9 @@ export function FlashPostCard({
   const [shareOpen, setShareOpen] = useState(false);
   const [likersOpen, setLikersOpen] = useState(false);
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const alertGeneration = useRef(0);
-  const overlayOpen = reactionsOpen || shareOpen || menuOpen || likersOpen;
+  const [dialog, setDialog] = useState<GlassDialogContent | null>(null);
+  const overlayOpen =
+    reactionsOpen || shareOpen || Boolean(dialog) || likersOpen;
   useEffect(() => {
     onOverlayChange?.(post.id, overlayOpen);
   }, [post.id, overlayOpen, onOverlayChange]);
@@ -95,29 +115,11 @@ export function FlashPostCard({
     () => () => onOverlayChange?.(post.id, false),
     [post.id, onOverlayChange],
   );
-  const showPostAlert = (
+  const showPostDialog = (
     title: string,
     message?: string,
     buttons?: AlertButton[],
-  ) => {
-    const ticket = ++alertGeneration.current;
-    setMenuOpen(true);
-    const dismiss = () => {
-      if (alertGeneration.current === ticket) setMenuOpen(false);
-    };
-    Alert.alert(
-      title,
-      message,
-      (buttons ?? [{ text: 'OK' }]).map(button => ({
-        ...button,
-        onPress: () => {
-          button.onPress?.();
-          dismiss();
-        },
-      })),
-      { cancelable: true, onDismiss: dismiss },
-    );
-  };
+  ) => setDialog({ title, message, buttons });
 
   const total = Object.values(post.reactionCounts).reduce(
     (a, b) => a + (b ?? 0),
@@ -125,17 +127,27 @@ export function FlashPostCard({
   );
   const chooseReaction = (reaction: ReactionType | null) => {
     if (!likeTarget) setReaction(post.id, reaction, viewer);
-    else requestContentReaction(likeTarget, { reaction: post.viewerReaction ?? null, count: total }, reaction);
+    else
+      requestContentReaction(
+        likeTarget,
+        { reaction: post.viewerReaction ?? null, count: total },
+        reaction,
+      );
   };
   const togglePostLike = () => {
     if (!likeTarget) return toggleLike(post.id, viewer);
     const current = currentContentReaction(likeTarget);
-    chooseReaction((current ? current.reaction : post.viewerReaction) ? null : 'like');
+    chooseReaction(
+      (current ? current.reaction : post.viewerReaction) ? null : 'like',
+    );
   };
   const likePost = () => {
     const current = likeTarget ? currentContentReaction(likeTarget) : undefined;
-    const latestPost = likeTarget ? post : useEngagementStore.getState().getPost(post.id) ?? post;
-    if (!(current ? current.liked : latestPost.viewerReaction)) chooseReaction('like');
+    const latestPost = likeTarget
+      ? post
+      : useEngagementStore.getState().getPost(post.id) ?? post;
+    if (!(current ? current.liked : latestPost.viewerReaction))
+      chooseReaction('like');
   };
   const longText = (post.text?.length ?? 0) > 160;
   const displayText =
@@ -143,13 +155,16 @@ export function FlashPostCard({
   const togglePostSave = () => toggleSavePost(post.id, post);
 
   const openMenu = () => {
-    const saveOption = { text: saved ? 'Remove from Saved' : 'Save post', onPress: togglePostSave };
+    const saveOption = {
+      text: saved ? 'Remove from Saved' : 'Save post',
+      onPress: togglePostSave,
+    };
     if (post.isOwn) {
-      showPostAlert('Post options', undefined, [
+      showPostDialog('Post options', undefined, [
         {
           text: 'Edit visibility',
           onPress: () =>
-            showPostAlert('Visibility', undefined, [
+            showPostDialog('Visibility', undefined, [
               {
                 text: 'Public',
                 onPress: () => setPostVisibility(post.id, 'public'),
@@ -189,7 +204,7 @@ export function FlashPostCard({
         { text: 'Cancel', style: 'cancel' },
       ]);
     } else {
-      showPostAlert('Post options', undefined, [
+      showPostDialog('Post options', undefined, [
         saveOption,
         { text: 'Hide post', onPress: () => hidePost(post.id) },
         {
@@ -202,18 +217,18 @@ export function FlashPostCard({
         {
           text: 'Mute user',
           onPress: () =>
-            showPostAlert('Muted', `${post.author.name} muted (mock).`),
+            showPostDialog('Muted', `${post.author.name} muted (mock).`),
         },
         {
           text: 'Report post',
           onPress: () =>
-            showPostAlert('Reported', 'Thanks — we will review this (mock).'),
+            showPostDialog('Reported', 'Thanks — we will review this (mock).'),
         },
         {
           text: 'Block user',
           style: 'destructive',
           onPress: () =>
-            showPostAlert('Blocked', `${post.author.name} blocked (mock).`),
+            showPostDialog('Blocked', `${post.author.name} blocked (mock).`),
         },
         { text: 'Cancel', style: 'cancel' },
       ]);
@@ -233,30 +248,106 @@ export function FlashPostCard({
     } else navigation.navigate('Profile', { userId: post.author.id });
   };
 
+  const authorLabel =
+    (inFeed && post.author.handle?.trim().replace(/^@/, '')) ||
+    post.author.name;
+  const metaLabel = inFeed
+    ? [
+        post.locationName,
+        post.timeLabel,
+        post.visibility !== 'public' && VISIBILITY_LABEL[post.visibility],
+        post.pinned && 'Pinned',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : [
+        post.author.handle ? `@${post.author.handle}` : null,
+        post.timeLabel,
+        VISIBILITY_LABEL[post.visibility],
+        post.pinned && 'Pinned',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+  const captionBelowMedia =
+    inFeed &&
+    Boolean(post.media.length || post.linkPreview || post.sharedClipTitle);
+  const commentsLabel =
+    post.commentCount === 1
+      ? 'View 1 comment'
+      : `View all ${post.commentCount} comments`;
+  const caption = displayText ? (
+    <Pressable
+      onPress={longText ? () => setExpanded(value => !value) : undefined}
+      accessibilityRole={longText ? 'button' : undefined}
+      accessibilityState={longText ? { expanded } : undefined}
+      style={styles.bodyBlock}
+    >
+      <Text
+        style={[
+          captionBelowMedia
+            ? theme.typography.bodySmall
+            : theme.typography.body,
+          { color: theme.colors.textPrimary },
+        ]}
+      >
+        {captionBelowMedia ? (
+          <Text style={styles.captionAuthor}>{authorLabel} </Text>
+        ) : null}
+        {displayText}
+      </Text>
+      {longText ? (
+        <Text style={[styles.seeMore, { color: theme.colors.primary }]}>
+          {expanded ? 'Show less' : 'See more'}
+        </Text>
+      ) : null}
+    </Pressable>
+  ) : null;
+  const onComment = () =>
+    openComments({
+      sourceType: 'flashPost',
+      contentId: post.id,
+      commentCount: post.commentCount,
+      commentsEnabled: post.commentsEnabled !== false,
+    });
+
   return (
-    <View style={[styles.post, { backgroundColor: theme.colors.background }]}>
+    <View
+      style={[
+        styles.post,
+        inFeed && styles.feedPost,
+        {
+          backgroundColor:
+            inFeed && theme.mode === 'light'
+              ? theme.colors.surface
+              : theme.colors.background,
+        },
+      ]}
+    >
       <View style={styles.contentPad}>
-        <View style={styles.header}>
+        <View style={[styles.header, inFeed && styles.feedHeader]}>
           <PressableScale
             onPress={openAuthorProfile}
             accessibilityLabel={`Open ${post.author.name} profile`}
+            style={styles.authorTarget}
           >
-            <ProfileAvatar plain name={post.author.name} uri={post.author.avatarUrl} size={40} business={post.author.isProvider} />
-          </PressableScale>
-          <View style={styles.headerMeta}>
-            <PressableScale
-              onPress={openAuthorProfile}
-              accessibilityLabel={`Open ${post.author.name} profile`}
-            >
+            <ProfileAvatar
+              plain
+              name={post.author.name}
+              uri={post.author.avatarUrl}
+              size={inFeed ? 36 : 40}
+              business={post.author.isProvider}
+            />
+            <View style={styles.headerMeta}>
               <View style={styles.nameRow}>
                 <Text
                   style={[
                     styles.authorName,
+                    inFeed && styles.feedAuthorName,
                     { color: theme.colors.textPrimary },
                   ]}
                   numberOfLines={1}
                 >
-                  {post.author.name}
+                  {authorLabel}
                 </Text>
                 {post.author.verified ? (
                   <AppIcon
@@ -267,30 +358,15 @@ export function FlashPostCard({
                   />
                 ) : null}
               </View>
-            </PressableScale>
-            <Text
-              style={[styles.metaText, { color: theme.colors.textTertiary }]}
-              numberOfLines={1}
-            >
-              {post.author.handle ? `@${post.author.handle} · ` : ''}{post.timeLabel} · {VISIBILITY_LABEL[post.visibility]}
-              {post.pinned ? ' · Pinned' : ''}
-            </Text>
-            {post.communityName ? (
-              <PressableScale
-                onPress={() =>
-                  navigation.navigate('Main', { screen: 'Community' })
-                }
-                accessibilityLabel={`Open ${post.communityName}`}
+              <Text
+                style={[styles.metaText, { color: theme.colors.textSecondary }]}
+                numberOfLines={1}
               >
-                <Text
-                  style={[styles.metaText, { color: theme.colors.primary }]}
-                >
-                  {post.communityName}
-                </Text>
-              </PressableScale>
-            ) : null}
-          </View>
-          {!post.isOwn && !post.author.followed ? (
+                {metaLabel}
+              </Text>
+            </View>
+          </PressableScale>
+          {!inFeed && !post.isOwn && !post.author.followed ? (
             <PressableScale
               onPress={() =>
                 post.source === 'api'
@@ -316,31 +392,23 @@ export function FlashPostCard({
           <IconButton
             name="more"
             variant="plain"
+            color={theme.colors.textSecondary}
             onPress={openMenu}
             accessibilityLabel="Post options"
           />
         </View>
-
-        {displayText ? (
-          <Pressable
-            onPress={() => longText && setExpanded(e => !e)}
-            style={styles.bodyBlock}
+        {post.communityName ? (
+          <PressableScale
+            onPress={() => navigation.navigate('Main', { screen: 'Community' })}
+            accessibilityLabel={`Open ${post.communityName}`}
           >
-            <Text
-              style={[
-                theme.typography.body,
-                { color: theme.colors.textPrimary },
-              ]}
-            >
-              {displayText}
+            <Text style={[styles.metaText, { color: theme.colors.primary }]}>
+              {post.communityName}
             </Text>
-            {longText ? (
-              <Text style={[styles.seeMore, { color: theme.colors.primary }]}>
-                {expanded ? 'Show less' : 'See more'}
-              </Text>
-            ) : null}
-          </Pressable>
+          </PressableScale>
         ) : null}
+
+        {!captionBelowMedia ? caption : null}
 
         {post.sharedClipTitle ? (
           <View
@@ -379,6 +447,7 @@ export function FlashPostCard({
             postId={post.id}
             preparationEnabled={preparationEnabled && !overlayOpen}
             media={post.media}
+            compactPhotos={inFeed}
             playbackActive={playbackActive && !overlayOpen}
             onMediaDoubleTap={overlayOpen ? undefined : likePost}
           />
@@ -423,6 +492,7 @@ export function FlashPostCard({
       ) : null}
 
       <FlashActionRow
+        presentation={presentation}
         viewerReaction={viewerReaction}
         saved={saved}
         likeCount={likeState?.count ?? total}
@@ -431,32 +501,73 @@ export function FlashPostCard({
         commentCount={post.commentCount}
         shareCount={post.shareCount}
         onLikePress={togglePostLike}
-        onLikesPress={post.isOwn && post.source === 'api' ? () => setLikersOpen(true) : undefined}
-        onLikeLongPress={() => setReactionsOpen(true)}
-        onComment={() =>
-          openComments({
-            sourceType: 'flashPost',
-            contentId: post.id,
-            commentCount: post.commentCount,
-            commentsEnabled: post.commentsEnabled !== false,
-          })
+        onLikesPress={
+          post.isOwn && post.source === 'api'
+            ? () => setLikersOpen(true)
+            : undefined
         }
+        onLikeLongPress={() => setReactionsOpen(true)}
+        onComment={onComment}
         onShare={() => setShareOpen(true)}
         onSave={togglePostSave}
       />
 
-      <PostEndDivider id={post.id} />
+      {inFeed &&
+      ((captionBelowMedia && displayText) || post.commentCount > 0) ? (
+        <View style={styles.feedFooter}>
+          {captionBelowMedia ? caption : null}
+          {post.commentCount > 0 ? (
+            <Pressable
+              onPress={onComment}
+              accessibilityRole="button"
+              accessibilityLabel={commentsLabel}
+              style={styles.commentsLink}
+            >
+              <Text
+                style={[
+                  theme.typography.bodySmall,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {commentsLabel}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      {inFeed ? (
+        <View style={styles.contentPad}>
+          <PostEndDivider id={post.id} />
+        </View>
+      ) : (
+        <PostEndDivider id={post.id} />
+      )}
 
+      {dialog ? (
+        <GlassActionDialog content={dialog} onClose={() => setDialog(null)} />
+      ) : null}
       <ReactionPicker
         visible={reactionsOpen}
         onClose={() => setReactionsOpen(false)}
         selected={viewerReaction}
         onSelect={chooseReaction}
       />
-      {shareOpen ? <FlashShareSheet post={post} viewerProfile={viewer} onClose={() => setShareOpen(false)} /> : null}
+      {shareOpen ? (
+        <FlashShareSheet
+          post={post}
+          viewerProfile={viewer}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
       {likersOpen ? (
-        <FlashPostLikersSheet postId={post.id} viewer={viewer} onClose={() => setLikersOpen(false)}
-          onProfile={id => navigateToProfile(navigation, { id, type: 'personal' })} />
+        <FlashPostLikersSheet
+          postId={post.id}
+          viewer={viewer}
+          onClose={() => setLikersOpen(false)}
+          onProfile={id =>
+            navigateToProfile(navigation, { id, type: 'personal' })
+          }
+        />
       ) : null}
     </View>
   );
@@ -468,6 +579,23 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 8,
   },
+  feedPost: { paddingTop: 0, gap: 0 },
+  feedHeader: { minHeight: 56 },
+  authorTarget: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    minWidth: 0,
+  },
+  feedFooter: { paddingHorizontal: CONTENT_PAD, paddingBottom: 4 },
+  captionAuthor: { fontWeight: '800' },
+  commentsLink: {
+    minHeight: 48,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
   contentPad: {
     paddingHorizontal: CONTENT_PAD,
     gap: 8,
@@ -477,11 +605,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 40,
     gap: 10,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
   },
   headerMeta: {
     flex: 1,
@@ -499,6 +622,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
   },
+  feedAuthorName: { fontWeight: '800', fontSize: 16 },
   metaText: {
     fontSize: 13,
   },

@@ -6,10 +6,12 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ mutate: mockSaveClip, isPending: false }), useClipSaveStatus: (_id: string, fallback: boolean) => ({ data: { saved: mockSavedClip ?? fallback } }) }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, AppState, FlatList, Platform, Share } from 'react-native';
+import { Alert, AppState, ScrollView, VirtualizedList, Platform, Share } from 'react-native';
 import { ReelFeedScreen } from './ReelFeedScreen';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
+import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
 import { IconButton } from '@/shared/components/IconButton';
+import { GlassActionDialog } from '@/shared/components/GlassActionDialog';
 import { KnockShareSheet } from '@/features/messages/components/KnockShareSheet';
 import { palette } from '@/shared/theme/colors';
 import { ClipMoreSheet } from '../components/ClipMoreSheet';
@@ -20,6 +22,7 @@ import type { ReelItem } from '@/shared/types';
 
 let mockFocused = true;
 let mockPreloadNetwork = false;
+let mockNativeSwipePreview = false;
 let mockSharedClip: ReelItem | undefined;
 let mockProfile: any;
 const mockFollow = jest.fn();
@@ -52,12 +55,18 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
 }));
 jest.mock('./useClipPreload', () => ({ useClipPreload: (enabled: boolean) => enabled && mockPreloadNetwork }));
+jest.mock('./AndroidClipSwipePreview', () => ({
+  get AndroidClipSwipePreview() { return mockNativeSwipePreview ? 'AndroidClipSwipePreview' : null; },
+}));
 jest.mock('../sharedClipPlayback', () => ({ useSharedClipPlayback: () => mockSharedClip, useSharedClipRefresh: () => undefined }));
 jest.mock('@/features/messages/components/KnockShareSheet', () => ({ KnockShareSheet: () => null }));
 jest.mock('@/features/video/components/VideoPlayer', () => ({ VideoPlayer: () => null }));
 jest.mock('@/features/reels/components/ClipSeekBar', () => ({ ClipSeekBar: () => null }));
+jest.mock('@/features/reels/components/ClipPollDialog', () => ({ ClipPollDialog: () => null }));
+jest.mock('@/features/reels/components/ClipDetailsDialog', () => ({ ClipDetailsDialog: () => null }));
 jest.mock('../components/ClipMoreSheet', () => ({ ClipMoreSheet: () => null }));
 jest.mock('../components/GuidedReportVideoSheet', () => ({ GuidedReportVideoSheet: () => null }));
+jest.mock('@/shared/components/GlassActionDialog', () => ({ GlassActionDialog: () => null }));
 jest.mock('@/features/assistant/store/assistantStore', () => ({
   useAssistantStore: (select: any) => select({ open: mockAssistantOpen }),
 }));
@@ -108,7 +117,11 @@ let tree: Renderer.ReactTestRenderer;
 let appStateChanged: (state: string) => void;
 const players = () => tree.root.findAllByType(VideoPlayer);
 const playerFor = (id: string) => players().find(player => player.props.uri === `https://cdn.test/${id}.mp4`)!;
-const list = () => tree.root.findByType(FlatList);
+const list = () => tree.root.findByType(VirtualizedList);
+const pages = () => {
+  const { data, getItem, getItemCount } = list().props;
+  return Array.from({ length: getItemCount(data) }, (_, index) => getItem(data, index));
+};
 async function render() {
   await Renderer.act(async () => { tree = Renderer.create(<ReelFeedScreen />); });
 }
@@ -117,7 +130,7 @@ function update() {
 }
 function view(index: number | null) {
   Renderer.act(() => {
-    const entries = list().props.data;
+    const entries = pages();
     list().props.onViewableItemsChanged({
       viewableItems: index == null ? [] : [{
         index, key: entries[index].key, item: entries[index], isViewable: true,
@@ -128,6 +141,24 @@ function view(index: number | null) {
 function pagerEvent(name: 'onScrollBeginDrag' | 'onScroll' | 'onScrollEndDrag' | 'onMomentumScrollEnd', page: number, velocity?: number, timeStamp = 0) {
   const height = list().props.getItemLayout(undefined, 0).length;
   Renderer.act(() => list().props[name]({ timeStamp, nativeEvent: { contentOffset: { x: 0, y: height * page }, velocity: velocity === undefined ? undefined : { x: 0, y: Platform.OS === 'android' ? -velocity : velocity } } }));
+}
+function syncVirtualWindow(index: number, timeStamp: number) {
+  const height = list().props.getItemLayout(undefined, 0).length;
+  const scroll = list().findByType(ScrollView);
+  const contentHeight = height * pages().length;
+  Renderer.act(() => {
+    scroll.props.onLayout({ nativeEvent: { layout: { width: 390, height } } });
+    scroll.props.onContentSizeChange(390, contentHeight);
+    scroll.props.onScroll({
+      timeStamp,
+      nativeEvent: {
+        contentOffset: { x: 0, y: height * index },
+        contentSize: { width: 390, height: contentHeight },
+        layoutMeasurement: { width: 390, height },
+      },
+    });
+    jest.advanceTimersByTime(60);
+  });
 }
 function press(label: string) {
   Renderer.act(() => {
@@ -143,6 +174,7 @@ function ready(id: string, prepared = false) {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockNativeSwipePreview = false;
   mockFocused = true;
   mockPreloadNetwork = false;
   mockSharedClip = undefined;
@@ -185,10 +217,42 @@ it('puts one Create action in the Clips header and keeps creator Follow without 
   expect(playerFor('one').props.centeredControls).toBe(true);
 });
 
+it('hides Create Reel only after a swipe changes clips and restores it on a player tap or tab return', async () => {
+  await render();
+  view(0);
+  const hasCreate = () => tree.root.findAllByType(IconButton)
+    .some(button => button.props.accessibilityLabel === 'Create Reel');
+
+  expect(hasCreate()).toBe(true);
+  pagerEvent('onScrollBeginDrag', 0);
+  pagerEvent('onScrollEndDrag', 0.2);
+  pagerEvent('onMomentumScrollEnd', 0);
+  expect(hasCreate()).toBe(true);
+
+  pagerEvent('onScrollBeginDrag', 0);
+  pagerEvent('onScrollEndDrag', 0.8);
+  pagerEvent('onMomentumScrollEnd', 1);
+  expect(hasCreate()).toBe(false);
+  Renderer.act(() => playerFor('two').props.onMediaPress());
+  expect(hasCreate()).toBe(true);
+
+  pagerEvent('onScrollBeginDrag', 1);
+  pagerEvent('onScrollEndDrag', 1.8);
+  pagerEvent('onMomentumScrollEnd', 2);
+  expect(hasCreate()).toBe(false);
+  mockFocused = false;
+  update();
+  mockFocused = true;
+  update();
+  expect(hasCreate()).toBe(true);
+  press('Create Reel');
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('ClipComposer');
+});
+
 it('opens the exact validated Clip from Messages with Back and without unrelated feed items or creation controls', async () => {
   mockSharedClip = { ...mockReels[1], title: '', posterUrl: '' };
   await render();
-  expect(list().props.data).toHaveLength(1);
+  expect(pages()).toHaveLength(1);
   view(0);
   expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
   expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Create Reel')).toHaveLength(0);
@@ -205,13 +269,13 @@ afterEach(() => {
 it('opens the selected profile clip, pages through that profile, and keeps Back available', async () => {
   mockProfileClips = { profileType: 'personal', profileId: 'profile-1', reelId: 'two' };
   mockProfileClipQuery.mockReturnValue({ data: [{ ...mockReels[0], id: 'profile-first' }, ...mockReels.slice(1)] });
-  const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  const scrollToIndex = jest.spyOn(VirtualizedList.prototype, 'scrollToIndex').mockImplementation(() => {});
   await render();
   Renderer.act(() => jest.runOnlyPendingTimers());
   expect(mockProfileClipQuery).toHaveBeenCalledWith('personal', 'profile-1', undefined);
   expect(scrollToIndex).toHaveBeenCalledWith({ index: 1, animated: false });
   expect(list().props.pagingEnabled).toBe(true);
-  expect(list().props.data.map((entry: { reel: { id: string } }) => entry.reel.id)).toEqual(['profile-first', 'two', 'three']);
+  expect(pages().map((entry: { reel: { id: string } }) => entry.reel.id)).toEqual(['profile-first', 'two', 'three']);
   view(1);
   expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
   view(2);
@@ -277,25 +341,161 @@ it('retains a paused decoder through visibility gaps and replaces it on a new pa
   expect(feedMediaMemory.get('clip:one').position).toBe(0);
 });
 
-it('keeps the prepared clip silent while the pager is moving and promotes it only at the settled offset', async () => {
+it('previews a likely destination during motion and promotes the same player at the settled offset', async () => {
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const prepared = playerFor('two');
+  expect(prepared.props.showPreparedFrame).toBe(true);
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.43, undefined, 225);
+  view(1);
+  expect(players().every(player => player.props.paused)).toBe(true);
+  expect(playerFor('two')).toBe(prepared);
+  expect(prepared.props).toMatchObject({
+    previewPlayback: { session: 1, maxSeconds: 0.22 }, preloading: true, controlsEnabled: false,
+  });
+
+  pagerEvent('onScrollEndDrag', 0.9, 1, 250);
+  view(1);
+  expect(players().every(player => player.props.paused)).toBe(true);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 420);
+  expect(players()).toEqual([prepared]);
+  expect(prepared.props).toMatchObject({ preloading: false, paused: false, previewPlayback: undefined });
+});
+
+it('lets Android preview the adjacent surface and promotes it without a JS preview', async () => {
+  mockNativeSwipePreview = true;
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const prepared = playerFor('two');
+  const nativePreview = () => tree.root.find(node => node.props.previewConfig?.activeId);
+  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:one', targetId: 'clip:two', direction: 1 });
+  expect(prepared.props.nativePreviewId).toBe('clip:two');
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.43, undefined, 225);
+  expect(prepared.props.previewPlayback).toBeUndefined();
+  pagerEvent('onScrollEndDrag', 0.9, 1, 250);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 420);
+
+  expect(playerFor('two')).toBe(prepared);
+  expect(prepared.props).toMatchObject({ paused: false, preloading: false });
+  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:two', targetId: null, direction: 0 });
+});
+
+it('keeps a halfway hold still and abandons a predicted preview when the drag reverses', async () => {
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const next = playerFor('two');
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.49, undefined, 650);
+  Renderer.act(() => jest.advanceTimersByTime(1000));
+  expect(next.props.previewPlayback).toBeUndefined();
+  pagerEvent('onScroll', 0.5, undefined, 1420);
+  pagerEvent('onScroll', 0.85, undefined, 1450);
+  expect(next.props.previewPlayback?.session).toBe(1);
+  pagerEvent('onScroll', 0.71, undefined, 1500);
+  expect(next.props.previewPlayback).toBeUndefined();
+  pagerEvent('onScrollEndDrag', 0.40, -1.2, 1560);
+  pagerEvent('onMomentumScrollEnd', 0, undefined, 1650);
+  expect(playerFor('one').props.paused).toBe(false);
+  expect(next.props.previewPlayback).toBeUndefined();
+});
+
+it.each([100, 400])('uses recent scroll velocity when the drag ends at the same offset at %s ms', async releasedAt => {
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const next = playerFor('two');
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 30);
+  pagerEvent('onScroll', 0.23, undefined, 90);
+  expect(next.props.previewPlayback).toBeUndefined();
+  pagerEvent('onScrollEndDrag', 0.23, 0, releasedAt);
+  expect(next.props.previewPlayback?.session).toBe(releasedAt === 100 ? 1 : undefined);
+});
+
+it('ignores a delayed settlement from an older drag and gives playback to the page actually reached', async () => {
+  mockPreloadNetwork = true;
+  mockQuery.data = { pages: [{ items: ['one', 'two', 'three', 'four', 'five'].map(id => ({
+    ...mockReels[0], id, videoUrl: `https://cdn.test/${id}.mp4`,
+  })) }] };
+  await render();
+  view(0);
+  ready('one');
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScrollEndDrag', 0.6, 1, 180);
+  expect(playerFor('two').props.previewPlayback?.session).toBe(1);
+
+  pagerEvent('onScrollBeginDrag', 0.6, undefined, 240);
+  pagerEvent('onScrollEndDrag', 0.95, 1, 300);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 200);
+  expect(playerFor('two').props.controlsEnabled).toBe(false);
+  syncVirtualWindow(3, 460);
+  pagerEvent('onMomentumScrollEnd', 3, undefined, 480);
+  expect(players()).toHaveLength(1);
+  expect(players()[0].props).toMatchObject({
+    uri: 'https://cdn.test/four.mp4', paused: false, previewPlayback: undefined,
+  });
+});
+
+it('does not arm an incoming clip during seek-bar scrubbing', async () => {
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const seekBar = tree.root.findAllByType(ClipSeekBar).find(bar => bar.props.active)!;
+  const store = seekBar.props.playbackStore.getState();
+  store.registerSeekController(seekBar.props.clipId, {
+    duration: 30, getPosition: () => 2, pauseForScrub: () => true, finishScrub: () => 4,
+  });
+  expect(store.beginScrub(seekBar.props.clipId)).toBe(true);
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.8, undefined, 180);
+  pagerEvent('onScrollEndDrag', 0.8, 2, 210);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 260);
+  expect(playerFor('two').props.previewPlayback).toBeUndefined();
+  expect(playerFor('one').props.controlsEnabled).toBe(true);
+});
+
+it('keeps a cold incoming page on the loading path when preloading is unavailable', async () => {
+  await render();
+  view(0);
+  ready('one');
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.8, undefined, 180);
+  pagerEvent('onScrollEndDrag', 0.8, 2, 210);
+  expect(playerFor('two')).toBeUndefined();
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 260);
+  expect(playerFor('two').props).toMatchObject({
+    preloading: false, paused: false, previewPlayback: undefined,
+  });
+});
+
+it('keeps the next video prepared while the current clip is paused and starts it on release at rest', async () => {
   mockPreloadNetwork = true;
   await render();
   view(0);
   ready('one');
   const prepared = playerFor('two');
 
-  pagerEvent('onScrollBeginDrag', 0);
-  pagerEvent('onScroll', 0.9);
-  view(1);
-  expect(players().every(player => player.props.paused)).toBe(true);
+  Renderer.act(() => playerFor('one').props.onPausedChange(true));
   expect(playerFor('two')).toBe(prepared);
-
-  pagerEvent('onScrollEndDrag', 0.9);
-  view(1);
-  expect(players().every(player => player.props.paused)).toBe(true);
-  pagerEvent('onMomentumScrollEnd', 1);
-  expect(players()).toEqual([prepared]);
-  expect(prepared.props).toMatchObject({ preloading: false, paused: false });
+  pagerEvent('onScrollBeginDrag', 0);
+  pagerEvent('onScroll', 1);
+  expect(prepared.props).toMatchObject({ preloading: true, paused: true });
+  pagerEvent('onScrollEndDrag', 1, 0);
+  expect(playerFor('two')).toBe(prepared);
+  expect(prepared.props).toMatchObject({ preloading: false, paused: false, controlsEnabled: true });
 });
 
 it('returns a short drag to the same manually paused clip and ignores a stale settling event during reversal', async () => {
@@ -324,13 +524,13 @@ it('returns a short drag to the same manually paused clip and ignores a stale se
 });
 
 it.each([2, 0])('commits one adjacent page even when native snaps back after a flick with velocity %s', async velocity => {
-  const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
   await render();
   view(0);
   pagerEvent('onScrollBeginDrag', 0, undefined, 100);
   pagerEvent('onScrollEndDrag', 0.29, velocity, 220);
   expect(players().every(player => player.props.paused)).toBe(true);
-  pagerEvent('onMomentumScrollEnd', 0);
+  pagerEvent('onMomentumScrollEnd', 0, undefined, 240);
   expect(scrollToOffset).toHaveBeenCalledWith({
     offset: list().props.getItemLayout(undefined, 1).offset,
     animated: false,
@@ -338,8 +538,44 @@ it.each([2, 0])('commits one adjacent page even when native snaps back after a f
   expect(playerFor('two').props.paused).toBe(false);
 });
 
+it('keeps a completed Android swipe when a stale release predicts the starting page', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  mockNativeSwipePreview = true;
+  mockPreloadNetwork = true;
+  await render();
+  view(0);
+  ready('one');
+  const prepared = playerFor('two');
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.25, undefined, 180);
+  pagerEvent('onScrollEndDrag', 0.25, 0, 400);
+  pagerEvent('onMomentumScrollEnd', 0.25, undefined, 420);
+  expect(scrollToOffset).not.toHaveBeenCalled();
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 560);
+
+  expect(scrollToOffset).not.toHaveBeenCalled();
+  expect(playerFor('two')).toBe(prepared);
+  expect(prepared.props).toMatchObject({ preloading: false, paused: false });
+});
+
+it('preserves an explicit Android reversal even if native momentarily aligns the next page', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  await render();
+  view(0);
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.75, undefined, 200);
+  pagerEvent('onScrollEndDrag', 0.56, -2, 245);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 400);
+
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+  expect(playerFor('one').props.paused).toBe(false);
+});
+
 it('repairs an interrupted native snap after motion stops away from the page boundary', async () => {
-  const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
   await render();
   view(0);
   const first = playerFor('one');
@@ -418,22 +654,27 @@ it('drops stale preparations on a fast jump and warms the previous clip after a 
   expect(playerFor('one').props.preloading).toBe(true);
 });
 
-it('promotes the canonical warmed player when the feed wraps', async () => {
+it('plays the prepared first reel on the next loop page without a jump or replacement', async () => {
   mockPreloadNetwork = true;
-  const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  const scrollToIndex = jest.spyOn(VirtualizedList.prototype, 'scrollToIndex').mockImplementation(() => {});
   await render();
+  syncVirtualWindow(2, 80);
   view(2);
   ready('three');
   const prepared = playerFor('one');
   expect(prepared.props.preloading).toBe(true);
-  expect(players()).toHaveLength(2);
-  view(3);
-  expect(players().every(player => player.props.paused)).toBe(true);
-  Renderer.act(() => jest.runOnlyPendingTimers());
-  expect(scrollToIndex).toHaveBeenCalledWith({ index: 0, animated: false });
-  view(0);
+
+  pagerEvent('onScrollBeginDrag', 2, undefined, 100);
+  pagerEvent('onScroll', 2.8, undefined, 240);
+  expect(prepared.props.previewPlayback).toMatchObject({ session: 1 });
+  expect(playerFor('one')).toBe(prepared);
+  pagerEvent('onScrollEndDrag', 2.9, 1, 270);
+  pagerEvent('onMomentumScrollEnd', 3, undefined, 300);
   expect(players()).toEqual([prepared]);
-  expect(prepared.props).toMatchObject({ preloading: false, paused: false });
+  expect(prepared.props).toMatchObject({ preloading: false, paused: false, previewPlayback: undefined });
+  expect(scrollToIndex).not.toHaveBeenCalled();
+  ready('one', true);
+  expect(pages().slice(2).map(entry => entry.reel.id)).toEqual(['three', 'one', 'two']);
 });
 
 it('coalesces double-tap Likes and retains the active player, source, mute and position through Like and Save', async () => {
@@ -579,6 +820,55 @@ it.each([
   expect(sheet.props.item).toEqual({ kind: 'clip', id: 'one' });
   expect(sheet.props.shareLink).toBeUndefined();
   expect(sheet.props.onShareExternally).toBeUndefined();
+});
+
+it('plays each Flash video on the same page and shares its canonical Flash post', async () => {
+  const flash = {
+    ...mockReels[0],
+    sourceFormat: 'flash',
+    contentMetadata: { visibility: 'public' },
+    authorProfile: { type: 'user', id: 'profile-1' },
+    flashVideos: [
+      { id: 'original', videoUrl: mockReels[0].videoUrl, posterUrl: '' },
+      { id: 'alternative', videoUrl: 'https://cdn.test/alternative.mov', posterUrl: 'https://cdn.test/cover.jpg' },
+    ],
+  };
+  mockProfile = { isPrivate: false };
+  mockQuery.data = { pages: [{ items: [flash, ...mockReels.slice(1)] }] };
+  await render();
+  view(0);
+  expect(players()[0].props.uri).toBe(mockReels[0].videoUrl);
+  press('Choose video. Video 1 of 2');
+  const choices = tree.root.findByType(GlassActionDialog).props;
+  expect(players()[0].props.paused).toBe(true);
+  Renderer.act(() => {
+    choices.onClose();
+    choices.content.buttons[1].onPress();
+  });
+  expect(players()[0].props.uri).toBe('https://cdn.test/alternative.mov');
+  expect(players()[0].props.poster).toBe('https://cdn.test/cover.jpg');
+  expect(pages()[0].reel.id).toBe('one');
+  press('Share clip');
+  const sheet = tree.root.findByType(KnockShareSheet);
+  expect(sheet.props.item).toEqual({ kind: 'flash', id: 'one' });
+  expect(sheet.props.shareLink).toBe('https://anticlock.online/flash/one');
+});
+
+it.each([false, true])('applies private counters and comments controls for owner=%s', async viewerCanManage => {
+  const clip = {
+    ...mockReels[0],
+    viewerCanManage,
+    likeCount: 40,
+    contentMetadata: { shareCount: 30 },
+    clipSettings: { hideLikeCount: true, hideShareCount: true, commentsDisabled: true, aiLabel: true },
+  };
+  mockQuery.data = { pages: [{ items: [clip] }] };
+  await render();
+  view(0);
+  const buttons = tree.root.findAllByType(IconButton);
+  expect(buttons.find(button => button.props.name === 'heart')?.props.count).toBe(viewerCanManage ? '40' : undefined);
+  expect(buttons.find(button => button.props.name === 'send')?.props.count).toBe(viewerCanManage ? '30' : undefined);
+  expect(buttons.some(button => button.props.name === 'comment')).toBe(false);
 });
 
 it.each([

@@ -20,10 +20,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GroupProfile } from '@anticlock/contracts';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { profileKey } from '../groupChatClient';
 import { ChatShareTile, type ChatShareAction } from './ChatShareTile';
 
@@ -338,7 +340,11 @@ export function GroupActions({
     >
       <SafeAreaView
         edges={share ? ['left', 'right'] : ['bottom', 'left', 'right']}
-        style={[styles.modal, share && styles.shareModal]}
+        style={[
+          styles.modal,
+          { backgroundColor: theme.colors.overlay },
+          share && styles.shareModal,
+        ]}
       >
         {share ? (
           <Pressable
@@ -351,18 +357,13 @@ export function GroupActions({
         <SafeAreaView
           edges={share ? ['bottom'] : []}
           accessibilityViewIsModal
-          style={[
-            styles.modalCard,
-            {
-              backgroundColor: theme.colors.background,
-              borderRadius: theme.radius.lg,
-            },
-            share && [
-              styles.shareCard,
-              { backgroundColor: theme.colors.surface },
-            ],
-          ]}
+          style={[styles.modalCard, share && styles.shareCard]}
         >
+          <GlassBackdrop
+            variant="sheet"
+            radius={glassTokens.radius.sheet}
+            squareBottom={share}
+          />
           {share ? (
             <View
               accessibilityElementsHidden
@@ -479,7 +480,6 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   modal: {
     flex: 1,
-    backgroundColor: '#00000070',
     justifyContent: 'flex-end',
     paddingHorizontal: 12,
   },
@@ -490,14 +490,7 @@ const styles = StyleSheet.create({
   fullActions: { gap: 8 },
   actionCell: { width: '48%', flexGrow: 1 },
   shareModal: { paddingHorizontal: 0 },
-  shareCard: {
-    marginBottom: 0,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-    overflow: 'hidden',
-  },
+  shareCard: { marginBottom: 0 },
   shareHandle: {
     width: 44,
     height: 4,

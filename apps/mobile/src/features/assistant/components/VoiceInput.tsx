@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -66,8 +66,9 @@ export function VoiceInput({
       void reset();
       return;
     }
-    if (autoStartListening && sheetOpen && !autoStartedRef.current && available) {
+    if (autoStartListening && sheetOpen && !autoStartedRef.current) {
       autoStartedRef.current = true;
+      Keyboard.dismiss();
       void startListening();
     }
   }, [autoStartListening, available, reset, sheetOpen, startListening]);
@@ -89,7 +90,6 @@ export function VoiceInput({
   }));
 
   const handleMicPress = async () => {
-    if (!available) return;
     if (listening) {
       await stopListening(true);
       return;
@@ -97,6 +97,7 @@ export function VoiceInput({
     if (isConfirm) {
       dismissConfirm();
     }
+    Keyboard.dismiss();
     await startListening();
   };
 
@@ -111,12 +112,12 @@ export function VoiceInput({
 
   return (
     <View style={styles.wrap}>
-      {listening ? (
+      {listening || state === 'starting' ? (
         <View style={styles.statusRow}>
           <Text
             maxFontSizeMultiplier={1.4}
             style={[styles.live, { color: theme.colors.primary }]}>
-            Listening… {value.trim() || 'speak now'}
+            {state === 'starting' ? 'Preparing microphone…' : `Listening… ${value.trim() || 'speak now'}`}
           </Text>
           <PressableScale
             accessibilityLabel="Cancel voice input"
@@ -201,7 +202,7 @@ export function VoiceInput({
           accessibilityLabel={listening ? 'Stop voice input' : 'Start voice input'}
           onPress={() => void handleMicPress()}
           style={[styles.iconBtn, !available ? styles.iconBtnDisabled : {}]}
-          disabled={!available || sending}>
+          disabled={state === 'starting' || sending}>
           <Animated.View style={micPulseStyle}>
             <AppIcon
               name="mic"

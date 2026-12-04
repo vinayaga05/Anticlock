@@ -208,6 +208,9 @@ async function migrate() {
     )
   `;
 
+  await sql`ALTER TABLE service_categories ADD COLUMN IF NOT EXISTS ads_enabled boolean NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE service_categories ADD COLUMN IF NOT EXISTS ad_banner_id text REFERENCES stub_banners(id) ON DELETE SET NULL`;
+
   await sql`
     ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS external_id text
   `;
@@ -217,6 +220,8 @@ async function migrate() {
   await sql`
     ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS thumbnail_url text
   `;
+  await sql`ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS source_media_id uuid REFERENCES media_assets(id) ON DELETE SET NULL`;
+  await sql`CREATE INDEX IF NOT EXISTS media_assets_source_media_id_idx ON media_assets (source_media_id) WHERE source_media_id IS NOT NULL`;
 
   await sql`
     CREATE INDEX IF NOT EXISTS media_assets_external_id_idx
@@ -1501,13 +1506,24 @@ async function migrate() {
   // older app versions that never send `edit`.
   await sql`
     ALTER TABLE content_containers
-      ADD COLUMN IF NOT EXISTS edit jsonb
+      ADD COLUMN IF NOT EXISTS edit jsonb,
+      ADD COLUMN IF NOT EXISTS clip_settings jsonb
   `;
   await sql`
     ALTER TABLE content_posts
       ADD COLUMN IF NOT EXISTS edit jsonb,
+      ADD COLUMN IF NOT EXISTS clip_settings jsonb,
       ADD COLUMN IF NOT EXISTS music_track_id text
   `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS content_clip_poll_votes (
+      post_id uuid NOT NULL REFERENCES content_posts(id) ON DELETE CASCADE,
+      mobile_user_id uuid NOT NULL REFERENCES mobile_users(id) ON DELETE CASCADE,
+      choice integer NOT NULL CONSTRAINT content_clip_poll_votes_choice_check CHECK (choice BETWEEN 0 AND 3),
+      PRIMARY KEY (post_id, mobile_user_id)
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS content_clip_poll_votes_user_idx ON content_clip_poll_votes (mobile_user_id)`;
   await sql`
     CREATE TABLE IF NOT EXISTS music_tracks (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

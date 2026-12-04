@@ -45,6 +45,17 @@ export class MediaRepository {
     return row ?? null;
   }
 
+  async getCompatibleVideo(sourceMediaId: string, accessLevel: string) {
+    const [row] = await db.select().from(mediaAssets).where(and(
+      eq(mediaAssets.sourceMediaId, sourceMediaId),
+      eq(mediaAssets.kind, 'video'), eq(mediaAssets.mimeType, 'video/mp4'),
+      eq(mediaAssets.accessLevel, accessLevel), eq(mediaAssets.processingStatus, 'ready'),
+      or(eq(mediaAssets.moderationStatus, 'approved'), eq(mediaAssets.moderationStatus, 'not_required')),
+      isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt),
+    )).orderBy(desc(mediaAssets.createdAt)).limit(1);
+    return row ?? null;
+  }
+
   async findByChecksum(checksum: string) {
     const [row] = await db
       .select()

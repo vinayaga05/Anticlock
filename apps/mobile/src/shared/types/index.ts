@@ -1,3 +1,5 @@
+import type { ClipSettings } from '@anticlock/contracts';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type ServiceMode = 'center' | 'home' | 'online';
@@ -87,6 +89,9 @@ export interface ReelItem {
   };
   /** Where this feed item originated. Kept separate from its visual shape. */
   feedSource?: 'legacy_reel' | 'content_post';
+  /** Canonical content format, including Flash posts projected into Clips. */
+  sourceFormat?: 'clip' | 'flash';
+  clipSettings?: ClipSettings | null;
   promotion?: {
     id: string;
     username: string;
@@ -124,6 +129,8 @@ export interface ReelItem {
   videoUrl: string | number;
   posterUrl: string;
   playback?: {
+    originalUrl?: string | null;
+    compatibleUrl?: string | null;
     type: 'hls' | 'mp4';
     hlsUrl: string | null;
     fallbackMp4Url: string | null;
@@ -131,6 +138,14 @@ export interface ReelItem {
     durationMs?: number | null;
     aspectRatio?: number | null;
   };
+  /** Alternate playable attachments from the same Flash post, in upload order. */
+  flashVideos?: {
+    id: string;
+    videoUrl: string;
+    posterUrl: string;
+    playback: NonNullable<ReelItem['playback']>;
+  }[];
+  activeFlashVideoId?: string;
   likeCount: number;
   commentCount: number;
   bookTarget?: {

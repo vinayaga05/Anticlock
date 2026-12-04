@@ -25,9 +25,12 @@ import {
   type GroupProfileRef,
 } from '@anticlock/contracts';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { GroupButton, GroupError } from './components/GroupChatUI';
 import {
   addRecentChatReaction,
@@ -87,11 +90,17 @@ function PickerShell({
   children,
 }: PropsWithChildren<{ title: string; onClose: () => void }>) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType={reduceMotion ? 'none' : 'slide'}
+      onRequestClose={onClose}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modal}
+        style={[styles.modal, { backgroundColor: theme.colors.overlay }]}
       >
         <Pressable
           accessibilityLabel="Dismiss attachment picker"
@@ -101,15 +110,9 @@ function PickerShell({
         <SafeAreaView
           accessibilityViewIsModal
           edges={['left', 'right', 'bottom']}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.surface,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}
+          style={styles.sheet}
         >
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <View style={styles.header}>
             <Text
               accessibilityRole="header"
@@ -651,7 +654,6 @@ const styles = StyleSheet.create({
   modal: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
   },
   sheet: {
     maxHeight: '88%',

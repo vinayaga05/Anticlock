@@ -28,10 +28,12 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
+import { playTabFeedback, prepareTabFeedback } from '@/shared/services/tabFeedback';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { FloatingPillTabBar } from './FloatingPillTabBar';
 import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
@@ -41,6 +43,20 @@ import type { MainTabParamList } from './types';
 
 const swipeEasing = Easing.out(Easing.cubic);
 const PAGE_GAP = 12;
+
+function SwipeScene({ page, stride, cornerRadius, style, ...props }: React.ComponentProps<typeof View> & {
+  page: SharedValue<number>;
+  stride: number;
+  cornerRadius: number;
+}) {
+  const corners = useAnimatedStyle(() => {
+    // Round the separated pages, restoring the full screen surface over
+    // the final 48 points of the swipe (including a cancelled swipe).
+    const distanceToRest = Math.abs(page.value - Math.round(page.value)) * stride;
+    return { borderRadius: Math.min(1, distanceToRest / 48) * cornerRadius };
+  });
+  return <Animated.View {...props} style={[style, corners]} />;
+}
 
 function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onUploadSwipeBlocked }: BottomTabBarProps & {
   enabled: boolean;
@@ -58,6 +74,19 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
   const [visited, setVisited] = useState(() => [state.routes[state.index].key]);
   const selectedKey = state.routes[state.index].key;
   const lastIndex = state.routes.length - 1;
+  const previousKey = useRef(selectedKey);
+  const pendingFeedback = useRef<{ from: string; to: string } | null>(null);
+  const requestTabFeedback = React.useCallback((from: string, to: string) => {
+    pendingFeedback.current = { from, to };
+  }, []);
+  React.useEffect(prepareTabFeedback, []);
+  useLayoutEffect(() => {
+    if (previousKey.current === selectedKey) return;
+    const pending = pendingFeedback.current;
+    pendingFeedback.current = null;
+    if (pending?.from === previousKey.current && pending.to === selectedKey) playTabFeedback();
+    previousKey.current = selectedKey;
+  }, [selectedKey]);
 
   useLayoutEffect(() => {
     navigationState.current = { state, enabled };
@@ -85,6 +114,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
         page.value = latest.state.index;
         return;
       }
+      requestTabFeedback(latest.state.routes[from].key, target.key);
       navigation.dispatch({ ...TabActions.jumpTo(target.name, target.params), target: latest.state.key });
     };
 
@@ -124,7 +154,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           }
         });
       });
-  }, [currentIndex, dragging, enabled, gestureStartIndex, lastIndex, navigation, page, settling, stride, width]);
+  }, [currentIndex, dragging, enabled, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, width]);
 
   const movement = useAnimatedStyle(() => ({ transform: [{ translateX: -page.value * stride }] }));
 
@@ -141,8 +171,11 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
                   if (!adjacent && !visited.includes(route.key) && !state.preloadedRouteKeys.includes(route.key)) return null;
                   const descriptor = descriptors[route.key];
                   return (
-                    <View
+                    <SwipeScene
                       key={route.key}
+                      page={page}
+                      stride={stride}
+                      cornerRadius={theme.radius.xl}
                       pointerEvents={active ? 'box-none' : 'none'}
                       accessibilityElementsHidden={!active}
                       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
@@ -158,7 +191,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
                           {descriptor.render()}
                         </ClipUploadSwipeContext.Provider>
                       ) : descriptor.render()}
-                    </View>
+                    </SwipeScene>
                   );
                 })}
               </Animated.View>
@@ -166,7 +199,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           </MainTabGestureProvider>
         </View>
       </GestureDetector>
-      <FloatingPillTabBar state={state} descriptors={descriptors} navigation={navigation} insets={insets} />
+      <FloatingPillTabBar state={state} descriptors={descriptors} navigation={navigation} insets={insets} onTabChangeRequested={requestTabFeedback} />
     </View>
   );
 }
@@ -218,6 +251,6 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   viewport: { flex: 1, overflow: 'hidden', backgroundColor: '#101014' },
   track: { position: 'absolute', top: 0, bottom: 0, left: 0 },
-  scene: { position: 'absolute', top: 0, bottom: 0 },
+  scene: { position: 'absolute', top: 0, bottom: 0, overflow: 'hidden', borderCurve: 'continuous' },
   hiddenScene: { display: 'none' },
 });

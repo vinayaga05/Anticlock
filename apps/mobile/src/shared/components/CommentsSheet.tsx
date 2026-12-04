@@ -19,6 +19,9 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { CURRENT_USER } from '@/shared/data/flash';
 import { FlashComment } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
@@ -57,6 +60,7 @@ export function CommentsSheet({
   commentsEnabled = true,
 }: CommentsSheetProps) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const { active } = useActiveProfile();
   const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
   const insets = useSafeAreaInsets();
@@ -105,7 +109,7 @@ export function CommentsSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reduceMotion ? 'fade' : 'slide'}
       onRequestClose={onClose}
       statusBarTranslucent>
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} pointerEvents="box-none">
@@ -123,10 +127,10 @@ export function CommentsSheet({
             styles.sheet,
             {
               height: SHEET_HEIGHT + insets.bottom,
-              backgroundColor: theme.colors.backgroundElevated,
               paddingBottom: Math.max(insets.bottom, 10),
             },
           ]}>
+          <GlassBackdrop variant="sheet" squareBottom />
           <View style={styles.handleWrap}>
             <View style={[styles.handle, { backgroundColor: theme.colors.border }]} />
           </View>
@@ -363,8 +367,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+    borderTopLeftRadius: glassTokens.radius.sheet,
+    borderTopRightRadius: glassTokens.radius.sheet,
     overflow: 'hidden',
   },
   handleWrap: {

@@ -14,9 +14,11 @@ let mockPosts: any[];
 const mockHidden: string[] = [];
 const mockUpsert = jest.fn();
 const mockRefetch = jest.fn();
+const mockNavigate = jest.fn();
 const mockInvalidateQueries = jest.fn();
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
+  useNavigation: () => ({ navigate: mockNavigate }),
   useFocusEffect: jest.fn(),
 }));
 jest.mock(
@@ -62,7 +64,9 @@ jest.mock('@/shared/navigation/FloatingPillTabBar', () => ({
 jest.mock('@/shared/components/ScrollToTopButton', () => ({
   ScrollToTopButton: (props: any) => require('react').createElement('icon-button', props),
 }));
-jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('@/shared/components/AppHeader', () => ({ NotificationBell: () => null }));
+jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
+jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('@/shared/components/FilterPills', () => ({
   FilterPills: () => null,
 }));
@@ -202,35 +206,36 @@ test('focus, app background, assistant, comments, and per-card covering overlays
   expect(active()).toEqual(['one']);
 });
 
-test('people search pauses the visible post and preparation until suggestions close', () => {
+function pressHeader(label: string) {
+  const button = tree.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0];
+  Renderer.act(() => button.props.onPress());
+}
+
+test('opens people search from the header and pauses playback until it closes', () => {
   layout();
   geometry('one', 0);
   geometry('two', 500);
   expect(active()).toEqual(['one']);
+  expect(tree.root.findAllByType('people-search' as any)).toHaveLength(0);
+  pressHeader('Search people');
   const search = tree.root.findByType('people-search' as any);
-  Renderer.act(() => search.props.onActiveChange(true));
   expect(active()).toEqual([]);
   expect(cards().filter(n => n.props.preparationEnabled)).toHaveLength(0);
-  expect(tree.root.findAllByType(FollowSuggestionsSection)).toHaveLength(0);
-  Renderer.act(() => search.props.onActiveChange(false));
+  expect(tree.root.findAllByType(StoryTray)).toHaveLength(0);
+  Renderer.act(() => search.props.onClose());
   expect(active()).toEqual(['one']);
-  expect(tree.root.findByType(FollowSuggestionsSection).props.surface).toBe(
-    'flash',
-  );
+  expect(tree.root.findByType(StoryTray)).toBeDefined();
 });
 
-test('places recommendations directly after Stories and refreshes both Flash recommendation surfaces', () => {
+test('keeps recommendations and Settings in Feed options and refreshes both Flash recommendation surfaces', () => {
   const list = tree.root.findByType(FlatList);
-  const children = React.Children.toArray(
-    list.props.ListHeaderComponent.props.children,
-  );
-  const storyIndex = children.findIndex(
-    child => React.isValidElement(child) && child.type === StoryTray,
-  );
-  expect(storyIndex).toBeGreaterThanOrEqual(0);
-  expect(children[storyIndex + 1]).toEqual(
-    expect.objectContaining({ type: FollowSuggestionsSection }),
-  );
+  expect(tree.root.findAllByType(FollowSuggestionsSection)).toHaveLength(0);
+  pressHeader('Flash feed options');
+  expect(tree.root.findByType(FollowSuggestionsSection).props.surface).toBe('flash');
+  pressHeader('Open Settings');
+  expect(mockNavigate).toHaveBeenCalledWith('Settings');
+  pressHeader('Create Flash post');
+  expect(mockNavigate).toHaveBeenCalledWith('FlashComposer');
 
   Renderer.act(() => list.props.onRefresh());
   expect(mockRefetch).toHaveBeenCalledTimes(1);

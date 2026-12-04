@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -15,7 +15,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Ellipse, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Button } from '@/shared/components/Button';
 import { useAuth } from '@/shared/context/AuthProvider';
-import { useTheme } from '@/shared/hooks/useTheme';
 import {
   AuthError,
   normalizePhone,
@@ -461,20 +460,15 @@ export function LoginScreen() {
 }
 
 export function AuthLoadingScreen() {
-  const theme = useTheme();
   return (
-    <View
-      style={[styles.loadingRoot, { backgroundColor: theme.colors.background }]}
-    >
+    <View style={styles.loadingRoot}>
+      <StatusBar barStyle="dark-content" />
       <Image
-        source={require('@/shared/assets/brand/knock-icon.png')}
-        style={styles.loadingIcon}
-        accessibilityLabel="Knock app icon"
-      />
-      <ActivityIndicator
-        size="large"
-        color={theme.colors.primary}
-        style={styles.loadingSpinner}
+        source={{ uri: 'knock_splash' }}
+        style={StyleSheet.absoluteFill}
+        resizeMode="contain"
+        accessible
+        accessibilityLabel="Knock is loading"
       />
     </View>
   );
@@ -662,12 +656,8 @@ const styles = StyleSheet.create({
   },
   wrongNumber: { textAlign: 'center', color: '#48465e', marginTop: 18 },
   link: { color: '#073eeb', fontWeight: '700' },
-  loadingIcon: { width: 64, height: 64, borderRadius: 14 },
   loadingRoot: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 24,
+    backgroundColor: '#f8f9fd',
   },
-  loadingSpinner: { marginTop: 8 },
 });

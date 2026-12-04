@@ -24,6 +24,7 @@ export type LiveContentEvent =
       publisherProfileType: string;
       publisherProfileId: string;
       item: unknown;
+      clip?: unknown;
     }
   | {
       type: 'post.removed';
@@ -182,6 +183,7 @@ function connect() {
           publisherProfileType: String(data.publisherProfileType ?? ''),
           publisherProfileId: String(data.publisherProfileId ?? ''),
           item: data.item,
+          clip: data.clip,
         } as LiveContentEvent);
       } catch {
         // ignore malformed payloads

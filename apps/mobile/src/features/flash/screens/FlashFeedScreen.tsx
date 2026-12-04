@@ -10,13 +10,18 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import {
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+} from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFlashPostsQuery } from '@/shared/api/storyHooks';
 import { followSuggestionsQueryKey } from '@/shared/api/followSuggestionCache';
 import { isApiEnabled } from '@/shared/api/config';
 import {
   AppState,
+  BackHandler,
   FlatList,
   Text,
   StyleSheet,
@@ -31,7 +36,10 @@ import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import type { FlashPost } from '@/shared/data/flash/types';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollToTopButton } from '@/shared/components/ScrollToTopButton';
-import { AppHeader } from '@/shared/components/AppHeader';
+import { NotificationBell } from '@/shared/components/AppHeader';
+import { AppIcon } from '@/shared/components/AppIcon';
+import { PressableScale } from '@/shared/components/PressableScale';
+import { flashFeedAccent } from '@/features/flash/flashFeedColors';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { FeedTab } from '@/shared/data/flash/types';
@@ -81,6 +89,10 @@ function FeedCell({
 
 export function FlashFeedScreen() {
   const theme = useTheme();
+  const navigation = useNavigation<any>();
+  const accent = flashFeedAccent(theme.mode);
+  const surface =
+    theme.mode === 'dark' ? theme.colors.background : theme.colors.surface;
   const queryClient = useQueryClient();
   const focused = useIsFocused();
   const assistantOpen = useAssistantStore(s => Boolean(s.open || s.speaking));
@@ -105,7 +117,19 @@ export function FlashFeedScreen() {
   const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
-  const [searchingPeople, setSearchingPeople] = useState(false);
+  const [headerPanel, setHeaderPanel] = useState<'search' | 'options' | null>(
+    null,
+  );
+  const searchingPeople = headerPanel === 'search';
+  const closePanel = useCallback(() => setHeaderPanel(null), []);
+  useEffect(() => {
+    if (!focused || !headerPanel) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      closePanel();
+      return true;
+    });
+    return () => back.remove();
+  }, [closePanel, focused, headerPanel]);
   const listRef = useRef<FlatList<FlashPost>>(null);
   const { active: activeViewerProfile } = useActiveProfile();
   const viewerProfile = activeViewerProfile
@@ -274,7 +298,7 @@ export function FlashFeedScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.root, { backgroundColor: surface }]}>
       <GeometryContext.Provider value={geometryContext}>
         <MainTabVerticalScrollBoundary>
           <FlatList
@@ -303,31 +327,157 @@ export function FlashFeedScreen() {
             onRefresh={isApiEnabled ? refreshFeed : undefined}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
-              paddingTop: insets.top + 10,
+              paddingTop: insets.top + 4,
               paddingBottom: bottomPad,
             }}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
-              <View style={styles.headerBlock}>
-                <AppHeader title="Flash" />
-                <FlashProfileSearch onActiveChange={setSearchingPeople} />
-                <StoryTray />
-                {!searchingPeople ? (
-                  <FollowSuggestionsSection surface="flash" />
+              <View>
+                <View style={styles.headerBar}>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Flash feed options"
+                    accessibilityState={{ expanded: headerPanel === 'options' }}
+                    onPress={() =>
+                      setHeaderPanel(current =>
+                        current === 'options' ? null : 'options',
+                      )
+                    }
+                    style={styles.headerTitle}
+                  >
+                    <Text
+                      style={[styles.title, { color: theme.colors.textPrimary }]}
+                    >
+                      Flash
+                    </Text>
+                    <AppIcon name="zap" size={24} color={accent} fill={accent} />
+                    <AppIcon
+                      name="chevron-down"
+                      size={13}
+                      color={theme.colors.textSecondary}
+                    />
+                  </PressableScale>
+                  <View style={styles.headerActions}>
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityLabel="Search people"
+                      accessibilityState={{ expanded: searchingPeople }}
+                      onPress={() =>
+                        setHeaderPanel(current =>
+                          current === 'search' ? null : 'search',
+                        )
+                      }
+                      style={styles.headerButton}
+                    >
+                      <AppIcon
+                        name="search"
+                        size={24}
+                        color={searchingPeople ? accent : theme.colors.textPrimary}
+                      />
+                    </PressableScale>
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityLabel="Create Flash post"
+                      onPress={() => {
+                        closePanel();
+                        navigation.navigate('FlashComposer');
+                      }}
+                      style={styles.headerButton}
+                    >
+                      <AppIcon
+                        name="plus"
+                        size={27}
+                        color={theme.colors.textPrimary}
+                        strokeWidth={1.8}
+                      />
+                    </PressableScale>
+                  </View>
+                </View>
+                {headerPanel === 'options' ? (
+                  <View
+                    style={[
+                      styles.headerPanel,
+                      styles.options,
+                      { borderBottomColor: theme.colors.borderSoft },
+                    ]}
+                  >
+                    <FilterPills
+                      activeId={tab}
+                      onChange={id => {
+                        setTab(id as FeedTab);
+                        closePanel();
+                      }}
+                      accent={accent}
+                      pills={FEED_PILLS}
+                    />
+                    <View style={styles.optionsRow}>
+                      <PressableScale
+                        accessibilityRole="button"
+                        accessibilityLabel="Open Settings"
+                        onPress={() => {
+                          closePanel();
+                          navigation.navigate('Settings');
+                        }}
+                        style={styles.optionsAction}
+                      >
+                        <AppIcon
+                          name="settings"
+                          size={20}
+                          color={theme.colors.textSecondary}
+                        />
+                        <Text style={{ color: theme.colors.textPrimary }}>
+                          Settings
+                        </Text>
+                      </PressableScale>
+                      <NotificationBell />
+                    </View>
+                    <FollowSuggestionsSection surface="flash" />
+                  </View>
                 ) : null}
-                <FilterPills
-                  activeId={tab}
-                  onChange={id => setTab(id as FeedTab)}
-                  pills={FEED_PILLS}
-                />
-                <SearchFilterChips filters={{sort:recent?'recent':undefined}} onClear={()=>setRecent(false)} />
-                <FlashComposerBar />
-                {error && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>Could not load posts. Pull to retry.</Text> :
-                  !isLoading && !feed.length && (recent || tab === 'following') ? <Text style={{color:theme.colors.textSecondary}}>No matching posts.</Text> : null}
+                {searchingPeople ? (
+                  <View style={styles.headerPanel}>
+                    <FlashProfileSearch onClose={closePanel} />
+                  </View>
+                ) : (
+                  <>
+                    <StoryTray />
+                    <FlashComposerBar />
+                  </>
+                )}
+                {!searchingPeople && (tab !== 'forYou' || recent) ? (
+                  <View style={styles.headerPanel}>
+                    {tab !== 'forYou' ? (
+                      <PressableScale
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear feed filter"
+                        onPress={() => setTab('forYou')}
+                        style={styles.optionsAction}
+                      >
+                        <Text style={{ color: accent, fontWeight: '600' }}>
+                          {tab === 'following' ? 'Following' : 'Nearby'} ×
+                        </Text>
+                      </PressableScale>
+                    ) : null}
+                    <SearchFilterChips
+                      filters={{ sort: recent ? 'recent' : undefined }}
+                      onClear={() => setRecent(false)}
+                    />
+                    {error ? (
+                      <Text style={{ color: theme.colors.textSecondary }}>
+                        Could not load posts. Pull to retry.
+                      </Text>
+                    ) : !isLoading && !feed.length ? (
+                      <Text style={{ color: theme.colors.textSecondary }}>
+                        No matching posts.
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             }
             renderItem={({ item }) => (
               <FlashPostCard
+                presentation="feed"
                 post={item}
                 preparationEnabled={playbackEnabled && item.id === preparedPostId}
                 playbackActive={playbackEnabled && item.id === activePostId}
@@ -352,9 +502,20 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  headerBlock: {
-    gap: 12,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingStart: 15,
+    paddingEnd: 6,
+    minHeight: 54,
   },
+  headerTitle: { flexShrink: 1, flexDirection: 'row', minHeight: 48, alignItems: 'center', gap: 5 },
+  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
+  headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  headerPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
+  options: { borderBottomWidth: StyleSheet.hairlineWidth },
+  optionsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  optionsAction: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
 });

@@ -203,6 +203,18 @@ export const ExploreEventSchema = z.object({
 });
 export type ExploreEvent = z.infer<typeof ExploreEventSchema>;
 
+export const EXPLORE_FEED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function exploreEventFeedExpiresAt(event: Pick<
+  ExploreEvent, 'requestedVisibility' | 'submittedAt' | 'approvedAt' | 'createdAt'
+>): number {
+  // Followers can see a submitted event while public posts await approval.
+  const postedAt = event.requestedVisibility === 'followers_only'
+    ? event.submittedAt ?? event.approvedAt ?? event.createdAt
+    : event.approvedAt ?? event.submittedAt ?? event.createdAt;
+  return Date.parse(postedAt) + EXPLORE_FEED_MAX_AGE_MS;
+}
+
 export const ExploreEventListQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   categoryId: z.string().max(120).optional(),

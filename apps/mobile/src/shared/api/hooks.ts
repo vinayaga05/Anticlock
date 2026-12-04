@@ -43,6 +43,8 @@ export type ApiReelFeedItem = {
   playbackUrl: string;
   posterUrl: string | null;
   playback?: {
+    originalUrl?: string | null;
+    compatibleUrl?: string | null;
     type: 'hls' | 'mp4';
     hlsUrl: string | null;
     fallbackMp4Url: string | null;
@@ -78,6 +80,9 @@ export type ApiReelFeedItem = {
 export type ApiContentClipFeedItem = {
   id: string;
   format: 'clip';
+  sourceFormat?: 'clip' | 'flash';
+  clipSettings?: ReelItem['clipSettings'];
+  media?: ApiContentPost['media'];
   mediaType: 'video';
   status: 'published';
   visibility: string;
@@ -93,6 +98,8 @@ export type ApiContentClipFeedItem = {
   playbackUrl: string;
   posterUrl: string | null;
   playback?: {
+    originalUrl?: string | null;
+    compatibleUrl?: string | null;
     type: 'hls' | 'mp4';
     hlsUrl: string | null;
     fallbackMp4Url: string | null;
@@ -206,7 +213,8 @@ export function mapApiReelToItem(r: ApiReelFeedItem): ReelItem {
     reportTarget: { kind: 'legacy_reel', id: r.id },
     feedSource: 'legacy_reel',
     caption: r.caption ?? '',
-    videoUrl: r.playbackUrl,
+    videoUrl: r.playback?.originalUrl ?? r.playbackUrl,
+    playback: r.playback,
     posterUrl: r.posterUrl ?? '',
     likeCount: r.likeCount,
     commentCount: r.commentCount,
@@ -295,15 +303,38 @@ function contentMusicLabel(music: ApiContentClipFeedItem['music']): string {
   return isNonEmptyString(music.artist) ? `${title} · ${music.artist.trim()}` : title;
 }
 
+function contentVideoSource(video: NonNullable<ApiContentPost['media']>[number]) {
+  const videoUrl = video.originalUrl ?? video.url;
+  if (video.kind !== 'video' || !isRemoteMediaUrl(videoUrl)) return null;
+  const hls = /\.m3u8(?:\?|$)/i.test(videoUrl);
+  return {
+    id: video.id,
+    videoUrl,
+    posterUrl: video.posterUrl ?? '',
+    playback: {
+      originalUrl: video.originalUrl ?? null,
+      compatibleUrl: video.compatibleUrl ?? null,
+      type: hls ? 'hls' as const : 'mp4' as const,
+      hlsUrl: hls ? videoUrl : null,
+      fallbackMp4Url: hls ? null : videoUrl,
+      expiresAt: video.playbackExpiresAt ?? null,
+      durationMs: video.durationMs ?? null,
+      aspectRatio: video.width && video.height ? video.width / video.height : null,
+    },
+  };
+}
+
+function contentVideos(media: ApiContentPost['media']) {
+  return (media ?? []).flatMap(asset => contentVideoSource(asset) ?? []);
+}
+
 /** Convert a profile-backed content post into the stable visual Clip shape. */
 export function mapApiContentClipToItem(
   item: ApiContentClipFeedItem,
 ): ReelItem {
   const publisher = item.publisher;
   const playbackUrl =
-    item.playback?.hlsUrl ??
-    item.playback?.fallbackMp4Url ??
-    item.playbackUrl;
+    item.playback?.originalUrl ?? item.playbackUrl;
   return {
     id: item.id,
     // `title` drives the feed's "♪" label. Only Clips with on-device music
@@ -321,6 +352,9 @@ export function mapApiContentClipToItem(
     promotion: item.promotion ?? undefined,
     reportTarget: { kind: 'content_post', id: item.id },
     feedSource: 'content_post',
+    sourceFormat: item.sourceFormat === 'flash' ? 'flash' : 'clip',
+    clipSettings: item.clipSettings,
+    flashVideos: item.sourceFormat === 'flash' ? contentVideos(item.media) : undefined,
     contentMetadata: {
       hashtags: stringArray(item.hashtags),
       taggedUserIds: stringArray(item.taggedUserIds),
@@ -423,9 +457,12 @@ export function useServiceCategoriesQuery(
  * personalized feed. Profile playback must retain the profile's own sequence.
  */
 export function mapApiProfileClipToItem(item: ApiContentPost): ReelItem | null {
-  const video = item.media?.find(media => media.kind === 'video');
-  const playbackUrl = video?.url;
-  if (!playbackUrl || item.format !== 'clip' || item.mediaType !== 'video') {
+  const videos = contentVideos(item.media);
+  const video = videos[0];
+  const isNativeClip = item.format === 'clip' && item.mediaType === 'video';
+  const isFlashVideo = item.format === 'flash' &&
+    (item.mediaType === 'video' || item.mediaType === 'hybrid');
+  if (!video || (!isNativeClip && !isFlashVideo)) {
     return null;
   }
   const publisher = item.publisher;
@@ -446,10 +483,13 @@ export function mapApiProfileClipToItem(item: ApiContentPost): ReelItem | null {
     authorProfile: { type: author.type === 'provider' ? 'business' : author.type, id: author.id },
     reportTarget: { kind: 'content_post', id: item.id },
     feedSource: 'content_post',
+    sourceFormat: isFlashVideo ? 'flash' : 'clip',
+    clipSettings: item.clipSettings,
+    flashVideos: isFlashVideo ? videos : undefined,
     contentMetadata: {
-      hashtags: [],
-      taggedUserIds: [],
-      location: null,
+      hashtags: stringArray(item.hashtags),
+      taggedUserIds: stringArray(item.taggedUserIds),
+      location: contentLocation(item.location),
       visibility: item.visibility,
       duplicateClusterId: item.id,
       publishedAt: item.publishedAt ?? item.createdAt,
@@ -460,17 +500,9 @@ export function mapApiProfileClipToItem(item: ApiContentPost): ReelItem | null {
       serviceCategoryId: item.serviceCategoryId ?? null,
     },
     caption: item.caption,
-    videoUrl: playbackUrl,
-    posterUrl: item.posterUrl ?? video?.posterUrl ?? '',
-    playback: {
-      type: /\.m3u8(?:\?|$)/i.test(playbackUrl) ? 'hls' : 'mp4',
-      hlsUrl: /\.m3u8(?:\?|$)/i.test(playbackUrl) ? playbackUrl : null,
-      fallbackMp4Url: /\.m3u8(?:\?|$)/i.test(playbackUrl) ? null : playbackUrl,
-      expiresAt: video?.playbackExpiresAt ?? null,
-      durationMs: video?.durationMs ?? null,
-      aspectRatio:
-        video?.width && video?.height ? video.width / video.height : null,
-    },
+    videoUrl: video.videoUrl,
+    posterUrl: item.posterUrl ?? video.posterUrl,
+    playback: video.playback,
     likeCount: item.likeCount ?? 0,
     commentCount: item.commentCount ?? 0,
     liked: item.viewerHasLiked === true,

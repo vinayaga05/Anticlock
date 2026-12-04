@@ -12,9 +12,10 @@ import {
   uniqueIndex,
   index,
   doublePrecision,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ContentEditMetadata, FollowSuggestionsSurface, ProfileRef } from "@anticlock/contracts";
+import type { ClipSettings, ContentEditMetadata, FollowSuggestionsSurface, ProfileRef } from "@anticlock/contracts";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -109,6 +110,8 @@ export const serviceCategories = pgTable("service_categories", {
   icon: text("icon"),
   imageUrl: text("image_url"),
   actionType: text("action_type"),
+  adsEnabled: boolean("ads_enabled").notNull().default(false),
+  adBannerId: text("ad_banner_id").references(() => stubBanners.id, { onDelete: "set null" }),
   sortOrder: integer("sort_order").notNull().default(0),
   status: text("status").notNull().default("published"),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -229,6 +232,8 @@ export const mediaAssets = pgTable("media_assets", {
   externalId: text("external_id"),
   durationMs: integer("duration_ms"),
   thumbnailUrl: text("thumbnail_url"),
+  /** Null for originals; compatibility videos never replace their source. */
+  sourceMediaId: uuid("source_media_id").references((): AnyPgColumn => mediaAssets.id, { onDelete: "set null" }),
   createdBy: uuid("created_by").references(() => users.id, {
     onDelete: "set null",
   }),
@@ -708,6 +713,7 @@ export const contentContainers = pgTable(
     visibility: text("visibility").notNull().default("public"),
     /** Clip edit metadata or Story canvas presentation, validated by format. */
     edit: jsonb("edit").$type<ContentEditMetadata>(),
+    clipSettings: jsonb("clip_settings").$type<ClipSettings>(),
     /**
      * draft | uploading | processing | ready_to_publish (legacy) |
      * pending_review | published | rejected | failed | discarded
@@ -799,6 +805,7 @@ export const contentPosts = pgTable(
     visibility: text("visibility").notNull().default("public"),
     /** Clip edit metadata or Story style copied from the draft at publish time. */
     edit: jsonb("edit").$type<ContentEditMetadata>(),
+    clipSettings: jsonb("clip_settings").$type<ClipSettings>(),
     /** Denormalized music track id for future "uses this audio" surfaces. */
     musicTrackId: text("music_track_id"),
     /** published | pending_review | rejected | removed */
@@ -851,6 +858,21 @@ export const contentPosts = pgTable(
       table.providerId,
       table.publishedAt
     ),
+  ]
+);
+
+/** One current poll choice per Knock account, like Clip likes and saves. */
+export const contentClipPollVotes = pgTable(
+  "content_clip_poll_votes",
+  {
+    postId: uuid("post_id").notNull().references(() => contentPosts.id, { onDelete: "cascade" }),
+    mobileUserId: uuid("mobile_user_id").notNull().references(() => mobileUsers.id, { onDelete: "cascade" }),
+    choice: integer("choice").notNull(),
+  },
+  table => [
+    primaryKey({ columns: [table.postId, table.mobileUserId] }),
+    index("content_clip_poll_votes_user_idx").on(table.mobileUserId),
+    check("content_clip_poll_votes_choice_check", sql`${table.choice} BETWEEN 0 AND 3`),
   ]
 );
 

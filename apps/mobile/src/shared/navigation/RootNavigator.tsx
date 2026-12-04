@@ -505,7 +505,13 @@ export function RootNavigator() {
             <Stack.Screen
               name="StoryViewer"
               component={StoryViewerScreen}
-              options={{ headerShown: false, presentation: 'fullScreenModal' }}
+              options={{
+                headerShown: false,
+                presentation: 'transparentModal',
+                animation: 'none',
+                gestureEnabled: false,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
             />
             <Stack.Screen
               name="StoryCreator"

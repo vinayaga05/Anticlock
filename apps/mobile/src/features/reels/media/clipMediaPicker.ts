@@ -11,6 +11,7 @@ import {
 import type { ContentUploadFile } from '@/shared/api/publishingHooks';
 import {
   MAX_CLIP_DURATION_MS,
+  MAX_CLIP_DURATION_SECONDS,
   type ClipSource,
 } from '@/features/reels/editor/clipEditModel';
 
@@ -27,7 +28,8 @@ export type PickedClipVideo = {
   label: string;
   previewSource: ClipPreviewSource;
   filename: string;
-  contentType: 'video/mp4';
+  contentType: 'video/mp4' | 'video/quicktime';
+  compatible?: PickedClipVideo;
   /** Required by the upload API for Clips. */
   durationMs: number;
   width?: number;
@@ -124,14 +126,14 @@ function selectedAsset(
 function videoFromAsset(asset: Asset): PickedClipVideo {
   const type = normalizedMime(asset.type);
   const filename = asset.fileName?.trim() || 'anticlock-clip.mp4';
-  if (type && type !== 'video/mp4') {
+  if (type && type !== 'video/mp4' && type !== 'video/quicktime') {
     throw new Error(
-      'Choose an MP4 video. Other video formats are not ready for Clips yet.',
+      'Choose an MP4 or MOV video for Clips.',
     );
   }
-  if (!type && !filename.toLowerCase().endsWith('.mp4')) {
+  if (!type && !/\.(mp4|mov)$/i.test(filename)) {
     throw new Error(
-      'Choose an MP4 video. Other video formats are not ready for Clips yet.',
+      'Choose an MP4 or MOV video for Clips.',
     );
   }
   const durationMs = Math.round((asset.duration ?? 0) * 1_000);
@@ -140,9 +142,9 @@ function videoFromAsset(asset: Asset): PickedClipVideo {
       'We could not read this video’s duration. Please choose another MP4.',
     );
   }
-  if (durationMs > 90_000) {
+  if (durationMs > MAX_CLIP_DURATION_MS) {
     throw new Error(
-      'Clips can be up to 90 seconds long. Choose a shorter video.',
+      'Clips can be up to 3 minutes long. Choose a shorter video.',
     );
   }
   return {
@@ -150,7 +152,7 @@ function videoFromAsset(asset: Asset): PickedClipVideo {
     label: filename,
     previewSource: asset.uri!,
     filename,
-    contentType: 'video/mp4',
+    contentType: type === 'video/quicktime' || (!type && /\.mov$/i.test(filename)) ? 'video/quicktime' : 'video/mp4',
     durationMs,
     width: positiveNumber(asset.width),
     height: positiveNumber(asset.height),
@@ -191,10 +193,9 @@ export async function pickClipVideo(): Promise<PickedClipVideo | null> {
     await launchImageLibrary({
       mediaType: 'video',
       selectionLimit: 1,
-      // iOS converts a compatible library representation to MP4 when it can.
-      formatAsMp4: true,
-      assetRepresentationMode: 'compatible',
-      restrictMimeTypes: ['video/mp4'],
+      formatAsMp4: false,
+      assetRepresentationMode: 'current',
+      restrictMimeTypes: ['video/mp4', 'video/quicktime'],
     }),
   );
   return asset ? videoFromAsset(asset) : null;
@@ -208,9 +209,10 @@ export async function captureClipVideo(): Promise<PickedClipVideo | null> {
       mediaType: 'video',
       cameraType: 'back',
       videoQuality: 'high',
-      durationLimit: 90,
+      durationLimit: MAX_CLIP_DURATION_SECONDS,
       saveToPhotos: false,
-      formatAsMp4: true,
+      formatAsMp4: false,
+      assetRepresentationMode: 'current',
     }),
   );
   return asset ? videoFromAsset(asset) : null;
@@ -218,8 +220,8 @@ export async function captureClipVideo(): Promise<PickedClipVideo | null> {
 
 /**
  * Picks a gallery video as an editor source. Unlike `pickClipVideo`, this
- * accepts MOV/HEVC and videos longer than 90 seconds: the editor trims to
- * 90 s, and the native exporter always produces an H.264 MP4 for upload.
+ * accepts MOV/HEVC and videos longer than three minutes for trimming. The picker must return
+ * the current file without converting it; only actual edits need rendering.
  */
 export async function pickClipSource(): Promise<ClipSource | null> {
   if (!isClipEditorAvailable()) {
@@ -238,8 +240,9 @@ export async function pickClipSource(): Promise<ClipSource | null> {
     await launchImageLibrary({
       mediaType: 'video',
       selectionLimit: 1,
-      formatAsMp4: true,
-      assetRepresentationMode: 'compatible',
+      formatAsMp4: false,
+      assetRepresentationMode: 'current',
+      restrictMimeTypes: ['video/mp4', 'video/quicktime'],
     }),
   );
   if (!asset) return null;
@@ -279,7 +282,7 @@ export async function pickClipSource(): Promise<ClipSource | null> {
   };
 }
 
-/** The editor's exported MP4, shaped for the existing upload pipeline. */
+/** The original file or deliberate edit, with a separate compatible rendition. */
 export function videoFromExport(result: ClipExportResult): PickedClipVideo {
   const durationMs = Math.min(
     MAX_CLIP_DURATION_MS,
@@ -289,8 +292,9 @@ export function videoFromExport(result: ClipExportResult): PickedClipVideo {
     id: result.uri,
     label: `Edited clip · ${Math.round(durationMs / 1000)}s`,
     previewSource: result.uri,
-    filename: 'anticlock-clip.mp4',
-    contentType: 'video/mp4',
+    filename: result.contentType === 'video/quicktime' ? 'anticlock-clip.mov' : 'anticlock-clip.mp4',
+    contentType: result.contentType ?? 'video/mp4',
+    compatible: result.compatible ? videoFromExport(result.compatible) : undefined,
     durationMs,
     width: positiveNumber(result.width),
     height: positiveNumber(result.height),
@@ -327,6 +331,7 @@ export type SavedClipVideo = Pick<
   | 'height'
   | 'localUri'
   | 'byteSize'
+  | 'contentType'
 >;
 
 /** Rehydrates a still-available camera/gallery file for a local draft. */
@@ -337,7 +342,7 @@ export function restoreSavedClipVideo(
   return {
     ...saved,
     previewSource: saved.localUri,
-    contentType: 'video/mp4',
+    contentType: saved.contentType ?? (/\.mov$/i.test(saved.filename) ? 'video/quicktime' : 'video/mp4'),
     loadBytes: () => loadUriBytes(saved.localUri!),
   };
 }

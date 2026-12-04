@@ -1,10 +1,12 @@
 import React from 'react';
-import { Alert, BackHandler } from 'react-native';
+import { Alert, BackHandler, Switch, TextInput } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { Button } from '@/shared/components/Button';
 import { ClipUploadSwipeContext } from '@/shared/navigation/ClipUploadSwipeContext';
 import { ClipCameraScreen, ClipCameraSwipePreview } from '@/features/reels/camera/ClipCameraScreen';
 import { ReelEditor } from '@/features/reels/components/ReelEditor';
+import { ClipOptionRow, ClipPublishOptions } from '@/features/reels/components/ClipPublishOptions';
+import { PressableScale } from '@/shared/components/PressableScale';
 import { ClipUploadTabScreen } from './ClipComposerScreen';
 
 let mockFocused = false;
@@ -22,6 +24,7 @@ const mockUpload = jest.fn();
 const mockPickClipSource = jest.fn();
 const mockBlockSwipe = jest.fn();
 const mockRestoreIdentity = jest.fn();
+const mockSaveDraft = jest.fn();
 
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
@@ -31,7 +34,10 @@ jest.mock('@react-navigation/native', () => ({
     routes: [{ name: 'ClipUpload' }, { name: 'PlayFeed' }],
   }),
 }));
-jest.mock('react-native-safe-area-context', () => require('@/test/componentMocks').safeAreaModule);
+jest.mock('react-native-safe-area-context', () => ({
+  ...require('@/test/componentMocks').safeAreaModule,
+  SafeAreaView: require('react-native').View,
+}));
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
@@ -54,7 +60,16 @@ jest.mock('@/shared/publishing/usePublisherSelection', () => ({
   }),
 }));
 jest.mock('@/shared/services/storage', () => ({
-  storage: { getString: (...args: unknown[]) => mockReadDraft(...args), remove: jest.fn() },
+  storage: { getString: (...args: unknown[]) => mockReadDraft(...args), remove: jest.fn(), set: (...args: unknown[]) => mockSaveDraft(...args) },
+}));
+jest.mock('@/shared/api/profileSearch', () => ({
+  useProfileSearch: (query: string) => ({
+    data: { items: query ? [{ id: '666a4af0-0207-4ab8-bea9-50949f73f590', type: 'personal', displayName: 'Casey', avatarUrl: null }] : [] },
+  }),
+}));
+jest.mock('@/shared/publishing/ProfileAvatar', () => ({ ProfileAvatar: () => null }));
+jest.mock('@/features/provider-onboarding/utils/placeSearch', () => ({
+  searchPlaces: async () => [{ address: 'Chennai, India', latitude: 13.08, longitude: 80.27 }],
 }));
 jest.mock('@/shared/api/publishingHooks', () => ({
   usePublishContentMutation: () => ({ mutateAsync: mockPublish }),
@@ -174,4 +189,65 @@ test('returns to the main Clips feed after publishing via the swipe uploader', a
     reelId: undefined,
     q: undefined,
   });
+});
+
+test('selects actual tags, location, audience and settings and saves them in the draft and publication', async () => {
+  activate();
+  mockPickClipSource.mockResolvedValueOnce({ id: 'source', uri: 'file://source', durationMs: 3000, origin: 'gallery' });
+  mockEnsureDraft.mockResolvedValueOnce('draft');
+  mockUpload.mockResolvedValueOnce('media');
+  mockPublish.mockResolvedValueOnce({ post: { contentStatus: 'published' } });
+  await Renderer.act(async () => tree.root.findByType(ClipCameraScreen).props.onGallery());
+  Renderer.act(() => tree.root.findByType(ReelEditor).props.onExported({}));
+
+  const button = (title: string) => tree.root.findAllByType(Button).find(item => item.props.title === title)!;
+  const row = (label: string) => tree.root.findAllByType(ClipOptionRow).find(item => item.props.label === label)!;
+  const field = (label: string, value: string) => {
+    const input = tree.root.findAllByType(TextInput).find(item => item.props.accessibilityLabel === label)!;
+    Renderer.act(() => input.props.onChangeText(value));
+  };
+  const press = (label: string) => {
+    const control = tree.root.findAllByType(PressableScale).find(item => item.props.accessibilityLabel === label)!;
+    Renderer.act(() => control.props.onPress());
+  };
+  const open = (label: string) => Renderer.act(() => row(label).props.onPress());
+
+  open('Tag people');
+  field('Search people', 'Casey');
+  press('Casey');
+  Renderer.act(() => button('Done').props.onPress());
+  open('Add location');
+  field('Location name', 'Chennai');
+  await Renderer.act(async () => { button('Find places').props.onPress(); });
+  open('Chennai, India');
+  open('Audience');
+  press('Followers');
+  open('Add link');
+  field('Add link', 'http://example.com');
+  Renderer.act(() => button('Done').props.onPress());
+  expect(tree.root.findByType(ClipPublishOptions).props.option).toBe('link');
+  field('Add link', 'https://example.com');
+  Renderer.act(() => button('Done').props.onPress());
+  press('Poll');
+  field('Poll question', 'Which is better?');
+  field('Answer 1', 'Option A');
+  field('Answer 2', 'Option B');
+  Renderer.act(() => button('Done').props.onPress());
+  open('More options');
+  Renderer.act(() => tree.root.findAllByType(Switch).find(item => item.props.accessibilityLabel === 'Turn off commenting')!.props.onValueChange(true));
+  Renderer.act(() => button('Done').props.onPress());
+
+  const clipSettings = {
+    commentsDisabled: true,
+    linkUrl: 'https://example.com',
+    poll: { question: 'Which is better?', options: ['Option A', 'Option B'] },
+  };
+  const location = { name: 'Chennai, India', latitude: 13.08, longitude: 80.27 };
+  Renderer.act(() => button('Save draft').props.onPress());
+  expect(JSON.parse(mockSaveDraft.mock.calls[0][1])).toMatchObject({ clipSettings, location, visibility: 'followers' });
+  await Renderer.act(async () => button('Publish clip').props.onPress());
+  expect(mockPublish).toHaveBeenCalledWith(expect.objectContaining({
+    clipSettings, location, visibility: 'followers',
+    taggedUserIds: ['666a4af0-0207-4ab8-bea9-50949f73f590'],
+  }));
 });

@@ -10,6 +10,7 @@ import {
   VOICE_ERROR_CLEAR_MS,
   VOICE_LOCALE,
   VOICE_SESSION_RESTART_MS,
+  VOICE_RESULT_TIMEOUT_MS,
   VOICE_SILENCE_TIMEOUT_MS,
   VOICE_START_GRACE_MS,
 } from '@/features/assistant/constants/voice';
@@ -25,6 +26,7 @@ import {
 
 export type VoiceInputState =
   | 'idle'
+  | 'starting'
   | 'listening'
   | 'confirm'
   | 'processing'
@@ -57,6 +59,15 @@ type VoiceModule = {
   onSpeechRecognized: (e: { isFinal?: boolean }) => void;
   onSpeechVolumeChanged: (e: { value?: number }) => void;
 };
+
+// The voice package is a singleton. Finish old cleanup before another sheet
+// can start it, otherwise a late destroy can stop a newly opened microphone.
+let voiceOperations: Promise<unknown> = Promise.resolve();
+function queueVoiceOperation<T>(action: () => Promise<T>): Promise<T> {
+  const work = voiceOperations.then(action, action);
+  voiceOperations = work.catch(() => undefined);
+  return work;
+}
 
 let voiceModuleCache: VoiceModule | null | undefined;
 
@@ -127,6 +138,7 @@ type SpeechHandlers = {
   onEnd: () => void;
   onError: (message: string) => void;
   onVolume: () => void;
+  onStart?: () => void;
 };
 
 function bindSpeechHandlers(mod: VoiceModule, handlers: SpeechHandlers) {
@@ -155,6 +167,11 @@ export function useSpeechRecognition(options?: {
   const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const generationRef = useRef(0);
+  const engineGenerationRef = useRef(0);
+  const awaitingResultAtRef = useRef<number | null>(null);
+  const sessionReadyRef = useRef(false);
   const onTranscriptChangeRef = useRef(options?.onTranscriptChange);
   const onStateChangeRef = useRef(options?.onStateChange);
 
@@ -196,7 +213,10 @@ export function useSpeechRecognition(options?: {
 
   const commitCurrentSegment = useCallback(() => {
     if (!segmentRef.current.trim()) return;
-    committedRef.current = commitSegment(committedRef.current, segmentRef.current);
+    committedRef.current = commitSegment(
+      committedRef.current,
+      segmentRef.current,
+    );
     segmentRef.current = '';
     publishTranscript(committedRef.current, '');
   }, [publishTranscript]);
@@ -206,9 +226,13 @@ export function useSpeechRecognition(options?: {
       setErrorMessage(message);
       updateState(kind === 'permission' ? 'permission_denied' : 'error');
       if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+      if (kind === 'permission') return;
       errorTimerRef.current = setTimeout(() => {
         setErrorMessage(null);
-        if (stateRef.current === 'error' || stateRef.current === 'permission_denied') {
+        if (
+          stateRef.current === 'error' ||
+          stateRef.current === 'permission_denied'
+        ) {
           updateState('idle');
         }
       }, VOICE_ERROR_CLEAR_MS);
@@ -220,8 +244,7 @@ export function useSpeechRecognition(options?: {
     const mod = getVoiceModule();
     if (!mod) return;
     try {
-      if (cancel) await mod.cancel();
-      else await mod.stop();
+      await queueVoiceOperation(() => (cancel ? mod.cancel() : mod.stop()));
     } catch {
       /* ignore */
     }
@@ -263,9 +286,15 @@ export function useSpeechRecognition(options?: {
   const startSilenceWatcher = useCallback(() => {
     clearSilenceTimer();
     silenceTimerRef.current = setInterval(() => {
-      if (!listeningIntentRef.current || stateRef.current !== 'listening') return;
+      if (!listeningIntentRef.current || stateRef.current !== 'listening')
+        return;
       const now = Date.now();
       const startedAt = sessionStartedAtRef.current ?? now;
+      if (
+        awaitingResultAtRef.current != null &&
+        now - awaitingResultAtRef.current < VOICE_RESULT_TIMEOUT_MS
+      )
+        return;
       if (
         shouldFireSilenceTimeout(
           now,
@@ -285,76 +314,122 @@ export function useSpeechRecognition(options?: {
     const mod = getVoiceModule();
     if (!mod || !listeningIntentRef.current) return false;
 
-    mod.removeAllListeners();
-    bindSpeechHandlers(mod, {
-      onPartial: text => {
-        if (!listeningIntentRef.current) return;
-        segmentRef.current = text;
-        markActivity(Boolean(text.trim()));
-        publishTranscript(committedRef.current, segmentRef.current);
-      },
-      onResult: text => {
-        if (!listeningIntentRef.current) return;
-        segmentRef.current = text;
-        markActivity(Boolean(text.trim()));
-        publishTranscript(committedRef.current, segmentRef.current);
-      },
-      onFinalSegment: () => {
-        if (!listeningIntentRef.current) return;
-        commitCurrentSegment();
-        markActivity(true);
-      },
-      onEnd: () => {
-        if (!listeningIntentRef.current) return;
-        commitCurrentSegment();
-        clearRestartTimer();
-        restartTimerRef.current = setTimeout(() => {
-          if (!listeningIntentRef.current) return;
-          void bindAndStartEngine();
-        }, VOICE_SESSION_RESTART_MS);
-      },
-      onVolume: () => {
-        if (!listeningIntentRef.current) return;
-        // Volume alone is not speech — only refresh idle clock after we've heard words.
-        if (hasHeardSpeechRef.current) markActivity(false);
-      },
-      onError: message => {
-        if (!listeningIntentRef.current) return;
-        const kind = classifySpeechError(message);
-        const startedAt = sessionStartedAtRef.current ?? Date.now();
-        const withinWarmup = Date.now() - startedAt < VOICE_START_GRACE_MS;
-        // Early unknown/client blips while the engine warms up are common on Android
-        // when the user speaks immediately — keep listening instead of failing.
-        const softFail =
-          isBenignSpeechError(kind) ||
-          (withinWarmup && (kind === 'unknown' || kind === 'busy' || kind === 'no_match'));
+    const generation = generationRef.current;
+    const engine = ++engineGenerationRef.current;
+    const current = () =>
+      mountedRef.current &&
+      listeningIntentRef.current &&
+      generationRef.current === generation &&
+      engineGenerationRef.current === engine;
+    return queueVoiceOperation(async () => {
+      if (!current()) return false;
+      try {
+        await mod.destroy();
+        if (!current()) return false;
+        mod.removeAllListeners();
+        awaitingResultAtRef.current = null;
+        bindSpeechHandlers(mod, {
+          onStart: () => {
+            if (!current()) return;
+            if (!sessionReadyRef.current) {
+              sessionStartedAtRef.current = Date.now();
+              sessionReadyRef.current = true;
+            }
+            updateState('listening');
+            startSilenceWatcher();
+          },
+          onPartial: text => {
+            if (!current()) return;
+            segmentRef.current = text;
+            markActivity(Boolean(text.trim()));
+            publishTranscript(committedRef.current, segmentRef.current);
+          },
+          onResult: text => {
+            if (!current()) return;
+            segmentRef.current = text;
+            markActivity(Boolean(text.trim()));
+            publishTranscript(committedRef.current, segmentRef.current);
+            if (Platform.OS === 'android') {
+              awaitingResultAtRef.current = null;
+              commitCurrentSegment();
+              clearRestartTimer();
+              restartTimerRef.current = setTimeout(() => {
+                if (current()) void bindAndStartEngine();
+              }, VOICE_SESSION_RESTART_MS);
+            }
+          },
+          onFinalSegment: () => {
+            if (!current()) return;
+            commitCurrentSegment();
+            markActivity(true);
+          },
+          onEnd: () => {
+            if (!current()) return;
+            if (Platform.OS === 'android') {
+              // Android ends microphone capture before delivering the final text.
+              awaitingResultAtRef.current = Date.now();
+              return;
+            }
+            commitCurrentSegment();
+            clearRestartTimer();
+            restartTimerRef.current = setTimeout(() => {
+              if (!current()) return;
+              void bindAndStartEngine();
+            }, VOICE_SESSION_RESTART_MS);
+          },
+          onVolume: () => {
+            if (!current()) return;
+            // Volume alone is not speech — only refresh idle clock after we've heard words.
+            if (hasHeardSpeechRef.current) markActivity(false);
+          },
+          onError: message => {
+            if (!current()) return;
+            awaitingResultAtRef.current = null;
+            const kind = classifySpeechError(message);
+            const startedAt = sessionStartedAtRef.current ?? Date.now();
+            const withinWarmup = Date.now() - startedAt < VOICE_START_GRACE_MS;
+            // Early unknown/client blips while the engine warms up are common on Android
+            // when the user speaks immediately — keep listening instead of failing.
+            const softFail =
+              isBenignSpeechError(kind) ||
+              (withinWarmup &&
+                (kind === 'unknown' || kind === 'busy' || kind === 'no_match'));
 
-        if (softFail) {
-          clearRestartTimer();
-          restartTimerRef.current = setTimeout(() => {
-            if (!listeningIntentRef.current) return;
-            void bindAndStartEngine();
-          }, VOICE_SESSION_RESTART_MS);
-          return;
+            if (softFail) {
+              clearRestartTimer();
+              restartTimerRef.current = setTimeout(() => {
+                if (!current()) return;
+                void bindAndStartEngine();
+              }, VOICE_SESSION_RESTART_MS);
+              return;
+            }
+            listeningIntentRef.current = false;
+            clearSilenceTimer();
+            clearRestartTimer();
+            void internalStopEngine(true);
+            showError(speechErrorMessage(kind), kind);
+          },
+        });
+
+        if (Platform.OS === 'android') {
+          await mod.start(VOICE_LOCALE, androidStartOptions());
+        } else {
+          await mod.start(VOICE_LOCALE);
         }
-        listeningIntentRef.current = false;
-        clearSilenceTimer();
-        clearRestartTimer();
-        void internalStopEngine(true);
-        showError(speechErrorMessage(kind), kind);
-      },
-    });
-
-    try {
-      if (Platform.OS === 'android') {
-        await mod.start(VOICE_LOCALE, androidStartOptions());
-      } else {
-        await mod.start(VOICE_LOCALE);
+        return current();
+      } catch (error) {
+        if (current()) {
+          listeningIntentRef.current = false;
+          clearSilenceTimer();
+          clearRestartTimer();
+          const kind = classifySpeechError(
+            error instanceof Error ? error.message : String(error),
+          );
+          showError(speechErrorMessage(kind), kind);
+        }
+        return false;
       }
-      return true;
-    } catch {
-      return false;
-    }
+    });
   }, [
     clearRestartTimer,
     clearSilenceTimer,
@@ -363,6 +438,8 @@ export function useSpeechRecognition(options?: {
     markActivity,
     publishTranscript,
     showError,
+    startSilenceWatcher,
+    updateState,
   ]);
 
   const requestPermission = useCallback(async () => {
@@ -372,7 +449,10 @@ export function useSpeechRecognition(options?: {
       );
       return granted === PermissionsAndroid.RESULTS.GRANTED;
     }
-    return true;
+    const requestMicrophone = NativeModules.GenieSpeech
+      ?.requestMicrophonePermission as (() => Promise<boolean>) | undefined;
+    if (requestMicrophone && !(await requestMicrophone())) return false;
+    return Boolean(await getVoiceModule()?.isAvailable());
   }, []);
 
   const startListening = useCallback(async () => {
@@ -385,10 +465,18 @@ export function useSpeechRecognition(options?: {
     }
 
     startingRef.current = true;
+    const generation = ++generationRef.current;
+    updateState('starting');
+    setErrorMessage(null);
     try {
       const ok = await requestPermission();
+      if (!mountedRef.current || generationRef.current !== generation)
+        return false;
       if (!ok) {
-        showError('Microphone access is required for voice input.', 'permission');
+        showError(
+          'Microphone access and speech recognition permission are required for voice input.',
+          'permission',
+        );
         return false;
       }
 
@@ -396,32 +484,44 @@ export function useSpeechRecognition(options?: {
       committedRef.current = '';
       segmentRef.current = '';
       sessionStartedAtRef.current = Date.now();
+      sessionReadyRef.current = false;
       lastActivityAtRef.current = null;
       hasHeardSpeechRef.current = false;
       setErrorMessage(null);
       setTranscript('');
       onTranscriptChangeRef.current?.('');
-      updateState('listening');
       hapticPulse();
-      startSilenceWatcher();
 
       const started = await bindAndStartEngine();
-      if (!started) {
+      if (!mountedRef.current || generationRef.current !== generation)
+        return false;
+      if (
+        !started &&
+        stateRef.current !== 'error' &&
+        stateRef.current !== 'permission_denied'
+      ) {
         listeningIntentRef.current = false;
         clearSilenceTimer();
         showError("Couldn't start listening. Try again.", 'unknown');
         return false;
       }
-      return true;
+      return started;
+    } catch (error) {
+      if (mountedRef.current && generationRef.current === generation) {
+        const kind = classifySpeechError(
+          error instanceof Error ? error.message : String(error),
+        );
+        showError(speechErrorMessage(kind), kind);
+      }
+      return false;
     } finally {
-      startingRef.current = false;
+      if (generationRef.current === generation) startingRef.current = false;
     }
   }, [
     bindAndStartEngine,
     clearSilenceTimer,
     requestPermission,
     showError,
-    startSilenceWatcher,
     updateState,
   ]);
 
@@ -435,10 +535,13 @@ export function useSpeechRecognition(options?: {
   );
 
   const cancelListening = useCallback(async () => {
+    const generation = ++generationRef.current;
+    startingRef.current = false;
     listeningIntentRef.current = false;
     clearSilenceTimer();
     clearRestartTimer();
     await internalStopEngine(true);
+    if (!mountedRef.current || generationRef.current !== generation) return;
     committedRef.current = '';
     segmentRef.current = '';
     sessionStartedAtRef.current = null;
@@ -463,6 +566,8 @@ export function useSpeechRecognition(options?: {
   }, [updateState]);
 
   const reset = useCallback(async () => {
+    const generation = ++generationRef.current;
+    startingRef.current = false;
     listeningIntentRef.current = false;
     clearSilenceTimer();
     clearRestartTimer();
@@ -474,11 +579,12 @@ export function useSpeechRecognition(options?: {
     if (mod) {
       mod.removeAllListeners();
       try {
-        await mod.cancel();
+        await queueVoiceOperation(() => mod.cancel());
       } catch {
         /* ignore */
       }
     }
+    if (!mountedRef.current || generationRef.current !== generation) return;
     committedRef.current = '';
     segmentRef.current = '';
     sessionStartedAtRef.current = null;
@@ -494,23 +600,50 @@ export function useSpeechRecognition(options?: {
     await Linking.openSettings();
   }, []);
 
+  const invalidateSession = useCallback(() => {
+    mountedRef.current = false;
+    generationRef.current++;
+    listeningIntentRef.current = false;
+    clearSilenceTimer();
+    clearRestartTimer();
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+  }, [clearRestartTimer, clearSilenceTimer]);
+
   useEffect(() => {
+    mountedRef.current = true;
     if (!voice) {
       updateState('unavailable');
-      return;
+      return invalidateSession;
     }
-    void voice
-      .isAvailable()
-      .then(result => setAvailable(Boolean(result)))
-      .catch(() => setAvailable(false));
+    // iOS isAvailable prompts for speech authorization. Ask on a mic tap,
+    // together with microphone permission, rather than disabling a denied mic.
+    if (Platform.OS === 'ios') setAvailable(true);
+    else
+      void voice
+        .isAvailable()
+        .then(result => {
+          if (mountedRef.current) setAvailable(Boolean(result));
+        })
+        .catch(() => {
+          if (mountedRef.current) setAvailable(false);
+        });
     return () => {
-      void reset();
-      if (voice) {
+      invalidateSession();
+      void queueVoiceOperation(async () => {
+        try {
+          await voice.cancel();
+        } catch {
+          /* already stopped */
+        }
+        try {
+          await voice.destroy();
+        } catch {
+          /* already destroyed */
+        }
         voice.removeAllListeners();
-        void voice.destroy().catch(() => undefined);
-      }
+      });
     };
-  }, [reset, updateState, voice]);
+  }, [invalidateSession, updateState, voice]);
 
   useEffect(() => {
     if (options?.sending) {

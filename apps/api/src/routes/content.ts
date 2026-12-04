@@ -24,6 +24,7 @@ import {
   RecordContentClipPlaybackEventRequestSchema,
   RecordContentClipViewRequestSchema,
   SetContentClipLikeRequestSchema,
+  SetClipPollVoteRequestSchema,
   UpdateContentDraftRequestSchema,
 } from "@anticlock/contracts";
 import { z, ZodError } from "zod";
@@ -45,6 +46,7 @@ import {
   providers,
 } from "../db/schema.js";
 import { mediaService } from "../media/MediaService.js";
+import { clipPollResults } from "../content/ClipPollService.js";
 import { requireAuth, type AppEnv } from "../middleware/auth.js";
 import {
   listPublishingIdentities,
@@ -90,6 +92,7 @@ import {
   musicAttributionFromEdit,
 } from "../content/musicTracks.js";
 import { canProfileViewContent, getProfilePrivacy, hasAcceptedFollow } from "../social/ProfileFollowService.js";
+import { clipPlaybackVideo, clipVideoPostCondition, isClipVideoPost } from "../content/clipVideoPost.js";
 
 function errorResponse(error: unknown) {
   const err = error as { status?: number; code?: string; message?: string };
@@ -164,6 +167,8 @@ type PreparedClipCandidate = {
   post: ClipPost;
   author: ClipFeedAuthor;
   playbackUrl: string;
+  originalUrl: string | null;
+  compatibleUrl: string | null;
   posterUrl: string | null;
   playbackType: "hls" | "mp4";
   durationMs: number | null;
@@ -302,7 +307,7 @@ async function prepareClipCandidate(
   post: ClipPost,
   now: Date
 ): Promise<PreparedClipCandidate | null> {
-  const playbackMediaId = post.mediaIds[0];
+  const playbackMediaId = await firstPublicClipMediaId(post);
   if (!playbackMediaId) return null;
 
   const [playbackUrl, playbackMetadata, customPosterUrl, author] = await Promise.all([
@@ -319,6 +324,8 @@ async function prepareClipCandidate(
     post,
     author,
     playbackUrl,
+    originalUrl: playbackMetadata?.originalUrl ?? null,
+    compatibleUrl: playbackMetadata?.compatibleUrl ?? null,
     posterUrl: customPosterUrl ?? playbackMetadata?.posterUrl ?? null,
     playbackType:
       playbackMetadata?.storageProvider === "stream" ? "hls" : "mp4",
@@ -329,11 +336,16 @@ async function prepareClipCandidate(
   };
 }
 
+async function firstPublicClipMediaId(post: ClipPost) {
+  const ids = post.format === "clip" ? post.mediaIds.slice(0, 1) : post.mediaIds;
+  const ready = await Promise.all(ids.map(id => mediaService.isPublicContentDeliverable(id, "video")));
+  return ids.find((_, index) => ready[index]);
+}
+
 function publishedPublicClipCondition(contentPostId: string, now: Date) {
   return and(
     eq(contentPosts.id, contentPostId),
-    eq(contentPosts.format, "clip"),
-    eq(contentPosts.mediaType, "video"),
+    clipVideoPostCondition(),
     eq(contentPosts.status, "published"),
     eq(contentPosts.visibility, "public"),
     or(isNull(contentPosts.expiresAt), gt(contentPosts.expiresAt, now))
@@ -396,9 +408,7 @@ async function requireEligiblePublicClipForEngagement(
     .limit(1);
   if (block) throw clipNotFoundError();
 
-  if (
-    !(await mediaService.isPublicContentDeliverable(post.mediaIds[0], "video"))
-  ) {
+  if (!(await firstPublicClipMediaId(post))) {
     throw clipNotFoundError();
   }
 
@@ -411,15 +421,23 @@ type ClipSourcePost = Awaited<ReturnType<typeof listPosts>>["items"][number];
 /** Feed shape for published video Clips; anything else is dropped. */
 function toClipFeedItems(posts: ClipSourcePost[]) {
   return posts.flatMap((post) => {
-    if (post.format !== "clip") return [];
-    const video = post.media.find((item) => item.kind === "video");
-    if (!video || post.mediaType !== "video") return [];
+    const video = clipPlaybackVideo(post);
+    if (!video) return [];
     return [{
       ...post,
       format: "clip" as const,
+      ...(post.format === "flash" ? { sourceFormat: "flash" as const } : {}),
       mediaType: "video" as const,
       status: "published" as const,
       playbackUrl: video.url,
+      playback: {
+        type: /\.m3u8(?:\?|$)/i.test(video.url) ? "hls" as const : "mp4" as const,
+        originalUrl: video.originalUrl ?? null,
+        compatibleUrl: video.compatibleUrl ?? null,
+        hlsUrl: /\.m3u8(?:\?|$)/i.test(video.url) ? video.url : null,
+        fallbackMp4Url: /\.m3u8(?:\?|$)/i.test(video.url) ? null : video.url,
+        expiresAt: video.playbackExpiresAt ?? null,
+      },
       duplicateClusterId: post.duplicateClusterId ?? post.id,
       // Canonical ordering is publishedAt DESC. Recommendation scoring is
       // deliberately out of scope for this complete-feed mode.
@@ -475,7 +493,12 @@ export async function viewerEventPayload(
   try {
     const post = await getVisiblePost(mobileUserId, event.postId, viewerProfile);
     const [clip] = toClipFeedItems([post]);
-    return { type: "post.published" as const, ...base, item: clip ?? post };
+    return {
+      type: "post.published" as const,
+      ...base,
+      item: post.format === "flash" ? post : clip ?? post,
+      ...(post.format === "flash" && clip ? { clip } : {}),
+    };
   } catch {
     return null;
   }
@@ -508,8 +531,8 @@ contentMobileRoutes.get('/posts/:id/save', async c => {
   try {
     const userId = await requireActiveMobile(c.get('auth'));
     const viewer = await clipViewerProfile(c, userId);
-    const { post } = await requireVisiblePost(userId, c.req.param('id'), viewer);
-    if (post.format !== 'clip') return c.json({ error: { code: 'not_found', message: 'Clip not found' } }, 404);
+    const post = await getVisiblePost(userId, c.req.param('id'), viewer);
+    if (!clipPlaybackVideo(post)) throw clipNotFoundError();
     return c.json({ saved: await clipSaved(userId, post.id) });
   } catch (error) { const { status, body } = errorResponse(error); return c.json(body, status); }
 });
@@ -640,7 +663,7 @@ contentMobileRoutes.post("/containers", async (c) => {
       });
     }
     if (body.format === "clip" && exceedsClipDuration(assets[0]?.durationMs)) {
-      throw Object.assign(new Error("Clips can be up to 90 seconds long"), {
+      throw Object.assign(new Error("Clips can be up to 3 minutes long"), {
         code: "clip_too_long",
         status: 400,
       });
@@ -660,6 +683,7 @@ contentMobileRoutes.post("/containers", async (c) => {
         location: body.location ?? null,
         visibility: body.visibility,
         edit: body.format === "clip" ? body.edit ?? null : body.format === "story" && body.storyStyle ? { storyStyle: body.storyStyle } : null,
+        clipSettings: body.clipSettings ?? null,
         status: "ready_to_publish",
       })
       .returning();
@@ -917,6 +941,31 @@ contentMobileRoutes.get("/posts/:id/likes", async (c) => {
   }
 });
 
+contentMobileRoutes.get("/posts/:id/poll", async c => {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const userId = await requireActiveMobile(c.get("auth"));
+    const viewer = await clipViewerProfile(c, userId);
+    return c.json(await clipPollResults(userId, c.req.param("id"), viewer));
+  } catch (error) {
+    const { status, body } = errorResponse(error);
+    return c.json(body, status);
+  }
+});
+
+contentMobileRoutes.put("/posts/:id/poll", async c => {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const userId = await requireActiveMobile(c.get("auth"));
+    const viewer = await clipViewerProfile(c, userId);
+    const { choice } = SetClipPollVoteRequestSchema.parse(await c.req.json());
+    return c.json(await clipPollResults(userId, c.req.param("id"), viewer, choice));
+  } catch (error) {
+    const { status, body } = errorResponse(error);
+    return c.json(body, status);
+  }
+});
+
 contentMobileRoutes.get("/posts/:id/comments", async (c) => {
   try {
     const mobileUserId = await requireActiveMobile(c.get("auth"));
@@ -1032,7 +1081,10 @@ contentMobileRoutes.get("/posts/:id", async (c) => {
     const viewerProfile = await clipViewerProfile(c, mobileUserId);
     const post = await getVisiblePost(mobileUserId, c.req.param("id"), viewerProfile);
     const [clip] = toClipFeedItems([post]);
-    return c.json({ post: clip ?? post });
+    return c.json({
+      post: post.format === "flash" ? post : clip ?? post,
+      ...(post.format === "flash" && clip ? { clip } : {}),
+    });
   } catch (error) {
     const { status, body } = errorResponse(error);
     return c.json(body, status);
@@ -1197,8 +1249,7 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
           .from(contentPosts)
           .where(
             and(
-              eq(contentPosts.format, "clip"),
-              eq(contentPosts.mediaType, "video"),
+              clipVideoPostCondition(),
               eq(contentPosts.status, "published"),
               or(
                 isNull(contentPosts.expiresAt),
@@ -1319,15 +1370,20 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
         const post = candidate.post;
         const ref = publisherRefFromAuthor(post);
         const publisher = ref ? publishers.get(publisherKey(ref)) ?? null : null;
+        const canManage = viewerCanManage(viewer, post);
+        const hideLikes = post.clipSettings?.hideLikeCount && !canManage;
+        const hideShares = post.clipSettings?.hideShareCount && !canManage;
         return {
           publisherProfileId: ref?.id ?? candidate.author.id,
           publisherProfileType: ref?.type ?? (candidate.author.type === "provider" ? "business" : "personal"),
           publisher,
           id: post.id,
-          format: post.format,
-          mediaType: post.mediaType,
+          format: "clip" as const,
+          ...(post.format === "flash" ? { sourceFormat: "flash" as const } : {}),
+          mediaType: "video" as const,
           status: post.status,
           caption: post.caption,
+          clipSettings: post.clipSettings,
           mediaIds: post.mediaIds,
           thumbnailMediaId: post.thumbnailMediaId,
           hashtags: post.hashtags,
@@ -1344,6 +1400,8 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
           playbackUrl: candidate.playbackUrl,
           posterUrl: candidate.posterUrl,
           playback: {
+            originalUrl: candidate.originalUrl,
+            compatibleUrl: candidate.compatibleUrl,
             type: candidate.playbackType,
             hlsUrl:
               candidate.playbackType === "hls"
@@ -1363,13 +1421,13 @@ contentMobileRoutes.get("/feeds/clip-ranked-legacy", requireAuth, async (c) => {
               ? candidate.width / candidate.height
               : null,
           duplicateClusterId: post.duplicateClusterId,
-          trendingScore: candidate.trendingScore,
+          trendingScore: hideLikes || hideShares ? 0 : candidate.trendingScore,
           viewCount: post.viewCount,
-          likeCount: post.likeCount,
+          likeCount: hideLikes ? 0 : post.likeCount,
           commentCount: post.commentCount,
-          shareCount: post.shareCount,
+          shareCount: hideShares ? 0 : post.shareCount,
           viewerHasLiked: likedPostIds.has(post.id),
-          viewerCanManage: viewerCanManage(viewer, post),
+          viewerCanManage: canManage,
           music: musicAttributionFromEdit(post.edit),
         };
       }),
@@ -1471,7 +1529,7 @@ contentMobileRoutes.post("/posts/:id/playback-events", async (c) => {
       mobileUserId,
       c.req.param("id")
     );
-    if (post.format !== "clip" || post.mediaType !== "video") {
+    if (!isClipVideoPost(post)) {
       throw clipNotFoundError();
     }
     const [event] = await db
@@ -1607,7 +1665,9 @@ contentMobileRoutes.put("/posts/:id/like", async (c) => {
       if (!updated) throw clipNotFoundError();
       return { liked: false, changed: true, likeCount: updated.likeCount };
     });
-    return c.json({ data });
+    const hideLikes = post.clipSettings?.hideLikeCount &&
+      !viewerCanManage(await loadViewerContext(mobileUserId), post);
+    return c.json({ data: hideLikes ? { ...data, likeCount: 0 } : data });
   } catch (error) {
     const { status, body } = errorResponse(error);
     return c.json(body, status);
@@ -1672,6 +1732,8 @@ contentPublicRoutes.get("/feeds/:format", async (c) => {
     return [
       {
         ...rest,
+        likeCount: post.clipSettings?.hideLikeCount ? 0 : post.likeCount,
+        shareCount: post.clipSettings?.hideShareCount ? 0 : post.shareCount,
         publisherProfileId: ref.id,
         publisherProfileType: ref.type,
         publisher,

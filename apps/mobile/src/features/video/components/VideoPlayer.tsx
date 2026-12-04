@@ -20,8 +20,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { BlurView } from '@react-native-community/blur';
 import { IconButton } from '@/shared/components/IconButton';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import Video, {
   ViewType,
   OnLoadData,
@@ -32,30 +32,32 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import type { ClipSeekController } from '@/shared/store/clipPlaybackStore';
 import { MediaTapArea } from './MediaTapArea';
+import { isMissingVideoSource, isVideoDecodeError } from '../playback/isVideoDecodeError';
 
 const clipPlaySize = 64;
 const clipSpeakerSize = 48;
 
-function ClipControlGlass({ size, children }: React.PropsWithChildren<{ size: number }>) {
+function PlaybackControlGlass({ size, children }: React.PropsWithChildren<{ size: number }>) {
   return (
-    <View style={[styles.clipGlass, { width: size, height: size, borderRadius: size / 2 }]}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <BlurView
-          style={StyleSheet.absoluteFill}
-          blurType="dark"
-          blurAmount={16}
-          {...(Platform.OS === 'android'
-            ? { overlayColor: 'transparent' }
-            : { reducedTransparencyFallbackColor: '#29292E' })}
-        />
-        <View style={[styles.clipGlassTint, { borderRadius: size / 2 }]} />
-      </View>
+    <View style={[styles.playbackGlass, { width: size, height: size }]}>
+      <GlassBackdrop variant="media" radius={size / 2} />
       {children}
     </View>
   );
 }
 
 export type VideoSource = string | number;
+export type PreviewPlayback = {
+  session: number;
+  maxSeconds: number;
+  onLimit?: () => void;
+};
+export type VideoPlaybackTiming = {
+  phase: 'load_start' | 'display_ready' | 'play_requested' | 'position_advanced';
+  at: number;
+  previewSession?: number;
+  positionSeconds?: number;
+};
 type PlaybackStartup = {
   sourceStartedAt: number | null;
   playRequestedAt: number;
@@ -64,6 +66,8 @@ type PlaybackStartup = {
 };
 
 interface VideoPlayerProps {
+  /** Tried after a decoder error or when the original object no longer exists. */
+  compatibleUri?: VideoSource;
   uri: VideoSource;
   paused?: boolean;
   /** Persist user pause intent outside recycled feed cells. */
@@ -96,10 +100,19 @@ interface VideoPlayerProps {
   onPlaybackError?: (message: string) => void;
   /** Prepare a nearby feed item without exposing controls or playing audio. */
   preloading?: boolean;
+  /** A likely swipe destination may play briefly, without audio or engagement. */
+  previewPlayback?: PreviewPlayback;
+  /** Identifies this video surface to the Android Clips pager. */
+  nativePreviewId?: string;
+  /** Reveal the native video as soon as it is ready, including while paused for preload. */
+  showPreparedFrame?: boolean;
   /** Captures native load, play intent and first frame for the current source. */
   onPlaybackReady?: (startup: PlaybackStartup) => void;
+  /** First native playhead advance is a diagnostic, separate from visible motion. */
+  onPlaybackTiming?: (event: VideoPlaybackTiming) => void;
   onBufferingChange?: (isBuffering: boolean) => void;
   onMediaDoubleTap?: () => void;
+  onMediaPress?: () => void;
 }
 
 /** Metro serves assets on the host; emulator localhost ≠ host without adb reverse. */
@@ -121,20 +134,28 @@ function redactPlaybackUri(uri: string): string {
 }
 
 const ANDROID_VIDEO_CACHE_MB = 256;
+const CLIP_PRELOAD_BUFFER_SECONDS = 1.5;
+const PREVIEW_MAX_WALL_MS = 350;
+const PREVIEW_RESET_TIMEOUT_MS = 150;
 const ANDROID_CLIP_BUFFER_CONFIG = {
   minBufferMs: 2_500,
   maxBufferMs: 5_000,
   bufferForPlaybackMs: 750,
   bufferForPlaybackAfterRebufferMs: 1_500,
   backBufferDurationMs: 1_000,
-  initialBitrate: 800_000,
   cacheSizeMB: ANDROID_VIDEO_CACHE_MB,
 } as const;
+const ANDROID_FEED_BUFFER_CONFIG = {
+  ...ANDROID_CLIP_BUFFER_CONFIG,
+  minBufferMs: CLIP_PRELOAD_BUFFER_SECONDS * 1000,
+};
 
-function toSource(playbackUri: string, mediaKind: 'video' | 'audio') {
+function toSource(playbackUri: string, mediaKind: 'video' | 'audio', feedPreview: boolean) {
   if (!playbackUri) return undefined;
   const bufferConfig =
-    Platform.OS === 'android' ? ANDROID_CLIP_BUFFER_CONFIG : undefined;
+    Platform.OS === 'android'
+      ? (feedPreview ? ANDROID_FEED_BUFFER_CONFIG : ANDROID_CLIP_BUFFER_CONFIG)
+      : undefined;
   if (
     /\.m3u8(\?|$)/i.test(playbackUri) ||
     playbackUri.includes('/manifest/video.m3u8')
@@ -143,7 +164,7 @@ function toSource(playbackUri: string, mediaKind: 'video' | 'audio') {
   }
   if (
     mediaKind === 'video' &&
-    (/\.mp4(\?|$)/i.test(playbackUri) || playbackUri.startsWith('file://'))
+    /\.mp4(\?|$)/i.test(playbackUri)
   ) {
     return { uri: playbackUri, type: 'mp4' as const, bufferConfig };
   }
@@ -152,6 +173,7 @@ function toSource(playbackUri: string, mediaKind: 'video' | 'audio') {
 }
 
 export function VideoPlayer({
+  compatibleUri,
   uri,
   paused = false,
   muted = true,
@@ -171,9 +193,14 @@ export function VideoPlayer({
   onPlaybackComplete,
   onPlaybackError,
   preloading = false,
+  previewPlayback,
+  nativePreviewId,
+  showPreparedFrame = false,
   onPlaybackReady,
+  onPlaybackTiming,
   onBufferingChange,
   onMediaDoubleTap,
+  onMediaPress,
 }: VideoPlayerProps) {
   const ref = useRef<VideoRef>(null);
   const durationRef = useRef(0);
@@ -192,13 +219,15 @@ export function VideoPlayer({
   const isMuted = onMutedChange ? muted : localMuted;
   const userPaused = onPausedChange ? paused : localPaused;
   const [attempt, setAttempt] = useState(0);
-  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
   const [showLoading, setShowLoading] = useState(false);
   const posterOpacity = useRef(new Animated.Value(1)).current;
-  const playbackUri = useMemo(() => resolvePlaybackUri(uri), [uri]);
+  const originalUri = useMemo(() => resolvePlaybackUri(uri), [uri]);
+  const [undecodableUri, setUndecodableUri] = useState<string | null>(null);
+  const playbackUri = undecodableUri === originalUri && compatibleUri !== undefined
+    ? resolvePlaybackUri(compatibleUri) : originalUri;
   const attemptKey = `${playbackUri}:${attempt}`;
   const startup = useRef<{
     key: string;
@@ -221,8 +250,10 @@ export function VideoPlayer({
     };
   }
   const timing = startup.current;
-  const currentAttempt = useRef(attemptKey);
-  currentAttempt.current = attemptKey;
+  const [readyAttempt, setReadyAttempt] = useState<typeof timing | null>(null);
+  const ready = readyAttempt === timing;
+  const currentAttempt = useRef(timing);
+  currentAttempt.current = timing;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -231,33 +262,118 @@ export function VideoPlayer({
     };
   }, []);
   const isCurrentAttempt = () =>
-    mounted.current && currentAttempt.current === attemptKey;
+    mounted.current && currentAttempt.current === timing;
   // Playback state must not recreate the source: the adjacent preloaded
   // player is promoted by toggling `paused`, not by reloading its manifest.
   const source = useMemo(
-    () => toSource(playbackUri, mediaKind),
-    [playbackUri, mediaKind],
+    () => toSource(playbackUri, mediaKind, showPreparedFrame),
+    [playbackUri, mediaKind, showPreparedFrame],
   );
+  const previewRun = useRef<{
+    attempt: typeof timing;
+    session: number;
+    start: number;
+    limited: boolean;
+  } | null>(null);
+  const [limited, setLimited] = useState<{ attempt: typeof timing; session: number } | null>(null);
+  const [resetting, setResetting] = useState<{ attempt: typeof timing; seconds: number } | null>(null);
+  const previewSession = preloading ? previewPlayback?.session : undefined;
+  const previewBudget = Math.min(0.25, previewPlayback?.maxSeconds ?? 0);
+  const existingPreview = previewRun.current;
+  const previewEligible = previewSession !== undefined && previewBudget > 0 &&
+    ready && duration > 0 && mediaKind === 'video' && isFocused && appActive &&
+    !failed && !interrupted &&
+    (existingPreview?.attempt === timing || duration - positionRef.current > previewBudget + 0.05);
+  const abandonedPreview = existingPreview?.attempt === timing &&
+    (preloading ? !previewEligible || existingPreview.session !== previewSession : !controlsEnabled);
+  const previewing = previewEligible && resetting?.attempt !== timing && !abandonedPreview &&
+    !(limited?.attempt === timing && limited.session === previewSession);
   // Pause on tab blur / navigation away / app background so audio does not
   // keep playing under other screens.
   const playbackPaused =
-    preloading ||
     failed ||
     interrupted ||
-    userPaused ||
-    paused ||
     !isFocused ||
-    !appActive;
+    !appActive ||
+    resetting?.attempt === timing ||
+    (preloading ? !previewing : userPaused || paused);
   const isPaused = playbackPaused || scrubbingAttempt === attemptKey;
+  const preloadBufferSeconds = showPreparedFrame ? CLIP_PRELOAD_BUFFER_SECONDS : 1;
   const latestPlaybackPaused = useRef(playbackPaused);
   latestPlaybackPaused.current = playbackPaused;
   const latestControlsEnabled = useRef(controlsEnabled);
   latestControlsEnabled.current = controlsEnabled;
 
+  const onTiming = useRef(onPlaybackTiming);
+  onTiming.current = onPlaybackTiming;
+  const interval = useRef<{
+    attempt: typeof timing;
+    start: number;
+    session?: number;
+    reportedAdvance: boolean;
+  } | null>(null);
+  const previewLimit = useRef(previewPlayback?.onLimit);
+  previewLimit.current = previewPlayback?.onLimit;
+
   useLayoutEffect(() => {
-    // The `paused` prop transitions to false in this commit. Keep the last
-    // play request if the view blurs before it can present a frame.
-    if (!isPaused && !timing.reported) timing.playRequestedAt = Date.now();
+    const priorRun = previewRun.current;
+    if (priorRun && (priorRun.attempt !== timing || abandonedPreview || !preloading)) {
+      previewRun.current = null;
+      if (abandonedPreview) {
+        ref.current?.pause?.();
+        positionRef.current = priorRun.start;
+        if (!timing.reported) timing.playRequestedAt = null;
+        setLimited({ attempt: timing, session: priorRun.session });
+        setResetting({ attempt: timing, seconds: priorRun.start });
+        ref.current?.seek(priorRun.start, 0);
+      }
+    }
+    if (previewing && previewSession !== undefined && !previewRun.current) {
+      previewRun.current = { attempt: timing, session: previewSession, start: positionRef.current, limited: false };
+    }
+  }, [abandonedPreview, preloading, previewing, previewSession, timing]);
+
+  useEffect(() => {
+    if (!resetting || resetting.attempt !== timing) return;
+    // A seek inside already-buffered Android media may not emit onSeek while
+    // paused. The native seek is posted before the next playback request.
+    const timeout = setTimeout(() => setResetting(current => current === resetting ? null : current), PREVIEW_RESET_TIMEOUT_MS);
+    return () => clearTimeout(timeout);
+  }, [resetting, timing]);
+
+  const stopPreviewAtLimit = useCallback((run: NonNullable<typeof previewRun.current>) => {
+    if (run.limited || previewRun.current !== run || currentAttempt.current !== run.attempt) return;
+    run.limited = true;
+    ref.current?.pause?.();
+    setLimited({ attempt: run.attempt, session: run.session });
+    previewLimit.current?.();
+  }, []);
+
+  useLayoutEffect(() => {
+    const run = previewRun.current;
+    if (!previewing || !run || isPaused) return;
+    const timeout = setTimeout(
+      () => stopPreviewAtLimit(run),
+      Math.min(PREVIEW_MAX_WALL_MS, previewBudget * 1000 + 100),
+    );
+    return () => clearTimeout(timeout);
+  }, [isPaused, previewBudget, previewing, previewSession, stopPreviewAtLimit, timing]);
+
+  const currentPreviewSession = useRef(previewSession);
+  currentPreviewSession.current = previewSession;
+  useLayoutEffect(() => {
+    // The prop transitions to playing in this commit. Keep the preview's
+    // request timestamp on promotion so it reflects when playback began.
+    if (isPaused) {
+      interval.current = null;
+      return;
+    }
+    const at = Date.now();
+    const session = currentPreviewSession.current;
+    const start = positionRef.current;
+    timing.playRequestedAt ??= at;
+    interval.current = { attempt: timing, session, start, reportedAdvance: false };
+    onTiming.current?.({ phase: 'play_requested', at, previewSession: session, positionSeconds: start });
   }, [isPaused, timing]);
 
   const latestPaused = useRef(isPaused);
@@ -276,7 +392,6 @@ export function VideoPlayer({
   }, []);
 
   useEffect(() => {
-    setReady(false);
     setFailed(false);
     setErrorMsg(null);
     setLocalPaused(false);
@@ -346,32 +461,34 @@ export function VideoPlayer({
 
   const handleReadyForDisplay = useCallback(() => {
     if (failed) return;
-    timing.firstFrameAt ??= Date.now();
+    if (timing.firstFrameAt === null) {
+      timing.firstFrameAt = Date.now();
+      onTiming.current?.({ phase: 'display_ready', at: timing.firstFrameAt });
+    }
     if (preloading) timing.prepared = true;
-    setReady(true);
+    setReadyAttempt(timing);
     setShowLoading(false);
   }, [failed, preloading, timing]);
 
   useEffect(() => {
-    if (!ready || failed || preloading) return;
+    if (!ready || failed || preloading || showPreparedFrame) return;
     Animated.timing(posterOpacity, {
       toValue: 0,
       duration: 140,
       useNativeDriver: true,
     }).start();
-  }, [failed, posterOpacity, preloading, ready]);
+  }, [failed, posterOpacity, preloading, ready, showPreparedFrame]);
 
   useEffect(() => {
-    if (!ready || isPaused || timing.reported || !onPlaybackReady) return;
+    if (!ready || isPaused || preloading || timing.reported || !onPlaybackReady) return;
     const { sourceStartedAt, playRequestedAt, firstFrameAt, prepared } = timing;
     if (playRequestedAt === null || firstFrameAt === null) return;
     timing.reported = true;
     onPlaybackReady({ sourceStartedAt, playRequestedAt, firstFrameAt, prepared });
-  }, [isPaused, onPlaybackReady, ready, timing]);
+  }, [isPaused, onPlaybackReady, preloading, ready, timing]);
 
   const handleLoad = (data: OnLoadData) => {
     const mediaDuration = Number.isFinite(data.duration) ? data.duration : 0;
-    if (preloading) timing.prepared = true;
     durationRef.current = mediaDuration;
     setDuration(mediaDuration);
     setFailed(false);
@@ -385,6 +502,9 @@ export function VideoPlayer({
           )
         : 0;
       positionRef.current = position;
+      if (interval.current?.attempt === timing && !interval.current.reportedAdvance) {
+        interval.current.start = position;
+      }
       if (position > 0) ref.current?.seek(position);
     }
     // An audio source has no video frame to emit onReadyForDisplay.
@@ -401,6 +521,23 @@ export function VideoPlayer({
     if (pending && Math.abs(currentTime - pending.seconds) > 1 && Date.now() < pending.until) return;
     pendingSeek.current = null;
     positionRef.current = currentTime;
+    const currentInterval = interval.current;
+    if (currentInterval?.attempt === timing &&
+        !currentInterval.reportedAdvance && currentTime > currentInterval.start + 0.008) {
+      currentInterval.reportedAdvance = true;
+      onTiming.current?.({
+        phase: 'position_advanced',
+        at: Date.now(),
+        previewSession: currentInterval.session,
+        positionSeconds: currentTime,
+      });
+    }
+    if (preloading) {
+      const run = previewRun.current;
+      if (run?.attempt === timing && currentTime - run.start >= previewBudget) stopPreviewAtLimit(run);
+      return;
+    }
+    if (!controlsEnabled) return;
     onPlaybackProgress?.(currentTime, mediaDuration);
   };
 
@@ -409,7 +546,7 @@ export function VideoPlayer({
       !seekControllerId || !onSeekControllerChange || failed ||
       duration <= 0 || durationRef.current <= 0
     ) return;
-    const current = () => mounted.current && currentAttempt.current === attemptKey;
+    const current = () => mounted.current && currentAttempt.current === timing;
     return onSeekControllerChange(seekControllerId, {
       duration,
       getPosition: () => positionRef.current,
@@ -444,9 +581,10 @@ export function VideoPlayer({
         return target;
       },
     });
-  }, [attemptKey, duration, failed, onSeekControllerChange, seekControllerId]);
+  }, [attemptKey, duration, failed, onSeekControllerChange, seekControllerId, timing]);
 
   const togglePlayback = () => {
+    onMediaPress?.();
     if (failed || preloading || !controlsEnabled) return;
     // Permanent Android focus loss requires an explicit Play to request focus again.
     if (interrupted) {
@@ -462,7 +600,7 @@ export function VideoPlayer({
   const showClipPauseControls = centeredControls && (userPaused || paused || interrupted)
     && isFocused && appActive && ready && !failed;
   const showPauseOverlay = centeredControls ? showClipPauseControls : (userPaused || interrupted) && ready;
-  const playIconColor = transparentControls && !centeredControls ? palette.black : palette.white;
+  const playIconColor = palette.white;
   const playIcon = (
     <AppIcon name="play" size={transparentControls ? 30 : 36} color={playIconColor} fill={playIconColor} strokeWidth={0} />
   );
@@ -489,6 +627,7 @@ export function VideoPlayer({
         <Video
           key={`${playbackUri}:${attempt}`}
           ref={ref}
+          nativeID={nativePreviewId}
           source={source}
           style={[
             styles.video,
@@ -498,7 +637,7 @@ export function VideoPlayer({
           controls={false}
           viewType={Platform.OS === 'android' ? ViewType.TEXTURE : undefined}
           hideShutterView
-          repeat
+          repeat={!preloading}
           paused={isPaused}
           muted={preloading || isMuted}
           playInBackground={false}
@@ -506,16 +645,25 @@ export function VideoPlayer({
           ignoreSilentSwitch="ignore"
           mixWithOthers="mix"
           shutterColor="transparent"
-          preferredForwardBufferDuration={preloading ? 1 : 5}
+          // A prepared Clips frame can start from its existing buffer. Leave
+          // AVPlayer's wait policy enabled for cold loads and other players.
+          automaticallyWaitsToMinimizeStalling={!(Platform.OS === 'ios' && showPreparedFrame && ready && preloading)}
+          preferredForwardBufferDuration={preloading ? preloadBufferSeconds : 5}
+          // Keep a positive interval when preview ends. Fabric resets a
+          // removed numeric prop to zero, which AVPlayer cannot schedule.
+          progressUpdateInterval={previewing || onPlaybackTiming ? 50 : 250}
+          maxBitRate={0}
           reportBandwidth={!preloading && Platform.OS === 'android'}
           onLoadStart={() => {
-            if (isCurrentAttempt()) timing.sourceStartedAt = Date.now();
+            if (!isCurrentAttempt() || timing.sourceStartedAt !== null) return;
+            timing.sourceStartedAt = Date.now();
+            onTiming.current?.({ phase: 'load_start', at: timing.sourceStartedAt });
           }}
           onLoad={data => {
             if (isCurrentAttempt()) handleLoad(data);
           }}
           onAudioFocusChanged={({ hasAudioFocus }) => {
-            if (isCurrentAttempt() && !preloading)
+            if (isCurrentAttempt() && !preloading && latestControlsEnabled.current)
               setInterrupted(!hasAudioFocus);
           }}
           onAudioBecomingNoisy={() => {
@@ -524,15 +672,35 @@ export function VideoPlayer({
             else setLocalPaused(true);
           }}
           onBuffer={({ isBuffering }) => {
-            if (ready) onBufferingChange?.(isBuffering);
+            if (isCurrentAttempt() && ready && !preloading) onBufferingChange?.(isBuffering);
           }}
           onProgress={handleProgress}
+          onSeek={({ seekTime }) => {
+            if (isCurrentAttempt() && resetting?.attempt === timing && Math.abs(seekTime - resetting.seconds) < 0.05) {
+              setResetting(current => current === resetting ? null : current);
+            }
+          }}
           onEnd={() => {
             if (!isCurrentAttempt() || latestPaused.current || scrub.current?.key === attemptKey) return;
+            if (preloading) {
+              const run = previewRun.current;
+              if (run?.attempt === timing) stopPreviewAtLimit(run);
+              return;
+            }
+            if (!controlsEnabled) return;
             onPlaybackComplete?.(Math.max(0, durationRef.current));
           }}
           onError={e => {
             if (!isCurrentAttempt()) return;
+            if (playbackUri === originalUri && compatibleUri !== undefined &&
+                resolvePlaybackUri(compatibleUri) !== originalUri &&
+                (isVideoDecodeError(e?.error ?? {}) || isMissingVideoSource(e?.error ?? {}))) {
+              posterOpacity.stopAnimation();
+              posterOpacity.setValue(1);
+              setReadyAttempt(null);
+              setUndecodableUri(originalUri);
+              return;
+            }
             const msg =
               e?.error?.errorString ||
               e?.error?.localizedDescription ||
@@ -550,7 +718,7 @@ export function VideoPlayer({
             posterOpacity.stopAnimation();
             posterOpacity.setValue(1);
             setFailed(true);
-            setReady(false);
+            setReadyAttempt(null);
             setErrorMsg(msg);
           }}
           onReadyForDisplay={() => {
@@ -558,7 +726,7 @@ export function VideoPlayer({
           }}
         />
       ) : null}
-      {poster ? (
+      {poster && (!showPreparedFrame || !ready || failed) ? (
         <Animated.Image
           testID="video-poster"
           source={{ uri: poster }}
@@ -615,16 +783,14 @@ export function VideoPlayer({
       ) : null}
       {controlsEnabled && !preloading && showPauseOverlay ? (
         <View style={styles.pauseOverlay} pointerEvents="none" testID="video-play-overlay">
-          {centeredControls ? (
-            <ClipControlGlass size={clipPlaySize}>{playIcon}</ClipControlGlass>
-          ) : (
-            <View style={[styles.pauseButton, transparentControls && styles.lightPauseButton]}>{playIcon}</View>
-          )}
+          <PlaybackControlGlass size={centeredControls ? clipPlaySize : transparentControls ? 56 : 72}>
+            <View style={styles.playIcon}>{playIcon}</View>
+          </PlaybackControlGlass>
         </View>
       ) : null}
       {controlsEnabled && !preloading && source && !failed && (!centeredControls || showClipPauseControls) ? (
         <View style={[centeredControls ? styles.centerMuteButton : styles.muteButton, muteControlStyle]} pointerEvents="box-none">
-          {centeredControls ? <ClipControlGlass size={clipSpeakerSize}>{muteButton}</ClipControlGlass> : muteButton}
+          {centeredControls ? <PlaybackControlGlass size={clipSpeakerSize}>{muteButton}</PlaybackControlGlass> : muteButton}
         </View>
       ) : null}
     </View>
@@ -687,21 +853,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pauseButton: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  playIcon: {
     // Slight optical nudge so the play triangle reads centered
     paddingLeft: 4,
-  },
-  lightPauseButton: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,0.90)',
   },
   muteButton: {
     position: 'absolute',
@@ -714,17 +868,9 @@ const styles = StyleSheet.create({
     top: '50%',
     marginTop: -(clipPlaySize / 2 + 8 + clipSpeakerSize),
   },
-  clipGlass: {
-    overflow: 'hidden',
+  playbackGlass: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.16)',
-  },
-  clipGlassTint: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(12,12,16,0.36)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.24)',
   },
   audioPresentation: {
     ...StyleSheet.absoluteFill,

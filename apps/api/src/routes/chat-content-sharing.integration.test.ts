@@ -153,8 +153,9 @@ test('shares reference-only Clips and Flash posts with eligible direct and group
   assert.equal([...messages.values()].filter(message => message.knock_share_id).length, 2);
   await response(request(peer, `${content}/${clipId}`), 404);
   assert.equal((await request(follower, `${content}/${clipId}`)).headers.get('Cache-Control'), 'private, no-store');
-  const visible = await response<{ post: { id: string; format: string; caption: string } }>(request(follower, `${content}/${clipId}`));
+  const visible = await response<{ post: { id: string; format: string; caption: string; shareCount: number } }>(request(follower, `${content}/${clipId}`));
   assert.deepEqual([visible.post.id, visible.post.format, visible.post.caption], [clipId, 'clip', 'Original Clip caption']);
+  assert.equal(visible.post.shareCount, 1, 'only the first confirmed direct delivery increments the counter');
   await sql`UPDATE content_posts SET visibility = 'only_me' WHERE id = ${clipId}`;
   await response(request(follower, `${content}/${clipId}`), 404);
   await response(request(peer, `${content}/${flashId}`));
@@ -164,4 +165,10 @@ test('shares reference-only Clips and Flash posts with eligible direct and group
   assert.deepEqual((await share({ ...batch, recipients: [groupRecipient] })).results[0], partial.results[1], 'retries acknowledge existing delivery even if the post was removed');
   const groupThread = await response<{ messages: Array<{ payload: unknown }> }>(request(peer, `${groups}/${created.group.id}/messages?profileId=${peer}&profileType=personal`));
   assert.deepEqual(groupThread.messages.map(message => message.payload), [{ kind: 'knock', item: flash }]);
+  await sql`UPDATE content_posts SET visibility = 'public' WHERE id = ${clipId}`;
+  const groupClip = { requestId: randomUUID(), item: clip, recipients: [groupRecipient] };
+  assert.equal((await share(groupClip)).results[0]?.status, 'sent');
+  assert.equal((await share(groupClip)).results[0]?.status, 'sent');
+  const [{ shareCount }] = await sql`SELECT share_count AS "shareCount" FROM content_posts WHERE id = ${clipId}`;
+  assert.equal(shareCount, 2, 'new group delivery counts once despite a replay');
 });

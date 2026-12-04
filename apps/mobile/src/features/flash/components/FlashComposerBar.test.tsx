@@ -11,8 +11,14 @@ let mockActive: any = {
   type: 'personal',
   avatarUrl: 'https://cdn.example/stale.jpg',
 };
+const mockNavigate = jest.fn();
+const mockOpenAssistant = jest.fn();
+jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
+jest.mock('@/features/assistant/store/assistantStore', () => ({
+  useAssistantStore: { getState: () => ({ openAssistant: mockOpenAssistant }) },
+}));
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn() }),
+  useNavigation: () => ({ navigate: mockNavigate }),
 }));
 jest.mock(
   '@/shared/hooks/useTheme',
@@ -51,4 +57,25 @@ it('tracks personal photo edits and business profile switches with a failure fal
   Renderer.act(() => view.root.findByType(Image).props.onError());
   expect(view.root.findAllByType(Image)).toHaveLength(0);
   Renderer.act(() => view.unmount());
+});
+
+
+it('routes each composer control to its own action', () => {
+  let view!: Renderer.ReactTestRenderer;
+  Renderer.act(() => { view = Renderer.create(<FlashComposerBar />); });
+  const press = (label: string) => Renderer.act(() =>
+    view.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0].props.onPress(),
+  );
+  try {
+    press('Share a moment');
+    expect(mockNavigate).toHaveBeenLastCalledWith('FlashComposer');
+    press('Add photo to Flash post');
+    expect(mockNavigate).toHaveBeenLastCalledWith('FlashComposer', { initialMedia: 'photo' });
+    press('Add video to Flash post');
+    expect(mockNavigate).toHaveBeenLastCalledWith('FlashComposer', { initialMedia: 'video' });
+    press('Open Genie');
+    expect(mockOpenAssistant).toHaveBeenCalledTimes(1);
+  } finally {
+    Renderer.act(() => view.unmount());
+  }
 });

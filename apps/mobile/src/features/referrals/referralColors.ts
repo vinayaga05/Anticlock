@@ -4,7 +4,6 @@ export function useReferralColors() {
   const theme = useTheme();
   const dark = theme.mode === 'dark';
   return {
-    royal: '#193CCC',
     white: '#FFFFFF',
     offerCopy: '#EFF2FF',
     periwinkle: dark ? '#262A5D' : '#E4E7FF',

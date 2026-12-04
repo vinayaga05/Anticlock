@@ -14,7 +14,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
 import {
   Ellipsis,
   Gift,
@@ -24,7 +23,10 @@ import {
   X,
 } from 'lucide-react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { recordReferralShare, type ReferralOffer } from './api';
 import { referralBridge } from './incomingReferral';
 import { displayInviteUrl, formatCredits } from './referralCode';
@@ -60,7 +62,7 @@ export function InviteFriendsSheet({
 }) {
   const theme = useTheme();
   const colors = useReferralColors();
-  const reduceMotion = useReducedMotion();
+  const { reduceMotion } = useGlassAccessibility();
   const { width, fontScale } = useWindowDimensions();
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -230,8 +232,9 @@ export function InviteFriendsSheet({
         <SafeAreaView
           edges={['left', 'right', 'bottom']}
           accessibilityViewIsModal
-          style={[styles.sheet, { backgroundColor: theme.colors.background }]}
+          style={styles.sheet}
         >
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <ScrollView contentContainerStyle={styles.body}>
             <View
               accessible={false}
@@ -257,6 +260,7 @@ export function InviteFriendsSheet({
                   { opacity: pressed ? 0.55 : 1 },
                 ]}
               >
+                <GlassBackdrop variant="floating" radius={glassTokens.radius.pill} />
                 <X size={22} color={theme.colors.textPrimary} />
               </Pressable>
             </View>
@@ -310,9 +314,8 @@ export function InviteFriendsSheet({
                 {feedback}
               </Text>
             ) : null}
-            <View
-              style={[styles.preview, { backgroundColor: colors.periwinkle }]}
-            >
+            <View style={styles.preview}>
+              <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
               <Gift
                 accessible={false}
                 size={35}
@@ -366,8 +369,6 @@ export function InviteFriendsSheet({
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
     maxHeight: '88%',
   },
   body: {
@@ -411,7 +412,6 @@ const styles = StyleSheet.create({
   preview: {
     gap: 14,
     padding: 16,
-    borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
   },

@@ -2,7 +2,7 @@ jest.mock('./client', () => ({ apiRequest: jest.fn(), ApiError: class extends Er
 jest.mock('./config', () => ({ isApiEnabled: true }));
 jest.mock('@/shared/services/auth/authService', () => ({ readStoredSession: jest.fn() }));
 
-import { findProviderIntroPost, mapApiContentClipToItem, mapApiProfileClipToItem, mapApiReelToItem, type ApiContentClipFeedItem } from './hooks';
+import { findProviderIntroPost, isPublishedContentClipFeedItem, mapApiContentClipToItem, mapApiProfileClipToItem, mapApiReelToItem, type ApiContentClipFeedItem } from './hooks';
 import type { ApiContentPost } from '@/shared/publishing/contentPostMappers';
 import { resolveClipCommerceAction } from '@/features/reels/feed/clipCommerce';
 
@@ -21,6 +21,46 @@ const profile = (overrides: Partial<ApiContentPost> = {}): ApiContentPost => ({
 });
 
 describe('business Clip commerce mapping', () => {
+  test('keeps a Flash projection on the same post and preserves every original video', () => {
+    const media = [
+      { id: 'photo', kind: 'image', url: 'https://cdn.test/photo.jpg' },
+      { id: 'video-a', kind: 'video', url: 'https://cdn.test/a.mp4', originalUrl: 'https://cdn.test/a.mov' },
+      { id: 'video-b', kind: 'video', url: 'https://cdn.test/b.mp4', originalUrl: 'https://cdn.test/b.mov' },
+    ];
+    const projected = feed({ sourceFormat: 'flash', media, playbackUrl: 'https://cdn.test/a.mov' });
+    expect(isPublishedContentClipFeedItem(projected)).toBe(true);
+    const clip = mapApiContentClipToItem(projected);
+    expect(clip).toMatchObject({
+      id: projected.id,
+      sourceFormat: 'flash',
+      reportTarget: { kind: 'content_post', id: projected.id },
+      flashVideos: [
+        { id: 'video-a', videoUrl: 'https://cdn.test/a.mov' },
+        { id: 'video-b', videoUrl: 'https://cdn.test/b.mov' },
+      ],
+    });
+    expect(mapApiProfileClipToItem(profile({ format: 'flash', mediaType: 'hybrid', media }))).toMatchObject({
+      id: projected.id, sourceFormat: 'flash', videoUrl: 'https://cdn.test/a.mov',
+    });
+    expect(mapApiProfileClipToItem(profile({ format: 'flash', mediaType: 'hybrid', media: media.slice(0, 1) }))).toBeNull();
+  });
+
+  test('carries publishing settings through both feed and single-post playback', () => {
+    const clipSettings = { hideLikeCount: true, commentsDisabled: true, aiLabel: true, linkUrl: 'https://example.com/' };
+    expect(mapApiContentClipToItem(feed({ clipSettings })).clipSettings).toEqual(clipSettings);
+    expect(mapApiProfileClipToItem(profile({ clipSettings }))?.clipSettings).toEqual(clipSettings);
+  });
+
+  test('chooses the original over HLS and keeps the compatibility copy separate', () => {
+    const playback = { type: 'hls' as const, originalUrl: 'https://cdn.test/original.mov',
+      compatibleUrl: 'https://cdn.test/compatible.mp4', hlsUrl: 'https://cdn.test/low.m3u8',
+      fallbackMp4Url: 'https://cdn.test/low.mp4', expiresAt: null };
+    const item = mapApiContentClipToItem(feed({ playback, playbackUrl: playback.hlsUrl }));
+    expect(item.videoUrl).toBe(playback.originalUrl);
+    expect(item.playback?.compatibleUrl).toBe(playback.compatibleUrl);
+    expect(mapApiProfileClipToItem(profile({ media: [{ id: 'original', kind: 'video',
+      url: playback.hlsUrl, originalUrl: playback.originalUrl, compatibleUrl: playback.compatibleUrl }] }))?.videoUrl).toBe(playback.originalUrl);
+  });
   test('finds the canonical intro by asset path across separately signed URLs', () => {
     const edited = profile({ id: 'edited', duplicateClusterId: 'edit-id' });
     const otherIntro = profile({ id: 'older-intro', duplicateClusterId: 'old', media: [{ id: 'old', kind: 'video', url: 'https://cdn.test/old.mp4' }] });

@@ -37,6 +37,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import { getGlassMaterial, glassTokens } from '@/shared/theme/glassTokens';
 import {
   GroupAvatar,
   GroupButton,
@@ -97,6 +98,16 @@ function hasMessageText(message: GroupMessage) {
   return Boolean(message.text && (!message.payload || message.text !== chatSharePreview(message.payload)));
 }
 
+function groupBubbleSurface(own: boolean, dark: boolean) {
+  const { tint, border } = getGlassMaterial('dense', dark, true);
+  return {
+    backgroundColor: own
+      ? glassTokens.message[dark ? 'outgoingDark' : 'outgoingLight']
+      : tint,
+    borderColor: border,
+  };
+}
+
 export function GroupThreadScreen(props: Props) {
   const { user } = useAuth();
   const { viewer, isLoading } = useGroupViewer(
@@ -140,6 +151,7 @@ function GroupThread({
   onBack,
 }: Props & { viewer: GroupViewer; onBack: () => void }) {
   const theme = useTheme();
+  const pendingBubble = groupBubbleSurface(true, theme.mode === 'dark');
   const { user } = useAuth();
   const focused = useIsFocused();
   const id = route.params.conversationId;
@@ -626,7 +638,7 @@ function GroupThread({
                 style={[
                   styles.bubble,
                   styles.own,
-                  { backgroundColor: theme.colors.primarySoft },
+                  pendingBubble,
                 ]}
               >
                 {item.pending?.text ? (
@@ -794,11 +806,7 @@ function GroupBubble({
         onLongPress={onReact}
         style={[
           styles.bubble,
-          {
-            backgroundColor: own
-              ? theme.colors.primarySoft
-              : theme.colors.surfaceMuted,
-          },
+          groupBubbleSurface(own, theme.mode === 'dark'),
         ]}
       >
         {!own ? (
@@ -906,7 +914,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 9,
     paddingBottom: 4,
-    borderRadius: 16,
+    borderRadius: glassTokens.radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   own: { alignSelf: 'flex-end' },
   system: {

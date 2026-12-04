@@ -13,12 +13,14 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { storage } from '@/shared/services/storage';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import {
   EMOJI_CATEGORIES,
   getEmoji,
@@ -143,7 +145,7 @@ export function MessageEmojiSheet({
   selectedEmoji,
 }: Props) {
   const theme = useTheme();
-  const reduceMotion = useReducedMotion();
+  const { reduceMotion } = useGlassAccessibility();
   const { width, height, fontScale } = useWindowDimensions();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<Category>('people');
@@ -257,11 +259,10 @@ export function MessageEmojiSheet({
             styles.sheet,
             {
               height: Math.min(height * (fontScale > 1.3 ? 0.8 : 0.71), 650),
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopColor: theme.colors.borderSoft,
             },
           ]}
         >
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <View
             style={[
               styles.grabber,
@@ -509,10 +510,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    overflow: 'hidden',
   },
   grabber: {
     alignSelf: 'center',

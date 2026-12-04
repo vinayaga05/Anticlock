@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { z } from "zod";
 import { httpError } from "../lib/httpError.js";
 import { Hono } from "hono";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
   AssignRolesRequestSchema,
   CreateInterestOptionSchema,
@@ -16,10 +16,12 @@ import {
   roles,
   serviceCategories,
   serviceTrees,
+  stubBanners,
   userRoles,
   users,
   mobileUsers,
 } from "../db/schema.js";
+import { mediaService } from "../media/MediaService.js";
 import { writeAudit } from "../lib/audit.js";
 import { searchService } from "../assistant/SearchService.js";
 import { interestService } from "../interests/InterestService.js";
@@ -109,10 +111,37 @@ catalogRoutes.get("/categories", async (c) => {
   });
 });
 
+catalogRoutes.get("/categories/:id", async c => {
+  c.header("Cache-Control", "no-store");
+  try {
+    const [service] = await db
+      .select({ id: serviceCategories.id, adsEnabled: serviceCategories.adsEnabled, adBannerId: serviceCategories.adBannerId })
+      .from(serviceCategories)
+      .innerJoin(serviceTrees, eq(serviceTrees.id, serviceCategories.treeId))
+      .where(and(
+        eq(serviceCategories.id, c.req.param("id")),
+        eq(serviceCategories.status, "published"),
+        eq(serviceTrees.status, "published"),
+        sql`(${serviceCategories.parentId} IS NULL OR EXISTS (
+          SELECT 1 FROM service_categories parent
+          WHERE parent.id = ${serviceCategories.parentId} AND parent.status = 'published'
+        ))`,
+      ));
+    if (!service) return c.json({ error: { code: "not_found", message: "Service not found" } }, 404);
+    const ad = service.adsEnabled && service.adBannerId
+      ? await mediaService.getPublicBanner(service.adBannerId)
+      : null;
+    return c.json({ data: { id: service.id, ad } });
+  } catch (error) {
+    const { status, body } = httpError(error, "service-detail");
+    return c.json(body, status);
+  }
+});
+
 catalogRoutes.get("/snapshot", async c => {
   const [snapshot] = await db.execute(sql`SELECT
     (SELECT coalesce(json_agg(t ORDER BY t.sort_order, t.id COLLATE "C"), '[]') FROM service_trees t WHERE status='published') AS trees,
-    (SELECT coalesce(json_agg(c ORDER BY c.sort_order, c.id COLLATE "C"), '[]') FROM service_categories c
+    (SELECT coalesce(json_agg(to_jsonb(c) - 'ads_enabled' - 'ad_banner_id' ORDER BY c.sort_order, c.id COLLATE "C"), '[]') FROM service_categories c
       JOIN service_trees t ON t.id=c.tree_id WHERE c.status='published' AND t.status='published'
       AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM service_categories p WHERE p.id=c.parent_id AND p.status='published'))) AS categories,
     (SELECT coalesce(json_object_agg(id,parent_id), '{}') FROM service_categories WHERE parent_id IS NOT NULL) AS aliases`);
@@ -300,6 +329,12 @@ adminRoutes.put("/catalog/trees/:id", requirePermission("catalog.write"), async 
   return c.json({ ok: true });
 });
 
+adminRoutes.get("/catalog/banners", requirePermission("catalog.read"), async c => {
+  const data = await db.select({ id: stubBanners.id, title: stubBanners.title, status: stubBanners.status })
+    .from(stubBanners).orderBy(asc(stubBanners.title), asc(stubBanners.id));
+  return c.json({ data });
+});
+
 adminRoutes.post(
   "/catalog/categories",
   requirePermission("catalog.write"),
@@ -314,6 +349,10 @@ adminRoutes.post(
         if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
           return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
       }
+      if (category.adBannerId) {
+        const [banner] = await tx.select({ id: stubBanners.id }).from(stubBanners).where(eq(stubBanners.id, category.adBannerId));
+        if (!banner) return c.json({ error: { message: "Choose an existing banner" } }, 400);
+      }
       await tx.insert(serviceCategories).values({
         id: category.id,
         treeId: category.treeId,
@@ -323,6 +362,8 @@ adminRoutes.post(
         icon: category.icon ?? null,
         imageUrl: category.imageUrl ?? null,
         actionType: category.actionType ?? null,
+        adsEnabled: category.adsEnabled ?? false,
+        adBannerId: category.adBannerId ?? null,
         sortOrder: category.sortOrder,
         status: category.status ?? "published",
       });
@@ -351,6 +392,10 @@ adminRoutes.put(
         if (!parent || parent.treeId !== category.treeId || parent.parentId || parent.id === category.id)
           return c.json({ error: { message: "Parent must be a top-level service in the same group" } }, 400);
       }
+      if (category.adBannerId) {
+        const [banner] = await tx.select({ id: stubBanners.id }).from(stubBanners).where(eq(stubBanners.id, category.adBannerId));
+        if (!banner) return c.json({ error: { message: "Choose an existing banner" } }, 400);
+      }
       await tx
         .update(serviceCategories)
         .set({
@@ -361,6 +406,8 @@ adminRoutes.put(
           icon: category.icon ?? null,
           imageUrl: category.imageUrl ?? null,
           actionType: category.actionType ?? null,
+          adsEnabled: category.adsEnabled ?? existing.adsEnabled,
+          ...(category.adBannerId !== undefined ? { adBannerId: category.adBannerId } : {}),
           sortOrder: category.sortOrder,
           status: category.status ?? "published",
           updatedAt: new Date(),
@@ -512,6 +559,8 @@ adminRoutes.get(
         icon: r.icon ?? undefined,
         imageUrl: r.imageUrl ?? undefined,
         actionType: r.actionType ?? undefined,
+        adsEnabled: r.adsEnabled,
+        adBannerId: r.adBannerId,
         sortOrder: r.sortOrder,
         status: r.status,
       })),

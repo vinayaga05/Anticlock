@@ -178,7 +178,7 @@ async function requireReadyMedia(ownerId: string, mediaId: string, kind: 'image'
   const asset = assets[0];
   if (!asset || asset.kind !== kind) throw new ApiError(400, 'invalid_media', `Choose a ready ${kind} upload.`);
   if (kind === 'video' && exceedsClipDuration(asset.durationMs)) {
-    throw new ApiError(400, 'clip_too_long', 'Videos can be up to 90 seconds long.');
+    throw new ApiError(400, 'clip_too_long', 'Videos can be up to 3 minutes long.');
   }
   return asset;
 }

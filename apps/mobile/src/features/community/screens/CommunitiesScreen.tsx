@@ -1,7 +1,8 @@
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   StyleSheet,
   Text,
   TextInput,
@@ -21,7 +22,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ShopProductCard } from '@/features/shop/components/ShopProductCard';
 import type { ExploreItem } from '@/shared/data/explore';
-import type { ExploreEvent, Product } from '@anticlock/contracts';
+import { exploreEventFeedExpiresAt, type ExploreEvent, type Product } from '@anticlock/contracts';
 import { useCommunityStore } from '@/shared/data/community';
 import {
   ExploreEventCard,
@@ -278,19 +279,37 @@ export function CommunitiesScreen() {
       />
     );
 
-  const events = useMemo(
-    () => (showEvents ? (eventQuery.data?.events ?? []).map(eventItem) : []),
-    [eventQuery.data?.events, showEvents],
-  );
+  const loadedEvents = showEvents ? eventQuery.data?.events : undefined;
+  const [feedClock, setFeedClock] = useState(Date.now);
+  useEffect(() => {
+    if (!loadedEvents?.length) return;
+    const now = Date.now();
+    const nextExpiry = loadedEvents.reduce((next, event) => {
+      const expiry = exploreEventFeedExpiresAt(event);
+      return expiry > now ? Math.min(next, expiry) : next;
+    }, Infinity);
+    const timer = Number.isFinite(nextExpiry)
+      ? setTimeout(() => setFeedClock(Date.now()), Math.min(nextExpiry - now, 2_147_483_647))
+      : undefined;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') setFeedClock(Date.now());
+    });
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [loadedEvents, feedClock]);
+
+  const now = Math.max(feedClock, Date.now());
+  const events = (loadedEvents ?? [])
+    .filter(event => exploreEventFeedExpiresAt(event) > now)
+    .map(eventItem);
   const products = useMemo(
     () =>
       showProducts ? (productQuery.data?.products ?? []).map(productItem) : [],
     [productQuery.data?.products, showProducts],
   );
-  const searchResults = useMemo(
-    () => [...events, ...products],
-    [events, products],
-  );
+  const searchResults = [...events, ...products];
   const mine = useMemo(
     () => [
       ...(showEvents ? (myEventsQuery.data?.events ?? []).map(eventItem) : []),

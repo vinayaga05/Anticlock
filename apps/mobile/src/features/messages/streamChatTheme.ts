@@ -1,4 +1,5 @@
 import type { AppTheme } from '@/shared/theme';
+import { getGlassMaterial, glassTokens } from '@/shared/theme/glassTokens';
 import type { DeepPartial, Theme } from 'stream-chat-react-native';
 
 /**
@@ -8,16 +9,19 @@ import type { DeepPartial, Theme } from 'stream-chat-react-native';
  */
 export function createStreamChatTheme(theme: AppTheme, accent?: string): DeepPartial<Theme> {
   const accentColor = accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent : undefined;
-  const outgoingText = accentColor ? contrastText(accentColor) : theme.colors.textInverse;
+  const outgoing = accentColor ?? glassTokens.message[
+    theme.mode === 'dark' ? 'outgoingDark' : 'outgoingLight'
+  ];
+  const dense = getGlassMaterial('dense', theme.mode === 'dark', true);
   return {
     semantics: {
       backgroundCoreApp: theme.colors.background,
       backgroundCoreSurfaceDefault: theme.colors.backgroundElevated,
       backgroundCoreSurfaceSubtle: theme.colors.surfaceMuted,
-      chatBgIncoming: theme.colors.surfaceMuted,
-      chatBgOutgoing: accentColor ?? theme.colors.primary,
+      chatBgIncoming: dense.tint,
+      chatBgOutgoing: outgoing,
       chatTextIncoming: theme.colors.textPrimary,
-      chatTextOutgoing: outgoingText,
+      chatTextOutgoing: contrastText(outgoing),
       chatTextSystem: theme.colors.textSecondary,
       chatTextTimestamp: theme.colors.textTertiary,
       reactionBg: theme.colors.backgroundElevated,
@@ -52,17 +56,16 @@ export function createStreamChatTheme(theme: AppTheme, accent?: string): DeepPar
     },
     messageComposer: {
       wrapper: {
-        backgroundColor: theme.colors.backgroundElevated,
-        borderTopColor: theme.colors.borderSoft,
-        borderTopWidth: 1,
+        backgroundColor: 'transparent',
+        borderTopWidth: 0,
         paddingHorizontal: 12,
         paddingTop: 10,
       },
       inputBox: { color: theme.colors.textPrimary },
       inputBoxWrapper: {
-        backgroundColor: theme.colors.surfaceMuted,
-        borderColor: theme.colors.borderSoft,
-        borderRadius: 24,
+        backgroundColor: dense.tint,
+        borderColor: dense.border,
+        borderRadius: glassTokens.radius.control,
       },
       focusedInputBoxContainer: { borderColor: theme.colors.primary },
     },

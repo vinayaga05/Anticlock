@@ -14,6 +14,19 @@ export type LoopedClipFeedEntry = {
   loopSentinel: boolean;
 };
 
+export type ClipFeedPages = {
+  entries: readonly LoopedClipFeedEntry[];
+  count: number;
+};
+
+export function clipFeedPageAt(pages: ClipFeedPages, index: number): LoopedClipFeedEntry | undefined {
+  if (!Number.isInteger(index) || index < 0 || index >= pages.count || !pages.entries.length) return undefined;
+  const entry = pages.entries[index % pages.entries.length];
+  const cycle = Math.floor(index / pages.entries.length);
+  // One stable native player per page, even when the same reel starts a new cycle.
+  return cycle === 0 ? entry : { ...entry, key: `${entry.key}:cycle:${cycle}` };
+}
+
 /** Keep only the active player and one speculative decoder. */
 export function clipPlayerWindowState(
   index: number,
@@ -39,7 +52,7 @@ export function adjacentClipPreloadIndex(
 
 /** Ignore viewability callbacks from rows removed/reordered by a feed update. */
 export function visibleClipFeedPage(
-  entries: ReadonlyArray<LoopedClipFeedEntry>,
+  entries: ReadonlyArray<LoopedClipFeedEntry> | ((index: number) => LoopedClipFeedEntry | undefined),
   tokens: ReadonlyArray<{
     index: number | null;
     key: string;
@@ -48,7 +61,7 @@ export function visibleClipFeedPage(
 ): { index: number; key: string } | null {
   for (const token of tokens) {
     if (token.isViewable === false || token.index == null) continue;
-    const entry = entries[token.index];
+    const entry = typeof entries === 'function' ? entries(token.index) : entries[token.index];
     if (entry?.key === token.key) {
       return { index: token.index, key: entry.key };
     }
@@ -64,6 +77,22 @@ export function mergeLoadedReelPages(pages: ReadonlyArray<ReadonlyArray<ReelItem
     }
   }
   return [...byId.values()];
+}
+
+export function selectFlashVideo(reel: ReelItem, videoId?: string): ReelItem {
+  const first = reel.flashVideos?.[0];
+  if (!first || (reel.flashVideos?.length ?? 0) < 2) return reel;
+  const chosen = reel.flashVideos?.find(video => video.id === videoId);
+  if (!chosen || chosen.id === first.id) {
+    return { ...reel, activeFlashVideoId: first.id };
+  }
+  return {
+    ...reel,
+    activeFlashVideoId: chosen.id,
+    videoUrl: chosen.videoUrl,
+    posterUrl: chosen.posterUrl,
+    playback: chosen.playback,
+  };
 }
 
 export function buildLoopedClipFeed(

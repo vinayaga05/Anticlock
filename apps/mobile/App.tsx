@@ -14,6 +14,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { LiveContentSync } from '@/shared/realtime/LiveContentSync';
 import { LiveBookingSync } from '@/shared/realtime/LiveBookingSync';
 import { ChatLiveLocationIndicator } from '@/features/messages/chatLiveLocation';
+import { GlassAccessibilityProvider } from '@/shared/theme/GlassAccessibility';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,15 +63,17 @@ function App() {
     <PortalProvider>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider>
-          <AndroidUpdateGate>
-            <QueryClientProvider client={queryClient}>
-              <AuthProvider>
-                <StreamChatProvider>
-                  <AppShell />
-                </StreamChatProvider>
-              </AuthProvider>
-            </QueryClientProvider>
-          </AndroidUpdateGate>
+          <GlassAccessibilityProvider>
+            <AndroidUpdateGate>
+              <QueryClientProvider client={queryClient}>
+                <AuthProvider>
+                  <StreamChatProvider>
+                    <AppShell />
+                  </StreamChatProvider>
+                </AuthProvider>
+              </QueryClientProvider>
+            </AndroidUpdateGate>
+          </GlassAccessibilityProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </PortalProvider>

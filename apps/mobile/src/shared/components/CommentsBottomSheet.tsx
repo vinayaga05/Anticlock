@@ -16,6 +16,7 @@ import {
   GestureDetector,
 } from 'react-native-gesture-handler';
 import Animated, {
+  ReduceMotion,
   runOnJS,
   useAnimatedKeyboard,
   useAnimatedStyle,
@@ -28,6 +29,8 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { CURRENT_USER } from '@/shared/data/flash';
 import { FlashComment } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
@@ -39,15 +42,11 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-const CORNER_RADIUS = 27;
 const TOP_GAP = 10;
 const DEFAULT_VISIBLE = 0.72;
 
-const SPRING = {
-  damping: 22,
-  stiffness: 220,
-  mass: 0.85,
-};
+const SPRING = { ...glassTokens.motion.sheetSpring, reduceMotion: ReduceMotion.System };
+const DISMISS = { duration: glassTokens.motion.sheetExitMs, reduceMotion: ReduceMotion.System };
 
 function formatCount(n: number) {
   return n.toLocaleString();
@@ -181,12 +180,12 @@ export function CommentsBottomSheet({
 
   const dismissSheet = useCallback(() => {
     Keyboard.dismiss();
-    translateY.value = withTiming(closedY, { duration: 260 }, finished => {
+    translateY.value = withTiming(closedY, DISMISS, finished => {
       if (finished) {
         runOnJS(finishClose)();
       }
     });
-    backdrop.value = withTiming(0, { duration: 240 });
+    backdrop.value = withTiming(0, DISMISS);
   }, [backdrop, closedY, finishClose, translateY]);
 
   const settleAfterDrag = useCallback(
@@ -395,14 +394,8 @@ export function CommentsBottomSheet({
         </GestureDetector>
       </Animated.View>
 
-      <Animated.View
-        style={[
-          styles.sheet,
-          {
-            backgroundColor: theme.colors.backgroundElevated,
-          },
-          sheetStyle,
-        ]}>
+      <Animated.View style={[styles.sheet, sheetStyle]}>
+        <GlassBackdrop variant="sheet" squareBottom />
         <GestureDetector gesture={headerPan}>
           <View>
             <View style={styles.handleWrap}>
@@ -672,8 +665,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: 0,
-    borderTopLeftRadius: CORNER_RADIUS,
-    borderTopRightRadius: CORNER_RADIUS,
+    borderTopLeftRadius: glassTokens.radius.sheet,
+    borderTopRightRadius: glassTokens.radius.sheet,
     overflow: 'hidden',
     zIndex: 50,
     elevation: 50,

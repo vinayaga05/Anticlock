@@ -12,6 +12,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 
 export type GuidedReportVideoReason =
   | 'harmful_content'
@@ -57,6 +60,7 @@ type Props = {
  */
 export function GuidedReportVideoSheet({ visible, onClose, onSubmit }: Props) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const insets = useSafeAreaInsets();
   const [reason, setReason] = useState<GuidedReportVideoReason | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +92,7 @@ export function GuidedReportVideoSheet({ visible, onClose, onSubmit }: Props) {
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reduceMotion ? 'fade' : 'slide'}
       onRequestClose={submitting ? undefined : onClose}>
       <Pressable
         style={styles.backdrop}
@@ -97,13 +101,11 @@ export function GuidedReportVideoSheet({ visible, onClose, onSubmit }: Props) {
           style={[
             styles.sheet,
             {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
               paddingBottom: Math.max(insets.bottom, 16) + 8,
             },
           ]}
           onPress={event => event.stopPropagation()}>
+          <GlassBackdrop variant="sheet" squareBottom />
           <View style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]} />
           <View style={styles.headingRow}>
             <View
@@ -228,7 +230,7 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: glassTokens.scrim,
   },
   sheet: {
     maxHeight: '88%',

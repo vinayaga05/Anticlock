@@ -7,6 +7,9 @@ import { Button } from '@/shared/components/Button';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { contentLikeTarget } from '@/shared/services/contentLikeCoordinator';
 
@@ -19,6 +22,7 @@ type Props = {
 
 export function FlashPostLikersSheet({ postId, viewer, onClose, onProfile }: Props) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(true);
   const closing = useRef(false);
@@ -50,12 +54,13 @@ export function FlashPostLikersSheet({ postId, viewer, onClose, onProfile }: Pro
   };
 
   return (
-    <Modal transparent visible={visible} animationType="slide" onRequestClose={() => close()} onDismiss={finishClose}>
+    <Modal transparent visible={visible} animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={() => close()} onDismiss={finishClose}>
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessible={false} />
         <View accessibilityViewIsModal style={[styles.sheet, {
-          backgroundColor: theme.colors.backgroundElevated, paddingBottom: Math.max(12, insets.bottom),
+          paddingBottom: Math.max(12, insets.bottom),
         }]}>
+          <GlassBackdrop variant="sheet" squareBottom />
           <View style={styles.header}>
             <Text accessibilityRole="header" style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
               Liked by
@@ -97,8 +102,8 @@ export function FlashPostLikersSheet({ postId, viewer, onClose, onProfile }: Pro
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.42)' },
-  sheet: { height: '65%', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: glassTokens.scrim },
+  sheet: { height: '65%', borderTopLeftRadius: glassTokens.radius.sheet, borderTopRightRadius: glassTokens.radius.sheet, overflow: 'hidden' },
   header: { minHeight: 56, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 10, gap: 12 },
   name: { flex: 1, gap: 2 },

@@ -7,6 +7,7 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
+import { isEntertainmentService } from '@/shared/data/services/serviceAvailability';
 import { getAllCategories, getCategory, getTrees } from '@/shared/data/services';
 import { useServiceCategoriesQuery, type ApiServiceCategory } from '@/shared/api/hooks';
 import { ApiError } from '@/shared/api/client';
@@ -28,7 +29,7 @@ const UNSUPPORTED_CATEGORY_IDS = new Set([
 
 function localCategoryFallback(): ApiServiceCategory[] {
   return getAllCategories()
-    .filter(category => !UNSUPPORTED_CATEGORY_IDS.has(category.id))
+    .filter(category => !UNSUPPORTED_CATEGORY_IDS.has(category.id) && !isEntertainmentService(category.id, category.treeId))
     .map(category => ({
       id: category.id,
       treeId: category.treeId,
@@ -44,7 +45,8 @@ function localCategoryFallback(): ApiServiceCategory[] {
 
 export function ProviderApplicationServiceSelectScreen() {
   useCatalogSnapshot();
-  const serviceTrees = getTrees();
+  const serviceTrees = getTrees().filter(tree => !isEntertainmentService(undefined, tree.id));
+  const firstTreeId = serviceTrees[0]?.id ?? null;
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ProviderApplicationServices'>>();
@@ -52,10 +54,11 @@ export function ProviderApplicationServiceSelectScreen() {
   const application = applicationQuery.data;
   const setServices = useSetProviderServicesMutation(route.params.applicationId);
   const [selectedTree, setSelectedTree] = useState<string | null>(
-    getTrees()[0]?.id ?? null,
+    firstTreeId,
   );
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
-    application?.categoryIds[0] ?? null,
+    isEntertainmentService(application?.categoryIds[0], application?.categories?.[0]?.treeId)
+      ? null : application?.categoryIds[0] ?? null,
   );
   const [search, setSearch] = useState('');
   const saving = useRef(false);
@@ -66,16 +69,25 @@ export function ProviderApplicationServiceSelectScreen() {
     ?? (applicationCategory ? getCategory(applicationCategory)?.treeId : undefined);
   useEffect(() => {
     if (!applicationId) return;
-    setSelectedCategoryId(applicationCategory);
-    if (applicationTree) setSelectedTree(applicationTree);
-  }, [applicationId, applicationCategory, applicationTree]);
+    const excluded = isEntertainmentService(applicationCategory, applicationTree);
+    setSelectedCategoryId(excluded ? null : applicationCategory);
+    if (excluded) setSelectedTree(firstTreeId);
+    else if (applicationTree) setSelectedTree(applicationTree);
+  }, [applicationId, applicationCategory, applicationTree, firstTreeId]);
 
   const categoriesQuery = useServiceCategoriesQuery(
     undefined,
     localCategoryFallback(),
     application?.providerKind ?? 'business',
   );
-  const allCategories = categoriesQuery.data ?? [];
+  const selectedCategoryExcluded = isEntertainmentService(
+    selectedCategoryId,
+    categoriesQuery.data?.find(category => category.id === selectedCategoryId)?.treeId,
+  );
+  useEffect(() => {
+    if (selectedCategoryExcluded) setSelectedCategoryId(null);
+  }, [selectedCategoryExcluded]);
+  const allCategories = (categoriesQuery.data ?? []).filter(category => !isEntertainmentService(category.id, category.treeId));
   const names = new Map(allCategories.map(category => [category.id, category.name]));
   const trees = new Map(serviceTrees.map(tree => [tree.id as string, tree.name]));
   const keyword = search.trim().toLocaleLowerCase();
@@ -117,7 +129,7 @@ export function ProviderApplicationServiceSelectScreen() {
   };
 
   const onContinue = () => {
-    if (!selectedCategoryId || saving.current) return;
+    if (!selectedCategoryId || selectedCategoryExcluded || saving.current) return;
     const categoryId = selectedCategoryId;
     if (applicationCategory && categoryId !== applicationCategory) {
       Alert.alert('Change primary service?', 'Your basic business information stays in the draft. You’ll need to complete the details for the new service.', [
@@ -264,7 +276,7 @@ export function ProviderApplicationServiceSelectScreen() {
         <Button
           title="Continue to business profile"
           onPress={onContinue}
-          disabled={!selectedCategoryId || setServices.isPending}
+          disabled={!selectedCategoryId || selectedCategoryExcluded || setServices.isPending}
           loading={setServices.isPending}
         />
       </View>

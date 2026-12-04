@@ -95,6 +95,7 @@ export function extensionForMime(mime: string): string {
     'image/avif': 'avif',
     'application/pdf': 'pdf',
     'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
     'application/msword': 'doc',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
       'docx',

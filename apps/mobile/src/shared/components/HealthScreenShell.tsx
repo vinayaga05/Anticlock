@@ -17,6 +17,7 @@ type HealthScreenShellProps = PropsWithChildren<{
   contentStyle?: ViewStyle;
   tabAware?: boolean;
   scrollRef?: React.Ref<ScrollView>;
+  refreshControl?: React.ComponentProps<typeof ScrollView>['refreshControl'];
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onViewportLayout?: (event: LayoutChangeEvent) => void;
 }>;
@@ -29,6 +30,7 @@ export function HealthScreenShell({
   contentStyle,
   tabAware = false,
   scrollRef,
+  refreshControl,
   onScroll,
   onViewportLayout,
 }: HealthScreenShellProps) {
@@ -42,6 +44,7 @@ export function HealthScreenShell({
         contentStyle={contentStyle}
         tabAware={tabAware}
         scrollRef={scrollRef}
+        refreshControl={refreshControl}
         onScroll={onScroll}
         onViewportLayout={onViewportLayout}
         variant="health"

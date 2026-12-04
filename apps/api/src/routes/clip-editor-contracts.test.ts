@@ -48,12 +48,17 @@ describe("Clip edit metadata contract", () => {
     assert.equal(parsed.success, true);
   });
 
-  it("rejects trims longer than 90 seconds or shorter than 1 second", () => {
+  it("accepts exactly three minutes and rejects trims over the limit or under one second", () => {
+    assert.equal(ClipEditMetadataSchema.safeParse({
+      ...validEdit,
+      sourceTrimStartMs: 0,
+      sourceTrimEndMs: 180_000,
+    }).success, true);
     assert.equal(
       ClipEditMetadataSchema.safeParse({
         ...validEdit,
         sourceTrimStartMs: 0,
-        sourceTrimEndMs: MAX_CLIP_DURATION_MS + 1,
+        sourceTrimEndMs: 180_001,
       }).success,
       false
     );
@@ -119,7 +124,7 @@ describe("Clip music helpers", () => {
     );
   });
 
-  it("allows a small export tolerance over the 90 second cap", () => {
+  it("allows a small export tolerance over the three-minute cap", () => {
     assert.equal(exceedsClipDuration(MAX_CLIP_DURATION_MS), false);
     assert.equal(exceedsClipDuration(MAX_CLIP_DURATION_MS + 400), false);
     assert.equal(exceedsClipDuration(MAX_CLIP_DURATION_MS + 1_000), true);

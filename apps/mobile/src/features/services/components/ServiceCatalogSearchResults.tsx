@@ -7,6 +7,7 @@ import { useNavigation } from '@react-navigation/native';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { filterNeedsSearchResults } from '@/shared/data/services/serviceAvailability';
 import { searchCatalog } from '@/shared/data/services';
 import {
   marketplaceUsesApi,
@@ -20,7 +21,7 @@ import { EventCard } from './EventCard';
 import { CourseCard } from './CourseCard';
 import { ProductCard } from './ProductCard';
 
-/** Live, in-place search across the complete service marketplace catalog. */
+/** Live, in-place search across services available in Needs. */
 export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: string;onGenieQuery?:(query:string)=>void }) {
   useCatalogSnapshot();
   const theme = useTheme();
@@ -32,10 +33,15 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     { q: debouncedQuery, limit: 10 },
     { enabled: Boolean(debouncedQuery) },
   );
-  const results = {
-    ...catalog,
-    providers: marketplaceUsesApi ? providersQuery.data ?? [] : catalog.providers,
-  };
+  const waitingForProviders = marketplaceUsesApi &&
+    (normalizedQuery !== debouncedQuery || providersQuery.isLoading);
+  const results = filterNeedsSearchResults(marketplaceUsesApi ? {
+    categories: catalog.categories,
+    providers: waitingForProviders ? [] : providersQuery.data ?? [],
+    events: [],
+    courses: [],
+    products: [],
+  } : catalog);
   const resultCount =
     results.categories.length +
     results.providers.length +
@@ -46,7 +52,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
   useGenieScreen({
     domain:'needs',filters:{q:normalizedQuery || undefined},
     status:normalizedQuery !== debouncedQuery || providersQuery.isFetching ? 'loading' : providersQuery.error ? 'error' : 'ready',
-    partial:results.providers.length === 10,
+    partial:(providersQuery.data?.length ?? 0) === 10,
     rows:[
       ...results.categories.map(c=>({id:c.id,name:c.name,open:()=>navigation.navigate('ServiceCategory',{treeId:c.treeId,categoryId:c.id})})),
       ...results.providers.map(p=>({id:p.id,name:p.name,detail:p.subtitle,open:()=>navigateToProvider(navigation,p.id,p.matchedCategoryId ?? p.categoryIds[0])})),
@@ -56,6 +62,14 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     ],
   }, next=>onGenieQuery?.(next.q ?? ''),Boolean(onGenieQuery));
   if (!normalizedQuery) return null;
+
+  if (waitingForProviders && !resultCount) {
+    return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
+  }
+  if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
+    return <EmptyState title="Could not search providers" actionLabel="Retry"
+      onAction={() => { void providersQuery.refetch(); }} />;
+  }
 
   if (!resultCount) {
     return (
@@ -91,6 +105,11 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
             />
           ))}
         </View>
+      ) : null}
+
+      {marketplaceUsesApi && providersQuery.isError && !waitingForProviders ? (
+        <EmptyState title="Could not search providers" actionLabel="Retry"
+          onAction={() => { void providersQuery.refetch(); }} />
       ) : null}
 
       {results.providers.length ? (

@@ -3,6 +3,9 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { AppIcon } from '@/shared/components/AppIcon';
+import { palette } from '@/shared/theme/colors';
+import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
@@ -20,97 +23,115 @@ export function FlashComposerBar() {
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
   return (
-    <PressableScale
-      onPress={() => navigation.navigate('FlashComposer')}
-      accessibilityLabel="Create a Flash post"
-      style={[
-        styles.wrap,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-          borderRadius: theme.radius.lg,
-        },
-      ]}
-    >
-      {avatar && failedAvatar !== avatar ? (
-        <Image
-          accessibilityLabel="Current profile photo"
-          source={{ uri: avatar }}
-          style={styles.avatar}
-          onError={() => setFailedAvatar(avatar)}
-        />
-      ) : (
-        <View
-          style={[
-            styles.avatar,
-            {
-              backgroundColor: theme.colors.primarySoft,
-              alignItems: 'center',
-              justifyContent: 'center',
-            },
-          ]}
-        >
-          <Text style={{ color: theme.colors.primary }}>
-            {(personal ? user?.displayName || active?.name : active?.name)
-              ?.trim()
-              .slice(0, 1)
-              .toUpperCase() || '?'}
-          </Text>
-        </View>
-      )}
-      <View style={{ flex: 1, gap: 8 }}>
+    <View style={[styles.wrap, { borderBottomColor: theme.colors.borderSoft }]}>
+      <PressableScale
+        onPress={() => navigation.navigate('FlashComposer')}
+        accessibilityRole="button"
+        accessibilityLabel="Share a moment"
+        style={styles.prompt}
+      >
+        {avatar && failedAvatar !== avatar ? (
+          <Image
+            accessibilityLabel="Current profile photo"
+            source={{ uri: avatar }}
+            style={styles.avatar}
+            onError={() => setFailedAvatar(avatar)}
+          />
+        ) : (
+          <View
+            style={[
+              styles.avatar,
+              {
+                backgroundColor: theme.colors.primarySoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            ]}
+          >
+            <Text style={{ color: theme.colors.primary }}>
+              {(personal ? user?.displayName || active?.name : active?.name)
+                ?.trim()
+                .slice(0, 1)
+                .toUpperCase() || '?'}
+            </Text>
+          </View>
+        )}
         <Text
-          style={[theme.typography.body, { color: theme.colors.textTertiary }]}
+          numberOfLines={1}
+          style={[styles.promptText, { color: theme.colors.textSecondary }]}
         >
-          What’s happening?
+          Share a moment…
         </Text>
-        <View style={styles.tools}>
-          {(['Photo', 'Video', 'Camera', 'More'] as const).map(label => (
-            <View
-              key={label}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: theme.colors.surfaceMuted,
-                  borderRadius: theme.radius.pill,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  theme.typography.caption,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {label}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
-    </PressableScale>
+      </PressableScale>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Add photo to Flash post"
+        style={styles.tool}
+        onPress={() =>
+          navigation.navigate('FlashComposer', { initialMedia: 'photo' })
+        }
+      >
+        <AppIcon
+          name="image"
+          size={22}
+          color={theme.mode === 'dark' ? palette.pink : palette.pinkDeep}
+        />
+      </PressableScale>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Add video to Flash post"
+        style={styles.tool}
+        onPress={() =>
+          navigation.navigate('FlashComposer', { initialMedia: 'video' })
+        }
+      >
+        <AppIcon
+          name="video"
+          size={23}
+          color={
+            theme.mode === 'dark' ? palette.lavender : palette.lavenderDeep
+          }
+        />
+      </PressableScale>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Open Genie"
+        style={styles.tool}
+        onPress={() => useAssistantStore.getState().openAssistant()}
+      >
+        <AppIcon
+          name="sparkles"
+          size={24}
+          color={theme.mode === 'dark' ? palette.amber : palette.amberDeep}
+        />
+      </PressableScale>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: 'row',
-    gap: 12,
-    padding: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    paddingStart: 14,
+    paddingEnd: 4,
+    minHeight: 54,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-  },
-  tools: {
+  prompt: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    alignItems: 'center',
+    gap: 10,
   },
-  chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  promptText: { flexShrink: 1, fontSize: 15 },
+  avatar: { width: 34, height: 34, borderRadius: 17 },
+  tool: {
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

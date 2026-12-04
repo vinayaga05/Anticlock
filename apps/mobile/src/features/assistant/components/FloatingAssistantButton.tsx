@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   PanResponder,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -10,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CLIP_SEEK_TAB_GAP, CLIP_SEEK_TOUCH_HEIGHT, useTabBarTopInset } from '@/shared/navigation/tabBarInset';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { stopGenieSpeech } from '../services/speechOutput';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { STORAGE_KEYS } from '@/shared/constants';
@@ -195,12 +197,12 @@ export function FloatingAssistantButton() {
 
   if (!enabled || open) return null;
   if (speaking) return (
-    <Text accessibilityRole="button" accessibilityLabel="Stop Genie reply"
+    <Pressable accessibilityRole="button" accessibilityLabel="Stop Genie reply"
       onPress={stopGenieSpeech}
-      style={[styles.wrap, {left:visiblePosition.x,top:visiblePosition.y,backgroundColor:theme.colors.primary,
-        color:'#fff',textAlign:'center',textAlignVertical:'center',lineHeight:52,fontWeight:'700'}]}>
-      Stop
-    </Text>
+      style={[styles.wrap, { left: visiblePosition.x, top: visiblePosition.y }, theme.shadows.float]}>
+      <GlassBackdrop variant="selected" radius={BUTTON_SIZE / 2} />
+      <Text style={styles.stopLabel}>Stop</Text>
+    </Pressable>
   );
 
   return (
@@ -217,15 +219,19 @@ export function FloatingAssistantButton() {
           left: visiblePosition.x,
           top: visiblePosition.y,
         },
-        !compact && { backgroundColor: theme.colors.primary, ...theme.shadows.float },
+        !compact && theme.shadows.float,
       ]}
     >
       {compact ? (
-        <View pointerEvents="none" style={[styles.compactAccent, { backgroundColor: theme.colors.primary }, theme.shadows.float]}>
+        <View pointerEvents="none" style={[styles.compactAccent, theme.shadows.float]}>
+          <GlassBackdrop variant="selected" radius={19} />
           <AppIcon name="sparkles" size={19} color="#fff" />
         </View>
       ) : (
-        <AppIcon name="sparkles" size={22} color="#fff" />
+        <>
+          <GlassBackdrop variant="selected" radius={BUTTON_SIZE / 2} />
+          <AppIcon name="sparkles" size={22} color="#fff" />
+        </>
       )}
     </View>
   );
@@ -249,4 +255,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stopLabel: { color: '#fff', fontWeight: '700' },
 });

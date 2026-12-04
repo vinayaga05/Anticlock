@@ -1,9 +1,11 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { palette } from '@/shared/theme/colors';
+import { glassTokens } from '@/shared/theme/glassTokens';
 
 const ART = [
   { uri: "https://api.anticlock.online/v1/catalog/images/health-doctor-consultation-60235ee8b5.webp" },
@@ -22,15 +24,8 @@ export function BecomeProviderCard({
   const theme = useTheme();
   const dark = theme.mode === 'dark';
   return (
-    <View
-      testID="become-provider-card"
-      style={[
-        styles.card,
-        {
-          backgroundColor: dark ? palette.gray[850] : '#EAF7F5',
-          borderColor: dark ? theme.colors.border : 'rgba(13, 148, 136, 0.16)',
-        },
-      ]}>
+    <View testID="become-provider-card" style={styles.card}>
+      <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
       <View style={styles.copy}>
         <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
           Become a Service Provider
@@ -39,7 +34,8 @@ export function BecomeProviderCard({
           testID="become-provider-action"
           accessibilityLabel={actionLabel}
           onPress={onPress}
-          style={[styles.button, { backgroundColor: theme.colors.primaryMuted }]}>
+          style={styles.button}>
+          <GlassBackdrop variant="selected" radius={glassTokens.radius.pill} />
           <Text style={styles.buttonLabel}>{actionLabel}</Text>
           <AppIcon name="arrow-right" size={16} color="#FFFFFF" strokeWidth={2.5} />
         </PressableScale>
@@ -57,8 +53,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 26,
-    borderWidth: 1,
+    borderRadius: glassTokens.radius.card,
     paddingVertical: 18,
     paddingLeft: 18,
     paddingRight: 8,
@@ -73,8 +68,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     gap: 6,
     paddingHorizontal: 16,
-    height: 40,
-    borderRadius: 20,
+    minHeight: 44,
   },
   buttonLabel: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
   art: { width: 138, height: 124 },

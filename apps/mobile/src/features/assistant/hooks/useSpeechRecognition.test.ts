@@ -1,3 +1,4 @@
+import { NativeModules, Platform } from 'react-native';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
@@ -22,7 +23,7 @@ function createMockVoiceModule() {
   const handlers: Record<string, (...args: unknown[]) => void> = {};
   const mod = {
     isAvailable: jest.fn().mockResolvedValue(1),
-    start: jest.fn().mockResolvedValue(undefined),
+    start: jest.fn().mockImplementation(async () => { handlers.onSpeechStart?.({}); }),
     stop: jest.fn().mockResolvedValue(undefined),
     cancel: jest.fn().mockResolvedValue(undefined),
     destroy: jest.fn().mockResolvedValue(undefined),
@@ -82,6 +83,7 @@ describe('useSpeechRecognition', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     setVoiceModuleForTests(undefined);
+    Platform.OS = 'ios';
   });
 
   afterEach(() => {
@@ -203,4 +205,119 @@ describe('useSpeechRecognition', () => {
 
     probe.unmount();
   });
+});
+
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+it('does not time out while the permission prompt is open', async () => {
+  jest.useFakeTimers();
+  const permission = deferred<boolean>();
+  const mock = createMockVoiceModule();
+  (NativeModules as any).GenieSpeech = { requestMicrophonePermission: () => permission.promise };
+  setVoiceModuleForTests(mock as never);
+  const probe = renderSpeechHook();
+  let start!: Promise<boolean>;
+  act(() => { start = probe.current.startListening(); });
+  expect(probe.current.state).toBe('starting');
+  act(() => jest.advanceTimersByTime(30_000));
+  expect(mock.start).not.toHaveBeenCalled();
+  await act(async () => { permission.resolve(true); await start; });
+  expect(probe.current.listening).toBe(true);
+  probe.unmount();
+  delete (NativeModules as any).GenieSpeech;
+  jest.useRealTimers();
+});
+
+it('does not start after closing while permission is pending', async () => {
+  jest.useFakeTimers();
+  const permission = deferred<boolean>();
+  const mock = createMockVoiceModule();
+  (NativeModules as any).GenieSpeech = { requestMicrophonePermission: () => permission.promise };
+  setVoiceModuleForTests(mock as never);
+  const probe = renderSpeechHook();
+  let start!: Promise<boolean>;
+  act(() => { start = probe.current.startListening(); });
+  await act(async () => { await probe.current.reset(); });
+  await act(async () => { permission.resolve(true); await start; });
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(probe.current.state).toBe('idle');
+  probe.unmount();
+  delete (NativeModules as any).GenieSpeech;
+  jest.useRealTimers();
+});
+
+it('waits for Android final results before restarting recognition', async () => {
+  jest.useFakeTimers();
+  Platform.OS = 'android';
+  const mock = createMockVoiceModule();
+  setVoiceModuleForTests(mock as never);
+  const probe = renderSpeechHook();
+  await act(async () => { await probe.current.startListening(); });
+  act(() => { mock.emitEnd(); jest.advanceTimersByTime(1000); });
+  expect(mock.start).toHaveBeenCalledTimes(1);
+  act(() => mock.emitResults('find a plumber'));
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(mock.start).toHaveBeenCalledTimes(2);
+  expect(probe.current.transcript).toBe('find a plumber');
+  probe.unmount();
+  Platform.OS = 'ios';
+  jest.useRealTimers();
+});
+
+it('waits for old teardown before starting a reopened voice input', async () => {
+  jest.useFakeTimers();
+  const mock = createMockVoiceModule();
+  setVoiceModuleForTests(mock as never);
+  const first = renderSpeechHook();
+  await act(async () => { await first.current.startListening(); });
+  const teardown = deferred<void>();
+  mock.destroy.mockReturnValueOnce(teardown.promise);
+  first.unmount();
+  const second = renderSpeechHook();
+  let start!: Promise<boolean>;
+  act(() => { start = second.current.startListening(); });
+  await act(async () => { await Promise.resolve(); });
+  expect(mock.start).toHaveBeenCalledTimes(1);
+  await act(async () => { teardown.resolve(); await start; });
+  expect(mock.start).toHaveBeenCalledTimes(2);
+  expect(second.current.listening).toBe(true);
+  second.unmount();
+  jest.useRealTimers();
+});
+
+
+it('keeps denied microphone access actionable instead of silently returning to idle', async () => {
+  jest.useFakeTimers();
+  const mock = createMockVoiceModule();
+  (NativeModules as any).GenieSpeech = { requestMicrophonePermission: jest.fn().mockResolvedValue(false) };
+  setVoiceModuleForTests(mock as never);
+  const probe = renderSpeechHook();
+  await act(async () => { await probe.current.startListening(); });
+  act(() => jest.advanceTimersByTime(10_000));
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(probe.current.state).toBe('permission_denied');
+  expect(probe.current.errorMessage).toMatch(/Microphone access/);
+  probe.unmount();
+  delete (NativeModules as any).GenieSpeech;
+  jest.useRealTimers();
+});
+
+it('ignores an old session callback after microphone restart', async () => {
+  jest.useFakeTimers();
+  const mock = createMockVoiceModule();
+  setVoiceModuleForTests(mock as never);
+  const probe = renderSpeechHook();
+  await act(async () => { await probe.current.startListening(); });
+  const oldResult = (mock as any).onSpeechResults;
+  await act(async () => { await probe.current.cancelListening(); await probe.current.startListening(); });
+  act(() => oldResult({ value: ['stale words'] }));
+  expect(probe.current.listening).toBe(true);
+  expect(probe.current.transcript).toBe('');
+  probe.unmount();
+  jest.useRealTimers();
 });

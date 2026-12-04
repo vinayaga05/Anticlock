@@ -6,6 +6,7 @@ import type {
 } from '@anticlock/contracts';
 import { chatSharePreview } from '@anticlock/contracts';
 import { db } from '../db/client.js';
+import { recordClipShare } from '../content/recordClipShare.js';
 import { directMessageReports, groupAttachments, groupConversations, groupInvitations, groupMemberships, groupMessages, groupMessageReactions, notifications } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
 import { enqueueGroupMessagePush } from '../notifications/groupMessagePush.js';
@@ -190,6 +191,7 @@ async function sendMessage(
     kind: 'message', text: input.text ?? (input.payload ? chatSharePreview(input.payload) : ''), clientMessageId: input.clientMessageId,
     replyToId: input.replyToId, payload: input.payload,
   });
+  await recordClipShare(tx, input.payload);
   const attachments = await bindChatAttachments(tx, viewer, input.attachmentIds ?? [], input.attachmentCaptions, { groupId: group.id, messageId: message.id });
   if (input.payload?.kind === 'live_location') {
     await bindChatLocation(tx, {

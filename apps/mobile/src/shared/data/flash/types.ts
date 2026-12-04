@@ -106,6 +106,7 @@ export interface FlashPost {
   author: PostAuthor;
   createdAt: string;
   timeLabel: string;
+  locationName?: string;
   visibility: PostVisibility;
   text?: string;
   media: PostMedia[];

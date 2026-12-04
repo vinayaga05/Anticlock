@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ReelCtaSchema } from "./reels.js";
+import { MAX_REEL_VIDEO_DURATION_MS } from "./media.js";
 
 export const ProviderMembershipRoleSchema = z.enum([
   "owner",
@@ -126,11 +127,8 @@ export const PublishingIdentitySchema = z.object({
 });
 export type PublishingIdentity = z.infer<typeof PublishingIdentitySchema>;
 
-/**
- * Mobile Clips are capped at 90 seconds after on-device editing. Admin/CMS
- * reels keep their separate 3-minute limit (`MAX_REEL_VIDEO_DURATION_MS`).
- */
-export const MAX_CLIP_DURATION_MS = 90_000;
+/** Mobile Clip edits and Reel uploads share the same three-minute limit. */
+export const MAX_CLIP_DURATION_MS = MAX_REEL_VIDEO_DURATION_MS;
 export const MIN_CLIP_DURATION_MS = 1_000;
 
 /** Where a selected music track came from. No third-party catalogue is implied. */
@@ -184,11 +182,41 @@ export const ClipEditMetadataSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["sourceTrimEndMs"],
-        message: "A Clip can be at most 90 seconds long",
+        message: "A Clip can be at most 3 minutes long",
       });
     }
   });
 export type ClipEditMetadata = z.infer<typeof ClipEditMetadataSchema>;
+
+export const ClipPollSchema = z.object({
+  question: z.string().trim().min(1).max(180),
+  options: z.array(z.string().trim().min(1).max(80)).min(2).max(4),
+}).strict().refine(
+  value => new Set(value.options.map(option => option.toLowerCase())).size === value.options.length,
+  { path: ["options"], message: "Poll choices must be different" },
+);
+
+export const ClipSettingsSchema = z.object({
+  hideLikeCount: z.boolean().optional(),
+  hideShareCount: z.boolean().optional(),
+  commentsDisabled: z.boolean().optional(),
+  aiLabel: z.boolean().optional(),
+  linkUrl: z.string().trim().max(2048).url().refine(value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }, "Use a secure HTTPS link").optional(),
+  prompt: z.string().trim().min(1).max(180).optional(),
+  poll: ClipPollSchema.optional(),
+}).strict();
+export type ClipSettings = z.infer<typeof ClipSettingsSchema>;
+
+export const SetClipPollVoteRequestSchema = z.object({
+  choice: z.number().int().min(0).max(3).nullable(),
+}).strict();
 
 /** Normalized canvas presentation; safe for text and media Stories. */
 export const StoryStyleSchema = z.object({
@@ -240,11 +268,15 @@ type ContentShape = {
   caption: string;
   mediaIds: string[];
   edit?: ClipEditMetadata | null;
+  clipSettings?: ClipSettings | null;
   storyStyle?: StoryStyle | null;
 };
 
 /** Shared create/publish validation for every content format. */
 export function refineContentShape(value: ContentShape, ctx: z.RefinementCtx) {
+  if (value.clipSettings && value.format !== "clip") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["clipSettings"], message: "Clip settings are only supported for Clips" });
+  }
   if (value.storyStyle && value.format !== "story") {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["storyStyle"], message: "Story style is only supported for Stories" });
   }
@@ -292,6 +324,7 @@ export const CreateContentContainerRequestSchema = z
     visibility: ContentVisibilityInputSchema.default("public"),
     /** Optional on-device edit metadata; only accepted for Clips. */
     edit: ClipEditMetadataSchema.nullable().optional(),
+    clipSettings: ClipSettingsSchema.nullable().optional(),
     storyStyle: StoryStyleSchema.nullable().optional(),
     /**
      * Explicit publishing profile. Older clients send the
@@ -322,15 +355,17 @@ export const CreateContentUploadRequestSchema = z
     visibility: ContentVisibilityInputSchema.default("public"),
     /** Optional draft this upload belongs to (moves it to `uploading`). */
     draftId: z.string().uuid().optional(),
+    /** Only for a separate H.264 compatibility rendition of an owned video. */
+    sourceMediaId: z.string().uuid().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
     if (value.kind === "video") {
-      if (value.contentType.toLowerCase().split(";", 1)[0] !== "video/mp4") {
+      if (!["video/mp4", "video/quicktime"].includes(value.contentType.trim().toLowerCase().split(";", 1)[0]!)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["contentType"],
-          message: "Clips must be uploaded as MP4 video",
+          message: "Clips must be uploaded as MP4 or MOV video",
         });
       }
       if (!value.durationMs) {
@@ -374,6 +409,7 @@ export const ContentPostSchema = z.object({
   format: ContentFormatSchema,
   mediaType: ContentMediaTypeSchema,
   caption: z.string(),
+  clipSettings: ClipSettingsSchema.nullable().optional(),
   storyStyle: StoryStyleSchema.nullable().optional(),
   mediaIds: z.array(z.string().uuid()),
   thumbnailMediaId: z.string().uuid().nullable(),
@@ -451,6 +487,8 @@ export const ClipPromotionSchema = z.object({
 
 export const ContentFeedItemSchema = ContentPostSchema.extend({
   promotion: ClipPromotionSchema.nullable().optional(),
+  /** Presentation in Clips does not change the canonical sharing or post format. */
+  sourceFormat: z.literal("flash").optional(),
   /** Feed rows are only emitted after the post is published. */
   status: z.literal("published"),
   publishedAt: z.string().datetime(),
@@ -458,6 +496,8 @@ export const ContentFeedItemSchema = ContentPostSchema.extend({
   playbackUrl: z.string().url(),
   posterUrl: z.string().url().nullable(),
   playback: z.object({
+    originalUrl: z.string().url().nullable().optional(),
+    compatibleUrl: z.string().url().nullable().optional(),
     type: z.enum(["hls", "mp4"]),
     hlsUrl: z.string().url().nullable(),
     fallbackMp4Url: z.string().url().nullable(),
@@ -493,6 +533,7 @@ export const ContentDraftMetadataSchema = z
     taggedUserIds: z.array(z.string().uuid()).max(20).optional(),
     location: ContentLocationSchema.nullable().optional(),
     edit: ClipEditMetadataSchema.nullable().optional(),
+    clipSettings: ClipSettingsSchema.nullable().optional(),
     storyStyle: StoryStyleSchema.nullable().optional(),
   })
   .strict();
@@ -546,6 +587,7 @@ export const ContentDraftSchema = z.object({
   publisherProfileId: z.string().uuid(),
   publisherProfileType: PublisherProfileTypeSchema,
   publisher: ContentPublisherSchema,
+  clipSettings: ClipSettingsSchema.nullable().optional(),
   mediaIds: z.array(z.string().uuid()),
   thumbnailMediaId: z.string().uuid().nullable(),
   postId: z.string().uuid().nullable(),
@@ -559,6 +601,8 @@ export const ContentMediaItemSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["image", "video"]),
   url: z.string().url(),
+  originalUrl: z.string().url().nullable().optional(),
+  compatibleUrl: z.string().url().nullable().optional(),
   posterUrl: z.string().url().nullable().optional(),
   playbackExpiresAt: z.string().datetime().nullable().optional(),
   durationMs: z.number().int().positive().nullable().optional(),
@@ -575,6 +619,7 @@ export const ContentPostViewSchema = z.object({
   mediaType: ContentMediaTypeSchema,
   contentStatus: ContentLifecycleStatusSchema,
   caption: z.string(),
+  clipSettings: ClipSettingsSchema.nullable().optional(),
   storyStyle: StoryStyleSchema.nullable().optional(),
   mediaIds: z.array(z.string().uuid()),
   media: z.array(ContentMediaItemSchema),

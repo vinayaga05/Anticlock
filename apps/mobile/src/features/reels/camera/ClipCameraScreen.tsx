@@ -28,6 +28,7 @@ import {
 } from '@/features/reels/components/CreationCameraShell';
 import {
   MAX_CLIP_SEGMENTS,
+  MAX_CLIP_DURATION_SECONDS,
   RECORD_LIMITS_S,
   formatSeconds,
   totalDurationMs,
@@ -76,10 +77,12 @@ function DurationChoices({
             key={value}
             onPress={onChange ? () => onChange(value) : undefined}
             disabled={disabled}
-            accessibilityLabel={`${value} second limit`}
+            accessibilityLabel={value === MAX_CLIP_DURATION_SECONDS ? '3 minute limit' : `${value} second limit`}
             style={active ? [styles.pill, styles.pillActive] : disabled ? [styles.pill, styles.pillDisabled] : styles.pill}
           >
-            <Text style={[styles.pillText, active && styles.pillTextActive]}>{value}</Text>
+            <Text style={[styles.pillText, active && styles.pillTextActive]}>
+              {value === MAX_CLIP_DURATION_SECONDS ? '3m' : value}
+            </Text>
           </PressableScale>
         );
       })}
@@ -91,7 +94,8 @@ function ClipGalleryButton({ onPress }: { onPress?: () => void }) {
   return (
     <PressableScale onPress={onPress} accessibilityLabel="Open gallery" style={styles.gallery}>
       {onPress ? <GlassFill radius={10} /> : null}
-      <AppIcon name="images" size={22} color="#fff" strokeWidth={2} />
+      <AppIcon name="images" size={17} color="#fff" strokeWidth={2} />
+      <Text style={styles.galleryLabel}>Gallery</Text>
     </PressableScale>
   );
 }
@@ -567,6 +571,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  galleryLabel: { color: '#fff', fontSize: 10, fontWeight: '700' },
   captureWrap: { width: RING, height: RING, alignItems: 'center', justifyContent: 'center' },
   captureOuter: {
     width: 78,

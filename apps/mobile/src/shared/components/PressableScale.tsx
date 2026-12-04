@@ -22,6 +22,7 @@ type Props = PropsWithChildren<{
   testID?: string;
   hitSlop?: number;
   scaleTo?: number;
+  android_disableSound?: PressableProps['android_disableSound'];
 }>;
 
 export function PressableScale({
@@ -37,6 +38,7 @@ export function PressableScale({
   testID,
   hitSlop,
   scaleTo,
+  android_disableSound,
 }: Props) {
   const theme = useTheme();
   const scale = useSharedValue(1);
@@ -55,6 +57,7 @@ export function PressableScale({
       testID={testID}
       hitSlop={hitSlop}
       disabled={disabled}
+      android_disableSound={android_disableSound}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={delayLongPress}

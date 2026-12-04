@@ -30,9 +30,11 @@ import {
 } from 'lucide-react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { SettingsStackParamList } from '@/shared/navigation/types';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import {
   recordReferralShare,
   useReferralOffer,
@@ -130,9 +132,10 @@ function ReferralAction({
       onPress={onPress}
       style={({ pressed }) => [
         styles.action,
-        { backgroundColor: colors.periwinkle, opacity: pressed ? 0.68 : 1 },
+        { opacity: pressed ? 0.68 : 1 },
       ]}
     >
+      <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
       <Icon accessible={false} size={24} color={colors.periwinkleText} />
       <Text
         style={[
@@ -277,10 +280,10 @@ export function ReferEarnScreen({
           <View
             style={[
               styles.offer,
-              { backgroundColor: colors.royal },
               stackOffer && styles.offerStack,
             ]}
           >
+            <GlassBackdrop variant="selected" radius={glassTokens.radius.card} />
             <View style={[styles.offerText, !stackOffer && styles.fill]}>
               <Text
                 accessibilityRole="header"
@@ -310,12 +313,10 @@ export function ReferEarnScreen({
                 onPress={() => setInviteOpen(true)}
                 style={({ pressed }) => [
                   styles.primary,
-                  {
-                    backgroundColor: colors.royal,
-                    opacity: pressed ? 0.75 : 1,
-                  },
+                  { opacity: pressed ? 0.75 : 1 },
                 ]}
               >
+                <GlassBackdrop variant="selected" radius={glassTokens.radius.control} />
                 <Text
                   style={[
                     theme.typography.section,
@@ -326,12 +327,8 @@ export function ReferEarnScreen({
                   Invite friends
                 </Text>
               </Pressable>
-              <View
-                style={[
-                  styles.codeCard,
-                  { backgroundColor: colors.periwinkle },
-                ]}
-              >
+              <View style={styles.codeCard}>
+                <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
                 <View style={styles.fill}>
                   <Text
                     style={[
@@ -360,6 +357,7 @@ export function ReferEarnScreen({
                     { opacity: pressed ? 0.55 : 1 },
                   ]}
                 >
+                  <GlassBackdrop variant="floating" radius={glassTokens.radius.pill} />
                   <Copy size={23} color={colors.periwinkleText} />
                 </Pressable>
               </View>
@@ -433,6 +431,7 @@ function OfferTerms({ offer }: { offer: ReferralOffer }) {
   const end = dateLabel(offer.endsAt);
   return (
     <View style={styles.disclosure}>
+      <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
       <Body>
         The friend must be new to Knock, verify their phone number and complete
         an eligible paid service booking within {offer.qualificationDays} days
@@ -659,9 +658,8 @@ export function MyRewardsScreen() {
       ) : null}
       {data ? (
         <>
-          <View
-            style={[styles.balance, { backgroundColor: colors.periwinkle }]}
-          >
+          <View style={styles.balance}>
+            <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
             <View
               style={[styles.balanceMain, stackBalance && styles.balanceStack]}
             >
@@ -709,9 +707,10 @@ export function MyRewardsScreen() {
           <View style={styles.group}>
             <SectionTitle>Referral activity</SectionTitle>
             {data.activity.length ? (
-              data.activity.map(item => (
-                <ActivityRow item={item} key={item.id} />
-              ))
+              <View style={styles.historyCard}>
+                <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
+                {data.activity.map(item => <ActivityRow item={item} key={item.id} />)}
+              </View>
             ) : (
               <Body>
                 Referrals appear here after a friend verifies their phone number
@@ -722,7 +721,10 @@ export function MyRewardsScreen() {
           <View style={styles.group}>
             <SectionTitle>Credit history</SectionTitle>
             {data.history.length ? (
-              data.history.map(item => <CreditRow item={item} key={item.id} />)
+              <View style={styles.historyCard}>
+                <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
+                {data.history.map(item => <CreditRow item={item} key={item.id} />)}
+              </View>
             ) : (
               <Body>
                 Issued credits and checkout redemptions will appear here.
@@ -739,6 +741,7 @@ export function MyRewardsScreen() {
       />
       {showHelp ? (
         <View style={styles.disclosure}>
+          <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
           <Body>
             Turn on Use Knock Credits at checkout for an eligible service
             booking. You’ll see the discount and final amount before confirming.
@@ -785,7 +788,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
     gap: 8,
-    borderRadius: 24,
   },
   offerStack: { flexDirection: 'column-reverse', alignItems: 'stretch' },
   offerText: { gap: 8 },
@@ -809,11 +811,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 18,
   },
   codeCard: {
     minHeight: 62,
-    borderRadius: 18,
     padding: 12,
     paddingLeft: 16,
     flexDirection: 'row',
@@ -837,14 +837,14 @@ const styles = StyleSheet.create({
   action: {
     minHeight: 54,
     padding: 14,
-    borderRadius: 17,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   chevronDown: { transform: [{ rotate: '90deg' }] },
-  disclosure: { gap: 8, paddingHorizontal: 8 },
-  balance: { borderRadius: 24, padding: 16, gap: 12 },
+  disclosure: { gap: 8, padding: 14 },
+  balance: { padding: 16, gap: 12 },
+  historyCard: { paddingHorizontal: 14, paddingBottom: 4 },
   balanceMain: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   balanceStack: { alignItems: 'flex-start' },
   pendingBalance: { borderRadius: 12, padding: 10, gap: 2, flexShrink: 1 },

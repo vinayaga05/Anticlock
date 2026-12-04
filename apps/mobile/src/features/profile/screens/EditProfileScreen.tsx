@@ -6,10 +6,12 @@ import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { getApiToken } from '@/shared/api/client';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { pickProfilePhoto, uploadProfilePhoto, type PickedProfilePhoto } from '../utils/profilePhoto';
 import { profileDraft, profileInitials, storedProfilePhoto, validateProfileDraft, type ProfileDraft } from '../profileForm';
 
@@ -17,10 +19,10 @@ type Palette = ReturnType<typeof profilePalette>;
 function profilePalette(dark: boolean) {
   return dark ? {
     background: '#101018', card: '#1C1C29', field: '#242433', border: '#343342', ink: '#F5F2FC', muted: '#B6B2C9',
-    violet: '#B7A5FF', action: '#7661DD', hero: '#242039', champagne: '#E5D2A6', error: '#FFB4BE', errorBg: '#3D202C',
+    violet: '#B7A5FF', hero: '#242039', champagne: '#E5D2A6', error: '#FFB4BE', errorBg: '#3D202C',
   } : {
     background: '#F5F3EF', card: '#FFFFFF', field: '#F8F7FB', border: '#E7E4ED', ink: '#202034', muted: '#726D83',
-    violet: '#6956C9', action: '#6956C9', hero: '#202036', champagne: '#E2D0A6', error: '#A32C45', errorBg: '#FBECEF',
+    violet: '#6956C9', hero: '#202036', champagne: '#E2D0A6', error: '#A32C45', errorBg: '#FBECEF',
   };
 }
 
@@ -153,12 +155,22 @@ export function EditProfileScreen() {
 
   return (
     <KeyboardAvoidingView style={[styles.root, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <PressableScale accessibilityLabel="Back" testID="profile-back" disabled={busy} onPress={() => { if (!operation.current && !picker.current) navigation.goBack(); }} style={[styles.back, { backgroundColor: palette.card, borderColor: palette.border }]}><AppIcon name="back" size={23} color={palette.ink} /></PressableScale>
+      <View style={[styles.topBar, { marginTop: insets.top + 8 }]}>
+        <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
+        <PressableScale accessibilityLabel="Back" testID="profile-back" disabled={busy} onPress={() => { if (!operation.current && !picker.current) navigation.goBack(); }} style={styles.back}>
+          <AppIcon name="back" size={23} color={palette.ink} />
+        </PressableScale>
         <Text style={[styles.screenTitle, { color: palette.ink }]}>Edit profile</Text><View style={styles.backSpacer} />
       </View>
       {!signedIn ? (
-        <View style={styles.guest}><Text style={[styles.sectionTitle, { color: palette.ink }]}>Make it personal.</Text><Text style={[styles.supporting, { color: palette.muted }]}>Sign in to add your photo and edit your profile.</Text><PressableScale accessibilityLabel="Sign in" onPress={() => { void logout(); }} style={[styles.saveButton, { backgroundColor: palette.action }]}><Text style={styles.saveText}>Sign in</Text></PressableScale></View>
+        <View style={styles.guest}>
+          <Text style={[styles.sectionTitle, { color: palette.ink }]}>Make it personal.</Text>
+          <Text style={[styles.supporting, { color: palette.muted }]}>Sign in to add your photo and edit your profile.</Text>
+          <PressableScale accessibilityLabel="Sign in" onPress={() => { void logout(); }} style={styles.saveButton}>
+            <GlassBackdrop variant="selected" radius={glassTokens.radius.control} />
+            <Text style={styles.saveText}>Sign in</Text>
+          </PressableScale>
+        </View>
       ) : (
         <>
           <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -192,10 +204,15 @@ export function EditProfileScreen() {
               <View style={[styles.mobileRow, { borderTopColor: palette.border }]}><View style={[styles.lockIcon, { backgroundColor: palette.field }]}><AppIcon name="lock" size={18} color={palette.muted} /></View><View style={{ flex: 1, gap: 4 }}><Text style={[styles.mobileLabel, { color: palette.muted }]}>Mobile number</Text><Text accessibilityLabel={`Mobile number, ${user?.phone ?? ''}, read only`} style={[styles.mobileNumber, { color: palette.ink }]}>{user?.phone}</Text><Text style={[styles.mobileHint, { color: palette.muted }]}>Your sign-in number. It stays unchanged.</Text></View></View>
             </View>
           </ScrollView>
-          <View testID="profile-footer" style={[styles.footer, { backgroundColor: palette.card, borderTopColor: palette.border, paddingBottom: insets.bottom + 12 }]}>
+          <View testID="profile-footer" style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+            <GlassBackdrop variant="floating" radius={glassTokens.radius.sheet} squareBottom />
             {error ? <View style={[styles.errorBox, { backgroundColor: palette.errorBg }]}><Text accessibilityRole="alert" style={[styles.errorText, { color: palette.error }]}>{error.message}</Text>{error.settings ? <PressableScale accessibilityLabel="Open Settings" onPress={() => { void Linking.openSettings().catch(() => setError({ message: 'Open your phone Settings to allow photo access.' })); }} style={styles.settingsAction}><Text style={[styles.settingsText, { color: palette.error }]}>Open Settings</Text></PressableScale> : null}</View> : null}
             <View style={styles.saveStatus}><View style={[styles.statusDot, { backgroundColor: saved ? palette.violet : palette.muted }]} /><Text accessibilityLiveRegion="polite" style={[styles.statusText, { color: palette.muted }]}>{saving ? phase === 'uploading' ? 'Uploading your photo…' : 'Saving your profile…' : selecting ? 'Choosing your photo…' : saved ? 'Changes saved' : dirty ? 'Unsaved changes' : 'All up to date'}</Text></View>
-            <PressableScale accessibilityLabel="Save profile changes" testID="profile-save" disabled={busy || !dirty || !usernameReady} accessibilityState={{ disabled: busy || !dirty || !usernameReady }} onPress={() => { void save(); }} style={[styles.saveButton, { backgroundColor: palette.action, opacity: !dirty && !saved ? 0.55 : 1 }]}>{saving ? <ActivityIndicator color="#FFF" /> : <AppIcon name={saved && !dirty ? 'check' : 'check-circle'} size={20} color="#FFF" />}<Text style={styles.saveText}>Save changes</Text></PressableScale>
+            <PressableScale accessibilityLabel="Save profile changes" testID="profile-save" disabled={busy || !dirty || !usernameReady} accessibilityState={{ disabled: busy || !dirty || !usernameReady }} onPress={() => { void save(); }} style={[styles.saveButton, { opacity: !dirty && !saved ? 0.55 : 1 }]}>
+              <GlassBackdrop variant="selected" radius={glassTokens.radius.control} />
+              {saving ? <ActivityIndicator color="#FFF" /> : <AppIcon name={saved && !dirty ? 'check' : 'check-circle'} size={20} color="#FFF" />}
+              <Text style={styles.saveText}>Save changes</Text>
+            </PressableScale>
           </View>
         </>
       )}
@@ -205,8 +222,8 @@ export function EditProfileScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 14 },
-  back: { width: 44, height: 44, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 20, marginBottom: 10 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   backSpacer: { width: 44 },
   screenTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.35 },
   scroll: { flex: 1 },
@@ -247,11 +264,11 @@ const styles = StyleSheet.create({
   mobileLabel: { fontSize: 10 },
   mobileNumber: { fontSize: 14, fontWeight: '600' },
   mobileHint: { fontSize: 10, lineHeight: 16 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, gap: 10 },
+  footer: { paddingHorizontal: 20, paddingTop: 12, gap: 10 },
   saveStatus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   statusDot: { width: 4, height: 4, borderRadius: 2 },
   statusText: { fontSize: 10, fontWeight: '500' },
-  saveButton: { minHeight: 54, borderRadius: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 20 },
+  saveButton: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 20 },
   saveText: { color: '#FFF', fontSize: 15, fontWeight: '700', letterSpacing: 0.05 },
   errorBox: { borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 },
   errorText: { fontSize: 12, lineHeight: 18 },

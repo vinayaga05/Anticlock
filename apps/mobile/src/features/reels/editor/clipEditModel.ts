@@ -7,10 +7,11 @@
  * @anticlock/contracts directly).
  */
 
-export const MAX_CLIP_DURATION_MS = 90_000;
+export const MAX_CLIP_DURATION_SECONDS = 180;
+export const MAX_CLIP_DURATION_MS = MAX_CLIP_DURATION_SECONDS * 1000;
 export const MIN_CLIP_DURATION_MS = 1_000;
 export const MAX_CLIP_SEGMENTS = 20;
-export const RECORD_LIMITS_S = [15, 30, 60, 90] as const;
+export const RECORD_LIMITS_S = [15, 30, 60, 90, MAX_CLIP_DURATION_SECONDS] as const;
 export type RecordLimitSeconds = (typeof RECORD_LIMITS_S)[number];
 
 /** One recorded take or one gallery video. */
@@ -91,7 +92,7 @@ export function totalDurationMs(sources: readonly ClipSource[]) {
   );
 }
 
-/** Default edit for a new set of sources: keep the first 90 seconds. */
+/** Default edit for a new set of sources: keep up to three minutes. */
 export function createEditState(sources: ClipSource[]): ClipEditState {
   const total = totalDurationMs(sources);
   return {
@@ -115,7 +116,7 @@ export function removeMusic(edit: ClipEditState): ClipEditState {
 }
 
 /**
- * Clamps a requested trim window to the timeline, the 90 s cap and the 1 s
+ * Clamps a requested trim window to the timeline, the three-minute cap and the 1 s
  * minimum. `anchor` says which edge the user is dragging so the other edge
  * stays put where possible.
  */

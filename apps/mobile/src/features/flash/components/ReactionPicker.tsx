@@ -3,6 +3,8 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { ReactionType } from '@/shared/data/flash/types';
 
 export const REACTION_META: {
@@ -36,11 +38,11 @@ export function ReactionPicker({ visible, onClose, onSelect, selected }: Props) 
           style={[
             styles.sheet,
             {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderRadius: theme.radius.xl,
+              borderRadius: glassTokens.radius.sheet,
               ...theme.shadows.float,
             },
           ]}>
+          <GlassBackdrop variant="sheet" />
           {REACTION_META.map(r => {
             const active = selected === r.id;
             return (
@@ -86,7 +88,7 @@ export function ReactionPicker({ visible, onClose, onSelect, selected }: Props) 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: glassTokens.scrim,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,

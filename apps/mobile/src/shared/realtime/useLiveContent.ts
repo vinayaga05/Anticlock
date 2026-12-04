@@ -181,12 +181,12 @@ export function useLivePendingClips(options: {
       }
       if (event.type === 'social.changed') { if (!event.relationshipChange || event.relationshipChange.revoked) setPending([]); return; }
       if (event.type === 'group.changed') return;
-      if (event.format !== 'clip') return;
+      if (event.format !== 'clip' && event.format !== 'flash') return;
       if (event.type === 'post.removed') {
         setPending(previous => withoutPending(previous, event.id));
         return;
       }
-      const item = liveClipItem(event.item);
+      const item = liveClipItem(event.clip ?? event.item);
       if (item) queue([item]);
     });
   }, [catchUp, enabled, queue]);
@@ -213,10 +213,10 @@ export function useLivePendingClips(options: {
   /** Shared links: fetch one clip and put it at the top of the feed. */
   const revealClip = useCallback(
     async (id: string) => {
-      const response = await apiRequest<{ post?: unknown }>(
+      const response = await apiRequest<{ post?: unknown; clip?: unknown }>(
         `/v1/content/posts/${encodeURIComponent(id)}${viewerSuffix ? `?${viewerSuffix.slice(1)}` : ''}`,
       );
-      const item = liveClipItem(response.post);
+      const item = liveClipItem(response.clip ?? response.post);
       if (!item) return false;
       queryClient.setQueriesData<ClipFeedData>({ queryKey: CLIP_FEED_KEY }, data =>
         data && Array.isArray(data.pages) ? insertClipsAtTop(data, [item]) : data,

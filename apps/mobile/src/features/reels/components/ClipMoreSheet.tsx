@@ -15,6 +15,7 @@ import {
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -25,8 +26,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 
-const SPRING = { damping: 22, stiffness: 220, mass: 0.85 };
+const SPRING = { ...glassTokens.motion.sheetSpring, reduceMotion: ReduceMotion.System };
+const DISMISS = { duration: glassTokens.motion.sheetExitMs, reduceMotion: ReduceMotion.System };
 
 export type ClipMoreAction =
   | 'save'
@@ -104,10 +108,10 @@ export function ClipMoreSheet({
   const dismissSheet = useCallback(() => {
     if (dismissing.value) return;
     dismissing.value = true;
-    translateY.value = withTiming(screenHeight, { duration: 260 }, finished => {
+    translateY.value = withTiming(screenHeight, DISMISS, finished => {
       if (finished) runOnJS(onClose)();
     });
-    backdropOpacity.value = withTiming(0, { duration: 240 });
+    backdropOpacity.value = withTiming(0, DISMISS);
   }, [backdropOpacity, dismissing, onClose, screenHeight, translateY]);
 
   const pan = Gesture.Pan()
@@ -191,12 +195,10 @@ export function ClipMoreSheet({
               styles.sheet,
               sheetStyle,
               {
-                backgroundColor: theme.colors.backgroundElevated,
-                borderTopLeftRadius: theme.radius.xl,
-                borderTopRightRadius: theme.radius.xl,
                 paddingBottom: Math.max(insets.bottom, 16) + 8,
               },
             ]}>
+            <GlassBackdrop variant="sheet" squareBottom />
             <View style={styles.handle} />
             <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
               More

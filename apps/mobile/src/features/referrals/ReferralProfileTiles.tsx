@@ -7,7 +7,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Coins, Gift } from 'lucide-react-native';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { useReferralOffer, useRewards } from './api';
 import { formatCredits, offerHeadline } from './referralCode';
 import { useReferralColors } from './referralColors';
@@ -57,9 +59,10 @@ export function ReferralProfileTiles({
           style={({ pressed }) => [
             styles.tile,
             !stacked && styles.tileHalf,
-            { backgroundColor: colors.periwinkle, opacity: pressed ? 0.68 : 1 },
+            { opacity: pressed ? 0.68 : 1 },
           ]}
         >
+          <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
           <Icon accessible={false} size={21} color={colors.periwinkleText} />
           <View style={styles.copy}>
             <Text
@@ -92,7 +95,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',
-    borderRadius: 14,
     padding: 12,
     minHeight: 58,
   },

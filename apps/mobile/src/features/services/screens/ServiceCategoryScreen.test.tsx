@@ -6,6 +6,7 @@ jest.mock('@/features/assistant/search/providerSearch', () => ({
 jest.mock('@/features/assistant/search/useGenieScreen', () => ({ useGenieScreen: () => undefined }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
+import { Image, RefreshControl } from 'react-native';
 import { ServiceCategoryScreen } from './ServiceCategoryScreen';
 import { useMarketplaceProvidersQuery } from '@/shared/api/marketplaceHooks';
 import { getAllCategories } from '@/shared/data/services';
@@ -14,6 +15,16 @@ const mockNavigate = jest.fn();
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
 let mockSearchQuery = '';
+const mockRefetchService = jest.fn();
+let mockServiceAd: { id: string; title: string; imageUrl: string } | null;
+jest.mock('@/shared/api/serviceDetail', () => ({
+  useServiceDetail: (id: string) => ({
+    ad: id === 'health.doctors' ? mockServiceAd : null,
+    refetch: mockRefetchService,
+    isRefetching: false,
+  }),
+}));
+let mockMarketplaceUsesApi = true;
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, setOptions: jest.fn() }),
   useRoute: () => ({
@@ -32,6 +43,7 @@ jest.mock('@/shared/hooks/useSearchScrollRestoration', () => ({
 }));
 jest.mock('@/shared/api/marketplaceHooks', () => ({
   isMarketplaceProviderId: () => true,
+  get marketplaceUsesApi() { return mockMarketplaceUsesApi; },
   useMarketplaceProvidersQuery: jest.fn(() => ({ data: mockProviders })),
 }));
 jest.mock('@/shared/navigation/businessNavigation', () => ({
@@ -39,10 +51,10 @@ jest.mock('@/shared/navigation/businessNavigation', () => ({
     nav.navigate('BusinessProfile', { providerId: id, categoryId }),
 }));
 jest.mock('@/shared/components/ScreenContainer', () => ({
-  ScreenContainer: ({ children }: any) => children,
+  ScreenContainer: ({ children, refreshControl }: any) => <>{refreshControl}{children}</>,
 }));
 jest.mock('@/shared/components/HealthScreenShell', () => ({
-  HealthScreenShell: ({ children }: any) => children,
+  HealthScreenShell: ({ children, refreshControl }: any) => <>{refreshControl}{children}</>,
 }));
 jest.mock('@/shared/components/SearchBar', () => ({
   SearchBar: (props: any) => require('react').createElement('search-input', props),
@@ -77,6 +89,9 @@ beforeEach(() => {
   mockCategoryId = 'health.doctors';
   mockProviders = [];
   mockSearchQuery = '';
+  mockServiceAd = null;
+  mockRefetchService.mockClear();
+  mockMarketplaceUsesApi = true;
   mockNavigate.mockClear();
 });
 const bundledCatalog = getCatalogSnapshot();
@@ -121,7 +136,7 @@ test('Doctors skips specialties and shows real provider cards with normal search
 test('Doctors without results shows the normal nearby empty state, never the specialty grid', () => {
   render();
   expect(tree.root.findByType('empty-state' as any).props.title).toBe(
-    'No providers nearby',
+    'No providers listed yet',
   );
   expect(tree.root.findAllByType('specialty-grid' as any)).toHaveLength(0);
 });
@@ -198,4 +213,53 @@ test('uses the catalog accent for a newly published service tree', () => {
   mockCategoryId = 'custom-services.first';
   render();
   expect(tree.root.findByType('filter-pills' as any).props.accent).toBe('#654321');
+});
+
+test.each(['event_booking', 'product_purchase', 'course_enrollment', 'property_enquiry'])(
+  'uses the live catalog offering for %s categories',
+  actionType => {
+    const category = getAllCategories().find(candidate => candidate.actionType === actionType)!;
+    mockCategoryId = category.id;
+    mockProviders = [{
+      id: 'live-listing',
+      name: 'Published business',
+      categoryIds: [category.id],
+      matchedCategoryId: category.id,
+      location: {},
+    }];
+    render();
+    const card = tree.root.findByType('provider-card' as any);
+    Renderer.act(() => card.props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('BusinessProfile', {
+      providerId: 'live-listing',
+      categoryId: category.id,
+    });
+  },
+);
+
+
+test('shows the confirmed service ad, leaves other services without a slot, and collapses it after refresh', () => {
+  mockServiceAd = { id: 'banner', title: 'Live banner', imageUrl: 'https://example.test/banner.jpg' };
+  render();
+  const slots = () => tree.root.findAllByProps({ testID: 'service-ad' });
+  expect(slots().length).toBeGreaterThan(0);
+  mockCategoryId = 'health.physiotherapist';
+  Renderer.act(() => tree.update(<ServiceCategoryScreen />));
+  expect(slots()).toHaveLength(0);
+  mockCategoryId = 'health.doctors';
+  Renderer.act(() => tree.update(<ServiceCategoryScreen />));
+  expect(slots().length).toBeGreaterThan(0);
+  Renderer.act(() => tree.root.findByType(RefreshControl).props.onRefresh());
+  expect(mockRefetchService).toHaveBeenCalledTimes(1);
+  mockServiceAd = null;
+  Renderer.act(() => tree.update(<ServiceCategoryScreen />));
+  expect(slots()).toHaveLength(0);
+});
+
+test('collapses the ad slot when the banner image cannot load', () => {
+  mockServiceAd = { id: 'banner', title: 'Live banner', imageUrl: 'https://example.test/banner.jpg' };
+  render();
+  const image = tree.root.findAllByType(Image).find(node => node.props.accessibilityLabel === 'Live banner');
+  Renderer.act(() => image!.props.onError());
+  expect(tree.root.findAllByProps({ testID: 'service-ad' })).toHaveLength(0);
 });

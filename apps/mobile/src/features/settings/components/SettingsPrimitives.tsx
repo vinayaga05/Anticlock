@@ -1,9 +1,11 @@
 import React, { PropsWithChildren } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { StatusChip, type StatusTone } from '@/shared/publishing/ProfileTypeBadge';
+import { glassTokens } from '@/shared/theme/glassTokens';
 
 /** Compact grouped section: short label + rounded card. */
 export function SettingsSection({
@@ -17,11 +19,8 @@ export function SettingsSection({
       {label ? (
         <Text style={[styles.sectionLabel, { color: theme.colors.textTertiary }]}>{label}</Text>
       ) : null}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
-        ]}>
+      <View style={styles.card}>
+        <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
         {children}
       </View>
     </View>
@@ -84,7 +83,7 @@ export function SettingsRow({
         </Text>{description ? <Text style={[styles.rowDescription, { color: theme.colors.textSecondary }]}>{description}</Text> : null}</View>
         {chip ? <StatusChip label={chip.label} tone={chip.tone} style={styles.rowChip} /> : null}
         {value ? (
-          <Text style={[styles.value, { color: theme.colors.textTertiary }]}>{value}</Text>
+          <Text style={[styles.value, { color: theme.colors.textSecondary }]}>{value}</Text>
         ) : null}
         {navigates || expanded !== undefined ? (
           <View style={expanded ? { transform: [{ rotate: '180deg' }] } : undefined}><AppIcon name={expanded === undefined ? 'chevron-right' : 'chevron-down'} size={18} color={theme.colors.textMuted} strokeWidth={2.25} /></View>
@@ -141,8 +140,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   card: {
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: glassTokens.radius.card,
     overflow: 'hidden',
   },
   row: {

@@ -19,6 +19,8 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useQuery } from '@tanstack/react-query';
 import { useReducedMotion } from 'react-native-reanimated';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   ChatContentShareRecipient,
@@ -213,9 +215,12 @@ export function KnockShareSheet({
   const selectedKeys = new Set(
     selected.map(person => recipientKey(person.target)),
   );
+  const failedRecipients = selected.filter(
+    person => results?.get(recipientKey(person.target))?.status === 'failed',
+  );
   const recipientSections = (
     results
-      ? [{ title: 'Delivery status', data: selected }]
+      ? [{ title: 'Could not send to', data: failedRecipients }]
       : [
           { title: 'Recent chats', data: recentPeople },
           { title: 'Groups', data: groups },
@@ -241,7 +246,7 @@ export function KnockShareSheet({
     (directory.isError ||
       inbox.isError ||
       (!term && (recents.isError || recentDirectory.isError)));
-  const unsent = selected.filter(person => {
+  const unsent = failedRecipients.filter(person => {
     const result = results?.get(recipientKey(person.target));
     return result?.status === 'failed' && result.retryable;
   });
@@ -316,7 +321,6 @@ export function KnockShareSheet({
         });
       }
     } finally {
-      setResults(updated);
       pending.current = false;
       setSending(false);
     }
@@ -326,6 +330,11 @@ export function KnockShareSheet({
     ) {
       reportedSuccess.current = true;
       onShared?.();
+    }
+    if ([...updated.values()].some(result => result.status === 'failed')) {
+      setResults(updated);
+    } else {
+      onClose();
     }
   };
 
@@ -413,7 +422,7 @@ export function KnockShareSheet({
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[styles.modal, { backgroundColor: theme.colors.overlay }]}
+        style={styles.modal}
       >
         <Pressable
           onPress={close}
@@ -423,15 +432,9 @@ export function KnockShareSheet({
         <SafeAreaView
           accessibilityViewIsModal
           edges={['bottom', 'left', 'right']}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}
+          style={styles.sheet}
         >
+          <GlassBackdrop variant="sheet" squareBottom />
           <View style={styles.controls}>
             <View
               importantForAccessibility="no"
@@ -457,9 +460,7 @@ export function KnockShareSheet({
                     { color: theme.colors.textSecondary },
                   ]}
                 >
-                  {results
-                    ? 'Review who received your share'
-                    : 'Send to people and groups on Knock'}
+                  Send to people and groups on Knock
                 </Text>
               </View>
               <IconButton
@@ -546,9 +547,7 @@ export function KnockShareSheet({
                               { color: theme.colors.textSecondary },
                             ]}
                           >
-                            {result?.status === 'sent'
-                              ? 'Sent'
-                              : result?.message}
+                            {result?.status === 'failed' ? result.message : null}
                           </Text>
                         </View>
                       </View>
@@ -741,23 +740,15 @@ export function KnockShareSheet({
               </Text>
             ) : null}
             {results ? (
-              <View style={styles.actions}>
-                {unsent.length ? (
-                  <Button
-                    title="Retry failed sends"
-                    loading={sending}
-                    onPress={() => {
-                      void send();
-                    }}
-                  />
-                ) : null}
+              unsent.length > 0 && (
                 <Button
-                  title="Done"
-                  variant={unsent.length ? 'secondary' : 'primary'}
-                  disabled={sending}
-                  onPress={close}
+                  title="Retry failed sends"
+                  loading={sending}
+                  onPress={() => {
+                    void send();
+                  }}
                 />
-              </View>
+              )
             ) : (
               <>
                 {selected.length > 0 ? (
@@ -829,13 +820,16 @@ export function KnockShareSheet({
 }
 
 const styles = StyleSheet.create({
-  modal: { flex: 1, justifyContent: 'flex-end' },
+  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: glassTokens.scrim },
   sheet: {
     height: '73%',
     maxHeight: 760,
     width: '100%',
     maxWidth: 680,
     alignSelf: 'center',
+    borderTopLeftRadius: glassTokens.radius.sheet,
+    borderTopRightRadius: glassTokens.radius.sheet,
+    overflow: 'hidden',
   },
   controls: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   grabber: { alignSelf: 'center', height: 4, width: 36, borderRadius: 2 },
@@ -894,10 +888,4 @@ const styles = StyleSheet.create({
   },
   destinationText: { textAlign: 'center' },
   caption: { minHeight: 44, maxHeight: 100, padding: 10 },
-  actions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    columnGap: 8,
-  },
 });

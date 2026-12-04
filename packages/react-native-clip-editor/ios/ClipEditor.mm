@@ -8,8 +8,6 @@
 // serial queue, and the async loaders would complicate the export pipeline.
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-static const CGFloat kMaxShortSide = 1080.0;
-
 static NSURL *_Nullable CEURLFromString(NSString *uri)
 {
   if (![uri isKindOfClass:[NSString class]] || uri.length == 0) {
@@ -38,15 +36,14 @@ static CGFloat CEEven(CGFloat value)
   return MAX(2, rounded - fmod(rounded, 2));
 }
 
-/// Fits `size` so the long side <= maxLong and the short side <= 1080.
+/// Keep source resolution unless the caller explicitly requests a size limit.
 static CGSize CEFitRenderSize(CGSize size, CGFloat maxLong)
 {
   if (size.width <= 0 || size.height <= 0) {
     return CGSizeMake(1080, 1920);
   }
   CGFloat longSide = MAX(size.width, size.height);
-  CGFloat shortSide = MIN(size.width, size.height);
-  CGFloat scale = MIN(1.0, MIN(maxLong / longSide, kMaxShortSide / shortSide));
+  CGFloat scale = maxLong > 0 ? MIN(1.0, maxLong / longSide) : 1.0;
   return CGSizeMake(CEEven(size.width * scale), CEEven(size.height * scale));
 }
 
@@ -228,9 +225,47 @@ RCT_EXPORT_MODULE(ClipEditor)
       trimEnd = DBL_MAX;
     }
     double originalVolume = opts[@"originalVolume"] ? CEClamp([opts[@"originalVolume"] doubleValue], 0, 1) : 1;
-    CGFloat maxLong = [opts[@"maxLongSide"] doubleValue] > 0 ? [opts[@"maxLongSide"] doubleValue] : 1920;
+    CGFloat maxLong = MAX(0, [opts[@"maxLongSide"] doubleValue]);
     NSDictionary *music = [opts[@"music"] isKindOfClass:[NSDictionary class]] ? opts[@"music"] : nil;
     NSNumber *coverAtMs = [opts[@"coverAtMs"] isKindOfClass:[NSNumber class]] ? opts[@"coverAtMs"] : nil;
+
+    // Uploading an untouched take must not run through AVAssetExportSession.
+    // In particular, preserving its URI keeps HEVC, HDR, bitrate and 4K pixels.
+    if (sources.count == 1 && music == nil && originalVolume == 1 &&
+        trimStart == 0 && maxLong == 0 && ![opts[@"forceEncode"] boolValue]) {
+      NSURL *sourceURL = CEURLFromString(sources.firstObject);
+      AVURLAsset *source = sourceURL ? [AVURLAsset URLAssetWithURL:sourceURL options:nil] : nil;
+      AVAssetTrack *track = [source tracksWithMediaType:AVMediaTypeVideo].firstObject;
+      double durationMs = CMTimeGetSeconds(source.duration) * 1000.0;
+      if (track && fabs(trimEnd - durationMs) <= 1.0) {
+        CGSize size = CEUprightSize(track.naturalSize, track.preferredTransform);
+        NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:sourceURL.path error:nil];
+        if ([attrs fileSize] > 0) {
+          id coverUri = [NSNull null];
+          if (coverAtMs != nil) {
+            AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:source];
+            generator.appliesPreferredTrackTransform = YES;
+            generator.maximumSize = CGSizeMake(1080, 1080);
+            CMTime at = CMTimeMakeWithSeconds(CEClamp(coverAtMs.doubleValue, 0, MAX(0, durationMs - 50)) / 1000.0, 600);
+            CGImageRef image = [generator copyCGImageAtTime:at actualTime:NULL error:nil];
+            NSString *written = CEWriteJPEG(image, @"clip-covers");
+            if (image != NULL) CGImageRelease(image);
+            if (written != nil) coverUri = written;
+          }
+          CMFormatDescriptionRef format = (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
+          BOOL isMP4 = [sourceURL.pathExtension.lowercaseString isEqualToString:@"mp4"];
+          BOOL isH264 = format && CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_H264;
+          resolve(@{
+            @"uri": sourceURL.absoluteString, @"durationMs": @(durationMs),
+            @"width": @(size.width), @"height": @(size.height),
+            @"byteSize": @([attrs fileSize]), @"coverUri": coverUri,
+            @"contentType": isMP4 ? @"video/mp4" : @"video/quicktime",
+            @"requiresCompatibility": @(!isMP4 || !isH264),
+          });
+          return;
+        }
+      }
+    }
 
     AVMutableComposition *composition = [AVMutableComposition composition];
     AVMutableCompositionTrack *compVideo =
@@ -439,7 +474,7 @@ RCT_EXPORT_MODULE(ClipEditor)
         if (coverAtMs != nil) {
           AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:output];
           generator.appliesPreferredTrackTransform = YES;
-          generator.maximumSize = CGSizeMake(maxLong, maxLong);
+          generator.maximumSize = CGSizeMake(1080, 1080);
           double maxCover = MAX(0, CMTimeGetSeconds(output.duration) * 1000.0 - 50);
           CMTime at = CMTimeMakeWithSeconds(CEClamp(coverAtMs.doubleValue, 0, maxCover) / 1000.0, 600);
           CGImageRef image = [generator copyCGImageAtTime:at actualTime:NULL error:nil];

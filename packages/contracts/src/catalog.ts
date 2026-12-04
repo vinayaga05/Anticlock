@@ -40,6 +40,8 @@ export const ServiceCategorySchema = z.object({
   icon: z.string().optional(),
   imageUrl: z.preprocess(value => value === "" ? null : value, z.string().url().startsWith("https://").max(2048).nullable().optional()),
   actionType: z.string().optional(),
+  adsEnabled: z.boolean().optional(),
+  adBannerId: z.string().trim().min(1).max(120).nullable().optional(),
   sortOrder: z.number().int().default(0),
   status: ContentStatusSchema,
 });
@@ -51,6 +53,18 @@ export const ManageServiceCategorySchema = ServiceCategorySchema.omit({
   status: ContentStatusSchema.optional(),
 });
 export type ManageServiceCategory = z.infer<typeof ManageServiceCategorySchema>;
+
+export const ServiceDetailAdSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  imageUrl: z.string().url(),
+});
+export const ServiceDetailSchema = z.object({
+  id: ServiceCategorySchema.shape.id,
+  ad: ServiceDetailAdSchema.nullable(),
+});
+export type ServiceDetailAd = z.infer<typeof ServiceDetailAdSchema>;
+export type ServiceDetail = z.infer<typeof ServiceDetailSchema>;
 
 export const AuditLogSchema = z.object({
   id: z.string().uuid(),

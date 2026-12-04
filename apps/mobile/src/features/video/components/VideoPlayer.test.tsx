@@ -1,15 +1,15 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { AppState, StyleSheet, View } from 'react-native';
-import { BlurView } from '@react-native-community/blur';
-import { VideoPlayer } from './VideoPlayer';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { VideoPlayer, type PreviewPlayback } from './VideoPlayer';
 import { createClipPlaybackStore } from '@/shared/store/clipPlaybackStore';
 
 let mockFocused = true;
 const mockSeek = jest.fn();
 const mockPause = jest.fn();
 const mockResume = jest.fn();
-jest.mock('@react-native-community/blur', () => ({ BlurView: () => null }));
+jest.mock('@/shared/components/GlassSurface', () => ({ GlassBackdrop: () => null }));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
@@ -91,7 +91,8 @@ afterEach(() => {
 });
 
 it('pauses and resumes on surface press without hiding the speaker during playback', () => {
-  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" muted={false} />);
+  const onMediaPress = jest.fn();
+  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" muted={false} onMediaPress={onMediaPress} />);
   expect(video().props.paused).toBe(false);
   expect(playback().props.accessibilityLabel).toBe('Pause video');
   expect(mute().props.accessibilityLabel).toBe('Mute audio');
@@ -100,26 +101,27 @@ it('pauses and resumes on surface press without hiding the speaker during playba
   expect(playback().props.accessibilityLabel).toBe('Play video');
   ReactTestRenderer.act(() => playback().props.onPress());
   expect(video().props.paused).toBe(false);
+  expect(onMediaPress).toHaveBeenCalledTimes(2);
 });
 
-it('only shows the frosted Clips controls when paused and keeps the chosen audio state on resume', () => {
+it('only shows the glass Clips controls when paused and keeps the chosen audio state on resume', () => {
   render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" centeredControls transparentControls muted={false} />);
   const decoder = video();
   ReactTestRenderer.act(() => decoder.props.onReadyForDisplay());
   expect(mute()).toBeUndefined();
-  expect(renderer.root.findAllByType(BlurView)).toHaveLength(0);
+  expect(renderer.root.findAllByType(GlassBackdrop)).toHaveLength(0);
 
   ReactTestRenderer.act(() => playback().props.onPress());
   expect(playback().props.accessibilityLabel).toBe('Play video');
   expect(mute().props.accessibilityLabel).toBe('Mute audio');
-  expect(renderer.root.findAllByType(BlurView)).toHaveLength(2);
+  expect(renderer.root.findAllByType(GlassBackdrop).map(backdrop => backdrop.props.variant)).toEqual(['media', 'media']);
   pressMute();
   expect(mute().props.accessibilityLabel).toBe('Unmute audio');
   expect(video().props.paused).toBe(true);
 
   ReactTestRenderer.act(() => playback().props.onPress());
   expect(mute()).toBeUndefined();
-  expect(renderer.root.findAllByType(BlurView)).toHaveLength(0);
+  expect(renderer.root.findAllByType(GlassBackdrop)).toHaveLength(0);
   expect(video()).toBe(decoder);
   expect(video().props).toMatchObject({ muted: true, paused: false });
 });
@@ -180,7 +182,7 @@ it('speaker matches actual native mute during buffering and toggles sound withou
   expect(mute().props.accessibilityLabel).toBe('Mute audio');
 });
 
-it('keeps the overlay speaker transparent as mute changes without replacing the media', () => {
+it('keeps the glass overlay speaker as mute changes without replacing the media', () => {
   render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" muted={false} transparentControls />);
   const decoder = video();
   const source = decoder.props.source;
@@ -251,6 +253,227 @@ it('prepares adjacent clips silently without sound controls or poster removal', 
   expect(
     renderer.root.findByProps({ testID: 'video-poster' }).props.source.uri,
   ).toContain('poster.jpg');
+  ReactTestRenderer.act(() => video().props.onReadyForDisplay());
+  expect(renderer.root.findByProps({ testID: 'video-poster' })).toBeTruthy();
+});
+
+it('reveals a prepared Clips frame before the swipe settles while keeping the decoder silent', () => {
+  const onPlaybackReady = jest.fn();
+  const player = (preloading: boolean) => (
+    <VideoPlayer
+      uri="https://cdn.example.com/next.mp4"
+      poster="https://cdn.example.com/poster.jpg"
+      muted={false}
+      preloading={preloading}
+      showPreparedFrame
+      onPlaybackReady={onPlaybackReady}
+    />
+  );
+  render(player(true));
+  const decoder = video();
+  expect(decoder.props.preferredForwardBufferDuration).toBe(1.5);
+
+  ReactTestRenderer.act(() => decoder.props.onLoad({ duration: 10 }));
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' }).length).toBeGreaterThan(0);
+  ReactTestRenderer.act(() => decoder.props.onReadyForDisplay());
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
+  expect(decoder.props).toMatchObject({ paused: true, muted: true });
+  expect(onPlaybackReady).not.toHaveBeenCalled();
+
+  update(player(false));
+  expect(video()).toBe(decoder);
+  expect(video().props).toMatchObject({ paused: false, muted: false });
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
+  expect(onPlaybackReady).toHaveBeenCalledWith(expect.objectContaining({ prepared: true }));
+});
+
+it('waits for display readiness, previews without engagement, then unmutes and continues on the same player', () => {
+  const onPlaybackTiming = jest.fn();
+  const onPlaybackReady = jest.fn();
+  const onPlaybackProgress = jest.fn();
+  const onPlaybackComplete = jest.fn();
+  const clip = (preloading: boolean, previewPlayback?: PreviewPlayback) => (
+    <VideoPlayer uri="https://cdn.test/next.mp4" showPreparedFrame preloading={preloading}
+      paused={preloading} muted={false} controlsEnabled={!preloading} previewPlayback={previewPlayback}
+      onPlaybackTiming={onPlaybackTiming} onPlaybackReady={onPlaybackReady}
+      onPlaybackProgress={onPlaybackProgress} onPlaybackComplete={onPlaybackComplete} />
+  );
+  render(clip(true, { session: 3, maxSeconds: 0.22 }));
+  const decoder = video();
+  const source = decoder.props.source;
+  expect(decoder.props).toMatchObject({ paused: true, muted: true });
+  ReactTestRenderer.act(() => {
+    decoder.props.onLoadStart();
+    decoder.props.onLoad({ duration: 10 });
+  });
+  expect(decoder.props.paused).toBe(true);
+  ReactTestRenderer.act(() => decoder.props.onReadyForDisplay());
+  expect(decoder.props).toMatchObject({ paused: false, muted: true, progressUpdateInterval: 50 });
+  ReactTestRenderer.act(() => decoder.props.onProgress({ currentTime: 0.1 }));
+  expect(onPlaybackTiming.mock.calls.map(([event]) => event.phase)).toEqual([
+    'load_start', 'display_ready', 'play_requested', 'position_advanced',
+  ]);
+  expect(onPlaybackTiming).toHaveBeenLastCalledWith(expect.objectContaining({
+    previewSession: 3, positionSeconds: 0.1,
+  }));
+  expect(onPlaybackProgress).not.toHaveBeenCalled();
+  expect(onPlaybackComplete).not.toHaveBeenCalled();
+  expect(onPlaybackReady).not.toHaveBeenCalled();
+
+  update(clip(false));
+  expect(video()).toBe(decoder);
+  expect(decoder.props.source).toBe(source);
+  expect(decoder.props).toMatchObject({ paused: false, muted: false });
+  expect(mockSeek).not.toHaveBeenCalled();
+  ReactTestRenderer.act(() => decoder.props.onProgress({ currentTime: 0.2 }));
+  expect(onPlaybackReady).toHaveBeenCalledTimes(1);
+  expect(onPlaybackProgress).toHaveBeenCalledWith(0.2, 10);
+});
+
+it('freezes an over-budget preview and resumes without seeking when committed', () => {
+  const onLimit = jest.fn();
+  const preview = { session: 11, maxSeconds: 0.22, onLimit };
+  const clip = (preloading: boolean) => (
+    <VideoPlayer uri="https://cdn.test/next.mp4" showPreparedFrame preloading={preloading}
+      controlsEnabled={!preloading} paused={preloading} previewPlayback={preloading ? preview : undefined} />
+  );
+  render(clip(true));
+  const decoder = video();
+  ReactTestRenderer.act(() => {
+    decoder.props.onLoad({ duration: 10 });
+    decoder.props.onReadyForDisplay();
+  });
+  ReactTestRenderer.act(() => {
+    decoder.props.onProgress({ currentTime: 0.22 });
+    decoder.props.onProgress({ currentTime: 0.24 });
+  });
+  expect(decoder.props.paused).toBe(true);
+  expect(onLimit).toHaveBeenCalledTimes(1);
+  update(clip(false));
+  expect(decoder.props.paused).toBe(false);
+  expect(mockSeek).not.toHaveBeenCalled();
+});
+
+it('keeps the native progress interval positive when a Clips preview commits', () => {
+  const clip = (preloading: boolean) => (
+    <VideoPlayer uri="https://cdn.test/next.mp4" showPreparedFrame preloading={preloading}
+      paused={preloading} controlsEnabled={!preloading}
+      previewPlayback={preloading ? { session: 1, maxSeconds: 0.22 } : undefined} />
+  );
+  render(clip(true));
+  ReactTestRenderer.act(() => {
+    video().props.onLoad({ duration: 10 });
+    video().props.onReadyForDisplay();
+  });
+  expect(video().props.progressUpdateInterval).toBe(50);
+
+  update(clip(false));
+  expect(video().props.progressUpdateInterval).toBe(250);
+});
+
+it('resets an abandoned muted preview to its original position before a later session can play', () => {
+  const clip = (previewPlayback?: PreviewPlayback) => (
+    <VideoPlayer uri="https://cdn.test/next.mp4" poster="https://cdn.test/cover.png" showPreparedFrame
+      preloading paused controlsEnabled={false} initialPositionSeconds={2} previewPlayback={previewPlayback} />
+  );
+  render(clip({ session: 12, maxSeconds: 0.22 }));
+  const decoder = video();
+  ReactTestRenderer.act(() => {
+    decoder.props.onLoad({ duration: 10 });
+    decoder.props.onReadyForDisplay();
+  });
+  ReactTestRenderer.act(() => decoder.props.onProgress({ currentTime: 2.15 }));
+  update(clip({ session: 13, maxSeconds: 0.22 }));
+  expect(decoder.props.paused).toBe(true);
+  expect(mockSeek).toHaveBeenLastCalledWith(2, 0);
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
+  ReactTestRenderer.act(() => decoder.props.onSeek({ seekTime: 2, currentTime: 2 }));
+  expect(decoder.props).toMatchObject({ paused: false, muted: true });
+  ReactTestRenderer.act(() => jest.advanceTimersByTime(350));
+  expect(decoder.props.paused).toBe(true);
+  expect(mockSeek).toHaveBeenCalledTimes(2);
+});
+
+it('does not restart a preview from the same swipe after backgrounding', () => {
+  render(<VideoPlayer uri="https://cdn.test/next.mp4" showPreparedFrame
+    preloading paused controlsEnabled={false} previewPlayback={{ session: 14, maxSeconds: 0.22 }} />);
+  const decoder = video();
+  ReactTestRenderer.act(() => {
+    decoder.props.onLoad({ duration: 10 });
+    decoder.props.onReadyForDisplay();
+  });
+  expect(decoder.props.paused).toBe(false);
+  ReactTestRenderer.act(() => appStateChanged('background'));
+  expect(decoder.props.paused).toBe(true);
+  expect(mockSeek).toHaveBeenCalledWith(0, 0);
+  ReactTestRenderer.act(() => {
+    decoder.props.onSeek({ seekTime: 0, currentTime: 0 });
+    appStateChanged('active');
+  });
+  expect(decoder.props.paused).toBe(true);
+});
+
+it('keeps the cover until display readiness when preloading only finished loading metadata', () => {
+  const onPlaybackReady = jest.fn();
+  const player = (preloading: boolean, uri: string) => (
+    <VideoPlayer uri={uri} poster="https://cdn.example.com/poster.jpg" preloading={preloading}
+      showPreparedFrame onPlaybackReady={onPlaybackReady} />
+  );
+  const firstUri = 'https://cdn.example.com/first.mp4';
+  render(player(true, firstUri));
+  ReactTestRenderer.act(() => video().props.onLoad({ duration: 10 }));
+
+  update(player(false, firstUri));
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' }).length).toBeGreaterThan(0);
+  const firstFrame = video().props.onReadyForDisplay;
+  ReactTestRenderer.act(() => firstFrame());
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
+  expect(onPlaybackReady).toHaveBeenCalledWith(expect.objectContaining({ prepared: false }));
+
+  update(player(false, 'https://cdn.example.com/second.mp4'));
+  ReactTestRenderer.act(() => firstFrame());
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' }).length).toBeGreaterThan(0);
+  expect(onPlaybackReady).toHaveBeenCalledTimes(1);
+});
+
+it('preloads the original without a bitrate limit and retains the same native source on promotion', () => {
+  const player = (preloading: boolean) => <VideoPlayer uri="https://cdn.test/original.mov"
+    compatibleUri="https://cdn.test/compatible.mp4" preloading={preloading} />;
+  render(player(true));
+  const preparedSource = video().props.source;
+  expect(preparedSource.uri).toBe('https://cdn.test/original.mov');
+  expect(video().props.maxBitRate).toBe(0);
+  update(player(false));
+  expect(video().props.source).toBe(preparedSource);
+});
+
+it('uses a separate compatible source only after a decoder failure, including during preload', () => {
+  const player = (preloading: boolean) => <VideoPlayer uri="https://cdn.test/original.mov"
+    compatibleUri="https://cdn.test/compatible.mp4" poster="https://cdn.test/poster.jpg" preloading={preloading} />;
+  render(player(true));
+  ReactTestRenderer.act(() => video().props.onError({ error: { errorCode: '24005' } }));
+  const compatibleSource = video().props.source;
+  expect(compatibleSource.uri).toBe('https://cdn.test/compatible.mp4');
+  expect(renderer.root.findByProps({ testID: 'video-poster' })).toBeTruthy();
+  update(player(false));
+  expect(video().props.source).toBe(compatibleSource);
+  ReactTestRenderer.act(() => video().props.onError({ error: { errorString: 'Decoder initialization failed' } }));
+  expect(renderer.root.findAllByProps({ testID: 'native-video' })).toHaveLength(0);
+});
+
+it('keeps transport failures on the original source', () => {
+  const failed = jest.fn();
+  render(<VideoPlayer uri="https://cdn.test/original.mov" compatibleUri="https://cdn.test/compatible.mp4" onPlaybackError={failed} />);
+  ReactTestRenderer.act(() => video().props.onError({ error: { errorString: 'HTTP 403' } }));
+  expect(failed).toHaveBeenCalledWith('HTTP 403');
+  ReactTestRenderer.act(() => renderer.root.findByProps({ testID: 'media-retry' }).props.onPress());
+  expect(video().props.source.uri).toBe('https://cdn.test/original.mov');
+});
+
+it('plays a retained compatible copy if the original object is missing', () => {
+  render(<VideoPlayer uri="https://cdn.test/original.mov" compatibleUri="https://cdn.test/compatible.mp4" />);
+  ReactTestRenderer.act(() => video().props.onError({ error: { errorException: 'InvalidResponseCodeException: Response code: 404' } }));
+  expect(video().props.source.uri).toBe('https://cdn.test/compatible.mp4');
 });
 
 it('promotes the prepared native source and reports load, play and first frame timing once', () => {
@@ -281,10 +504,16 @@ it('promotes the prepared native source and reports load, play and first frame t
 
 it('hides speculative errors and retries once on promotion', () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
-  const player = (preloading: boolean) => <VideoPlayer uri="https://cdn.example.com/retry.mp4" preloading={preloading} />;
+  const player = (preloading: boolean) => (
+    <VideoPlayer uri="https://cdn.example.com/retry.mp4" poster="https://cdn.example.com/poster.jpg"
+      preloading={preloading} showPreparedFrame />
+  );
   render(player(true));
+  ReactTestRenderer.act(() => video().props.onReadyForDisplay());
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
   ReactTestRenderer.act(() => video().props.onError({ error: { errorString: 'Network connection lost' } }));
   expect(renderer.root.findAllByProps({ testID: 'media-retry' })).toHaveLength(0);
+  expect(renderer.root.findByProps({ testID: 'video-poster' })).toBeTruthy();
   update(player(false));
   expect(video().props.paused).toBe(false);
   ReactTestRenderer.act(() => video().props.onError({ error: { errorString: 'Network connection lost' } }));

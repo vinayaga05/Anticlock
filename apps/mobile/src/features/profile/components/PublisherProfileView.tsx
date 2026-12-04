@@ -19,6 +19,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { IconButton } from '@/shared/components/IconButton';
 import { FilterPills } from '@/shared/components/FilterPills';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { createOrGetChannel } from '@/shared/api/messagesClient';
 import { discardContentDraft } from '@/shared/api/publishingHooks';
@@ -41,6 +42,7 @@ import {
 } from '@/shared/api/profileFollows';
 import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
 import { softFill } from '@/shared/theme/colors';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { FollowSuggestionsSection } from './FollowSuggestionsSection';
 
 type Tab = 'flash' | 'clip';
@@ -366,14 +368,16 @@ export function PublisherProfileView({
       ) : null}
 
       {canAddBusinessProduct && activeRef ? (
-        <View style={[styles.productActions, { borderColor: theme.colors.borderSoft, backgroundColor: theme.colors.surface }]}>
+        <View style={styles.summaryCard}>
+          <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
           <PressableScale
             accessibilityLabel="Add product for this business"
             onPress={() => navigation.navigate('CreateExploreProduct', {
               publisherProfileId: activeRef.id,
               publisherProfileType: 'business',
             })}
-            style={[styles.addProductButton, { backgroundColor: theme.colors.primary }]}>
+            style={styles.addProductButton}>
+            <GlassBackdrop variant="selected" radius={glassTokens.radius.control} />
             <AppIcon name="shopping-bag" size={18} color="#FFFFFF" />
             <Text style={styles.addProductLabel}>Add Product</Text>
           </PressableScale>
@@ -392,12 +396,9 @@ export function PublisherProfileView({
             disabled={followDisabled}
             style={[
               styles.followButton,
-              {
-                borderColor: theme.colors.border,
-                backgroundColor: followSelected ? theme.colors.surface : theme.colors.primary,
-                opacity: relationship?.isBlocked ? 0.55 : 1,
-              },
+              { opacity: relationship?.isBlocked ? 0.55 : 1 },
             ]}>
+            <GlassBackdrop variant={followSelected ? 'floating' : 'selected'} radius={glassTokens.radius.control} />
             <View style={styles.socialActionIcon}>
               {followMutation.isPending ? (
                 <ActivityIndicator size="small" color={followColor} />
@@ -418,7 +419,8 @@ export function PublisherProfileView({
             accessibilityState={{ disabled: messageDisabled, busy: openingChat }}
             onPress={() => void onMessagePress()}
             disabled={messageDisabled}
-            style={[styles.messageButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, opacity: messageDisabled ? 0.55 : 1 }]}>
+            style={[styles.messageButton, { opacity: messageDisabled ? 0.55 : 1 }]}>
+            <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
             <View style={styles.socialActionIcon}>
               {openingChat ? (
                 <ActivityIndicator size="small" color={theme.colors.textPrimary} />
@@ -440,7 +442,8 @@ export function PublisherProfileView({
       ) : null}
 
       {isOwner && inProgress.length > 0 ? (
-        <View style={[styles.progressCard, { borderColor: theme.colors.borderSoft }]}>
+        <View style={styles.summaryCard}>
+          <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
           <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
             In progress
           </Text>
@@ -481,7 +484,8 @@ export function PublisherProfileView({
         </View>
       ) : null}
 
-      <View style={[styles.tabBar, { borderColor: theme.colors.borderSoft }]}>
+      <View style={styles.tabBar}>
+        <GlassBackdrop variant="floating" radius={glassTokens.radius.pill} />
         {(
           [
             { id: 'clip' as const, icon: 'reels' },
@@ -495,11 +499,12 @@ export function PublisherProfileView({
               accessibilityLabel={item.id === 'flash' ? 'Posts' : 'Clips'}
               accessibilityState={{ selected: active }}
               onPress={() => setTab(item.id)}
-              style={[styles.tabItem, { borderBottomColor: active ? theme.colors.textPrimary : 'transparent' }]}>
+              style={styles.tabItem}>
+              {active ? <GlassBackdrop variant="selected" radius={glassTokens.radius.pill} /> : null}
               <AppIcon
                 name={item.icon}
                 size={22}
-                color={active ? theme.colors.textPrimary : theme.colors.textTertiary}
+                color={active ? '#FFFFFF' : theme.colors.textSecondary}
                 strokeWidth={active ? 2.25 : 1.75}
               />
             </PressableScale>
@@ -514,8 +519,9 @@ export function PublisherProfileView({
       <View
         style={[
           styles.topBar,
-          { paddingTop: insets.top + 4, borderBottomColor: theme.colors.borderSoft },
+          { marginTop: insets.top + 4 },
         ]}>
+        <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
         <IconButton name="back" onPress={() => navigation.goBack()} accessibilityLabel="Back" variant="plain" />
         <Text numberOfLines={1} style={[styles.title, { color: theme.colors.textPrimary }]}>
           {publisher?.handle ?? publisher?.displayName ?? ''}
@@ -569,8 +575,13 @@ export function PublisherProfileView({
           </View>
         }
         renderItem={({ item }) => {
-          const thumb = thumbnailOf(item);
-          const isClip = item.format === 'clip' && item.mediaType === 'video';
+          const isClip = item.format === 'clip' && item.mediaType === 'video' ||
+            tab === 'clip' && item.format === 'flash' &&
+            (item.mediaType === 'video' || item.mediaType === 'hybrid') &&
+            Boolean(item.media?.some(media => media.kind === 'video'));
+          const thumb = isClip
+            ? item.posterUrl ?? item.media?.find(media => media.kind === 'video')?.posterUrl ?? null
+            : thumbnailOf(item);
           return (
             <PressableScale
               disabled={!isClip}
@@ -595,7 +606,7 @@ export function PublisherProfileView({
                   {item.caption}
                 </Text>
               )}
-              {item.mediaType === 'video' ? (
+              {isClip || item.mediaType === 'video' ? (
                 <View style={styles.videoBadge}>
                   <AppIcon name="play" size={16} color="#fff" strokeWidth={2} fill="#fff" />
                 </View>
@@ -613,9 +624,7 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: 12,
   },
   topSpacer: { width: Platform.OS === 'android' ? 48 : 44 },
   title: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700' },
@@ -629,37 +638,32 @@ const styles = StyleSheet.create({
   statLabel: { fontSize: 14 },
   identity: { gap: 4 },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  productActions: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 12, gap: 8 },
-  addProductButton: { minHeight: 44, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  summaryCard: { padding: 12, gap: 8 },
+  addProductButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   addProductLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   socialActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   followButton: {
     flex: 1,
     minHeight: 48,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
   },
-  messageButton: { minHeight: 48, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  messageButton: { minHeight: 48, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   socialActionIcon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   messageButtonText: { fontSize: 14, fontWeight: '700' },
   followButtonText: { fontSize: 14, fontWeight: '700' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   displayName: { fontSize: 14, fontWeight: '700' },
-  progressCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 12, gap: 8 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   progressCaption: { flex: 1 },
-  tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, marginTop: 4 },
+  tabBar: { flexDirection: 'row', marginTop: 4, marginBottom: 8, padding: 3, gap: 4 },
   tabItem: {
     flex: 1,
     minHeight: 48,
     alignItems: 'center',
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'transparent',
   },
   gridRow: { gap: 1, marginBottom: 1 },
   cell: { marginBottom: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

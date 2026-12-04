@@ -102,3 +102,32 @@ test('returning to a previously failed URI gets a fresh load attempt', () => {
     'https://cdn.example/first.jpg',
   );
 });
+
+test('the add badge and avatar open their respective story actions', () => {
+  const onAddPress = jest.fn();
+  const onPress = jest.fn();
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <StoryRing
+        entry={entry('https://cdn.example/owner.jpg')}
+        onPress={onPress}
+        onAddPress={onAddPress}
+      />,
+    );
+  });
+  const press = (label: string) =>
+    Renderer.act(() =>
+      tree.root
+        .findAll(
+          node =>
+            node.props.accessibilityLabel === label &&
+            typeof node.props.onPress === 'function',
+        )[0]
+        .props.onPress(),
+    );
+  press('Add story');
+  expect(onAddPress).toHaveBeenCalledTimes(1);
+  expect(onPress).not.toHaveBeenCalled();
+  press('Your story');
+  expect(onPress).toHaveBeenCalledTimes(1);
+});

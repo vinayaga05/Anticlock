@@ -25,8 +25,10 @@ export type ClipExportOptions = {
   music?: ClipMusicMix | null;
   /** 0..1; 0 drops the original audio. */
   originalVolume: number;
-  /** Longest output side in px (short side is capped at 1080). */
+  /** Optional explicit size limit. Omitted keeps the source resolution. */
   maxLongSide?: number;
+  /** Create an H.264 compatibility copy even when there are no edits. */
+  forceEncode?: boolean;
   /** Write a JPEG cover from the exported clip at this time. */
   coverAtMs?: number | null;
 };
@@ -38,6 +40,9 @@ export type ClipExportResult = {
   height: number;
   byteSize: number;
   coverUri: string | null;
+  contentType?: 'video/mp4' | 'video/quicktime';
+  /** Separate H.264 rendition; the primary URI continues to be the original. */
+  compatible?: Omit<ClipExportResult, 'compatible'>;
 };
 
 export class ClipEditorUnavailableError extends Error {
@@ -103,8 +108,9 @@ export function cancelExport() {
 }
 
 /**
- * Renders the edit to a single H.264/AAC MP4. Progress is polled from the
- * native exporter (0..1). Rejects with code `E_CANCELLED` after `cancelExport`.
+ * Untouched single clips retain their original file. Actual edits render to
+ * H.264/AAC without an implicit size limit. Other codecs get a separate
+ * compatibility copy, never substituted for the source being uploaded.
  */
 export async function exportClip(
   options: ClipExportOptions,
@@ -117,7 +123,7 @@ export async function exportClip(
     music: options.music
       ? { ...options.music, uri: toMediaUri(options.music.uri) }
       : null,
-    maxLongSide: options.maxLongSide ?? 1920,
+    maxLongSide: options.maxLongSide ?? 0,
     coverAtMs: options.coverAtMs ?? null,
   });
   const timer = onProgress
@@ -128,15 +134,20 @@ export async function exportClip(
     : null;
   try {
     const raw = (await mod.exportClip(payload)) as Record<string, unknown>;
-    onProgress?.(1);
-    return {
+    const result: ClipExportResult = {
       uri: String(raw.uri),
       durationMs: Math.round(num(raw.durationMs)),
       width: Math.round(num(raw.width)),
       height: Math.round(num(raw.height)),
       byteSize: Math.round(num(raw.byteSize)),
       coverUri: typeof raw.coverUri === 'string' ? raw.coverUri : null,
+      contentType: raw.contentType === 'video/quicktime' ? 'video/quicktime' : 'video/mp4',
     };
+    if (raw.requiresCompatibility === true && !options.forceEncode) {
+      result.compatible = await exportClip({ ...options, forceEncode: true });
+    }
+    onProgress?.(1);
+    return result;
   } finally {
     if (timer) clearInterval(timer);
   }

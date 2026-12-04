@@ -24,6 +24,7 @@ import type { ProfileConnectionsPage } from '@anticlock/contracts';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
 import { Button } from '@/shared/components/Button';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -31,6 +32,7 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import {
   followProfile,
   unfollowProfile,
@@ -299,7 +301,8 @@ export function ProfileConnectionsScreen() {
       edges={['top', 'bottom', 'left', 'right']}
       contentStyle={{ flex: 1 }}
     >
-      <View style={styles.section}>
+      <View style={[styles.section, styles.header]}>
+        <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
         <PressableScale
           accessibilityLabel="Back"
           onPress={() => {
@@ -388,6 +391,7 @@ export function ProfileConnectionsScreen() {
 
 const styles = StyleSheet.create({
   section: { padding: 16, gap: 12 },
+  header: { marginHorizontal: 12, marginBottom: 10 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

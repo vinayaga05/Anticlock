@@ -278,3 +278,45 @@
   .record .mobileOrder { display: block; }
   .menu summary, .menuItems button { min-width: 44px; min-height: 44px; }
 }
+
+.adSwitch {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.adSwitch input {
+  appearance: none;
+  box-sizing: border-box;
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 0.125rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #667085;
+  cursor: pointer;
+}
+
+.adSwitch input::before {
+  content: '';
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.adSwitch input:checked {
+  background: #0054ad;
+}
+
+.adSwitch input:checked::before {
+  margin-inline-start: 1rem;
+}
+
+.adSwitch input:focus-visible {
+  outline: 2px solid #0054ad;
+  outline-offset: 2px;
+}

@@ -10,8 +10,10 @@ import {
 } from 'stream-chat-react-native';
 import { decodeMessageReactionEmoji, encodeMessageReactionEmoji } from '@anticlock/contracts/message-reaction';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { ALL_MESSAGE_EMOJI, getEmoji, getEmojiByType } from '../emojiCatalog';
 import { MESSAGE_REACTIONS } from '../messageReactionPresets';
 import { MessageEmojiSheet, rememberMessageEmoji } from './MessageEmojiSheet';
@@ -90,12 +92,9 @@ export function DirectMessageReactionPicker({ dismissOverlay, handleReaction }: 
     <View
       accessibilityRole="menu"
       accessibilityLabel="React to message"
-      style={[styles.menu, {
-        maxWidth: Math.max(48, width - 24),
-        backgroundColor: theme.colors.backgroundElevated,
-        borderColor: theme.colors.borderSoft,
-      }]}
+      style={[styles.menu, { maxWidth: Math.max(48, width - 24) }]}
     >
+      <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
       {MESSAGE_REACTIONS.map(({ type, emoji, label }) => {
         const selected = ownTypeFor(emoji);
         return (
@@ -146,8 +145,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 4,
     marginVertical: 8,
-    borderRadius: 26,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   choice: {
     width: 48,

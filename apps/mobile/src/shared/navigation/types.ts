@@ -7,6 +7,8 @@ export type KnockShareDraft = {
   shareCaption?: string;
 };
 
+export type StoryTrayAnchor = { x: number; y: number; width: number; height: number };
+
 export type MainTabParamList = {
   ClipUpload: undefined;
   Flash: undefined;
@@ -122,7 +124,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InfluencerCollaboration: { collaborationId: string; businessId?: string };
   InfluencerPromotionMetrics: { promotionId: string };
   Checkout: undefined;
-  FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
+  FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
   ClipComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ProfileClips: { profileType: 'personal' | 'business'; profileId: string; reelId?: string };
   ProviderVideos: {
@@ -142,7 +144,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   FlashComments: { postId: string };
   SharedClip: { clipId: string; viewer: GroupViewer };
   SharedFlashPost: { postId: string; viewer?: GroupViewer };
-  StoryViewer: { authorId: string };
+  StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ExploreCreate: undefined;
   CreateComplaint: undefined;

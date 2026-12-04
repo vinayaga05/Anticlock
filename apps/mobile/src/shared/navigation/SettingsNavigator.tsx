@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ReleaseRouteGuard } from './ReleaseRouteGuard';
 import { useTabBarBottomInset } from './tabBarInset';
@@ -32,6 +33,10 @@ import { InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace'
 
 const Stack = createNativeStackNavigator<SettingsStackParamList>();
 
+function RewardsHeaderBackground() {
+  return <GlassBackdrop variant="floating" radius={0} />;
+}
+
 export function SettingsNavigator() {
   const { colors } = useTheme();
   const bottomInset = useTabBarBottomInset(8);
@@ -54,8 +59,8 @@ export function SettingsNavigator() {
           component={AccountSettingsScreen}
           options={{ title: 'Settings', headerShown: false }}
         />
-        <Stack.Screen name="ReferEarn" component={ReferEarnScreen} options={{ title: 'Refer & Earn' }} />
-        <Stack.Screen name="MyRewards" component={MyRewardsScreen} options={{ title: 'My Rewards' }} />
+        <Stack.Screen name="ReferEarn" component={ReferEarnScreen} options={{ title: 'Refer & Earn', headerStyle: { backgroundColor: 'transparent' }, headerBackground: RewardsHeaderBackground }} />
+        <Stack.Screen name="MyRewards" component={MyRewardsScreen} options={{ title: 'My Rewards', headerStyle: { backgroundColor: 'transparent' }, headerBackground: RewardsHeaderBackground }} />
         <Stack.Screen
           name="EditProfile"
           component={EditProfileScreen}

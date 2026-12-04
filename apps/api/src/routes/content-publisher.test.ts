@@ -715,6 +715,73 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal(story.publisher.displayName, "Asha Bakery");
   });
 
+  it("publishes Clip options, protects hidden counts and stores one current poll vote per account", async () => {
+    const { eq } = await import("drizzle-orm");
+    const clipSettings = {
+      hideLikeCount: true,
+      hideShareCount: true,
+      commentsDisabled: true,
+      aiLabel: true,
+      linkUrl: "https://example.com/clip",
+      prompt: "What should I film next?",
+      poll: { question: "Where next?", options: ["Beach", "City"] },
+    };
+    const invalid = await call("A", "POST", "/v1/content/drafts", {
+      contentType: "flash",
+      publisherProfileId: A,
+      metadata: { clipSettings },
+    });
+    assert.equal(invalid.status, 400);
+    const created = await call("A", "POST", "/v1/content/drafts", {
+      contentType: "clip",
+      publisherProfileId: A,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const draftId = created.json.draft.id;
+    const video = await readyAsset(A, "video");
+    const updated = await call("A", "PATCH", `/v1/content/drafts/${draftId}`, {
+      mediaIds: [video],
+      metadata: { clipSettings },
+    });
+    assert.equal(updated.status, 200, JSON.stringify(updated.json));
+    assert.deepEqual(updated.json.draft.clipSettings, clipSettings);
+    const published = await call("A", "POST", `/v1/content/drafts/${draftId}/publish`, {});
+    assert.equal(published.status, 201, JSON.stringify(published.json));
+    const postId: string = published.json.post.id;
+    const postPath = `/v1/content/posts/${postId}`;
+    const pollPath = `${postPath}/poll`;
+    await db.update(schema.contentPosts).set({ shareCount: 4 }).where(eq(schema.contentPosts.id, postId));
+    const like = await call("B", "PUT", `${postPath}/like`, { liked: true });
+    assert.equal(like.status, 200, JSON.stringify(like.json));
+    assert.equal(like.json.data.likeCount, 0);
+    const feed = await call("B", "GET", "/v1/content/feeds/clip?limit=30");
+    const item = (feed.json.items as Json[]).find(row => row.id === postId);
+    assert.deepEqual(item?.clipSettings, clipSettings);
+    assert.equal(item?.likeCount, 0);
+    assert.equal(item?.shareCount, 0);
+    const owner = await call("A", "GET", postPath);
+    assert.equal(owner.status, 200, JSON.stringify(owner.json));
+    assert.equal(owner.json.post.likeCount, 1);
+    assert.equal(owner.json.post.shareCount, 4);
+    const comments = await call("B", "GET", `${postPath}/comments`);
+    assert.deepEqual(comments.json.items, []);
+    const newComment = await call("B", "POST", `${postPath}/comments`, { body: "Hello" });
+    assert.equal(newComment.status, 403);
+    assert.equal(newComment.json.error.code, "comments_disabled");
+    assert.deepEqual((await call("B", "GET", pollPath)).json, { counts: [0, 0], viewerChoice: null });
+    assert.equal((await call("B", "PUT", pollPath, { choice: 2 })).status, 400);
+    for (const choice of [0, 0, 1]) {
+      const vote = await call("B", "PUT", pollPath, { choice });
+      assert.equal(vote.status, 200, JSON.stringify(vote.json));
+      assert.deepEqual(vote.json, { counts: choice === 0 ? [1, 0] : [0, 1], viewerChoice: choice });
+    }
+    assert.deepEqual((await call("A", "GET", pollPath)).json, { counts: [0, 1], viewerChoice: null });
+    assert.deepEqual((await call("B", "PUT", pollPath, { choice: null })).json, { counts: [0, 0], viewerChoice: null });
+    await db.update(schema.contentPosts).set({ visibility: "only_me" }).where(eq(schema.contentPosts.id, postId));
+    assert.equal((await call("B", "GET", pollPath)).status, 404);
+    assert.equal((await call("B", "PUT", pollPath, { choice: 0 })).status, 404);
+  });
+
   it("keeps the legacy container API working with a business identity", async () => {
     const headers = { "x-anticlock-context-type": "provider", "x-anticlock-context-id": BIZ1 };
     const created = await call(
@@ -1344,4 +1411,93 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal((await call("B", "GET", "/v1/content/posts/saved/clips?cursor=invalid")).status, 400);
   });
 
+  it("projects a published Flash video in Clips under its canonical post and audience", async () => {
+    const profilePath = `/v1/content/profiles/business/${BIZ1}`;
+    const before = await call("B", "GET", profilePath);
+    const videoPost = await publish("A", {
+      contentType: "flash", publisherProfileId: BIZ1, publisherProfileType: "business",
+      mediaType: "hybrid", media: ["image", "video", "video"],
+    });
+    const imagePost = await publish("A", {
+      contentType: "flash", publisherProfileId: BIZ1, publisherProfileType: "business",
+      mediaType: "image", media: ["image"],
+    });
+    const followerPost = await publish("C", {
+      contentType: "flash", publisherProfileId: BIZ_C, publisherProfileType: "business",
+      visibility: "followers", mediaType: "video", media: ["video"],
+    });
+    const ownerOnly = await publish("A", {
+      contentType: "flash", publisherProfileId: BIZ1, publisherProfileType: "business",
+      visibility: "only_me", mediaType: "video", media: ["video"],
+    });
+    const after = await call("B", "GET", profilePath);
+    assert.equal(after.json.profile.counts.clips, before.json.profile.counts.clips + 1);
+    assert.equal(after.json.profile.counts.posts, before.json.profile.counts.posts + 3);
+    const getFeed = () => call("B", "GET", "/v1/content/feeds/clip?limit=50");
+    const clips = await getFeed();
+    assert.equal(clips.status, 200, JSON.stringify(clips.json));
+    const matching = clips.json.items.filter((post: Json) => post.id === videoPost.postId);
+    assert.equal(matching.length, 1);
+    const [item] = matching;
+    assert.equal(item.format, "clip");
+    assert.equal(item.sourceFormat, "flash");
+    assert.equal(item.mediaType, "video");
+    assert.equal(item.publisherProfileId, BIZ1);
+    assert.deepEqual(item.media.map((asset: Json) => asset.kind), ["image", "video", "video"]);
+    assert.equal(item.playbackUrl, item.media[1].url);
+    for (const hidden of [imagePost, followerPost, ownerOnly]) {
+      assert.ok(!ids(clips.json.items).includes(hidden.postId));
+    }
+
+    const detailPath = `/v1/content/posts/${videoPost.postId}`;
+    const detail = await call("B", "GET", detailPath);
+    assert.equal(detail.json.post.format, "flash");
+    assert.equal(detail.json.post.mediaType, "hybrid");
+    assert.equal(detail.json.clip.id, videoPost.postId);
+    assert.equal(detail.json.clip.sourceFormat, "flash");
+    const privatePath = `/v1/content/posts/${ownerOnly.postId}`;
+    assert.equal((await call("B", "GET", privatePath)).status, 404);
+    const ownerDetail = await call("A", "GET", privatePath);
+    assert.equal(ownerDetail.status, 200, JSON.stringify(ownerDetail.json));
+    assert.equal(ownerDetail.json.post.format, "flash");
+    assert.equal(ownerDetail.json.post.media[0].kind, "video");
+    assert.ok(ownerDetail.json.post.media[0].url);
+    assert.equal(ownerDetail.json.clip, undefined);
+    const ownerFeed = await call("A", "GET", "/v1/content/feeds/clip?limit=50");
+    assert.ok(!ids(ownerFeed.json.items).includes(ownerOnly.postId));
+    assert.equal((await call("B", "GET", `/v1/content/posts/${followerPost.postId}`)).status, 404);
+    const followed = await call("A", "GET", `/v1/content/posts/${followerPost.postId}?viewerProfileType=business&viewerProfileId=${BIZ1}`);
+    assert.equal(followed.status, 200, JSON.stringify(followed.json));
+    assert.equal(followed.json.clip.sourceFormat, "flash");
+
+    const profile = await call("B", "GET", `/v1/content/profiles/business/${BIZ1}/posts?format=clip&limit=50`);
+    assert.equal(profile.status, 200, JSON.stringify(profile.json));
+    assert.equal(profile.json.items.find((post: Json) => post.id === videoPost.postId)?.format, "flash");
+    const provider = await call("B", "GET", `/v1/content/feeds/provider-clips?providerId=${BIZ1}&serviceCategoryId=${categoryId}&limit=50`);
+    assert.equal(provider.status, 200, JSON.stringify(provider.json));
+    assert.ok(ids(provider.json.items).includes(videoPost.postId));
+
+    assert.equal((await call("B", "PUT", `${detailPath}/save`, { saved: true })).status, 200);
+    const saved = await call("B", "GET", "/v1/content/posts/saved/clips");
+    assert.equal(saved.json.items.find((post: Json) => post.id === videoPost.postId)?.format, "flash");
+    const view = await call("B", "POST", `${detailPath}/view-events`, { eventId: randomUUID(), watchedMs: 2000 });
+    assert.equal(view.status, 200, JSON.stringify(view.json));
+    assert.equal(view.json.data.recorded, true);
+    assert.equal((await call("B", "POST", `${detailPath}/playback-events`, {
+      eventId: randomUUID(), eventType: "first_frame", sourceType: "mp4", valueMs: 100,
+    })).status, 200);
+    const { viewerEventPayload } = await import("./content.js");
+    const event = await viewerEventPayload(B, undefined, {
+      type: "post.published", postId: videoPost.postId, format: "flash",
+      publisherProfileType: "business", publisherProfileId: BIZ1, at: new Date().toISOString(),
+    });
+    assert.equal(event?.type, "post.published");
+    if (event?.type === "post.published") {
+      assert.equal(event.item.format, "flash");
+      assert.equal(event.clip?.id, videoPost.postId);
+    }
+    assert.equal((await call("A", "DELETE", detailPath)).status, 200);
+    assert.ok(!ids((await getFeed()).json.items).includes(videoPost.postId));
+    assert.equal((await call("B", "GET", detailPath)).status, 404);
+  });
 });

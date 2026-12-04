@@ -25,8 +25,11 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { useThemeStore } from '@/shared/store/themeStore';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { palette } from '@/shared/theme/colors';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { useProviderApplicationsQuery } from '@/shared/api/providerHooks';
 import { useContentProfileQuery } from '@/shared/api/storyHooks';
 import {
@@ -77,6 +80,7 @@ const tint = (fg: string, bg: string) => ({ fg, bg });
  */
 export function AccountSettingsScreen() {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const modalHeight = useModalFillHeight();
@@ -220,8 +224,9 @@ export function AccountSettingsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
-        <Text style={[styles.topTitle, { color: theme.colors.textPrimary }]}>Settings</Text>
+      <View style={[styles.topBar, { marginTop: insets.top + 6 }]}>
+        <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
+        <Text accessibilityRole="header" style={[styles.topTitle, { color: theme.colors.textPrimary }]}>Settings</Text>
       </View>
 
       <ScrollView
@@ -502,7 +507,7 @@ export function AccountSettingsScreen() {
       <Modal
         visible={profilePrivacyOpen}
         transparent
-        animationType="slide"
+        animationType={reduceMotion ? 'none' : 'slide'}
         statusBarTranslucent
         navigationBarTranslucent
         onRequestClose={() => setProfilePrivacyOpen(false)}>
@@ -510,8 +515,9 @@ export function AccountSettingsScreen() {
           <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]}
             onPress={() => setProfilePrivacyOpen(false)} accessible={false} />
           <View accessibilityViewIsModal style={[styles.privacySheet, styles.profilePrivacySheet, {
-            backgroundColor: theme.colors.backgroundElevated, paddingBottom: insets.bottom + 20,
+            paddingBottom: insets.bottom + 20,
           }]}>
+            <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
             <ScrollView contentContainerStyle={styles.privacyContent}>
               <View style={styles.privacyHeading}>
                 <Text accessibilityRole="header" style={[theme.typography.section, styles.privacyLabel, { color: theme.colors.textPrimary }]}>
@@ -527,11 +533,12 @@ export function AccountSettingsScreen() {
                 return <Pressable key={String(isPrivate)} accessibilityRole="radio"
                   accessibilityState={{ checked: selected, disabled: !canEditPrivacy }} disabled={!canEditPrivacy}
                   onPress={() => saveProfilePrivacy({ isPrivate, allowFollowRequests: true, showFollowerLists: true, allowMessages: profileAllowsMessages })}
-                  style={[styles.privacyChoice, { borderColor: selected ? theme.colors.primary : theme.colors.border }]}>
-                  <Text style={[theme.typography.body, styles.privacyLabel, { color: theme.colors.textPrimary }]}>
+                  style={styles.privacyChoice}>
+                  <GlassBackdrop variant={selected ? 'selected' : 'dense'} radius={glassTokens.radius.card} />
+                  <Text style={[theme.typography.body, styles.privacyLabel, { color: selected ? palette.white : theme.colors.textPrimary }]}>
                     {isPrivate ? 'Private profile' : 'Public profile'}
                   </Text>
-                  {selected ? <AppIcon name="check" size={18} color={theme.colors.primary} /> : null}
+                  {selected ? <AppIcon name="check" size={18} color={palette.white} /> : null}
                 </Pressable>;
               })}
               <View style={[styles.privacyToggle, { borderTopColor: theme.colors.border }]}>
@@ -552,7 +559,7 @@ export function AccountSettingsScreen() {
       <Modal
         visible={privacyOpen}
         transparent
-        animationType="slide"
+        animationType={reduceMotion ? 'none' : 'slide'}
         statusBarTranslucent
         navigationBarTranslucent
         onRequestClose={() => setPrivacyOpen(false)}>
@@ -566,11 +573,9 @@ export function AccountSettingsScreen() {
           <View
             style={[
               styles.privacySheet,
-              {
-                backgroundColor: theme.colors.backgroundElevated,
-                paddingBottom: insets.bottom + 20,
-              },
+              { paddingBottom: insets.bottom + 20 },
             ]}>
+            <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
             <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
             <AssistantPrivacySection />
           </View>
@@ -586,7 +591,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingVertical: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
   },
   topTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '800' },
   scroll: { paddingHorizontal: 16, paddingTop: 8, gap: 20 },
@@ -613,8 +620,8 @@ const styles = StyleSheet.create({
   },
   modalFill: { position: 'absolute', top: 0, left: 0, right: 0, justifyContent: 'flex-end' },
   privacySheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: glassTokens.radius.sheet,
+    borderTopRightRadius: glassTokens.radius.sheet,
     paddingHorizontal: 20,
     paddingTop: 10,
   },
@@ -624,6 +631,6 @@ const styles = StyleSheet.create({
   privacyHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   privacyLabel: { flex: 1 },
   privacyClose: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  privacyChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, borderRadius: 12 },
+  privacyChoice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
   privacyToggle: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, marginTop: 8 },
 });

@@ -16,7 +16,7 @@ import type {
   ExploreReviewRequest,
   UpdateExploreEventRequest,
 } from '@anticlock/contracts';
-import { CreateExploreEventRequestSchema } from '@anticlock/contracts';
+import { CreateExploreEventRequestSchema, EXPLORE_FEED_MAX_AGE_MS } from '@anticlock/contracts';
 import type { z } from 'zod';
 import { db } from '../db/client.js';
 import {
@@ -456,7 +456,13 @@ export class ExploreEventService {
   }
 
   async list(userId: string, viewer: PublisherRef, query: EventListQuery) {
-    const conditions = [sql`${exploreEvents.deletedAt} IS NULL`];
+    const cutoff = new Date(Date.now() - EXPLORE_FEED_MAX_AGE_MS).toISOString();
+    // Match exploreEventFeedExpiresAt, before pagination and permission checks.
+    const postedAt = sql`CASE WHEN ${exploreEvents.requestedVisibility} = 'followers_only'
+      THEN coalesce(${exploreEvents.submittedAt}, ${exploreEvents.approvedAt}, ${exploreEvents.createdAt})
+      ELSE coalesce(${exploreEvents.approvedAt}, ${exploreEvents.submittedAt}, ${exploreEvents.createdAt})
+      END`;
+    const conditions = [sql`${exploreEvents.deletedAt} IS NULL`, sql`${postedAt} > ${cutoff}::timestamptz`];
     if (query.categoryId) conditions.push(eq(exploreEvents.categoryId, query.categoryId));
     if (query.search) {
       conditions.push(or(

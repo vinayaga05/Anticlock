@@ -18,6 +18,9 @@
 		BC801CC644CB520900898321 /* KnockChatContacts.m in Sources */ = {isa = PBXBuildFile; fileRef = BC801CC644CB520900898320 /* KnockChatContacts.m */; };
 		D2408DEB03DD4408ADDF6441 /* KnockReferral.m in Sources */ = {isa = PBXBuildFile; fileRef = D2408DEB03DD4408ADDF6440 /* KnockReferral.m */; };
 		DA02F5B70EAE639F584476AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
+		A17ABF000000000000000001 /* KnockTabFeedback.m in Sources */ = {isa = PBXBuildFile; fileRef = A17ABF000000000000000002 /* KnockTabFeedback.m */; };
+		A17ABF000000000000000003 /* tab-switch-click.wav in Resources */ = {isa = PBXBuildFile; fileRef = A17ABF000000000000000004 /* tab-switch-click.wav */; };
+		A17ABF000000000000000005 /* KnockGlassMaterial.m in Sources */ = {isa = PBXBuildFile; fileRef = A17ABF000000000000000006 /* KnockGlassMaterial.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +40,9 @@
 		BC801CC644CB520900898320 /* KnockChatContacts.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockChatContacts.m; path = AnticlockTemp/KnockChatContacts.m; sourceTree = "<group>"; };
 		D2408DEB03DD4408ADDF6440 /* KnockReferral.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockReferral.m; path = AnticlockTemp/KnockReferral.m; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		A17ABF000000000000000002 /* KnockTabFeedback.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockTabFeedback.m; path = AnticlockTemp/KnockTabFeedback.m; sourceTree = "<group>"; };
+		A17ABF000000000000000004 /* tab-switch-click.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = tab-switch-click.wav; path = "AnticlockTemp/tab-switch-click.wav"; sourceTree = "<group>"; };
+		A17ABF000000000000000006 /* KnockGlassMaterial.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = KnockGlassMaterial.m; path = AnticlockTemp/KnockGlassMaterial.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +60,9 @@
 		13B07FAE1A68108700A75B9A /* AnticlockTemp */ = {
 			isa = PBXGroup;
 			children = (
+				A17ABF000000000000000002 /* KnockTabFeedback.m */,
+				A17ABF000000000000000006 /* KnockGlassMaterial.m */,
+				A17ABF000000000000000004 /* tab-switch-click.wav */,
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
 				AD91F0C233AB430900899110 /* GenieSpeech.m */,
@@ -178,6 +187,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
+				A17ABF000000000000000003 /* tab-switch-click.wav in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				DA02F5B70EAE639F584476AB /* PrivacyInfo.xcprivacy in Resources */,
 			);
@@ -278,6 +288,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A17ABF000000000000000001 /* KnockTabFeedback.m in Sources */,
+				A17ABF000000000000000005 /* KnockGlassMaterial.m in Sources */,
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				AD91F0C233AB430900899111 /* GenieSpeech.m in Sources */,
 				2AF348879C0B4ABAA8740E01 /* KnockVoiceNotes.m in Sources */,

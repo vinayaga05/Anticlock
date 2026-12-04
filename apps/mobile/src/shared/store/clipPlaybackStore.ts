@@ -23,6 +23,7 @@ type ClipPlaybackState = {
     controller: ClipSeekController,
   ) => () => void;
   beginScrub: (clipId: string) => boolean;
+  isScrubbing: () => boolean;
   commitScrub: (clipId: string, ratio: number) => number | undefined;
   cancelScrub: (clipId: string) => void;
   seekToRatio: (ratio: number, clipId?: string) => number | undefined;
@@ -69,6 +70,7 @@ export function createClipPlaybackStore(): ClipPlaybackStore {
 
     return {
       ...emptyPlayback,
+      isScrubbing: () => scrub !== undefined,
       setActiveClip: clipId => {
         if (get().activeClipId === clipId) return;
         if (scrub) cancel(scrub.clipId, false);

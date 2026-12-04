@@ -33,6 +33,9 @@ import type {
 } from '@anticlock/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -174,12 +177,12 @@ function Action({
       style={[
         styles.action,
         {
-          backgroundColor: primary ? brand.button : colors.surface,
-          borderColor: primary ? brand.button : colors.line,
+          backgroundColor: primary ? brand.button : undefined,
           opacity: disabled ? 0.5 : 1,
         },
       ]}
     >
+      {primary ? null : <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />}
       {pending ? (
         <ActivityIndicator
           size="small"
@@ -312,6 +315,7 @@ function Loading({ colors, top }: { colors: Colors; top: number }) {
 }
 
 export function BusinessProfileScreen() {
+  const { reduceMotion } = useGlassAccessibility();
   const route = useRoute<RouteProp<RootStackParamList, 'BusinessProfile'>>();
   const navigation = useNavigation<any>();
   const providerId = route.params.providerId;
@@ -885,7 +889,8 @@ export function BusinessProfileScreen() {
         {!isMember && relationship?.isFollowing ? (
           <FollowSuggestionsSection surface="similar" anchor={target} horizontalInset={16} />
         ) : null}
-        <View style={[styles.stats, { backgroundColor: colors.surface }]}>
+        <View style={styles.stats}>
+          <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
           {[
             [business.stats.followers, 'Followers'],
             [business.stats.following ?? 0, 'Following'],
@@ -1811,12 +1816,11 @@ export function BusinessProfileScreen() {
           style={[
             styles.compactBar,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.line,
               paddingTop: insets.top + 5,
             },
           ]}
         >
+          <GlassBackdrop variant="floating" radius={0} />
           <PressableScale
             accessibilityLabel="Back"
             onPress={goBack}
@@ -1933,13 +1937,10 @@ export function BusinessProfileScreen() {
           onPress={() => setNotice(null)}
           style={[
             styles.notice,
-            {
-              backgroundColor: colors.surface,
-              borderColor: brand.line,
-              bottom: footerHeight + 12,
-            },
+            { bottom: footerHeight + 12 },
           ]}
         >
+          <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
           <Text
             accessibilityRole="alert"
             style={{ color: colors.ink, flex: 1, lineHeight: 20 }}
@@ -1967,7 +1968,7 @@ export function BusinessProfileScreen() {
       <Modal
         visible={more || reporting}
         transparent
-        animationType="fade"
+        animationType={reduceMotion ? 'none' : 'fade'}
         onRequestClose={() => {
           if (!report.isPending) {
             setMore(false);
@@ -1984,12 +1985,10 @@ export function BusinessProfileScreen() {
             style={{ maxHeight: '92%' }}
             contentContainerStyle={[
               styles.menu,
-              {
-                backgroundColor: colors.surface,
-                paddingBottom: insets.bottom + 20,
-              },
+              { paddingBottom: insets.bottom + 20 },
             ]}
           >
+            <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
             <View style={styles.menuHeading}>
               <Text style={[styles.sectionTitle, { color: colors.ink }]}>
                 {reporting ? 'Report business' : business.name}
@@ -2003,6 +2002,7 @@ export function BusinessProfileScreen() {
                 }}
                 style={styles.menuClose}
               >
+                <GlassBackdrop variant="floating" radius={glassTokens.radius.pill} />
                 <AppIcon name="close" size={22} color={colors.ink} />
               </PressableScale>
             </View>
@@ -2240,7 +2240,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   social: {
     paddingHorizontal: 24,
@@ -2253,8 +2252,7 @@ const styles = StyleSheet.create({
     minWidth: 100,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: glassTokens.radius.control,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2262,7 +2260,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   actionLabel: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
-  stats: { flexDirection: 'row', paddingBottom: 24, paddingHorizontal: 24 },
+  stats: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 12, padding: 12 },
   stat: { flex: 1, alignItems: 'center', gap: 5 },
   statValue: { fontSize: 19, fontWeight: '600' },
   statLabel: { fontSize: 10 },
@@ -2271,8 +2269,7 @@ const styles = StyleSheet.create({
     left: 20,
     right: 20,
     padding: 16,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: glassTokens.radius.card,
     shadowColor: '#13251B',
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.15,
@@ -2522,14 +2519,12 @@ const styles = StyleSheet.create({
   footerPrice: { fontSize: 16, marginTop: 3, fontWeight: '600' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: '#06140EB0',
+    backgroundColor: glassTokens.scrim,
     justifyContent: 'flex-end',
   },
   menu: {
     padding: 24,
     gap: 7,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
   },
   menuHeading: {
     flexDirection: 'row',

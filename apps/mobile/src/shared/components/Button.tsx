@@ -33,6 +33,7 @@ type Props = {
   iconPosition?: 'left' | 'right';
   style?: ViewStyle;
   accessibilityLabel?: string;
+  foregroundColor?: string;
 };
 
 export function Button({
@@ -45,6 +46,7 @@ export function Button({
   iconPosition = 'left',
   style,
   accessibilityLabel,
+  foregroundColor,
 }: Props) {
   const theme = useTheme();
   const isIconOnly = variant === 'icon' || (!title && !!icon);
@@ -98,6 +100,7 @@ export function Button({
     }
   })();
 
+  const textColor = foregroundColor ?? colors.text;
   const content = (
     <View
       style={[
@@ -118,17 +121,17 @@ export function Button({
         style,
       ]}>
       {loading ? (
-        <ActivityIndicator color={colors.text} />
+        <ActivityIndicator color={textColor} />
       ) : (
         <View style={styles.row}>
           {icon && iconPosition === 'left' ? (
-            <AppIcon name={icon} size={18} color={colors.text} />
+            <AppIcon name={icon} size={18} color={textColor} />
           ) : null}
           {title ? (
-            <Text style={[styles.label, { color: colors.text }]}>{title}</Text>
+            <Text style={[styles.label, { color: textColor }]}>{title}</Text>
           ) : null}
           {icon && iconPosition === 'right' ? (
-            <AppIcon name={icon} size={18} color={colors.text} />
+            <AppIcon name={icon} size={18} color={textColor} />
           ) : null}
         </View>
       )}

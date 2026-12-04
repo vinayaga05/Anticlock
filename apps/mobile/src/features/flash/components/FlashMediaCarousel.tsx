@@ -17,10 +17,12 @@ import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 
-const ASPECT_RATIO = 4 / 5;
+const DEFAULT_ASPECT_RATIO = 4 / 5;
+const FEED_PHOTO_ASPECT_RATIO = 3 / 2;
 type Props = {
   postId: string;
   media: PostMedia[];
+  compactPhotos?: boolean;
   playbackActive?: boolean;
   preparationEnabled?: boolean;
   onMediaDoubleTap?: () => void;
@@ -56,20 +58,33 @@ function ActiveMedia({
       muted={intent.muted}
       muteControlStyle={styles.muteControl}
       transparentControls={isVideo}
-      controlsBackdrop={isVideo && active ? (
-        <View style={styles.controlFade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Svg width="100%" height="100%">
-            <Defs>
-              <LinearGradient id="flashControls" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0" stopColor="#000" stopOpacity={0} />
-                <Stop offset="0.48" stopColor="#000" stopOpacity={0.5} />
-                <Stop offset="1" stopColor="#000" stopOpacity={0.74} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#flashControls)" />
-          </Svg>
-        </View>
-      ) : undefined}
+      controlsBackdrop={
+        isVideo && active ? (
+          <View
+            style={styles.controlFade}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Svg width="100%" height="100%">
+              <Defs>
+                <LinearGradient
+                  id="flashControls"
+                  x1="0%"
+                  y1="0%"
+                  x2="0%"
+                  y2="100%"
+                >
+                  <Stop offset="0" stopColor="#000" stopOpacity={0} />
+                  <Stop offset="0.48" stopColor="#000" stopOpacity={0.5} />
+                  <Stop offset="1" stopColor="#000" stopOpacity={0.74} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#flashControls)" />
+            </Svg>
+          </View>
+        ) : undefined
+      }
       paused={intent.paused}
       initialPositionSeconds={initialPosition}
       onMediaDoubleTap={onMediaDoubleTap}
@@ -96,6 +111,7 @@ function MediaSlide({
   item,
   postId,
   width,
+  aspectRatio,
   active,
   prepare = false,
   onMediaDoubleTap,
@@ -103,6 +119,7 @@ function MediaSlide({
   item: PostMedia;
   postId: string;
   width: number;
+  aspectRatio: number;
   active: boolean;
   prepare?: boolean;
   onMediaDoubleTap?: () => void;
@@ -116,7 +133,7 @@ function MediaSlide({
         styles.slide,
         {
           width,
-          aspectRatio: ASPECT_RATIO,
+          aspectRatio,
           backgroundColor: theme.colors.surfaceMuted,
         },
       ]}
@@ -159,7 +176,9 @@ function MediaSlide({
           <AppIcon name="play" size={20} color="#fff" fill="#fff" />
         </View>
       ) : null}
-      {!hasPlayer && onMediaDoubleTap ? <MediaTapArea onDoubleTap={onMediaDoubleTap} /> : null}
+      {!hasPlayer && onMediaDoubleTap ? (
+        <MediaTapArea onDoubleTap={onMediaDoubleTap} />
+      ) : null}
     </View>
   );
 }
@@ -167,6 +186,7 @@ function MediaSlide({
 export function FlashMediaCarousel({
   postId,
   media,
+  compactPhotos = false,
   playbackActive = false,
   preparationEnabled = false,
   onMediaDoubleTap,
@@ -205,6 +225,11 @@ export function FlashMediaCarousel({
     [],
   );
   if (!media.length) return null;
+  // Keep a stable frame while paging, including carousels with video or audio.
+  const aspectRatio =
+    compactPhotos && media.every(item => item.type === 'image')
+      ? FEED_PHOTO_ASPECT_RATIO
+      : DEFAULT_ASPECT_RATIO;
   const currentId =
     !ownershipChanged && media.some(m => m.id === activeId) ? activeId : null;
   if (media.length === 1)
@@ -213,17 +238,20 @@ export function FlashMediaCarousel({
         item={media[0]}
         postId={postId}
         width={width}
+        aspectRatio={aspectRatio}
         prepare={preparationEnabled}
         active={playbackActive}
         onMediaDoubleTap={onMediaDoubleTap}
       />
     );
   return (
-    <View style={[styles.wrap, { height: width / ASPECT_RATIO }]}>
+    <View style={[styles.wrap, { height: width / aspectRatio }]}>
       <FlatList
         data={media}
         horizontal
-        renderScrollComponent={props => <MainTabHorizontalScrollView {...props} />}
+        renderScrollComponent={props => (
+          <MainTabHorizontalScrollView {...props} />
+        )}
         pagingEnabled
         nestedScrollEnabled
         bounces={false}
@@ -252,9 +280,12 @@ export function FlashMediaCarousel({
             item={item}
             postId={postId}
             width={width}
+            aspectRatio={aspectRatio}
             prepare={preparationEnabled && !moving && item.id === currentId}
             active={playbackActive && !moving && item.id === currentId}
-            onMediaDoubleTap={!moving && item.id === currentId ? onMediaDoubleTap : undefined}
+            onMediaDoubleTap={
+              !moving && item.id === currentId ? onMediaDoubleTap : undefined
+            }
           />
         )}
       />
@@ -274,7 +305,13 @@ export function FlashMediaCarousel({
 }
 const styles = StyleSheet.create({
   muteControl: { right: 12, bottom: 16 },
-  controlFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 94 },
+  controlFade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 94,
+  },
   wrap: { width: '100%' },
   list: { flexGrow: 0 },
   slide: { overflow: 'hidden' },

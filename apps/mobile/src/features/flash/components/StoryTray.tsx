@@ -11,7 +11,10 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
 import { StoryRing } from '@/features/flash/components/StoryRing';
 import { useStoryStore } from '@/shared/data/flash/storyStore';
-import { RootStackParamList } from '@/shared/navigation/types';
+import type {
+  RootStackParamList,
+  StoryTrayAnchor,
+} from '@/shared/navigation/types';
 import { useStoriesQuery } from '@/shared/api/storyHooks';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
@@ -81,19 +84,18 @@ export function StoryTray() {
   const entries = getTrayEntries();
 
   const openCreator = () => navigation.navigate('StoryCreator');
-  const openViewer = (authorId: string) =>
-    navigation.navigate('StoryViewer', { authorId });
 
   const onPressEntry = (
     authorId: string,
     isOwn: boolean,
     hasActive: boolean,
+    trayAnchor?: StoryTrayAnchor,
   ) => {
     if (isOwn && !hasActive) {
       openCreator();
       return;
     }
-    openViewer(authorId);
+    navigation.navigate('StoryViewer', { authorId, trayAnchor });
   };
 
   const maybeLoadMore = useCallback(
@@ -114,7 +116,7 @@ export function StoryTray() {
   );
 
   return (
-    <View style={styles.wrap}>
+    <View style={{ backgroundColor: theme.colors.surface }}>
       <MainTabHorizontalScrollView
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
@@ -136,31 +138,35 @@ export function StoryTray() {
                   }
                 : entry
             }
-            onPress={() =>
-              onPressEntry(entry.authorId, entry.isOwn, entry.hasActiveStory)
+            onPress={anchor =>
+              onPressEntry(
+                entry.authorId,
+                entry.isOwn,
+                entry.hasActiveStory,
+                anchor,
+              )
             }
             onAddPress={entry.isOwn ? openCreator : undefined}
           />
         ))}
       </MainTabHorizontalScrollView>
       <View
-        style={[styles.divider, { backgroundColor: theme.colors.borderSoft }]}
+        style={[styles.divider, { backgroundColor: theme.colors.borderStrong }]}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    gap: 12,
-  },
   row: {
-    paddingHorizontal: 4,
-    gap: 14,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 14,
+    gap: 8,
     alignItems: 'flex-start',
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    marginTop: 4,
+    marginHorizontal: 10,
   },
 });

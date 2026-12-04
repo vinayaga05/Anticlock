@@ -36,6 +36,8 @@ type Props = {
   size: number;
   /** Business logos render as rounded squares, people as circles. */
   business?: boolean;
+  /** Use a circle for navigation avatars, including business logos. */
+  circular?: boolean;
   /** Strong ring for the active profile. */
   active?: boolean;
   /** Match the requested footprint when no selection ring is needed. */
@@ -48,6 +50,8 @@ type Props = {
   /** Color behind the check badge border (matches the surface behind). */
   badgeBorderColor?: string;
   ringColor?: string;
+  /** Optional outline when the avatar is inactive. */
+  inactiveRingColor?: string;
   /** Check badge fill (defaults to the ring color). */
   checkColor?: string;
   style?: ViewStyle;
@@ -63,6 +67,7 @@ export function ProfileAvatar({
   uri,
   size,
   business = false,
+  circular = false,
   active = false,
   plain = false,
   onImageError,
@@ -70,6 +75,7 @@ export function ProfileAvatar({
   dimmed = false,
   badgeBorderColor,
   ringColor,
+  inactiveRingColor,
   checkColor,
   style,
   testID,
@@ -77,11 +83,12 @@ export function ProfileAvatar({
   const theme = useTheme();
   // Remember which uri failed so a later profile's valid photo still loads.
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const radius = business ? Math.round(size * 0.3) : size / 2;
+  const roundedSquare = business && !circular;
+  const radius = roundedSquare ? Math.round(size * 0.3) : size / 2;
   const ringWidth = plain ? 0 : size >= 64 ? 3 : 2.5;
   const gap = plain ? 0 : size >= 64 ? 3 : 2;
   const outer = size + (ringWidth + gap) * 2;
-  const outerRadius = business ? radius + ringWidth + gap : outer / 2;
+  const outerRadius = roundedSquare ? radius + ringWidth + gap : outer / 2;
   const checkSize = Math.max(18, Math.round(size * 0.34));
   const showImage = Boolean(uri) && failedUri !== uri;
 
@@ -94,7 +101,9 @@ export function ProfileAvatar({
           height: outer,
           borderRadius: outerRadius,
           borderWidth: ringWidth,
-          borderColor: active ? ringColor ?? theme.colors.primary : 'transparent',
+          borderColor: active
+            ? ringColor ?? theme.colors.primary
+            : inactiveRingColor ?? 'transparent',
           alignItems: 'center',
           justifyContent: 'center',
           opacity: dimmed ? 0.62 : 1,

@@ -1,9 +1,11 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { palette } from '@/shared/theme/colors';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { ProfileTypeBadge } from '@/shared/publishing/ProfileTypeBadge';
 import type { PublisherProfileType } from '@/shared/publishing/publisherSelection';
@@ -46,11 +48,12 @@ export function ActiveProfileCard({
           accessibilityIgnoresInvertColors
         />
       ) : null}
-      <View style={styles.scrim} />
+      <GlassBackdrop variant="media" radius={glassTokens.radius.card} />
 
       <View style={styles.topRow}>
         <ProfileTypeBadge type={profile.type} onMedia />
         <View style={styles.switchPill}>
+          <GlassBackdrop variant="media" radius={glassTokens.radius.pill} />
           <AppIcon name="switch" size={15} color="#FFFFFF" strokeWidth={2.4} />
           <Text style={styles.switchLabel}>Switch</Text>
         </View>
@@ -91,14 +94,13 @@ const FILL = { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom:
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 28,
+    borderRadius: glassTokens.radius.card,
     overflow: 'hidden',
     padding: 16,
     minHeight: 186,
     justifyContent: 'space-between',
   },
   cover: { ...FILL, transform: [{ scale: 1.15 }] },
-  scrim: { ...FILL, backgroundColor: 'rgba(10, 12, 18, 0.36)' },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -110,10 +112,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.45)',
   },
   switchLabel: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 18 },

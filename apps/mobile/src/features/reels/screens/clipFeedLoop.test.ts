@@ -1,5 +1,6 @@
 import {
   buildLoopedClipFeed,
+  clipFeedPageAt,
   clipPlayerWindowState,
   loopCompleteClipsFeedWhenExhausted,
   mergeLoadedReelPages,
@@ -43,6 +44,18 @@ describe('temporary Clips feed loop', () => {
     ], true);
     expect(refreshed.map(entry => entry.reel.id)).toEqual(['4', '1', '2', '3', '4']);
     expect(new Set(refreshed.map(entry => entry.key)).size).toBe(5);
+  });
+
+  it('extends virtual cycles without replacing the prepared wrap page or adding physical rows', () => {
+    const entries = buildLoopedClipFeed([reel('1'), reel('2'), reel('3')], false);
+    const before = { entries, count: 4 };
+    const after = { entries, count: 8 };
+    const prepared = clipFeedPageAt(before, 3);
+    expect(prepared?.reel.id).toBe('1');
+    expect(prepared).toEqual(clipFeedPageAt(after, 3));
+    expect(clipFeedPageAt(after, 6)?.key).not.toBe(prepared?.key);
+    expect(after.entries).toHaveLength(3);
+    expect(clipFeedPageAt(before, 4)).toBeUndefined();
   });
 
   it('merges paginated server pages without duplicate Reel IDs', () => {

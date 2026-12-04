@@ -15,6 +15,14 @@ RCT_EXPORT_MODULE();
 
 - (dispatch_queue_t)methodQueue { return dispatch_get_main_queue(); }
 
+RCT_REMAP_METHOD(requestMicrophonePermission,
+                 requestMicrophonePermissionWithResolver:(RCTPromiseResolveBlock)resolve
+                 rejecter:(RCTPromiseRejectBlock)reject) {
+  [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
+    resolve(@(granted));
+  }];
+}
+
 RCT_REMAP_METHOD(speak, say:(NSString *)text
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject) {

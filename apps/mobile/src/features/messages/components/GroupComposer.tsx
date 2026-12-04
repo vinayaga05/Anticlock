@@ -10,9 +10,11 @@ import {
   View,
 } from 'react-native';
 import type { IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { palette } from '@/shared/theme/colors';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import {
   captureChatMedia,
   pickChatAlbum,
@@ -185,15 +187,8 @@ export function GroupComposer({
     setReview({ files: attachments, existing: true });
 
   return (
-    <View
-      style={[
-        styles.wrapper,
-        {
-          borderTopColor: theme.colors.borderSoft,
-          backgroundColor: theme.colors.background,
-        },
-      ]}
-    >
+    <View style={styles.wrapper}>
+      <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
       {replyTo ? (
         <View style={styles.previewRow}>
           <View style={styles.flex}>
@@ -361,7 +356,7 @@ export function GroupComposer({
               {
                 backgroundColor: theme.colors.surfaceMuted,
                 color: theme.colors.textPrimary,
-                borderRadius: theme.radius.lg,
+                borderRadius: glassTokens.radius.control,
               },
             ]}
           />
@@ -462,9 +457,10 @@ export function GroupComposer({
 
 const styles = StyleSheet.create({
   wrapper: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    marginHorizontal: 8,
+    marginBottom: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     gap: 8,
   },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },

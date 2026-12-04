@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 
-/** Pilot in development builds until startup and data usage are measured on devices. */
-export const CLIP_ADJACENT_PRELOAD_ENABLED = __DEV__;
+export const CLIP_ADJACENT_PRELOAD_ENABLED = true;
 
 export function canPrepareAdjacentClip(network: NetInfoState): boolean {
   if (!network.isConnected || network.isInternetReachable === false) return false;
-  if (network.details?.isConnectionExpensive) return false;
   if (network.type === 'wifi') return (network.details.strength ?? 100) >= 30;
   if (network.type === 'ethernet') return true;
   return network.type === 'cellular' && (

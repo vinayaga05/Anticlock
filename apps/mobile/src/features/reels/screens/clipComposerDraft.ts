@@ -1,4 +1,6 @@
 import type { PostVisibility } from '@/shared/data/flash/types';
+import type { ClipSettings } from '@anticlock/contracts';
+import type { ClipLocation } from '@/features/reels/components/ClipPublishOptions';
 import {
   restoreSavedClipCover,
   restoreSavedClipVideo,
@@ -24,6 +26,9 @@ type DraftDetails = {
   hashtagsInput: string;
   taggedUserIdsInput: string;
   locationName: string;
+  location?: ClipLocation | null;
+  taggedNames?: Record<string, string>;
+  clipSettings?: ClipSettings;
   visibility: PostVisibility;
 };
 
@@ -100,6 +105,9 @@ export function parseDraft(raw: string): RestoredDraft | null {
     hashtagsInput: draft.hashtagsInput,
     taggedUserIdsInput: draft.taggedUserIdsInput,
     locationName: draft.locationName,
+    location: draft.location,
+    taggedNames: draft.taggedNames,
+    clipSettings: draft.clipSettings,
     visibility: draft.visibility,
   };
   if (draft.version === 1) {

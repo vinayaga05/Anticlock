@@ -1,12 +1,11 @@
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useLayoutEffect } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { HealthScreenShell } from '@/shared/components/HealthScreenShell';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { EmptyState } from '@/shared/components/EmptyState';
-import { useCmsBannersQuery } from '@/shared/api/hooks';
 import { SoftIllustration } from '@/shared/components/illustrations/SoftIllustration';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -31,8 +30,6 @@ export function ServiceTreeScreen() {
   const { searchQuery, onChangeText, scrollRef, onScroll } =
     useSearchScrollRestoration();
   const isHealth = treeId === 'health';
-  const { data: cmsBanners = [] } = useCmsBannersQuery();
-  const healthAd = cmsBanners[0];
 
   useLayoutEffect(() => {
     if (tree) navigation.setOptions({ title: tree.name });
@@ -48,28 +45,7 @@ export function ServiceTreeScreen() {
 
   const content = (
     <>
-      {isHealth ? (
-        healthAd?.imageUrl ? (
-          <View
-            style={[
-              styles.healthAd,
-              {
-                borderRadius: theme.radius['2xl'],
-                ...theme.shadows.card,
-              },
-            ]}
-            accessible
-            accessibilityRole="image"
-            accessibilityLabel={healthAd.title}
-          >
-            <Image
-              source={{ uri: healthAd.imageUrl }}
-              style={styles.healthAdImage}
-              resizeMode="cover"
-            />
-          </View>
-        ) : null
-      ) : (
+      {!isHealth ? (
         <View
           style={[
             styles.hero,
@@ -95,7 +71,7 @@ export function ServiceTreeScreen() {
             height={88}
           />
         </View>
-      )}
+      ) : null}
 
       <SearchBar
         placeholder={`Search ${tree.name.toLowerCase()} services`}
@@ -148,14 +124,5 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     gap: 12,
     overflow: 'hidden',
-  },
-  healthAd: {
-    height: 170,
-    overflow: 'hidden',
-    backgroundColor: '#E8EEF2',
-  },
-  healthAdImage: {
-    width: '100%',
-    height: '100%',
   },
 });

@@ -6,7 +6,7 @@ import {
 } from '@anticlock/contracts';
 
 /** KYC / add-business documents accept any non-empty MIME (PDF, photos, office, etc.). */
-const VIDEO_MIMES = new Set(['video/mp4']);
+const VIDEO_MIMES = new Set(['video/mp4', 'video/quicktime']);
 
 function normalizeMime(mime: string) {
   return mime.trim().toLowerCase().split(';', 1)[0] ?? '';
@@ -72,6 +72,7 @@ export function detectMimeFromMagic(buf: Buffer): string | null {
       return 'image/heic';
     }
     if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (brand === 'qt  ') return 'video/quicktime';
     return 'video/mp4';
   }
   if (buf.length >= 5 && buf.toString('ascii', 0, 5) === '%PDF-') {

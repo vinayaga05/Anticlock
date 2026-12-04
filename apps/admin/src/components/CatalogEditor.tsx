@@ -196,6 +196,12 @@ export function CatalogEditor() {
     queryFn: () => apiFetch<{ data: ServiceCategory[] }>('/admin/catalog/categories'),
     enabled: canRead,
   });
+  const bannerQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'banners'],
+    queryFn: () => apiFetch<{ data: { id: string; title: string; status: string }[] }>('/admin/catalog/banners'),
+    enabled: canRead && canWrite && Boolean(inspection && isService(inspection.entry) && inspection.mode !== 'preview'),
+  });
+  const banners = bannerQuery.data?.data ?? [];
   const catalog = {
     groups: groupQuery.data?.data ?? [],
     services: serviceQuery.data?.data ?? [],
@@ -419,6 +425,30 @@ export function CatalogEditor() {
                   {entry.status !== 'published' && entry.status !== 'draft' && <option value={entry.status}>{entry.status.replace('_', ' ')}</option>}
                 </select></label>
               </div>
+              {isService(entry) && <>
+                <label className={styles.adSwitch}>
+                  <input type="checkbox" role="switch" checked={entry.adsEnabled ?? false}
+                    onChange={event => updateEntry({ ...entry, adsEnabled: event.target.checked })} />
+                  Ads enabled
+                </label>
+                <label className="field">Service banner
+                  <select value={entry.adBannerId ?? ''} disabled={bannerQuery.isLoading || bannerQuery.isError}
+                    onChange={event => updateEntry({ ...entry, adBannerId: event.target.value || null })}>
+                    <option value="">No banner</option>
+                    {entry.adBannerId && !banners.some(banner => banner.id === entry.adBannerId) && (
+                      <option value={entry.adBannerId}>{entry.adBannerId}</option>
+                    )}
+                    {banners.map(banner => (
+                      <option key={banner.id} value={banner.id}>
+                        {banner.title}{banner.status !== 'published' ? ' (unpublished)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <small>{bannerQuery.isError
+                    ? 'Could not load CMS banners. Reopen the editor to retry.'
+                    : 'A published banner with a ready image can appear on this service.'}</small>
+                </label>
+              </>}
               <label className="field">Description<textarea rows={2} value={entry.description ?? ''} onChange={event => updateEntry({ ...entry, description: event.target.value })} /></label>
               <label className="field">{isService(entry) ? 'Service image URL' : 'Home card image URL'}<input type="url" maxLength={2048} pattern="https://.*" placeholder="https://" value={entry.imageUrl ?? ''} onChange={event => updateEntry({ ...entry, imageUrl: event.target.value || null })} />
                 {!isService(entry) && <small>Needs uses images from the first two services in the group.</small>}

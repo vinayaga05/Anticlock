@@ -11,7 +11,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
 import type { GroupProfile, GroupProfileRef } from '@anticlock/contracts';
 import {
   useProfileSearch,
@@ -23,11 +22,14 @@ import {
   type CreateChannelResponse,
 } from '@/shared/api/messagesClient';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { useReferralOffer } from '@/features/referrals/api';
 
 type Props = {
@@ -57,7 +59,7 @@ export function NewChatSheet({
 }: Props) {
   const theme = useTheme();
   const referral = useReferralOffer(referralUserId).data;
-  const reduceMotion = useReducedMotion();
+  const { reduceMotion } = useGlassAccessibility();
   const [search, setSearch] = useState('');
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState('');
@@ -155,15 +157,9 @@ export function NewChatSheet({
         <SafeAreaView
           accessibilityViewIsModal
           edges={['bottom', 'left', 'right']}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.surfaceSecondary,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}
+          style={styles.sheet}
         >
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <View style={styles.controls}>
             <View
               style={[styles.handle, { backgroundColor: theme.colors.border }]}
@@ -402,7 +398,7 @@ export function NewChatSheet({
 
 const styles = StyleSheet.create({
   modal: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { flex: 1, marginTop: '18%', overflow: 'hidden' },
+  sheet: { flex: 1, marginTop: '18%' },
   controls: { paddingHorizontal: 16, paddingTop: 8, gap: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 48 },
   title: { flex: 1, textAlign: 'center' },

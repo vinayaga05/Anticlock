@@ -8,6 +8,8 @@ import React, {
 import {
   Alert,
   AppState,
+  BackHandler,
+  Keyboard,
   Dimensions,
   Image,
   KeyboardAvoidingView,
@@ -18,6 +20,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import {
   RouteProp,
@@ -29,15 +32,28 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  runOnJS,
+  SlideInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useQueryClient } from '@tanstack/react-query';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { ActionFeedback } from '@/shared/components/ActionFeedback';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useStoryStore } from '@/shared/data/flash/storyStore';
-import { storyTimeLabel, type StoryItem, type UserStory } from '@/shared/data/flash/storyTypes';
+import {
+  storyTimeLabel,
+  type StoryItem,
+  type UserStory,
+} from '@/shared/data/flash/storyTypes';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -46,11 +62,19 @@ import { useStreamChat } from '@/shared/providers/StreamChatProvider';
 import { createOrGetChannel } from '@/shared/api/messagesClient';
 import { setContentPostLike } from '@/shared/api/contentEngagement';
 import { deleteContentClip } from '@/shared/api/hooks';
-import { contentQueryKeys, storyTrayQueryKey } from '@/shared/publishing/contentQueryKeys';
+import {
+  contentQueryKeys,
+  storyTrayQueryKey,
+} from '@/shared/publishing/contentQueryKeys';
 import { useStoriesQuery } from '@/shared/api/storyHooks';
 import { isApiEnabled } from '@/shared/api/config';
+import { measureStoryTrayAnchor } from '../components/storyTrayAnchors';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+const AnimatedKeyboardView =
+  Animated.createAnimatedComponent(KeyboardAvoidingView);
+const QUICK_EMOJIS = ['😍', '😂', '😮', '😢', '🙏', '👏', '🎉', '💯'];
+const STORY_TRANSITION = { duration: 240, reduceMotion: ReduceMotion.System };
 
 function StoryProgress({
   count,
@@ -195,6 +219,23 @@ export function StoryViewerScreen() {
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'StoryViewer'>>();
   const focused = useIsFocused();
+  const { width, height } = useWindowDimensions();
+  const { trayAnchor } = route.params;
+  const openness = useSharedValue(trayAnchor ? 0 : 1);
+  const motionAnchor = useSharedValue(trayAnchor);
+  const drag = useSharedValue(0);
+  const gestureAxis = useSharedValue<'none' | 'horizontal' | 'vertical'>(
+    'none',
+  );
+  const closing = useSharedValue(false);
+  const [dragging, setDragging] = useState(false);
+  const [minimizing, setMinimizing] = useState(false);
+  const [showAuthor, setShowAuthor] = useState(false);
+  const [sentEmoji, setSentEmoji] = useState('');
+  const replyInput = useRef<TextInput>(null);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const queryClient = useQueryClient();
   const { active } = useActiveProfile();
   const viewer = active
@@ -235,7 +276,10 @@ export function StoryViewerScreen() {
   const [working, setWorking] = useState(false);
   const [reply, setReply] = useState('');
   const [reaction, setReaction] = useState<{ key: string; liked: boolean }>();
-  const [reactionError, setReactionError] = useState<{ key: string; message: string }>();
+  const [reactionError, setReactionError] = useState<{
+    key: string;
+    message: string;
+  }>();
   const [reacting, setReacting] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [mediaFailed, setMediaFailed] = useState(false);
@@ -247,7 +291,17 @@ export function StoryViewerScreen() {
   const holdRef = useRef(false);
   const sendingRef = useRef(false);
   const reactingRef = useRef(false);
-  const paused = held || replyFocused || working || !focused || !appActive;
+  const paused =
+    held ||
+    dragging ||
+    minimizing ||
+    replyFocused ||
+    showAuthor ||
+    working ||
+    !focused ||
+    !appActive;
+  const playbackPaused = useRef(paused);
+  playbackPaused.current = paused;
   const story = useMemo(
     () => stories.find(s => s.authorId === authorId),
     [stories, authorId],
@@ -257,13 +311,15 @@ export function StoryViewerScreen() {
     [story],
   );
   const item = items[itemIndex];
-  const reactionKey = item && viewer ? `${viewer.type}:${viewer.id}:${item.id}` : undefined;
+  const reactionKey =
+    item && viewer ? `${viewer.type}:${viewer.id}:${item.id}` : undefined;
   const confirmedItem = apiStories
     ?.find(candidate => candidate.authorId === authorId)
     ?.items.find(candidate => candidate.id === item?.id);
-  const liked = reaction && reaction.key === reactionKey
-    ? reaction.liked
-    : (confirmedItem ?? item)?.viewerHasLiked === true;
+  const liked =
+    reaction && reaction.key === reactionKey
+      ? reaction.liked
+      : (confirmedItem ?? item)?.viewerHasLiked === true;
   const hasReply = Boolean(reply.trim());
   const own =
     item?.viewerCanManage === true ||
@@ -284,9 +340,7 @@ export function StoryViewerScreen() {
     );
     return () => listener.remove();
   }, []);
-  const dismiss = useCallback(() => {
-    if (dismissedRef.current) return;
-    dismissedRef.current = true;
+  const exitViewer = useCallback(() => {
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
@@ -296,6 +350,66 @@ export function StoryViewerScreen() {
       });
     }
   }, [navigation]);
+  useEffect(() => {
+    openness.value = withTiming(1, STORY_TRANSITION);
+    return () => clearTimeout(feedbackTimer.current);
+  }, [openness]);
+  const dismiss = useCallback(() => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    playbackPaused.current = true;
+    closing.value = true;
+    Keyboard.dismiss();
+    setMinimizing(true);
+    const minimize = (anchor?: typeof trayAnchor) => {
+      motionAnchor.value = anchor;
+      openness.value = withTiming(0, STORY_TRANSITION, finished => {
+        if (finished) runOnJS(exitViewer)();
+      });
+    };
+    if (trayAnchor) measureStoryTrayAnchor(authorId, minimize);
+    else minimize();
+  }, [authorId, closing, exitViewer, motionAnchor, openness, trayAnchor]);
+  useEffect(() => {
+    if (!focused) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showAuthor) setShowAuthor(false);
+      else dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss, focused, showAuthor]);
+  const viewerMotion = useAnimatedStyle(() => {
+    const fraction = 1 - openness.value;
+    const pull = Math.min(1, drag.value / Math.max(height * 0.65, 1));
+    const anchor = motionAnchor.value;
+    const anchorOnScreen =
+      anchor &&
+      anchor.x + anchor.width > 0 &&
+      anchor.x < width &&
+      anchor.y >= 0 &&
+      anchor.y < height;
+    const endScale = anchorOnScreen
+      ? Math.min(0.26, anchor.width / width)
+      : 0.62;
+    const endX = anchorOnScreen ? anchor.x + anchor.width / 2 - width / 2 : 0;
+    const endY = anchorOnScreen
+      ? anchor.y + anchor.height / 2 - height / 2
+      : height * 0.42;
+    return {
+      opacity: 1 - Math.max(0, (fraction - 0.63) / 0.37),
+      borderRadius: Math.min(32, pull * 130 + fraction * 125),
+      transform: [
+        { translateX: endX * fraction },
+        { translateY: drag.value * openness.value + endY * fraction },
+        {
+          scale:
+            (1 - pull * 0.22 * openness.value) *
+            (1 - (1 - endScale) * fraction),
+        },
+      ],
+    };
+  });
   const selectAuthor = useCallback(
     (id: string, last = false) => {
       const next = stories.find(s => s.authorId === id);
@@ -369,7 +483,7 @@ export function StoryViewerScreen() {
       tickAt = now;
       const value = elapsedRef.current / durationMs;
       setProgress(value);
-      if (value >= 1) {
+      if (value >= 1 && !playbackPaused.current) {
         clearInterval(timer);
         goNextItem();
       }
@@ -382,21 +496,49 @@ export function StoryViewerScreen() {
     },
     [],
   );
-  const panGesture = Gesture.Pan().onEnd(e => {
+  const panGesture = Gesture.Pan()
+    .enabled(!replyFocused && !showAuthor && !minimizing && !working)
+    .minDistance(12)
+    .onStart(event => {
+      if (closing.value) return;
+      gestureAxis.value =
+        Math.abs(event.translationY) > Math.abs(event.translationX)
+          ? 'vertical'
+          : 'horizontal';
+      if (gestureAxis.value === 'vertical') runOnJS(setDragging)(true);
+    })
+    .onUpdate(event => {
+      if (!closing.value && gestureAxis.value === 'vertical') {
+        drag.value = Math.max(0, event.translationY);
+      }
+    })
+    .onEnd(event => {
+      if (closing.value) return;
+      if (gestureAxis.value === 'vertical') {
+        if (
+          event.translationY > 90 ||
+          (event.translationY > 28 && event.velocityY > 800)
+        ) {
+          closing.value = true;
+          runOnJS(dismiss)();
+        }
+      } else if (gestureAxis.value === 'horizontal') {
+        if (event.translationX < -80) runOnJS(nextAuthor)();
+        else if (event.translationX > 80) runOnJS(previousAuthor)();
+      }
+    })
+    .onFinalize(() => {
+      gestureAxis.value = 'none';
+      if (!closing.value) {
+        drag.value = withTiming(0, STORY_TRANSITION);
+        runOnJS(setDragging)(false);
+      }
+    });
+  const openAuthorConversation = async (text?: string, emoji = false) => {
     if (
-      e.translationY > 80 &&
-      Math.abs(e.translationY) > Math.abs(e.translationX)
-    )
-      runOnJS(dismiss)();
-    else if (e.translationX < -80) runOnJS(nextAuthor)();
-    else if (e.translationX > 80) runOnJS(previousAuthor)();
-  });
-  const sendReply = async () => {
-    const text = reply.trim();
-    if (
-      !text ||
       !story ||
       !item ||
+      own ||
       !viewer ||
       !client ||
       !chatReady ||
@@ -410,10 +552,26 @@ export function StoryViewerScreen() {
         { id: story.author.id, type: story.author.profileType ?? 'personal' },
         viewer,
       );
-      const channel = client.channel('messaging', result.channelId);
-      await channel.watch();
-      await channel.sendMessage({ text: `Replied to your story: ${text}` });
+      if (text) {
+        const channel = client.channel('messaging', result.channelId);
+        await channel.watch();
+        await channel.sendMessage({
+          text: emoji
+            ? `Reacted to your story: ${text}`
+            : `Replied to your story: ${text}`,
+        });
+      }
+      if (emoji) {
+        Keyboard.dismiss();
+        setReplyFocused(false);
+        setSentEmoji(text ?? '');
+        clearTimeout(feedbackTimer.current);
+        feedbackTimer.current = setTimeout(() => setSentEmoji(''), 1400);
+        return;
+      }
+      Keyboard.dismiss();
       setReply('');
+      setShowAuthor(false);
       navigation.navigate('Thread', {
         conversationId: result.channelId,
         channelId: result.channelId,
@@ -421,7 +579,7 @@ export function StoryViewerScreen() {
       });
     } catch (error) {
       Alert.alert(
-        'Couldn’t send reply',
+        text ? 'Couldn’t send reply' : 'Couldn’t open chat',
         error instanceof Error ? error.message : 'Please try again.',
       );
     } finally {
@@ -429,8 +587,12 @@ export function StoryViewerScreen() {
       setWorking(false);
     }
   };
+  const sendReply = () => {
+    if (hasReply) return openAuthorConversation(reply.trim());
+  };
   const toggleLike = async () => {
-    if (!item || !viewer || !reactionKey || working || reactingRef.current) return;
+    if (!item || !viewer || !reactionKey || working || reactingRef.current)
+      return;
     const queryKey = storyTrayQueryKey(isApiEnabled, viewer);
     reactingRef.current = true;
     setReacting(true);
@@ -441,15 +603,24 @@ export function StoryViewerScreen() {
       if (!result) throw new Error('Reaction could not be saved');
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData<UserStory[]>(queryKey, cachedStories =>
-        cachedStories?.map(entry => entry.authorId !== authorId ? entry : {
-          ...entry,
-          items: entry.items.map(candidate => candidate.id === item.id
-            ? { ...candidate, viewerHasLiked: result.liked }
-            : candidate),
-        }),
+        cachedStories?.map(entry =>
+          entry.authorId !== authorId
+            ? entry
+            : {
+                ...entry,
+                items: entry.items.map(candidate =>
+                  candidate.id === item.id
+                    ? { ...candidate, viewerHasLiked: result.liked }
+                    : candidate,
+                ),
+              },
+        ),
       );
     } catch {
-      setReactionError({ key: reactionKey, message: 'Couldn’t update your story reaction.' });
+      setReactionError({
+        key: reactionKey,
+        message: 'Couldn’t update your story reaction.',
+      });
     } finally {
       reactingRef.current = false;
       setReaction(undefined);
@@ -503,24 +674,28 @@ export function StoryViewerScreen() {
   };
   if (!story || !item)
     return (
-      <View style={[styles.root, styles.center]}>
+      <Animated.View
+        style={[styles.root, styles.center, styles.clipped, viewerMotion]}
+      >
         <Text style={styles.emptyText}>Story unavailable</Text>
         <PressableScale onPress={dismiss}>
           <Text style={styles.emptyLink}>Close</Text>
         </PressableScale>
-      </View>
+      </Animated.View>
     );
   return (
     <GestureDetector gesture={panGesture}>
-      <KeyboardAvoidingView
-        style={styles.root}
+      <AnimatedKeyboardView
+        style={[styles.root, styles.clipped, viewerMotion]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <StoryMedia
           item={item}
           paused={paused}
           onProgress={onPlaybackProgress}
-          onComplete={goNextItem}
+          onComplete={() => {
+            if (!playbackPaused.current) goNextItem();
+          }}
           onBuffering={setBuffering}
           onError={() => setMediaFailed(true)}
         />
@@ -616,13 +791,11 @@ export function StoryViewerScreen() {
           />
           <View style={styles.headerRow}>
             <PressableScale
-              accessibilityLabel={`View ${story.author.name} profile`}
-              onPress={() =>
-                navigateToProfile(navigation, {
-                  id: story.author.id,
-                  type: story.author.profileType ?? 'personal',
-                })
-              }
+              accessibilityLabel={`Open ${story.author.name} story profile`}
+              onPress={() => {
+                Keyboard.dismiss();
+                setShowAuthor(true);
+              }}
               style={styles.headerLeft}
             >
               <Image
@@ -634,7 +807,12 @@ export function StoryViewerScreen() {
                 {storyTimeLabel(item.createdAt)}
               </Text>
             </PressableScale>
-            <IconButton name="close" onPress={dismiss} accessibilityLabel="Close story" variant="over-media" />
+            <IconButton
+              name="close"
+              onPress={dismiss}
+              accessibilityLabel="Close story"
+              variant="over-media"
+            />
           </View>
           {story.audience === 'close_friends' ? (
             <Text style={styles.closeFriends}>Close friends</Text>
@@ -646,10 +824,47 @@ export function StoryViewerScreen() {
           </Text>
         ) : null}
         {reactionError && reactionError.key === reactionKey ? (
-          <View pointerEvents="none" style={[styles.feedback, { bottom: insets.bottom + 72 }]}>
+          <View
+            pointerEvents="none"
+            style={[styles.feedback, { bottom: insets.bottom + 72 }]}
+          >
             <ActionFeedback message={reactionError.message} />
           </View>
         ) : null}
+        {!own && replyFocused && !hasReply && chatReady && (
+          <View style={styles.emojiOverlay} accessibilityViewIsModal>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => Keyboard.dismiss()}
+              accessibilityLabel="Close story emoji reactions"
+            />
+            <View pointerEvents="box-none" style={styles.emojiPanel}>
+              <Text style={styles.emojiHint}>Tap to send</Text>
+              <View style={styles.emojiGrid}>
+                {QUICK_EMOJIS.map(emoji => (
+                  <Pressable
+                    key={emoji}
+                    style={styles.emojiCell}
+                    disabled={working}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Send ${emoji} reaction`}
+                    onPress={() => void openAuthorConversation(emoji, true)}
+                  >
+                    <Text style={styles.emojiLarge}>{emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          </View>
+        )}
+        {!!sentEmoji && (
+          <View
+            pointerEvents="none"
+            style={[styles.feedback, { bottom: insets.bottom + 70 }]}
+          >
+            <ActionFeedback message={`${sentEmoji} Reaction sent`} />
+          </View>
+        )}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
           {own ? (
             <>
@@ -675,16 +890,14 @@ export function StoryViewerScreen() {
           ) : (
             <>
               <View style={styles.replyPill}>
+                <GlassBackdrop variant="media" radius={glassTokens.radius.pill} />
                 <TextInput
+                  ref={replyInput}
                   value={reply}
                   onChangeText={setReply}
                   onFocus={() => setReplyFocused(true)}
                   onBlur={() => setReplyFocused(false)}
-                  placeholder={
-                    chatReady
-                      ? 'Send a private reply…'
-                      : 'Messaging unavailable'
-                  }
+                  placeholder={chatReady ? 'Reply…' : 'Messaging unavailable'}
                   editable={chatReady && !working}
                   accessibilityLabel="Private story reply"
                   placeholderTextColor="rgba(255,255,255,.65)"
@@ -692,6 +905,19 @@ export function StoryViewerScreen() {
                   returnKeyType="send"
                   onSubmitEditing={sendReply}
                 />
+                {!replyFocused && !hasReply && chatReady && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Show story emoji reactions"
+                    disabled={working}
+                    onPress={() => replyInput.current?.focus()}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.emojiShortcuts}>
+                      {QUICK_EMOJIS.slice(0, 3).join('  ')}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
               <IconButton
                 name={hasReply ? 'send' : 'heart'}
@@ -708,7 +934,9 @@ export function StoryViewerScreen() {
                 filled={liked && !hasReply}
                 animateSelection={!hasReply}
                 busy={hasReply ? working : reacting}
-                disabled={working || (hasReply ? !chatReady : !viewer || reacting)}
+                disabled={
+                  working || (hasReply ? !chatReady : !viewer || reacting)
+                }
               />
             </>
           )}
@@ -720,7 +948,91 @@ export function StoryViewerScreen() {
             disabled={working}
           />
         </View>
-      </KeyboardAvoidingView>
+        {showAuthor && (
+          <View style={styles.authorOverlay} accessibilityViewIsModal>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setShowAuthor(false)}
+              accessibilityLabel="Dismiss story profile"
+            />
+            <Animated.View
+              entering={SlideInDown.duration(glassTokens.motion.sheetEnterMs).reduceMotion(
+                ReduceMotion.System,
+              )}
+              style={[
+                styles.authorSheet,
+                { paddingBottom: insets.bottom + 24 },
+              ]}
+            >
+              <GlassBackdrop variant="media" radius={glassTokens.radius.sheet} squareBottom />
+              <View style={styles.sheetHandle} />
+              <View style={styles.sheetClose}>
+                <IconButton
+                  name="close"
+                  variant="over-media"
+                  onPress={() => setShowAuthor(false)}
+                  accessibilityLabel="Close story profile"
+                />
+              </View>
+              <View style={styles.sheetAvatarRing}>
+                <Text style={styles.sheetInitial}>
+                  {story.author.name.trim().charAt(0).toUpperCase()}
+                </Text>
+                {!!story.author.avatarUrl && (
+                  <Image
+                    source={{ uri: story.author.avatarUrl }}
+                    style={styles.sheetAvatar}
+                  />
+                )}
+              </View>
+              <Text style={styles.sheetName} numberOfLines={2}>
+                {story.author.name}
+              </Text>
+              {!!story.author.handle && (
+                <Text style={styles.sheetHandleLabel}>
+                  @{story.author.handle.replace(/^@/, '')}
+                </Text>
+              )}
+              <View style={styles.sheetActions}>
+                {!own && (
+                  <PressableScale
+                    style={styles.sheetAction}
+                    accessibilityRole="button"
+                    disabled={working}
+                    accessibilityLabel="Message story author"
+                    onPress={() => {
+                      if (chatReady && viewer) void openAuthorConversation();
+                      else
+                        Alert.alert(
+                          'Messaging unavailable',
+                          'Please try again when Knock chat is connected.',
+                        );
+                    }}
+                  >
+                    <AppIcon name="message-circle" size={22} color="#AFC4FF" />
+                    <Text style={styles.sheetLabel}>Message</Text>
+                  </PressableScale>
+                )}
+                <PressableScale
+                  style={styles.sheetAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="View story author profile"
+                  onPress={() => {
+                    setShowAuthor(false);
+                    navigateToProfile(navigation, {
+                      id: story.author.id,
+                      type: story.author.profileType ?? 'personal',
+                    });
+                  }}
+                >
+                  <AppIcon name="user" size={22} color="#AFC4FF" />
+                  <Text style={styles.sheetLabel}>Profile info</Text>
+                </PressableScale>
+              </View>
+            </Animated.View>
+          </View>
+        )}
+      </AnimatedKeyboardView>
     </GestureDetector>
   );
 }
@@ -730,6 +1042,80 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
+  clipped: { overflow: 'hidden' },
+  authorOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.52)',
+    justifyContent: 'flex-end',
+  },
+  authorSheet: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    gap: 16,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#596477',
+  },
+  sheetClose: { position: 'absolute', top: 14, right: 16 },
+  sheetAvatarRing: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 3,
+    borderColor: '#809DED',
+    backgroundColor: '#273451',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetAvatar: {
+    position: 'absolute',
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+  },
+  sheetInitial: { color: '#fff', fontSize: 30, fontWeight: '700' },
+  sheetName: {
+    color: '#fff',
+    fontSize: 26,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  sheetHandleLabel: { color: '#AEB9CE', fontSize: 14, marginTop: -10 },
+  sheetActions: { flexDirection: 'row', gap: 12, alignSelf: 'stretch' },
+  sheetAction: {
+    flex: 1,
+    minHeight: 72,
+    borderRadius: 20,
+    backgroundColor: '#242D40',
+    gap: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 8,
+  },
+  sheetLabel: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  emojiOverlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.52)',
+    paddingTop: 58,
+    paddingBottom: 60,
+  },
+  emojiPanel: { width: '86%', maxWidth: 380, alignItems: 'center', gap: 12 },
+  emojiHint: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', width: '100%' },
+  emojiCell: {
+    width: '25%',
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emojiLarge: { fontSize: 34 },
+  emojiShortcuts: { fontSize: 16, paddingVertical: 8 },
   center: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -892,14 +1278,13 @@ const styles = StyleSheet.create({
   replyPill: {
     flex: 1,
     height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    backgroundColor: 'rgba(0,0,0,0.28)',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
   },
   replyInput: {
+    flex: 1,
     color: '#fff',
     fontSize: 14,
     padding: 0,

@@ -16,6 +16,7 @@ import { postEvent, publishContentEvent } from "../realtime/contentEvents.js";
 import { z } from "zod";
 import {
   ClipEditMetadataSchema,
+  ClipSettingsSchema,
   StoryStyleSchema,
   ContentFormatSchema,
   ContentMediaTypeSchema,
@@ -68,6 +69,7 @@ import { canProfileViewContent, getProfilePrivacy, hasAcceptedFollow, profileCon
 import { exceedsClipDuration, musicAttributionFromEdit } from "./musicTracks.js";
 import { introVideoMediaIdFromPublicProfile } from "./providerIntroClip.js";
 import { resolveBusinessClipCtas, type EligibleClipProductLink } from "./clipBusinessCta.js";
+import { clipVideoPostCondition, flashVideoPostCondition } from "./clipVideoPost.js";
 
 export { introVideoMediaIdFromPublicProfile } from "./providerIntroClip.js";
 
@@ -100,6 +102,7 @@ const ContentShapeSchema = z
     caption: z.string().max(2_200),
     mediaIds: z.array(z.string().uuid()).max(10),
     edit: ClipEditMetadataSchema.nullable().optional(),
+    clipSettings: ClipSettingsSchema.nullable().optional(),
     storyStyle: StoryStyleSchema.nullable().optional(),
   })
   .superRefine((value, ctx) => refineContentShape(value, ctx));
@@ -181,6 +184,7 @@ export function serializeDraft(
     publisher,
     mediaType: container.mediaType,
     caption: container.caption,
+    clipSettings: container.clipSettings,
     mediaIds: container.mediaIds,
     thumbnailMediaId: container.thumbnailMediaId,
     postId: post?.id ?? null,
@@ -274,6 +278,9 @@ export async function createDraft(
   if (meta.edit && format !== "clip") {
     throw appError("Edit metadata is only supported for Clips", "validation_error", 400);
   }
+  if (meta.clipSettings && format !== "clip") {
+    throw appError("Clip settings are only supported for Clips", "validation_error", 400);
+  }
   if (meta.storyStyle && format !== "story") throw appError("Story style is only supported for Stories", "validation_error", 400);
   const [container] = await db
     .insert(contentContainers)
@@ -289,6 +296,7 @@ export async function createDraft(
       location: meta.location ?? null,
       visibility: body.visibility,
       edit: format === "clip" ? meta.edit ?? null : format === "story" && meta.storyStyle ? { storyStyle: meta.storyStyle } : null,
+      clipSettings: meta.clipSettings ?? null,
       status: "draft",
     })
     .returning();
@@ -310,6 +318,12 @@ export async function updateDraft(
   };
   const meta = body.metadata;
   if (meta) {
+    if (meta.clipSettings !== undefined) {
+      if (meta.clipSettings && container.format !== "clip") {
+        throw appError("Clip settings are only supported for Clips", "validation_error", 400);
+      }
+      next.clipSettings = meta.clipSettings;
+    }
     if (meta.edit !== undefined && container.format !== "clip" && meta.edit) {
       throw appError("Edit metadata is only supported for Clips", "validation_error", 400);
     }
@@ -466,6 +480,7 @@ export async function publishContainer(
     caption: container.caption,
     mediaIds: container.mediaIds,
     edit: container.edit && "music" in container.edit ? container.edit : null,
+    clipSettings: container.clipSettings,
     storyStyle: container.edit && "storyStyle" in container.edit ? container.edit.storyStyle : null,
   });
 
@@ -502,7 +517,7 @@ export async function publishContainer(
       throw appError("A Clip needs exactly one ready video", "invalid_clip_media", 400);
     }
     if (exceedsClipDuration(assets[0]?.durationMs)) {
-      throw appError("Clips can be up to 90 seconds long", "clip_too_long", 400);
+      throw appError("Clips can be up to 3 minutes long", "clip_too_long", 400);
     }
   }
 
@@ -554,6 +569,7 @@ export async function publishContainer(
         duplicateClusterId,
         visibility: container.visibility,
         edit: container.edit ?? null,
+        clipSettings: container.clipSettings,
         musicTrackId: container.edit && "music" in container.edit ? container.edit.music?.trackId ?? null : null,
         status,
         expiresAt:
@@ -844,6 +860,7 @@ export async function serializePosts(
         (item): item is NonNullable<typeof item> => item !== null
       );
       if (row.mediaType !== "text" && deliverable.length === 0) return null;
+      const canManage = viewerCanManage(viewer, row);
       return {
         id: row.id,
         format: row.format as ContentFormat,
@@ -851,6 +868,7 @@ export async function serializePosts(
         contentStatus: contentStatusOf(null, row),
         status: row.status,
         caption: row.caption,
+        clipSettings: row.clipSettings,
         storyStyle: row.format === "story" && row.edit && "storyStyle" in row.edit ? row.edit.storyStyle : null,
         mediaIds: row.mediaIds,
         media: deliverable,
@@ -876,12 +894,12 @@ export async function serializePosts(
         cta: clipCtas.get(row.id) ?? null,
         promotion: promotions.get(row.id) ?? null,
         viewCount: row.viewCount,
-        likeCount: row.likeCount,
+        likeCount: row.clipSettings?.hideLikeCount && !canManage ? 0 : row.likeCount,
         commentCount: row.commentCount,
-        shareCount: row.shareCount,
+        shareCount: row.clipSettings?.hideShareCount && !canManage ? 0 : row.shareCount,
         viewerHasLiked: liked.has(row.id),
         viewerHasSaved: saved.has(row.id),
-        viewerCanManage: viewerCanManage(viewer, row),
+        viewerCanManage: canManage,
         createdAt: row.createdAt.toISOString(),
         publishedAt: row.publishedAt.toISOString(),
         expiresAt: row.expiresAt?.toISOString() ?? null,
@@ -921,7 +939,7 @@ export async function listPosts(
     loadBlockedPublisherKeys(viewerUserId),
   ]);
   const conditions: (SQL | undefined)[] = [
-    eq(contentPosts.format, query.format),
+    query.format === "clip" ? clipVideoPostCondition() : eq(contentPosts.format, query.format),
     eq(contentPosts.status, "published"),
     query.format === "story" ? gt(contentPosts.expiresAt, now) : liveCondition(now),
     decodeCursor(query.cursor),
@@ -1005,7 +1023,8 @@ export async function listProviderCategoryClips(
 
   const now = new Date();
   const cursor = decodeProviderClipCursor(query.cursor);
-  const priority = sql<number>`CASE WHEN ${contentPosts.providerId} = ${query.providerId} THEN 0 ELSE 1 END`;
+  const discoveryProviderId = sql<string>`coalesce(${contentPosts.providerId}, ${contentPosts.authorProviderId})`;
+  const priority = sql<number>`CASE WHEN ${discoveryProviderId} = ${query.providerId} THEN 0 ELSE 1 END`;
   const cursorCondition = cursor
     ? or(
         gt(priority, cursor.priority),
@@ -1026,15 +1045,24 @@ export async function listProviderCategoryClips(
     loadBlockedPublisherKeys(viewerUserId),
   ]);
   const rows = await db
-    .select({ post: contentPosts, priority })
+    .select({ post: contentPosts, priority, providerKind: providers.providerKind })
     .from(contentPosts)
-    .innerJoin(providers, eq(providers.id, contentPosts.providerId))
+    .innerJoin(providers, eq(providers.id, discoveryProviderId))
     .where(
       and(
-        eq(contentPosts.format, "clip"),
+        or(
+          and(eq(contentPosts.format, "clip"), eq(contentPosts.serviceCategoryId, query.serviceCategoryId)),
+          and(
+            flashVideoPostCondition(),
+            sql`exists (
+              select 1 from ${providerServiceOfferings}
+              where ${providerServiceOfferings.providerId} = ${providers.id}
+              and ${providerServiceOfferings.categoryId} = ${query.serviceCategoryId}
+            )`,
+          ),
+        ),
         eq(contentPosts.status, "published"),
         inArray(contentPosts.visibility, ["public", "followers"]),
-        eq(contentPosts.serviceCategoryId, query.serviceCategoryId),
         eq(providers.status, "active"),
         liveCondition(now),
         cursorCondition
@@ -1048,7 +1076,14 @@ export async function listProviderCategoryClips(
       page.map(async (row) =>
         !blocked.has(publisherKey(refOf(row.post))) &&
         (await viewerCanSeePublishedPost(viewer, row.post, query.viewerProfile))
-          ? row.post
+          ? row.post.format === "flash"
+            ? {
+                ...row.post,
+                providerId: row.post.authorProviderId,
+                businessId: row.providerKind === "business" ? row.post.authorProviderId : null,
+                serviceCategoryId: query.serviceCategoryId,
+              }
+            : row.post
           : null
       )
     )
@@ -1108,9 +1143,17 @@ export async function getProfileSummary(
   const relationship = await profileFollowService.relationship(viewerProfile, ref);
   const privacy = await getProfilePrivacy(ref);
   const maySeeProfileContent = relationship.canViewContent;
+  const viewerCanManage = ref.type === "personal" ? ref.id === viewer.userId : viewer.managedProviderIds.includes(ref.id);
   const rows = maySeeProfileContent
     ? await db
-        .select({ format: contentPosts.format, total: sql<number>`count(*)::int` })
+        .select({
+          format: contentPosts.format,
+          total: sql<number>`count(*)::int`,
+          flashVideos: sql<number>`count(*) filter (where ${and(
+            flashVideoPostCondition(),
+            or(eq(contentPosts.visibility, "public"), sql`${relationship.isFollowing || viewerCanManage}`),
+          )})::int`,
+        })
         .from(contentPosts)
         .where(
           and(
@@ -1124,9 +1167,9 @@ export async function getProfileSummary(
     : [];
   const byFormat = new Map(rows.map((row) => [row.format, Number(row.total)]));
   const clips = byFormat.get("clip") ?? 0;
+  const flashVideos = rows.find(row => row.format === "flash")?.flashVideos ?? 0;
   const flash = byFormat.get("flash") ?? 0;
   const socialCounts = await profileConnectionCounts(ref);
-  const viewerCanManage = ref.type === "personal" ? ref.id === viewer.userId : viewer.managedProviderIds.includes(ref.id);
   if (!viewerCanManage) socialCounts.pendingRequests = 0;
   return {
     publisher,
@@ -1141,7 +1184,7 @@ export async function getProfileSummary(
     socialCounts,
     counts: {
       posts: clips + flash,
-      clips,
+      clips: clips + flashVideos,
       flash,
       stories: byFormat.get("story") ?? 0,
     },
@@ -1216,6 +1259,7 @@ export async function listMine(
         publisher,
         mediaType: row.mediaType,
         caption: row.caption,
+        clipSettings: row.clipSettings,
         storyStyle: row.format === "story" && row.edit && "storyStyle" in row.edit ? row.edit.storyStyle : null,
         failureReason: container?.failureReason ?? null,
         createdAt: row.createdAt.toISOString(),
@@ -1416,7 +1460,8 @@ export async function listComments(
   postId: string,
   viewerProfile?: PublisherRef,
 ) {
-  await requireVisiblePost(viewerUserId, postId, viewerProfile);
+  const { post } = await requireVisiblePost(viewerUserId, postId, viewerProfile);
+  if (post.clipSettings?.commentsDisabled) return { items: [] };
   const blocked = await loadBlockedPublisherKeys(viewerUserId);
   const rows = await db
     .select()
@@ -1507,6 +1552,9 @@ export async function createComment(
   if (await profilesAreBlocked(owned.ref, refOf(post))) {
     throw appError("Content not found", "not_found", 404);
   }
+  if (post.clipSettings?.commentsDisabled) {
+    throw appError("Commenting is turned off for this Clip", "comments_disabled", 403);
+  }
   const comment = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(contentPostComments)
@@ -1535,7 +1583,10 @@ export async function setCommentLike(
   liked: boolean,
   viewerProfile?: PublisherRef,
 ) {
-  await requireVisiblePost(viewerUserId, postId, viewerProfile);
+  const { post } = await requireVisiblePost(viewerUserId, postId, viewerProfile);
+  if (post.clipSettings?.commentsDisabled) {
+    throw appError("Commenting is turned off for this Clip", "comments_disabled", 403);
+  }
   const blocked = await loadBlockedPublisherKeys(viewerUserId);
   return db.transaction(async tx => {
     // Serialize changes to this comment so counts match the committed state.

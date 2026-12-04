@@ -27,6 +27,7 @@ interface ScreenContainerProps extends PropsWithChildren {
   /** Clinical soft-blue backdrop for health flows. */
   variant?: 'default' | 'health';
   scrollRef?: React.Ref<ScrollView>;
+  refreshControl?: React.ComponentProps<typeof ScrollView>['refreshControl'];
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onViewportLayout?: (event: LayoutChangeEvent) => void;
 }
@@ -40,6 +41,7 @@ export function ScreenContainer({
   tabAware = true,
   variant = 'default',
   scrollRef,
+  refreshControl,
   onScroll,
   onViewportLayout,
 }: ScreenContainerProps) {
@@ -86,6 +88,7 @@ export function ScreenContainer({
       {scrollable ? (
         <ScrollView
           ref={scrollRef}
+          refreshControl={refreshControl}
           onScroll={onScroll}
           onLayout={onViewportLayout}
           scrollEventThrottle={16}

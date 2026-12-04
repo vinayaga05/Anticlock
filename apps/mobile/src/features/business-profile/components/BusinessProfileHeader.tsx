@@ -9,8 +9,10 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { businessInitials, type BusinessBrand } from '../businessProfileModel';
 
 type Props = {
@@ -54,14 +56,13 @@ function HeaderButton({
   return (
     <PressableScale
       accessibilityLabel={label}
+      accessibilityState={{ selected: active, disabled }}
       onPress={onPress}
       disabled={disabled}
-      style={[
-        styles.headerButton,
-        active ? { backgroundColor: '#F5EDD8' } : {},
-      ]}
+      style={styles.headerButton}
     >
-      <AppIcon name={icon} color={active ? '#24252B' : '#FFFFFF'} size={20} />
+      <GlassBackdrop variant={active ? 'selected' : 'media'} radius={glassTokens.radius.pill} />
+      <AppIcon name={icon} color="#FFFFFF" fill={active ? '#FFFFFF' : 'none'} size={20} />
     </PressableScale>
   );
 }
@@ -187,6 +188,7 @@ export function BusinessProfileHeader(props: Props) {
             onPress={props.onCover}
             style={styles.coverExpand}
           >
+            <GlassBackdrop variant="media" radius={glassTokens.radius.control} />
             <AppIcon name="images" size={16} color="#FFFFFF" />
           </PressableScale>
         ) : null}
@@ -305,10 +307,6 @@ const styles = StyleSheet.create({
   headerButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: '#10221980',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#FFFFFF50',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -333,8 +331,6 @@ const styles = StyleSheet.create({
     bottom: 45,
     height: 44,
     width: 44,
-    borderRadius: 16,
-    backgroundColor: '#13251B80',
     alignItems: 'center',
     justifyContent: 'center',
   },

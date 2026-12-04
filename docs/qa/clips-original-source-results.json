@@ -1,0 +1,235 @@
+{
+  "samples": [
+    {
+      "name": "detail-1080p",
+      "bytes": 7220873,
+      "localSHA256": "5d555a1f68e909f315eee8c39e933ee1eb1c011fbdc8907a3e0a7895ff9d31be",
+      "r2SHA256": "5d555a1f68e909f315eee8c39e933ee1eb1c011fbdc8907a3e0a7895ff9d31be",
+      "identical": true,
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1080,
+            "height": 1920,
+            "bit_rate": "11473054"
+          },
+          {
+            "codec_name": "aac",
+            "bit_rate": "69414"
+          }
+        ],
+        "format": {
+          "duration": "5.000000",
+          "size": "7220873",
+          "bit_rate": "11553396"
+        }
+      }
+    },
+    {
+      "name": "detail-4k",
+      "bytes": 26740894,
+      "localSHA256": "ea595c955e834c4009121fadde0bb2b6001d069d2a8d9e0455523cbb3623b6fe",
+      "r2SHA256": "ea595c955e834c4009121fadde0bb2b6001d069d2a8d9e0455523cbb3623b6fe",
+      "identical": true,
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 3840,
+            "height": 2160,
+            "bit_rate": "42780945"
+          }
+        ],
+        "format": {
+          "duration": "5.000000",
+          "size": "26740894",
+          "bit_rate": "42785430"
+        }
+      }
+    }
+  ],
+  "nativePlayback": {
+    "ios": [
+      {
+        "event": "original-file",
+        "platform": "ios",
+        "time": 1796321987695,
+        "name": "detail-1080p",
+        "unchangedURI": true,
+        "bytes": 7220873,
+        "expectedBytes": 7220873,
+        "width": 1080,
+        "height": 1920,
+        "requiresCompatibility": false
+      },
+      {
+        "event": "original-file",
+        "platform": "ios",
+        "time": 1796321987730,
+        "name": "detail-4k",
+        "unchangedURI": true,
+        "bytes": 26740894,
+        "expectedBytes": 26740894,
+        "width": 3840,
+        "height": 2160,
+        "requiresCompatibility": false
+      },
+      {
+        "event": "compatible-file",
+        "platform": "ios",
+        "time": 1796321988639,
+        "unchangedURI": true,
+        "originalBytes": 3393960,
+        "originalWidth": 1080,
+        "originalHeight": 1920,
+        "compatibleWidth": 1080,
+        "compatibleHeight": 1920,
+        "separateFile": true
+      },
+      {
+        "event": "first-frame",
+        "platform": "ios",
+        "time": 1796321989855,
+        "name": "detail-1080p",
+        "sourceStartedAt": 1796321989348,
+        "playRequestedAt": 1796321989329,
+        "firstFrameAt": 1796321989848,
+        "prepared": false,
+        "usesOriginalR2URL": true
+      },
+      {
+        "event": "swipe-start",
+        "platform": "ios",
+        "time": 1796321996856,
+        "index": 1
+      },
+      {
+        "event": "first-frame",
+        "platform": "ios",
+        "time": 1796321997274,
+        "name": "detail-4k",
+        "sourceStartedAt": 1796321989348,
+        "playRequestedAt": 1796321997271,
+        "firstFrameAt": 1796321989698,
+        "prepared": true,
+        "usesOriginalR2URL": true
+      },
+      {
+        "event": "complete",
+        "platform": "ios",
+        "time": 1796321997274,
+        "pass": true,
+        "prepared": true
+      }
+    ],
+    "android": [
+      {
+        "event": "original-file",
+        "platform": "android",
+        "time": 1796321975243,
+        "name": "detail-1080p",
+        "unchangedURI": true,
+        "bytes": 7220873,
+        "expectedBytes": 7220873,
+        "width": 1080,
+        "height": 1920,
+        "requiresCompatibility": false
+      },
+      {
+        "event": "original-file",
+        "platform": "android",
+        "time": 1796321976273,
+        "name": "detail-4k",
+        "unchangedURI": true,
+        "bytes": 26740894,
+        "expectedBytes": 26740894,
+        "width": 3840,
+        "height": 2160,
+        "requiresCompatibility": false
+      },
+      {
+        "event": "compatible-file",
+        "platform": "android",
+        "time": 1796321980135,
+        "unchangedURI": true,
+        "originalBytes": 3393960,
+        "originalWidth": 1080,
+        "originalHeight": 1920,
+        "compatibleWidth": 1080,
+        "compatibleHeight": 1920,
+        "separateFile": true
+      },
+      {
+        "event": "first-frame",
+        "platform": "android",
+        "time": 1796321981636,
+        "name": "detail-1080p",
+        "sourceStartedAt": 1796321981560,
+        "playRequestedAt": 1796321981296,
+        "firstFrameAt": 1796321981560,
+        "prepared": false,
+        "usesOriginalR2URL": true
+      },
+      {
+        "event": "swipe-start",
+        "platform": "android",
+        "time": 1796321988664,
+        "index": 1
+      },
+      {
+        "event": "first-frame",
+        "platform": "android",
+        "time": 1796321988992,
+        "name": "detail-4k",
+        "sourceStartedAt": 1796321981563,
+        "playRequestedAt": 1796321988971,
+        "firstFrameAt": 1796321982259,
+        "prepared": true,
+        "usesOriginalR2URL": true
+      },
+      {
+        "event": "complete",
+        "platform": "android",
+        "time": 1796321988993,
+        "pass": true,
+        "prepared": true
+      }
+    ]
+  },
+  "compatibility": {
+    "ios": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1080,
+          "height": 1920,
+          "bit_rate": "16568124"
+        }
+      ]
+    },
+    "android": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "bit_rate": "7644688",
+          "side_data_list": [
+            {
+              "rotation": -90
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

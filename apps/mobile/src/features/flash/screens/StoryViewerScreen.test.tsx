@@ -18,9 +18,11 @@ const mockCreateChannel = jest.fn();
 const mockLike = jest.fn();
 const mockInvalidate = jest.fn();
 const mockCancelQueries = jest.fn().mockResolvedValue(undefined);
-const mockSetQueryData = jest.fn((_key, update: (value: UserStory[]) => UserStory[]) => {
-  mockStories = update(mockStories);
-});
+const mockSetQueryData = jest.fn(
+  (_key, update: (value: UserStory[]) => UserStory[]) => {
+    mockStories = update(mockStories);
+  },
+);
 const mockNoop = () => undefined;
 const mockViewed: Record<string, string[]> = {};
 const mockMarkViewed = jest.fn((authorId: string, id: string) => {
@@ -91,7 +93,10 @@ jest.mock('@/shared/navigation/businessNavigation', () => ({
   navigateToProfile: jest.fn(),
 }));
 jest.mock('@/shared/components/AppIcon', () => ({ AppIcon: () => null }));
-jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
+jest.mock(
+  '@/shared/hooks/useTheme',
+  () => require('@/test/componentMocks').themeModule,
+);
 jest.mock('@/shared/components/PressableScale', () => ({
   PressableScale: (props: any) => {
     const { Pressable } = require('react-native');
@@ -117,10 +122,35 @@ jest.mock('react-native-svg', () => {
 });
 jest.mock('react-native-reanimated', () => ({
   ...require('@/test/componentMocks').reanimatedModule,
+  default: {
+    ...require('@/test/componentMocks').reanimatedModule.default,
+    createAnimatedComponent: (component: unknown) => component,
+  },
   runOnJS: (fn: any) => fn,
+  withTiming: (
+    value: number,
+    _config: unknown,
+    callback?: (finished: boolean) => void,
+  ) => {
+    callback?.(true);
+    return value;
+  },
+  SlideInDown: { duration: () => ({ reduceMotion: () => ({}) }) },
 }));
 jest.mock('react-native-gesture-handler', () => ({
-  Gesture: { Pan: () => ({ onEnd: (fn: any) => ({ handler: fn }) }) },
+  Gesture: {
+    Pan: () => {
+      const gesture = {
+        enabled: () => gesture,
+        minDistance: () => gesture,
+        onStart: (fn: any) => Object.assign(gesture, { start: fn }),
+        onUpdate: (fn: any) => Object.assign(gesture, { update: fn }),
+        onEnd: (fn: any) => Object.assign(gesture, { handler: fn }),
+        onFinalize: (fn: any) => Object.assign(gesture, { finalize: fn }),
+      };
+      return gesture;
+    },
+  },
   GestureDetector: ({ children, gesture }: any) => {
     const { View } = require('react-native');
     return (
@@ -222,11 +252,14 @@ test('viewed ranking changes do not switch authors while their items are playing
 test('swiping skips to the next account rather than its next segment', () => {
   mockStories = [story('a', 2), story('b')];
   mount();
-  Renderer.act(() =>
-    renderer.root
-      .findByProps({ testID: 'story-pan' })
-      .props.gesture.handler({ translationX: -100, translationY: 0 }),
-  );
+  const gesture = renderer.root.findByProps({ testID: 'story-pan' }).props
+    .gesture;
+  Renderer.act(() => {
+    const event = { translationX: -100, translationY: 0 };
+    gesture.start(event);
+    gesture.handler(event);
+    gesture.finalize();
+  });
   expect(mockMarkViewed).toHaveBeenLastCalledWith('b', 'b-0');
 });
 test('video playback pauses while held and drives progress from actual playback', () => {
@@ -276,10 +309,17 @@ test('reacting uses the viewer identity and leaves story progress running', asyn
   mount();
   advance(1000);
   let confirm!: (result: { liked: boolean }) => void;
-  mockLike.mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+  mockLike.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        confirm = resolve;
+      }),
+  );
   expect(control('React to story').props.variant).toBe('over-media');
   expect(control('Share story').props.variant).toBe('over-media');
-  await Renderer.act(async () => { control('React to story').props.onPress(); });
+  await Renderer.act(async () => {
+    control('React to story').props.onPress();
+  });
   expect(mockLike).toHaveBeenCalledWith('a-0', true, {
     id: 'me',
     type: 'personal',
@@ -287,7 +327,9 @@ test('reacting uses the viewer identity and leaves story progress running', asyn
   expect(control('Remove story reaction')).toBeDefined();
   advance(1000);
   expect(currentProgress()).toBe('40%');
-  await Renderer.act(async () => { confirm({ liked: true }); });
+  await Renderer.act(async () => {
+    confirm({ liked: true });
+  });
   expect(control('Remove story reaction')).toBeDefined();
   expect(currentProgress()).toBe('40%');
 });
@@ -295,11 +337,17 @@ test('reacting uses the viewer identity and leaves story progress running', asyn
 test('a failed reaction restores the previous state and shows nonblocking feedback', async () => {
   mount();
   mockLike.mockRejectedValueOnce(new Error('Offline'));
-  await Renderer.act(async () => { control('React to story').props.onPress(); });
+  await Renderer.act(async () => {
+    control('React to story').props.onPress();
+  });
   expect(control('React to story')).toBeDefined();
-  expect(renderer.root.findAllByType(Text).some(
-    node => node.props.children === 'Couldn’t update your story reaction.',
-  )).toBe(true);
+  expect(
+    renderer.root
+      .findAllByType(Text)
+      .some(
+        node => node.props.children === 'Couldn’t update your story reaction.',
+      ),
+  ).toBe(true);
   advance(1000);
   expect(currentProgress()).toBe('20%');
 });
@@ -342,4 +390,64 @@ test('closing a viewer opened directly returns to the Flash tray when there is n
   });
   Renderer.act(() => control('Close story').props.onPress());
   expect(mockReset).toHaveBeenCalledTimes(1);
+});
+
+test('a short downward drag pauses playback and returns to the same story', () => {
+  mockStories = [story('a', 1, true)];
+  mount();
+  const gesture = renderer.root.findByProps({ testID: 'story-pan' }).props
+    .gesture;
+  const event = { translationX: 4, translationY: 40, velocityY: 0 };
+  Renderer.act(() => {
+    gesture.start(event);
+    gesture.update(event);
+  });
+  expect(
+    renderer.root.findByProps({ testID: 'story-video' }).props.paused,
+  ).toBe(true);
+  Renderer.act(() => {
+    gesture.handler(event);
+    gesture.finalize();
+  });
+  expect(
+    renderer.root.findByProps({ testID: 'story-video' }).props.paused,
+  ).toBe(false);
+  expect(mockBack).not.toHaveBeenCalled();
+  Renderer.act(() => {
+    const swipe = { ...event, translationY: 110 };
+    gesture.start(swipe);
+    gesture.update(swipe);
+    gesture.handler(swipe);
+    gesture.finalize();
+  });
+  expect(mockBack).toHaveBeenCalledTimes(1);
+});
+
+test('a quick emoji sends privately and keeps the viewer open', async () => {
+  mount();
+  Renderer.act(() => renderer.root.findByType(TextInput).props.onFocus());
+  await Renderer.act(async () => control('Send 😍 reaction').props.onPress());
+  expect(mockSendMessage).toHaveBeenCalledWith({
+    text: 'Reacted to your story: 😍',
+  });
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockBack).not.toHaveBeenCalled();
+});
+
+test('the author sheet pauses the story and opens the author chat', async () => {
+  mockStories = [story('a', 1, true)];
+  mount();
+  Renderer.act(() => control('Open a story profile').props.onPress());
+  expect(control('View story author profile')).toBeDefined();
+  expect(
+    renderer.root.findByProps({ testID: 'story-video' }).props.paused,
+  ).toBe(true);
+  await Renderer.act(async () =>
+    control('Message story author').props.onPress(),
+  );
+  expect(mockNavigate).toHaveBeenCalledWith(
+    'Thread',
+    expect.objectContaining({ channelId: 'real-channel' }),
+  );
+  expect(mockSendMessage).not.toHaveBeenCalled();
 });

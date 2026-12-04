@@ -136,6 +136,8 @@ it('preserves a selected caption and retries only failed recipients under the sa
         node.props.accessibilityLabel === label &&
         typeof node.props.onPress === 'function',
     )[0]!;
+  const visibleText = (value: string) =>
+    tree.root.findAllByType(Text).some(node => node.props.children === value);
   try {
     expect(button('Send')).toBeUndefined();
     expect(button('WhatsApp')).toBeUndefined();
@@ -176,11 +178,11 @@ it('preserves a selected caption and retries only failed recipients under the sa
         recipients: [asha, studio],
       },
     );
-    expect(
-      tree.root
-        .findAllByType(Text)
-        .some(node => node.props.children === 'Try again later'),
-    ).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(visibleText('Could not send to')).toBe(true);
+    expect(visibleText('Try again later')).toBe(true);
+    expect(visibleText('Asha')).toBe(false);
+    expect(button('Done')).toBeUndefined();
     await Renderer.act(async () =>
       button('Retry failed sends').props.onPress(),
     );
@@ -196,9 +198,43 @@ it('preserves a selected caption and retries only failed recipients under the sa
       },
     );
     expect(onShared).toHaveBeenCalledTimes(1);
-    expect(button('Retry failed sends')).toBeUndefined();
-    Renderer.act(() => button('Done').props.onPress());
     expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    Renderer.act(() => tree.unmount());
+  }
+});
+
+it('dismisses sharing immediately when the first send succeeds', async () => {
+  const onClose = jest.fn();
+  const onShared = jest.fn();
+  mockPost.mockResolvedValueOnce({
+    results: [{
+      recipient: { kind: 'profile', profile: mockTargetOne },
+      status: 'sent',
+      messageId: 'one',
+    }],
+  });
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <KnockShareSheet
+        item={{ kind: 'clip', id: 'e560cbc5-e8a4-49af-aed6-181e49dcffae' }}
+        onClose={onClose}
+        onShared={onShared}
+      />,
+    );
+  });
+  const button = (label: string) =>
+    tree.root.findAll(node =>
+      node.props.accessibilityLabel === label &&
+      typeof node.props.onPress === 'function',
+    )[0]!;
+  try {
+    Renderer.act(() => button('Asha').props.onPress());
+    await Renderer.act(async () => button('Send').props.onPress());
+    expect(onShared).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(button('Done')).toBeUndefined();
   } finally {
     Renderer.act(() => tree.unmount());
   }

@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "knock_splash.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

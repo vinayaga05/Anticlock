@@ -1,13 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
 import type { GroupMessageReactionSummary, GroupMessageReactionType } from '@anticlock/contracts';
 import { decodeMessageReactionEmoji, encodeMessageReactionEmoji } from '@anticlock/contracts/message-reaction';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { getEmojiByType } from '../emojiCatalog';
 import { MESSAGE_REACTIONS } from '../messageReactionPresets';
 import { MessageEmojiSheet, rememberMessageEmoji } from './MessageEmojiSheet';
@@ -28,7 +30,7 @@ export function GroupMessageReactionPicker({
   onCopy,
 }: Props) {
   const theme = useTheme();
-  const reduceMotion = useReducedMotion();
+  const { reduceMotion } = useGlassAccessibility();
   const [picker, setPicker] = useState<'quick' | 'dismissing' | 'catalog'>('quick');
   const handled = useRef(false);
   const selectedReaction = summary?.viewerReaction;
@@ -78,15 +80,9 @@ export function GroupMessageReactionPicker({
         <SafeAreaView
           edges={['bottom', 'left', 'right']}
           accessibilityViewIsModal
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.backgroundElevated,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}
+          style={styles.sheet}
         >
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <View style={styles.header}>
             <Text
               accessibilityRole="header"

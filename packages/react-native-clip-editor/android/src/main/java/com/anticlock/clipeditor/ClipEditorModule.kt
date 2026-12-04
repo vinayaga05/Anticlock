@@ -2,6 +2,8 @@ package com.anticlock.clipeditor
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -22,7 +24,6 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -43,8 +44,6 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
 
   companion object {
     const val NAME = "ClipEditor"
-    private const val MAX_SHORT_SIDE = 1080
-    private const val VIDEO_BITRATE = 6_000_000
   }
 
   private val executor = Executors.newSingleThreadExecutor()
@@ -244,7 +243,9 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
   override fun exportClip(optionsJson: String, promise: Promise) {
     executor.execute {
       try {
-        val composition = buildComposition(JSONObject(optionsJson))
+        val opts = JSONObject(optionsJson)
+        if (resolveOriginal(opts, promise)) return@execute
+        val composition = buildComposition(opts)
         mainHandler.post { startTransformer(composition, promise) }
       } catch (e: Exception) {
         promise.reject("E_COMPOSE", e.message ?: "Could not prepare the export", e)
@@ -268,6 +269,60 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
   // ---------------------------------------------------------------------------
   // Export
 
+  private fun resolveOriginal(opts: JSONObject, promise: Promise): Boolean {
+    val sources = opts.optJSONArray("sources") ?: return false
+    if (sources.length() != 1 || opts.optBoolean("forceEncode") ||
+      opts.optDouble("trimStartMs", 0.0) != 0.0 || opts.optDouble("originalVolume", 1.0) != 1.0 ||
+      opts.optJSONObject("music") != null || opts.optInt("maxLongSide", 0) > 0) return false
+    val uri = sources.getString(0)
+    val meta = readMeta(uri)
+    if (kotlin.math.abs(opts.optDouble("trimEndMs") - meta.durationMs) > 1.0) return false
+    val parsed = parseUri(uri)
+    var originalUri = uri
+    var byteSize = if (parsed.scheme == "file") File(parsed.path!!).length()
+      else reactApplicationContext.contentResolver.openAssetFileDescriptor(parsed, "r")?.use { it.length } ?: -1
+    if (byteSize <= 0) {
+      // Unknown content-provider lengths still get a byte-for-byte copy,
+      // never a silent encode just to determine the upload size.
+      val copy = File(cacheDir("clip-originals"), "${UUID.randomUUID()}.mp4")
+      reactApplicationContext.contentResolver.openInputStream(parsed)?.use { input ->
+        copy.outputStream().use { input.copyTo(it) }
+      } ?: throw IllegalStateException("Could not read the original video")
+      byteSize = copy.length()
+      originalUri = Uri.fromFile(copy).toString()
+      if (byteSize <= 0) throw IllegalStateException("The original video is empty")
+    }
+    val contentType = if (parsed.path?.endsWith(".mov", ignoreCase = true) == true ||
+      reactApplicationContext.contentResolver.getType(parsed) == "video/quicktime") "video/quicktime" else "video/mp4"
+    val extractor = MediaExtractor()
+    val isH264 = try {
+      extractor.setDataSource(reactApplicationContext, parsed, null)
+      (0 until extractor.trackCount).map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) }
+        .firstOrNull { it?.startsWith("video/") == true } == MimeTypes.VIDEO_H264
+    } finally { extractor.release() }
+    val coverUri = if (opts.has("coverAtMs") && !opts.isNull("coverAtMs")) {
+      withRetriever(uri) { r ->
+        frameAt(r, opts.optDouble("coverAtMs").coerceIn(0.0, max(0.0, meta.durationMs - 50)), 1080)?.let { bitmap ->
+          val cover = writeJpeg(bitmap, "clip-covers")
+          bitmap.recycle()
+          cover
+        }
+      }
+    } else null
+    val result = Arguments.createMap().apply {
+      putString("uri", originalUri)
+      putDouble("durationMs", meta.durationMs)
+      putInt("width", meta.width)
+      putInt("height", meta.height)
+      putDouble("byteSize", byteSize.toDouble())
+      putString("coverUri", coverUri)
+      putString("contentType", contentType)
+      putBoolean("requiresCompatibility", contentType != "video/mp4" || !isH264)
+    }
+    promise.resolve(result)
+    return true
+  }
+
   private class Prepared(
     val composition: Composition,
     val outFile: File,
@@ -281,7 +336,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
     var trimEnd = opts.optDouble("trimEndMs", Double.MAX_VALUE)
     if (trimEnd.isNaN() || trimEnd <= trimStart) trimEnd = Double.MAX_VALUE
     val originalVolume = opts.optDouble("originalVolume", 1.0).coerceIn(0.0, 1.0).toFloat()
-    val maxLong = opts.optInt("maxLongSide", 1920).takeIf { it > 0 } ?: 1920
+    val maxLong = opts.optInt("maxLongSide", 0)
     val music = opts.optJSONObject("music")
     val coverAtMs = if (opts.has("coverAtMs") && !opts.isNull("coverAtMs")) opts.optDouble("coverAtMs") else null
 
@@ -305,8 +360,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
 
     val first = segments.first().meta
     val longSide = max(first.width, first.height).coerceAtLeast(1)
-    val shortSide = min(first.width, first.height).coerceAtLeast(1)
-    val scale = min(1.0, min(maxLong.toDouble() / longSide, MAX_SHORT_SIDE.toDouble() / shortSide))
+    val scale = if (maxLong > 0) min(1.0, maxLong.toDouble() / longSide) else 1.0
     val outW = if (first.width > 0) even(first.width * scale) else 1080
     val outH = if (first.height > 0) even(first.height * scale) else 1920
     val presentation = Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT)
@@ -374,7 +428,6 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
     val context = reactApplicationContext
     val encoderFactory =
       DefaultEncoderFactory.Builder(context)
-        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(VIDEO_BITRATE).build())
         .setEnableFallback(true)
         .build()
     val instance =
@@ -438,7 +491,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
       if (prepared.coverAtMs != null) {
         withRetriever(outUri) { r ->
           val at = prepared.coverAtMs.coerceIn(0.0, max(0.0, meta.durationMs - 50))
-          val frame = frameAt(r, at, prepared.maxLong / 2)
+          val frame = frameAt(r, at, 1080)
           if (frame != null) {
             coverUri = writeJpeg(frame, "clip-covers")
             frame.recycle()

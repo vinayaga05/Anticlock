@@ -13,9 +13,12 @@ import {
 import Animated, { SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { PublishingIdentity } from '@/shared/api/publishingHooks';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { ProfileAvatar } from './ProfileAvatar';
 import { ProfileTypeBadge, StatusChip, type StatusTone } from './ProfileTypeBadge';
 import { identityProfileType } from './publisherSelection';
@@ -78,6 +81,7 @@ export function ProfileSwitcherSheet({
   onOpenInfluencer,
 }: Props) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const insets = useSafeAreaInsets();
   const fullHeight = useModalFillHeight();
   const hasPersonal = identities.some(
@@ -88,7 +92,7 @@ export function ProfileSwitcherSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reduceMotion ? 'none' : 'fade'}
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}>
@@ -100,24 +104,22 @@ export function ProfileSwitcherSheet({
           accessibilityLabel="Close profile switcher"
         />
         <Animated.View
-          entering={SlideInDown.duration(280)}
+          entering={reduceMotion ? undefined : SlideInDown.duration(glassTokens.motion.sheetEnterMs)}
           testID="profile-switcher-sheet"
+          accessibilityViewIsModal
           style={[
             styles.sheet,
-            {
-              backgroundColor: theme.colors.backgroundElevated,
-              paddingBottom: Math.max(insets.bottom, 16) + 20,
-              borderColor: theme.colors.border,
-            },
+            { paddingBottom: Math.max(insets.bottom, 16) + 20 },
           ]}>
+          <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
           <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
           <View style={styles.header}>
             <Text style={[styles.title, { color: theme.colors.textPrimary }]}>{title}</Text>
             <PressableScale
               onPress={onClose}
               accessibilityLabel="Close"
-              hitSlop={8}
-              style={[styles.close, { backgroundColor: theme.colors.surfaceMuted }]}>
+              style={styles.close}>
+              <GlassBackdrop variant="floating" radius={glassTokens.radius.pill} />
               <AppIcon name="close" size={18} color={theme.colors.textPrimary} strokeWidth={2.25} />
             </PressableScale>
           </View>
@@ -265,10 +267,6 @@ export function ProfileSwitcherSheet({
 const styles = StyleSheet.create({
   fill: { position: 'absolute', top: 0, left: 0, right: 0, justifyContent: 'flex-end' },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
     paddingTop: 8,
     maxHeight: '82%',
   },
@@ -281,7 +279,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.2 },
-  close: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   list: { paddingHorizontal: 16, paddingTop: 4, gap: 10 },
   row: {
     flexDirection: 'row',

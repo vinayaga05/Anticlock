@@ -49,7 +49,9 @@ export function ServiceTreeSearchResults({
     { q: debouncedQuery, treeId, limit: 20 },
     { enabled: marketplaceUsesApi && Boolean(debouncedQuery) },
   );
-  const apiProviders = providersQuery.data;
+  const waitingForProviders = marketplaceUsesApi &&
+    (normalizedQuery !== debouncedQuery || providersQuery.isLoading);
+  const apiProviders = waitingForProviders ? undefined : providersQuery.data;
   const results = useMemo(() => {
     const categoryIds = new Set(categories.map(category => category.id));
     const categoryResults = categories.filter(category =>
@@ -75,7 +77,7 @@ export function ServiceTreeSearchResults({
               ),
             ),
         );
-    const events = uniqueById(
+    const events = marketplaceUsesApi ? [] : uniqueById(
       categories
         .flatMap(category => getEventsForCategory(category.id))
         .filter(event => categoryIds.has(event.categoryId))
@@ -88,7 +90,7 @@ export function ServiceTreeSearchResults({
           ),
         ),
     );
-    const courses = uniqueById(
+    const courses = marketplaceUsesApi ? [] : uniqueById(
       categories
         .flatMap(category => getCoursesForCategory(category.id))
         .filter(course => categoryIds.has(course.categoryId))
@@ -101,7 +103,7 @@ export function ServiceTreeSearchResults({
           ),
         ),
     );
-    const products = uniqueById(
+    const products = marketplaceUsesApi ? [] : uniqueById(
       categories
         .flatMap(category => getProductsForCategory(category.id))
         .filter(product => categoryIds.has(product.categoryId))
@@ -131,6 +133,13 @@ export function ServiceTreeSearchResults({
     results.courses.length +
     results.products.length;
 
+  if (waitingForProviders && !resultCount) {
+    return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
+  }
+  if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
+    return <EmptyState title="Could not search providers" actionLabel="Retry"
+      onAction={() => { void providersQuery.refetch(); }} />;
+  }
   if (!resultCount) {
     return (
       <EmptyState
@@ -164,6 +173,11 @@ export function ServiceTreeSearchResults({
             />
           ))}
         </View>
+      ) : null}
+
+      {marketplaceUsesApi && providersQuery.isError && !waitingForProviders ? (
+        <EmptyState title="Could not search providers" actionLabel="Retry"
+          onAction={() => { void providersQuery.refetch(); }} />
       ) : null}
 
       {results.providers.length ? (

@@ -1,11 +1,13 @@
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { HealthScreenShell } from '@/shared/components/HealthScreenShell';
 import { healthTheme } from '@/shared/theme/healthTheme';
+import { ServiceAdSlot } from '@/features/services/components/ServiceAdSlot';
+import { useServiceDetail } from '@/shared/api/serviceDetail';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { SectionHeader } from '@/shared/components/SectionHeader';
@@ -31,6 +33,7 @@ import { openProviderVideo } from '@/features/services/components/providerVideoN
 import { useProviderListPreview } from '@/features/services/components/useProviderListPreview';
 import {
   isMarketplaceProviderId,
+  marketplaceUsesApi,
   useMarketplaceProvidersQuery,
 } from '@/shared/api/marketplaceHooks';
 import { EventCard } from '@/features/services/components/EventCard';
@@ -56,6 +59,7 @@ export function ServiceCategoryScreen() {
     sort: initialSort,
   } = route.params;
   const category = getCategory(categoryId);
+  const serviceDetail = useServiceDetail(category?.id);
   const treeId = category?.treeId ?? routeTreeId;
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     areaLabel, sort: initialSort === 'rating' || initialSort === 'price' ? initialSort : undefined,
@@ -83,9 +87,9 @@ export function ServiceCategoryScreen() {
     () => providersQuery.data ?? [],
     [providersQuery.data],
   );
-  const events = getEventsForCategory(categoryId);
-  const courses = getCoursesForCategory(categoryId);
-  const products = getProductsForCategory(categoryId);
+  const events = marketplaceUsesApi ? [] : getEventsForCategory(categoryId);
+  const courses = marketplaceUsesApi ? [] : getCoursesForCategory(categoryId);
+  const products = marketplaceUsesApi ? [] : getProductsForCategory(categoryId);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const childCategories = getChildCategories(categoryId);
   const filteredChildCategories = useMemo(
@@ -159,17 +163,16 @@ export function ServiceCategoryScreen() {
   );
 
   const actionType = category?.actionType;
-  const isEvent =
-    actionType === 'event_booking' ||
-    actionType === 'transport_booking';
-  const isCourse = actionType === 'course_enrollment';
+  // Live catalog categories are linked to approved provider offerings.
+  const isEvent = !marketplaceUsesApi &&
+    (actionType === 'event_booking' || actionType === 'transport_booking');
+  const isCourse = !marketplaceUsesApi && actionType === 'course_enrollment';
   const isSchoolTuition = categoryId === 'course.school_tuition';
   const tutors = isSchoolTuition
     ? filteredProviders.filter(provider => provider.serviceDetails?.templateId === 'tuition')
     : [];
-  const isProduct =
-    actionType === 'product_purchase' ||
-    actionType === 'property_enquiry';
+  const isProduct = !marketplaceUsesApi &&
+    (actionType === 'product_purchase' || actionType === 'property_enquiry');
   const isRequest =
     actionType === 'home_service' ||
     actionType === 'service_request';
@@ -271,6 +274,16 @@ export function ServiceCategoryScreen() {
     );
   }
 
+  const adSlot = serviceDetail.ad ? (
+    <ServiceAdSlot key={serviceDetail.ad.imageUrl} ad={serviceDetail.ad} />
+  ) : null;
+  const refreshControl = (
+    <RefreshControl
+      refreshing={serviceDetail.isRefetching}
+      onRefresh={() => { void serviceDetail.refetch(); }}
+    />
+  );
+
   // Doctors opens the shared provider list directly. Keep legacy specialty
   // categories available for existing provider classifications and links.
   if (showsSpecialties) {
@@ -279,8 +292,10 @@ export function ServiceCategoryScreen() {
         scrollable
         tabAware={false}
         scrollRef={scrollRef}
+        refreshControl={refreshControl}
         onScroll={onScroll}
       >
+        {adSlot}
         <Text
           style={[
             theme.typography.bodySmall,
@@ -317,12 +332,14 @@ export function ServiceCategoryScreen() {
       scrollable
       tabAware={false}
       scrollRef={scrollRef}
+      refreshControl={refreshControl}
       onScroll={event => {
         onScroll(event);
         preview.onScroll(event);
       }}
       onViewportLayout={preview.onViewportLayout}
     >
+      {adSlot}
       <Text
         style={[
           theme.typography.bodySmall,
@@ -436,7 +453,7 @@ export function ServiceCategoryScreen() {
         <EmptyState
           icon="search"
           title={
-            normalizedQuery ? 'No matching providers' : 'No providers nearby'
+            normalizedQuery ? 'No matching providers' : 'No providers listed yet'
           }
           description={
             isRequest

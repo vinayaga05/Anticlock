@@ -8,11 +8,11 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BlurView } from '@react-native-community/blur';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
   interpolate,
+  ReduceMotion,
   runOnJS,
   useAnimatedKeyboard,
   useAnimatedStyle,
@@ -26,6 +26,8 @@ import { speakGenieReply, stopGenieSpeech } from '../services/speechOutput';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { useAssistantChat } from '@/features/assistant/hooks/useAssistantChat';
 import { MessageThread } from '@/features/assistant/components/MessageThread';
@@ -43,12 +45,12 @@ const TOP_GAP = 10;
 /** Default detent — roughly Control Center’s mid-open height. */
 const DEFAULT_VISIBLE = 0.62;
 
-const SPRING = { damping: 26, stiffness: 280, mass: 0.82 };
+const SPRING = { ...glassTokens.motion.sheetSpring, reduceMotion: ReduceMotion.System };
+const DISMISS = { duration: glassTokens.motion.sheetExitMs, reduceMotion: ReduceMotion.System };
 const RUBBER = 0.55;
 /** Soft dim so the feed remains visible under frosted Genie glass. */
 const BACKDROP_DEFAULT = 0.28;
 const BACKDROP_EXPANDED = 0.38;
-const GLASS_BLUR = 28;
 
 export function AssistantBottomSheetHost() {
   const theme = useTheme();
@@ -105,10 +107,10 @@ export function AssistantBottomSheetHost() {
     if (dismissingRef.current) return;
     dismissingRef.current = true;
     Keyboard.dismiss();
-    translateY.value = withTiming(closedY, { duration: 260 }, finished => {
+    translateY.value = withTiming(closedY, DISMISS, finished => {
       if (finished) runOnJS(finishClose)();
     });
-    backdrop.value = withTiming(0, { duration: 240 });
+    backdrop.value = withTiming(0, DISMISS);
   }, [backdrop, closedY, finishClose, translateY]);
 
   const settleAfterDrag = useCallback(
@@ -328,10 +330,6 @@ export function AssistantBottomSheetHost() {
   if (!sheetMounted) return null;
 
   const isDark = theme.mode === 'dark';
-  const glassTint = isDark ? 'rgba(16,16,20,0.48)' : 'rgba(255,255,255,0.48)';
-  const glassBorder = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.62)';
-  const glassHighlight = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.55)';
-  const blurFallback = isDark ? 'rgba(18,18,22,0.94)' : 'rgba(250,250,248,0.96)';
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -344,38 +342,8 @@ export function AssistantBottomSheetHost() {
         </GestureDetector>
       </Animated.View>
 
-      <Animated.View
-        style={[
-          styles.sheet,
-          {
-            backgroundColor: 'transparent',
-            borderColor: glassBorder,
-          },
-          sheetStyle,
-        ]}>
-        <BlurView
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          blurType={
-            isDark
-              ? 'dark'
-              : Platform.OS === 'ios'
-                ? 'chromeMaterialLight'
-                : 'light'
-          }
-          blurAmount={GLASS_BLUR}
-          {...(Platform.OS === 'ios'
-            ? { reducedTransparencyFallbackColor: blurFallback }
-            : { overlayColor: 'transparent' })}
-        />
-        <View
-          pointerEvents="none"
-          style={[styles.glassTint, { backgroundColor: glassTint }]}
-        />
-        <View
-          pointerEvents="none"
-          style={[styles.glassSheen, { backgroundColor: glassHighlight }]}
-        />
+      <Animated.View style={[styles.sheet, sheetStyle]}>
+        <GlassBackdrop variant="sheet" squareBottom optics />
 
         <GestureDetector gesture={headerPan}>
           <View>
@@ -394,16 +362,8 @@ export function AssistantBottomSheetHost() {
             </View>
             <View style={styles.header}>
               <View style={styles.headerLeft}>
-                <View
-                  style={[
-                    styles.headerBadge,
-                    {
-                      backgroundColor: isDark
-                        ? 'rgba(255,255,255,0.08)'
-                        : 'rgba(255,255,255,0.55)',
-                      borderColor: glassBorder,
-                    },
-                  ]}>
+                <View style={styles.headerBadge}>
+                  <GlassBackdrop variant="floating" radius={15} />
                   <AppIcon name="sparkles" size={16} color={theme.colors.primary} />
                 </View>
                 <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
@@ -413,15 +373,8 @@ export function AssistantBottomSheetHost() {
               <PressableScale
                 onPress={dismissSheet}
                 accessibilityLabel="Close"
-                style={[
-                  styles.closeBtn,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(255,255,255,0.08)'
-                      : 'rgba(255,255,255,0.45)',
-                    borderColor: glassBorder,
-                  },
-                ]}>
+                style={styles.closeBtn}>
+                <GlassBackdrop variant="floating" radius={16} />
                 <AppIcon name="x" size={18} color={theme.colors.textSecondary} />
               </PressableScale>
             </View>
@@ -475,7 +428,7 @@ export function AssistantBottomSheetHost() {
             sending={sending}
             sheetOpen={open || sheetMounted}
             autoStartListening={voiceMode}
-            onVoiceStateChange={state => { if (state === 'listening') stopGenieSpeech(); }}
+            onVoiceStateChange={state => { if (state === 'starting' || state === 'listening') stopGenieSpeech(); }}
           />
         </Animated.View>
       </Animated.View>
@@ -498,9 +451,8 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     flexDirection: 'column',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderTopLeftRadius: glassTokens.radius.sheet,
+    borderTopRightRadius: glassTokens.radius.sheet,
     overflow: 'hidden',
     ...Platform.select({
       ios: {
@@ -511,20 +463,6 @@ const styles = StyleSheet.create({
       },
       android: { elevation: 22 },
     }),
-  },
-  glassTint: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  glassSheen: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 72,
   },
   handleWrap: {
     alignItems: 'center',
@@ -554,7 +492,6 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
   },
   closeBtn: {
     width: 32,
@@ -562,7 +499,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
   },
   title: {
     fontSize: 17,

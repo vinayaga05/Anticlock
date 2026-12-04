@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { chatSharePreview, type ChatMessageInput, type DirectChatShare, type GroupProfileRef } from '@anticlock/contracts';
 import type { MessageResponseBase } from 'stream-chat';
 import { db } from '../db/client.js';
+import { recordClipShare } from '../content/recordClipShare.js';
 import { directChatShares, groupAttachments } from '../db/groupChatSchema.js';
 import { getStreamClient } from '../lib/stream.js';
 import { directChatUnavailable, requireDirectChatAccess } from './directChatAccess.js';
@@ -70,6 +71,16 @@ export async function loadDirectChatAttachment(userId: string, conversationId: s
   return row;
 }
 
+function markPublished(share: Share) {
+  return db.transaction(async tx => {
+    const [firstDelivery] = await tx.update(directChatShares)
+      .set({ publishedAt: new Date() })
+      .where(and(eq(directChatShares.id, share.id), isNull(directChatShares.publishedAt)))
+      .returning({ id: directChatShares.id });
+    if (firstDelivery) await recordClipShare(tx, share.payload);
+  });
+}
+
 export async function sendDirectChatShare(userId: string, conversationId: string, ref: GroupProfileRef, input: ChatMessageInput & { replyToId?: string }) {
   const access = await requireDirectChatAccess(userId, conversationId, ref);
   const { share, replayed } = await db.transaction(async tx => {
@@ -110,7 +121,7 @@ export async function sendDirectChatShare(userId: string, conversationId: string
     // A timeout can leave the durable message in Stream but not yet marked published in our database.
     const published = replayed ? await streamMessage(share.id) : null;
     if (published && publishedShareMatches(published, share)) {
-      await db.update(directChatShares).set({ publishedAt: new Date() }).where(eq(directChatShares.id, share.id));
+      await markPublished(share);
       return { messageId: share.id };
     }
     await confirmChatContentAudience(share.payload, { profile: ref, userId }, fresh.audience);
@@ -125,7 +136,7 @@ export async function sendDirectChatShare(userId: string, conversationId: string
     const existing = await streamMessage(share.id);
     if (!existing || !publishedShareMatches(existing, share)) throw error;
   }
-  await db.update(directChatShares).set({ publishedAt: new Date() }).where(eq(directChatShares.id, share.id));
+  await markPublished(share);
   return { messageId: share.id };
 }
 

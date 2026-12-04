@@ -11,7 +11,7 @@ import type {
 } from '@/shared/data/flash/types';
 import type { ProfileRelationship } from '@/shared/api/profileFollows';
 import type { PublisherProfileType } from './publisherSelection';
-import type { ReelCta } from '@anticlock/contracts';
+import type { ClipSettings, ReelCta } from '@anticlock/contracts';
 
 /** `publisher` block returned by every content feed/profile endpoint. */
 export type ApiContentPublisher = {
@@ -39,12 +39,17 @@ export type ApiContentPost = {
     url: string;
     posterUrl?: string | null;
     playbackExpiresAt?: string | null;
+    originalUrl?: string | null;
+    compatibleUrl?: string | null;
     durationMs?: number | null;
     width?: number | null;
     height?: number | null;
   }[];
   thumbnailMediaId: string | null;
   posterUrl?: string | null;
+  clipSettings?: ClipSettings | null;
+  hashtags?: string[];
+  taggedUserIds?: string[];
   visibility: string;
   publisherProfileId?: string;
   publisherProfileType?: PublisherProfileType;
@@ -72,7 +77,7 @@ export type ApiContentPost = {
   publishedAt?: string;
   expiresAt: string | null;
   storyStyle?: StoryStyle | null;
-  location?: { name: string } | null;
+  location?: { name: string; latitude?: number; longitude?: number } | null;
 };
 
 export type ApiContentPostsResponse = {
@@ -173,6 +178,7 @@ export function mapApiFlashPost(
     author: publisherToAuthor(publisher, post.relationship),
     createdAt: publishedAt,
     timeLabel: relativeTimeLabel(publishedAt, now),
+    locationName: post.location?.name?.trim() || undefined,
     visibility: VISIBILITIES.includes(post.visibility as PostVisibility)
       ? (post.visibility as PostVisibility)
       : 'public',

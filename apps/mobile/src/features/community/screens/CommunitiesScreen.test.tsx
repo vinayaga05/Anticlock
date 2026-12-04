@@ -66,7 +66,7 @@ test('Complaints opens inside Explore and remains selected when returning from U
 });
 
 test('Used products is a top tab with its own catalog, creation and product detail navigation', () => {
-  mockEventQuery.data.events = [{ id: 'event-1', title: 'Community meetup', startsAt: '2026-12-01T10:00:00Z', media: [], publisher: { displayName: 'Organiser' }, price: 0, reviewStatus: 'approved' }];
+  mockEventQuery.data.events = [{ id: 'event-1', title: 'Community meetup', createdAt: new Date().toISOString(), startsAt: '2026-12-01T10:00:00Z', media: [], publisher: { displayName: 'Organiser' }, price: 0, reviewStatus: 'approved' }];
   mockProductQuery.data.products = [{ id: 'product-1', name: 'Exercise bike', images: [], price: 12_000, reviewStatus: 'approved' }];
   const renderer = render();
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
@@ -143,4 +143,34 @@ test('Used products back returns to the selected Explore filter and clears produ
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
   expect(renderer.root.findByType(TextInput).props.value).toBe('');
   ReactTestRenderer.act(() => renderer.unmount());
+});
+
+
+test('hides events at 30 days from posting even when the feed is still open', () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-12-03T10:00:00.000Z'));
+  const event = {
+    title: 'Future meetup',
+    createdAt: '2026-09-01T00:00:00.000Z',
+    updatedAt: '2026-12-02T00:00:00.000Z',
+    startsAt: '2027-01-01T10:00:00.000Z',
+    media: [],
+    publisher: { displayName: 'Organiser' },
+    price: 0,
+    reviewStatus: 'approved',
+  };
+  mockEventQuery.data.events = [
+    { ...event, id: 'public', requestedVisibility: 'public', approvedAt: '2026-11-03T10:00:01.000Z' },
+    { ...event, id: 'follower', requestedVisibility: 'followers_only', submittedAt: '2026-11-03T10:00:00.000Z', approvedAt: '2026-11-04T10:00:00.000Z' },
+  ];
+  const renderer = render();
+  try {
+    expect(renderer.root.findAllByProps({ testID: 'event-public' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByProps({ testID: 'event-follower' })).toHaveLength(0);
+    ReactTestRenderer.act(() => jest.advanceTimersByTime(1_000));
+    expect(renderer.root.findAllByProps({ testID: 'event-public' })).toHaveLength(0);
+  } finally {
+    ReactTestRenderer.act(() => renderer.unmount());
+    jest.useRealTimers();
+  }
 });

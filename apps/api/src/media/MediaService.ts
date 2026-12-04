@@ -461,8 +461,8 @@ export class MediaService {
           key: asset.storageKey,
           byteLength: 32,
         });
-        if (detectMimeFromMagic(prefix) !== "video/mp4") {
-          throw Object.assign(new Error("Uploaded file is not a valid MP4"), {
+        if (detectMimeFromMagic(prefix) !== session.expectedMime.trim().toLowerCase().split(";", 1)[0]) {
+          throw Object.assign(new Error("Uploaded file does not match its video format"), {
             code: "invalid_media",
             status: 400,
           });
@@ -980,8 +980,12 @@ export class MediaService {
     if (!asset || !this.isPublicContentAssetDeliverable(asset, expectedKind)) {
       return null;
     }
+    const playback = asset.kind === "video" && asset.storageProvider !== "stream"
+      ? await this.getContentMediaForAuthorizedViewer(mediaId) : null;
     return {
       storageProvider: asset.storageProvider,
+      originalUrl: playback?.originalUrl ?? null,
+      compatibleUrl: playback?.compatibleUrl ?? null,
       posterUrl:
         asset.thumbnailUrl ??
         (asset.storageProvider === "stream" && asset.externalId
@@ -1144,31 +1148,34 @@ export class MediaService {
   }
 
   /** Published CMS banners intended for anonymous/mobile display. */
+  private async publicBannerImage(id: string) {
+    const usages = await this.repo.usagesForEntity("BANNER", id);
+    const hero = usages.find(usage => usage.usageType === "HERO");
+    if (!hero) return null;
+    const asset = await this.repo.getAsset(hero.mediaId);
+    if (!asset || asset.kind !== "image" || asset.archivedAt ||
+      asset.accessLevel !== "public" || asset.processingStatus !== "ready") return null;
+    return this.storage.createDownloadUrl({
+      bucket: asset.bucket as "public-media" | "private-documents",
+      key: asset.storageKey,
+      accessLevel: asset.accessLevel as MediaAccessLevel,
+    });
+  }
+
+  async getPublicBanner(id: string) {
+    const banner = await this.repo.getBanner(id);
+    if (banner?.status !== "published") return null;
+    const imageUrl = await this.publicBannerImage(id);
+    return imageUrl ? { id, title: banner.title, imageUrl } : null;
+  }
+
   async listPublicBanners() {
     const banners = await this.repo.listBanners();
-    const published = banners.filter((b) => b.status === "published");
-    return Promise.all(
-      published.map(async (b) => {
-        const usages = await this.repo.usagesForEntity("BANNER", b.id);
-        const hero = usages.find((u) => u.usageType === "HERO");
-        if (!hero) return { id: b.id, title: b.title, imageUrl: null };
-
-        const asset = await this.repo.getAsset(hero.mediaId);
-        if (
-          !asset ||
-          asset.accessLevel !== "public" ||
-          asset.processingStatus !== "ready"
-        ) {
-          return { id: b.id, title: b.title, imageUrl: null };
-        }
-        const imageUrl = await this.storage.createDownloadUrl({
-          bucket: asset.bucket as "public-media" | "private-documents",
-          key: asset.storageKey,
-          accessLevel: asset.accessLevel as MediaAccessLevel,
-        });
-        return { id: b.id, title: b.title, imageUrl };
-      })
-    );
+    return Promise.all(banners.filter(banner => banner.status === "published").map(async banner => ({
+      id: banner.id,
+      title: banner.title,
+      imageUrl: await this.publicBannerImage(banner.id),
+    })));
   }
 
   /**
@@ -1379,88 +1386,23 @@ export class MediaService {
     // Non-public posts must not be put in a public bucket merely because the
     // author selected the privacy option after uploading.
     const accessLevel = body.visibility === "public" ? "public" : "private";
-    const streamBasicUploadMaxBytes = Number(
-      process.env.STREAM_BASIC_UPLOAD_MAX_BYTES ?? 200 * 1024 * 1024
-    );
-    const contentVideoProvider = (
-      process.env.CONTENT_VIDEO_PROVIDER ?? "object"
-    ).trim().toLowerCase();
-    // The current mobile integration uses Stream's basic multipart upload.
-    // Oversized videos retain the proven R2 path until resumable TUS support
-    // is introduced instead of receiving a URL that Cloudflare will reject.
-    const videoProvider =
-      contentVideoProvider === "stream" &&
-      body.kind === "video" &&
-      body.byteSize <= streamBasicUploadMaxBytes
-        ? getVideoProvider()
-        : null;
-    if (videoProvider) {
-      const asset = await this.repo.createAsset({
-        kind: body.kind,
-        storageProvider: "stream",
-        // Keep the same owner marker used by the existing R2 authorization
-        // path. The UID is added only after Cloudflare provisions it.
-        storageKey: `${accessLevel}/content-${mobileUserId}/stream-pending`,
-        bucket: "stream",
-        mimeType: body.contentType,
-        byteSize: body.byteSize,
-        width: body.width ?? null,
-        height: body.height ?? null,
-        durationMs: body.durationMs ?? null,
-        originalFilename: body.filename,
-        accessLevel,
-        processingStatus: "initiated",
-        moderationStatus: "not_required",
-        createdBy: null,
-      });
-
-      try {
-        const target = await videoProvider.createUploadSession({
-          maxDurationSeconds: Number(
-            process.env.STREAM_MAX_DURATION_SECONDS ?? 180,
-          ),
-          requireSignedUrls: accessLevel !== "public",
-          meta: {
-            mediaAssetId: asset.id,
-            mobileUserId,
-            filename: body.filename,
-          },
-        });
-        await this.repo.updateAsset(asset.id, {
-          storageKey: `${accessLevel}/content-${mobileUserId}/stream:${target.externalId}`,
-          externalId: target.externalId,
-          processingStatus: "uploading",
-          thumbnailUrl: streamThumbnailUrl(target.externalId),
-        });
-        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-        const session = await this.repo.createSession({
-          mediaId: asset.id,
-          createdBy: null,
-          expiresAt,
-          status: "open",
-          expectedMime: body.contentType,
-          maxBytes,
-        });
-        return {
-          sessionId: session.id,
-          mediaId: asset.id,
-          uploadUrl: target.uploadUrl,
-          headers: {},
-          method: target.method,
-          fieldName: target.fieldName,
-          provider: "stream" as const,
-          expiresAt: expiresAt.toISOString(),
-        };
-      } catch (error) {
-        await this.repo.updateAsset(asset.id, { processingStatus: "failed" });
-        throw error;
+    if (body.sourceMediaId) {
+      const source = await this.repo.getAsset(body.sourceMediaId);
+      if (body.kind !== "video" || body.contentType !== "video/mp4" || !source ||
+          source.kind !== "video" || source.sourceMediaId || source.processingStatus !== "ready" ||
+          source.archivedAt || source.accessLevel !== accessLevel ||
+          !source.storageKey.includes(`/content-${mobileUserId}/`)) {
+        throw new ApiError(403, "media_forbidden", "A compatible video must reference your own ready source with the same visibility.");
       }
     }
 
+    // Source uploads always use object storage. Stream ingest transcodes and
+    // must never become the only retained copy, even when configured globally.
     const bucket = bucketForAccess(accessLevel);
     const ext = extensionForMime(body.contentType);
     const hint = `content-${mobileUserId}`;
     const asset = await this.repo.createAsset({
+      sourceMediaId: body.sourceMediaId ?? null,
       kind: body.kind,
       storageProvider: this.storage.name,
       storageKey: "pending",
@@ -1847,10 +1789,20 @@ export class MediaService {
       });
     }
     if (!url) return null;
+    const compatible = asset.kind === "video"
+      ? await this.repo.getCompatibleVideo(asset.id, asset.accessLevel)
+      : null;
+    const compatibleUrl = compatible ? await this.storage.createDownloadUrl({
+      bucket: compatible.bucket as "public-media" | "private-documents",
+      key: compatible.storageKey,
+      accessLevel: compatible.accessLevel === "public" ? "public" : "private",
+    }) : null;
     return {
       id: asset.id,
       kind: asset.kind as "image" | "video",
       url,
+      originalUrl: asset.kind === "video" && ["r2", "local"].includes(asset.storageProvider) ? url : null,
+      compatibleUrl,
       posterUrl,
       playbackExpiresAt,
       durationMs: asset.durationMs ?? null,

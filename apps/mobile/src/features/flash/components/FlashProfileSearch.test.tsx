@@ -29,7 +29,7 @@ jest.mock('@/features/profile/components/FollowSuggestionsSection', () => ({
   FollowSuggestionsSection: () => null,
 }));
 
-const onActiveChange = jest.fn();
+const onClose = jest.fn();
 const search = jest.mocked(useProfileSearch);
 const refetch = jest.fn();
 let tree: Renderer.ReactTestRenderer;
@@ -67,9 +67,7 @@ beforeEach(() => {
       } as unknown as ReturnType<typeof useProfileSearch>),
   );
   Renderer.act(() => {
-    tree = Renderer.create(
-      <FlashProfileSearch onActiveChange={onActiveChange} />,
-    );
+    tree = Renderer.create(<FlashProfileSearch onClose={onClose} />);
   });
 });
 
@@ -79,31 +77,26 @@ afterEach(() => {
 });
 
 test('switches from empty search suggestions to matching profiles as soon as a handle is typed and brings suggestions back on clear', () => {
-  expect(suggestions()).toHaveLength(0);
-  Renderer.act(() => field().props.onFocus());
+  expect(field().props.autoFocus).toBe(true);
   expect(suggestions()[0].props.surface).toBe('search');
-  expect(onActiveChange).toHaveBeenLastCalledWith(true);
 
   Renderer.act(() => field().props.onChangeText('@arun'));
   expect(suggestions()).toHaveLength(0);
   expect(search).toHaveBeenLastCalledWith('@arun', null);
   expect(action('Open Arun Rao, @arun')).toBeDefined();
 
-  Renderer.act(() => field().props.onBlur());
-  expect(onActiveChange).toHaveBeenLastCalledWith(true);
+  expect(onClose).not.toHaveBeenCalled();
   Renderer.act(() => action('Clear people search')!.props.onPress());
   expect(action('Open Arun Rao, @arun')).toBeUndefined();
   expect(suggestions()[0].props.surface).toBe('search');
   expect(search).toHaveBeenLastCalledWith('', null);
 
   Renderer.act(() => action('Cancel people search')!.props.onPress());
-  expect(suggestions()).toHaveLength(0);
-  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test('keeps normal search retry available and closes empty search when navigating from suggestions', () => {
   const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
-  Renderer.act(() => field().props.onFocus());
   Renderer.act(() => field().props.onChangeText('broken'));
   expect(suggestions()).toHaveLength(0);
   Renderer.act(() => action('Retry people search')!.props.onPress());
@@ -112,6 +105,5 @@ test('keeps normal search retry available and closes empty search when navigatin
 
   Renderer.act(() => suggestions()[0].props.onOpenProfile());
   expect(dismiss).toHaveBeenCalledTimes(1);
-  expect(suggestions()).toHaveLength(0);
-  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

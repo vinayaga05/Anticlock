@@ -3,7 +3,7 @@ import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,12 +13,19 @@ import { PromoBannerRow } from '@/shared/components/PromoBannerRow';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { Card } from '@/shared/components/Card';
 import { AppIcon } from '@/shared/components/AppIcon';
-import { PressableScale } from '@/shared/components/PressableScale';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useSearchScrollRestoration } from '@/shared/hooks/useSearchScrollRestoration';
-import { fitnessClasses, doctors } from '@/shared/data/mocks';
-import { marketplaceProviders } from '@/shared/data/services';
+import { useCmsBannersQuery } from '@/shared/api/hooks';
+import {
+  marketplaceUsesApi,
+  useMarketplaceProvidersQuery,
+} from '@/shared/api/marketplaceHooks';
+import type { MarketplaceProvider } from '@/shared/data/services/serviceTypes';
+import { isEntertainmentService } from '@/shared/data/services/serviceAvailability';
+import { EmptyState } from '@/shared/components/EmptyState';
+import { useGenieSearch } from '@/features/assistant/search/searchState';
+import { filterProviderResults } from '@/features/assistant/search/providerSearch';
 import { NeedsShowcaseGrid } from '@/features/needs/components/NeedsShowcaseGrid';
 import { ServiceCatalogSearchResults } from '@/features/services/components/ServiceCatalogSearchResults';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
@@ -36,12 +43,79 @@ export function NeedsScreen() {
   const [filter, setFilter] = useState('all');
   const { searchQuery, onChangeText, scrollRef, onScroll } =
     useSearchScrollRestoration();
-  const popular = marketplaceProviders.slice(0, 3);
-  useGenieScreen({
-    domain:'needs',filters:{},status:'ready',
-    message:'I opened Needs. Tell me which service you’re looking for.',
-    rows:[],
-  }, next=>onChangeText(next.q ?? ''), !searchQuery.trim());
+  const browsing = !searchQuery.trim();
+  const position = useGenieSearch(state => state.position);
+  const enabled = browsing && marketplaceUsesApi;
+  const bannersQuery = useCmsBannersQuery();
+  const providersQuery = useMarketplaceProvidersQuery(
+    { limit: 50 },
+    { enabled },
+  );
+  const doctorsQuery = useMarketplaceProvidersQuery(
+    { categoryId: 'health.doctors', limit: 10 },
+    { enabled: enabled && healthFeaturesEnabled },
+  );
+  const fitnessQuery = useMarketplaceProvidersQuery(
+    { treeId: 'fitness', limit: 10 },
+    { enabled: enabled && healthFeaturesEnabled },
+  );
+  const eligibleProviders = (providersQuery.data ?? []).filter(
+    provider =>
+      !provider.categoryIds.some(categoryId =>
+        isEntertainmentService(categoryId),
+      ),
+  );
+  const visibleProviders = eligibleProviders.filter(provider => {
+    if (filter === 'online') return provider.modes?.includes('online');
+    if (filter === 'rated') return provider.reviewCount > 0;
+    return true;
+  });
+  const providers = filterProviderResults(
+    visibleProviders,
+    { sort: filter === 'rated' ? 'rating' : position ? 'closest' : undefined },
+    position,
+  ).slice(0, 3);
+  const doctors = (doctorsQuery.data ?? []).slice(0, 1);
+  const fitness = (fitnessQuery.data ?? []).slice(0, 1);
+  const renderProviders = (rows: MarketplaceProvider[]) =>
+    rows.map(provider => (
+      <ProviderCard
+        key={provider.id}
+        provider={provider}
+        onPlayVideo={id => openProviderVideo(navigation, rows, id)}
+        onPress={() =>
+          navigateToProvider(
+            navigation,
+            provider.id,
+            provider.matchedCategoryId ?? provider.categoryIds[0],
+          )
+        }
+      />
+    ));
+  useGenieScreen(
+    {
+      domain: 'needs',
+      filters: {},
+      status: providersQuery.isLoading
+        ? 'loading'
+        : providersQuery.isError
+        ? 'error'
+        : 'ready',
+      rows: providers.map(provider => ({
+        id: provider.id,
+        name: provider.name,
+        detail: provider.subtitle,
+        open: () =>
+          navigateToProvider(
+            navigation,
+            provider.id,
+            provider.matchedCategoryId ?? provider.categoryIds[0],
+          ),
+      })),
+    },
+    next => onChangeText(next.q ?? ''),
+    !searchQuery.trim(),
+  );
 
   const bottomPad =
     TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8 + 24;
@@ -76,42 +150,40 @@ export function NeedsScreen() {
 
         {searchQuery.trim() ? (
           <View style={styles.padded}>
-            <ServiceCatalogSearchResults query={searchQuery} onGenieQuery={onChangeText} />
+            <ServiceCatalogSearchResults
+              query={searchQuery}
+              onGenieQuery={onChangeText}
+            />
           </View>
         ) : (
           <>
             <NeedsShowcaseGrid />
 
             <View style={styles.padded}>
-              <PromoBannerRow
-                banners={[
-                  {
-                    id: 'b1',
-                    title: 'Groceries',
-                    cta: 'Shop',
-                    imageUrl:
-                      'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=600&h=400&q=80',
-                    onPress: () =>
-                      navigation.navigate('Main', { screen: 'Shop' }),
-                  },
-                  {
-                    id: 'b2',
-                    title: healthFeaturesEnabled ? 'Specialty Center' : 'Local services',
-                    cta: 'Book',
-                    imageUrl:
-                      'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=600&h=400&q=80',
-                    onPress: () =>
-                      navigation.navigate('ServiceTree', { treeId: healthFeaturesEnabled ? 'fitness' : 'home_services' }),
-                  },
-                ]}
-              />
+              {bannersQuery.data?.some(banner => banner.imageUrl) ? (
+                <PromoBannerRow
+                  banners={bannersQuery.data
+                    .flatMap(banner =>
+                      banner.imageUrl
+                        ? [
+                            {
+                              id: banner.id,
+                              title: banner.title,
+                              imageUrl: banner.imageUrl,
+                            },
+                          ]
+                        : [],
+                    )
+                    .slice(0, 2)}
+                />
+              ) : null}
 
-              <SectionHeader title="Popular near you" />
+              <SectionHeader title="Service providers" />
               <FilterPills
                 activeId={filter}
                 onChange={id => {
-                  setFilter(id);
                   if (id === 'bookings') navigation.navigate('MyBookings');
+                  else setFilter(id);
                 }}
                 pills={[
                   { id: 'all', label: 'All' },
@@ -120,62 +192,50 @@ export function NeedsScreen() {
                   { id: 'rated', label: 'Top rated' },
                 ]}
               />
-
-              {popular.map(p => (
-                <ProviderCard
-                  key={p.id}
-                  provider={p}
-                  onPlayVideo={id => openProviderVideo(navigation, popular, id)}
-                  onPress={() =>
-                    navigateToProvider(navigation, p.id, p.categoryIds[0])
+              {providers.length ? (
+                renderProviders(providers)
+              ) : providersQuery.isLoading ? (
+                <ActivityIndicator
+                  accessibilityLabel="Loading providers"
+                  color={theme.colors.primary}
+                />
+              ) : providersQuery.isError ? (
+                <EmptyState
+                  title="Could not load providers"
+                  actionLabel="Retry"
+                  onAction={() => {
+                    void providersQuery.refetch();
+                  }}
+                />
+              ) : (
+                <EmptyState
+                  title={
+                    !marketplaceUsesApi
+                      ? 'Provider listings are unavailable'
+                      : filter === 'online'
+                      ? 'No online providers found'
+                      : filter === 'rated'
+                      ? 'No rated providers found'
+                      : 'No providers listed yet'
                   }
                 />
-              ))}
+              )}
 
-              {healthFeaturesEnabled ? <>
-              <SectionHeader
-                title="Recommended"
-                actionLabel="Doctors"
-                onAction={() => navigation.navigate('Doctors')}
-              />
-              <Card
-                onPress={() =>
-                  navigation.navigate('DoctorProfile', {
-                    doctorId: doctors[0].id,
-                  })
-                }
-                style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}
-              >
-                <Image
-                  source={{ uri: doctors[0].imageUrl }}
-                  style={{ width: 64, height: 64, borderRadius: 16 }}
-                />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text
-                    style={[
-                      theme.typography.body,
-                      { color: theme.colors.textPrimary, fontWeight: '700' },
-                    ]}
-                  >
-                    {doctors[0].name}
-                  </Text>
-                  <Text
-                    style={[
-                      theme.typography.caption,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  >
-                    {doctors[0].specialty} · ★ {doctors[0].rating}
-                  </Text>
-                </View>
-                <AppIcon
-                  name="chevron-right"
-                  size={18}
-                  color={theme.colors.textTertiary}
-                />
-              </Card>
-              </> : null}
-
+              {doctors.length ? (
+                <>
+                  <SectionHeader
+                    title="Doctors"
+                    actionLabel="See all"
+                    onAction={() =>
+                      navigation.navigate('ServiceCategory', {
+                        treeId: 'health',
+                        categoryId: 'health.doctors',
+                      })
+                    }
+                  />
+                  {renderProviders(doctors)}
+                </>
+              ) : null}
 
               <Card
                 onPress={() =>
@@ -224,41 +284,18 @@ export function NeedsScreen() {
                 />
               </Card>
 
-              {healthFeaturesEnabled ? <>
-              <SectionHeader title="Trending on Knock" />
-              <PressableScale
-                onPress={() =>
-                  navigation.navigate('ClassDetail', {
-                    classId: fitnessClasses[0].id,
-                  })
-                }
-                accessibilityLabel="Open featured class"
-                style={[
-                  styles.featured,
-                  { borderRadius: theme.radius.xl, ...theme.shadows.card },
-                ]}
-              >
-                <Image
-                  source={{ uri: fitnessClasses[0].imageUrl }}
-                  style={styles.featuredImage}
-                />
-                <View style={styles.featuredMeta}>
-                  <Text style={[theme.typography.section, { color: '#fff' }]}>
-                    {fitnessClasses[0].title}
-                  </Text>
-                  <Text
-                    style={[
-                      theme.typography.bodySmall,
-                      { color: 'rgba(255,255,255,0.9)' },
-                    ]}
-                  >
-                    Coach: {fitnessClasses[0].coach} ·{' '}
-                    {fitnessClasses[0].schedule}
-                  </Text>
-                </View>
-              </PressableScale>
-              </> : null}
-
+              {fitness.length ? (
+                <>
+                  <SectionHeader
+                    title="Fitness services"
+                    actionLabel="See all"
+                    onAction={() =>
+                      navigation.navigate('ServiceTree', { treeId: 'fitness' })
+                    }
+                  />
+                  {renderProviders(fitness)}
+                </>
+              ) : null}
             </View>
           </>
         )}
@@ -281,19 +318,5 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  featured: {
-    height: 180,
-    overflow: 'hidden',
-  },
-  featuredImage: {
-    ...StyleSheet.absoluteFill,
-  },
-  featuredMeta: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 16,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    gap: 4,
   },
 });

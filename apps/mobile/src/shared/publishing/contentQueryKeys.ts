@@ -23,6 +23,7 @@ export function storyTrayQueryKey(
 
 export type InvalidateAfterPublishInput = {
   format: PublishFormat;
+  mediaType?: 'text' | 'image' | 'video' | 'hybrid';
   publisherProfileId: string;
   publisherProfileType: PublisherProfileType;
 };
@@ -44,6 +45,9 @@ export async function invalidateAfterPublish(
         : contentQueryKeys.storyTray;
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: feedKey }),
+    ...(input.format === 'flash' && (input.mediaType === 'video' || input.mediaType === 'hybrid')
+      ? [queryClient.invalidateQueries({ queryKey: contentQueryKeys.clipsFeed })]
+      : []),
     queryClient.invalidateQueries({
       queryKey: contentQueryKeys.profile(
         input.publisherProfileType,

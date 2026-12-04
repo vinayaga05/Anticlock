@@ -19,6 +19,7 @@ import { useStreamChat } from '@/shared/providers/StreamChatProvider';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { EmptyState } from '@/shared/components/EmptyState';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { SearchBar } from '@/shared/components/SearchBar';
@@ -33,6 +34,7 @@ import {
 } from '@anticlock/contracts';
 import type { KnockShareDraft } from '@/shared/navigation/types';
 import { palette } from '@/shared/theme/colors';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { useGroupInbox, type GroupViewer } from '../groupInbox';
 import { groupMediaSource } from '../groupChatClient';
 import { GroupAvatar, groupDisplayName } from './GroupChatUI';
@@ -552,28 +554,19 @@ export function KnockChatList({
               Keyboard.dismiss();
               setFilter(label);
             }}
-            style={[
-              styles.filter,
-              {
-                backgroundColor:
-                  label === filter
-                    ? theme.colors.primarySoft
-                    : theme.colors.surface,
-                borderColor:
-                  label === filter
-                    ? theme.colors.primarySoft
-                    : theme.colors.borderStrong,
-                borderRadius: theme.radius.pill,
-              },
-            ]}
+            style={styles.filter}
           >
+            <GlassBackdrop
+              variant={label === filter ? 'selected' : 'floating'}
+              radius={glassTokens.radius.pill}
+            />
             <Text
               style={[
                 theme.typography.bodyBold,
                 {
                   color:
-                    label === filter && theme.mode === 'light'
-                      ? theme.colors.primary
+                    label === filter
+                      ? glassTokens.ink.selected
                       : theme.colors.textPrimary,
                 },
               ]}
@@ -1086,7 +1079,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
   },
   action: {
     minHeight: 48,

@@ -4,7 +4,8 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSequence,
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
-import { Glass } from '@/shared/components/Glass';
+import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { glassTokens } from '@/shared/theme/glassTokens';
 import { palette } from '@/shared/theme/colors';
 
 type Props = {
@@ -21,7 +22,7 @@ type Props = {
   busy?: boolean;
   disabled?: boolean;
   glass?: boolean;
-  variant?: 'surface' | 'plain' | 'media' | 'over-media';
+  variant?: 'surface' | 'plain' | 'media' | 'over-media' | 'over-media-outline';
   layout?: 'row' | 'column';
   count?: string | number;
   countColor?: string;
@@ -40,12 +41,15 @@ export function IconButton({
 }: Props) {
   const theme = useTheme();
   const media = variant === 'media';
-  const overMedia = variant === 'over-media';
+  const outline = variant === 'over-media-outline';
+  const overMedia = variant === 'over-media' || outline;
   const column = layout === 'column';
   const iconSize = size ?? (overMedia ? 24 : 22);
   const iconColor = color ?? (media || overMedia ? palette.white : active ? theme.colors.primary : theme.colors.textPrimary);
   const off = disabled || loading;
   const copy = count ?? label;
+  const treatment = outline ? undefined : media || overMedia ? 'media' : glass ? 'floating' : undefined;
+  const backdrop = treatment ? <GlassBackdrop variant={treatment} radius={glassTokens.radius.pill} /> : null;
   const iconScale = useSharedValue(1);
   const iconMotion = useAnimatedStyle(() => ({ transform: [{ scale: iconScale.value }] }));
   const handlePress: PressableProps['onPress'] = event => {
@@ -62,7 +66,7 @@ export function IconButton({
     <Animated.View style={[styles.icon, iconMotion]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       {loading ? <ActivityIndicator size="small" color={iconColor} /> : (
         <>
-          {overMedia ? (
+          {outline ? (
             <View style={styles.glyphShadow}>
               <AppIcon name={name} size={iconSize} color={mediaShadow} strokeWidth={theme.icons.stroke + 1.8} />
             </View>
@@ -79,7 +83,7 @@ export function IconButton({
   ) : null;
   const content = column && !overMedia ? (
     <View style={styles.column}>
-      <View style={[styles.target, media && styles.scrim, style]}>{icon}</View>
+      <View style={[styles.target, style]}>{backdrop}{icon}</View>
       {text}
     </View>
   ) : (
@@ -89,9 +93,9 @@ export function IconButton({
       column && styles.overMediaColumn,
       copy != null && (column ? styles.overMediaWithCount : styles.withCopy),
       { borderRadius: theme.radius.pill, backgroundColor: variant === 'surface' && !glass ? theme.colors.surfaceMuted : undefined },
-      media && styles.scrim,
       style,
     ]}>
+      {backdrop}
       {icon}
       {text}
     </View>
@@ -109,7 +113,7 @@ export function IconButton({
       testID={testID}
       hitSlop={hitSlop}
     >
-      {glass && !overMedia ? <Glass intensity="light" radius={theme.radius.pill} blur={false}>{content}</Glass> : content}
+      {content}
     </PressableScale>
   );
 }
@@ -126,7 +130,6 @@ const styles = StyleSheet.create({
   overMediaColumn: { width: 50, flexDirection: 'column' },
   overMediaWithCount: { gap: 2, paddingVertical: 3 },
   withCopy: { gap: 4, paddingHorizontal: 4 },
-  scrim: { backgroundColor: 'rgba(0,0,0,0.64)', borderRadius: touchSize / 2 },
   disabled: { opacity: 0.55 },
   copy: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   inlineCount: { minWidth: 36 },

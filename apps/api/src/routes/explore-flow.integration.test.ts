@@ -191,6 +191,31 @@ describe('Explore event and product flow (integration)', { skip: !TEST_DATABASE_
     assert.equal(duplicate.status, 409);
   });
 
+  it('excludes expired events from discovery while keeping their detail and owner history', async () => {
+    const created = await call('OWNER', 'POST', '/v1/explore/events', eventInput(`Feed expiry ${run}`, 'public'));
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const eventId = created.json.event.id;
+    assert.equal((await call('OWNER', 'POST', `/v1/explore/events/${eventId}/submit`)).status, 200);
+    assert.equal((await call('ADMIN', 'POST', `/admin/explore/events/${eventId}/review`, { action: 'approve' })).status, 200);
+    const { eq } = await import('drizzle-orm');
+    const dayMs = 86_400_000;
+    const old = new Date(Date.now() - 31 * dayMs);
+    const eventRow = eq(schema.exploreEvents.id, eventId);
+    const feedPath = `/v1/explore/events?categoryId=${eventCategory}`;
+    await db.update(schema.exploreEvents).set({ createdAt: old, submittedAt: old }).where(eventRow);
+    const fresh = await call('STRANGER', 'GET', feedPath);
+    assert.equal(fresh.status, 200);
+    assert.ok(fresh.json.events.some((event: Json) => event.id === eventId));
+
+    await db.update(schema.exploreEvents).set({ approvedAt: old, updatedAt: new Date() }).where(eventRow);
+    const expired = await call('STRANGER', 'GET', feedPath);
+    assert.equal(expired.status, 200);
+    assert.ok(!expired.json.events.some((event: Json) => event.id === eventId));
+    assert.equal((await call('STRANGER', 'GET', `/v1/explore/events/${eventId}`)).status, 200);
+    const mine = await call('OWNER', 'GET', '/v1/explore/events/mine');
+    assert.ok(mine.json.events.some((event: Json) => event.id === eventId));
+  });
+
   it('keeps public products hidden until approval and persists saved items', async () => {
     const created = await call('OWNER', 'POST', '/v1/shop/products', productInput(`Bands ${run}`));
     assert.equal(created.status, 201, JSON.stringify(created.json));

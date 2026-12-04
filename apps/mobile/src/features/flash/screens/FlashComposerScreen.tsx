@@ -1,6 +1,6 @@
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { creatorRoute, finishCreation } from '@/shared/publishing/creationNavigation';
-import React, { useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -59,7 +59,7 @@ export function FlashComposerScreen() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
-  const handlePickPhoto = async () => {
+  const handlePickPhoto = useCallback(async () => {
     try {
       const photo = await pickClipCover();
       if (photo) {
@@ -71,9 +71,9 @@ export function FlashComposerScreen() {
         error instanceof Error ? error.message : 'Please try again.',
       );
     }
-  };
+  }, []);
 
-  const handlePickVideo = async () => {
+  const handlePickVideo = useCallback(async () => {
     try {
       const video = await pickClipVideo();
       if (video) {
@@ -85,7 +85,18 @@ export function FlashComposerScreen() {
         error instanceof Error ? error.message : 'Please try again.',
       );
     }
-  };
+  }, []);
+
+  const pickedOnEntry = useRef(false);
+  const initialMedia = route.params?.initialMedia;
+  useLayoutEffect(() => {
+    if (!initialMedia) return;
+    return navigation.addListener('transitionEnd', (event: { data: { closing: boolean } }) => {
+      if (event.data.closing || pickedOnEntry.current) return;
+      pickedOnEntry.current = true;
+      void (initialMedia === 'photo' ? handlePickPhoto() : handlePickVideo());
+    });
+  }, [handlePickPhoto, handlePickVideo, initialMedia, navigation]);
 
   const publish = async () => {
     if (route.params?.publisherProfileId && identity?.id !== route.params.publisherProfileId) {
@@ -245,7 +256,7 @@ export function FlashComposerScreen() {
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="What’s happening?"
+          placeholder="Share a moment…"
           placeholderTextColor={theme.colors.textTertiary}
           multiline
           style={[

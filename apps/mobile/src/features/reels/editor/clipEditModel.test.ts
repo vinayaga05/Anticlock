@@ -1,5 +1,4 @@
 import {
-  MAX_CLIP_DURATION_MS,
   buildEditMetadata,
   buildExportOptions,
   clampTrim,
@@ -34,20 +33,21 @@ const track: MusicTrackOption = {
 };
 
 describe('clipEditModel', () => {
-  it('presets long gallery videos to the first 90 seconds', () => {
+  it('preserves a three-minute original and trims longer gallery videos to three minutes', () => {
+    expect(createEditState([source('a', 180_000)]).trimEndMs).toBe(180_000);
     const edit = createEditState([source('a', 200_000)]);
     expect(edit.trimStartMs).toBe(0);
-    expect(edit.trimEndMs).toBe(MAX_CLIP_DURATION_MS);
+    expect(edit.trimEndMs).toBe(180_000);
   });
 
-  it('clamps trims to the 90 s cap and 1 s minimum', () => {
-    expect(clampTrim(200_000, 10_000, 150_000, 'end')).toEqual({
+  it('clamps trims to the three-minute cap and 1 s minimum', () => {
+    expect(clampTrim(250_000, 10_000, 240_000, 'end')).toEqual({
       trimStartMs: 10_000,
-      trimEndMs: 100_000,
+      trimEndMs: 190_000,
     });
-    expect(clampTrim(200_000, 0, 150_000, 'start')).toEqual({
+    expect(clampTrim(250_000, 0, 240_000, 'start')).toEqual({
       trimStartMs: 60_000,
-      trimEndMs: 150_000,
+      trimEndMs: 240_000,
     });
     expect(clampTrim(30_000, 5_000, 5_200, 'end')).toEqual({
       trimStartMs: 5_000,

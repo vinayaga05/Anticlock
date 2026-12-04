@@ -1,4 +1,5 @@
 import type { StoryStyle } from '@/shared/data/flash/storyTypes';
+import type { ClipSettings } from '@anticlock/contracts';
 import { publishDraftProtocol } from '@/shared/publishing/publishDraftProtocol';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, getApiToken, ApiError } from './client';
@@ -50,6 +51,7 @@ type ContentContainerInput = {
   visibility: 'public' | 'followers' | 'friends' | 'community' | 'only_me';
   /** On-device edit decisions for Clips (trim, segments, music mix). */
   edit?: ClipEditMetadata;
+  clipSettings?: ClipSettings;
   storyStyle?: StoryStyle;
   identity: PublishingIdentity;
 };
@@ -62,6 +64,8 @@ export type ContentUploadFile = {
   durationMs?: number;
   width?: number;
   height?: number;
+  /** Links a separate compatibility rendition to its unchanged source. */
+  sourceMediaId?: string;
   /**
    * A picker-owned local URI. Keeping the file native lets Android stream it
    * through its content resolver instead of copying a video through JS.
@@ -292,6 +296,7 @@ export async function uploadContentMedia(
       durationMs: file.durationMs,
       width: file.width,
       height: file.height,
+      ...(file.sourceMediaId ? { sourceMediaId: file.sourceMediaId } : {}),
       visibility,
       ...(draftId ? { draftId } : {}),
     }),
@@ -412,7 +417,7 @@ const OPEN_DRAFT_STATUSES = new Set([
 
 type DraftSeed = Pick<
   ContentContainerInput,
-  'format' | 'mediaType' | 'caption' | 'visibility' | 'identity' | 'storyStyle'
+  'format' | 'mediaType' | 'caption' | 'visibility' | 'identity' | 'storyStyle' | 'clipSettings'
 >;
 
 /**
@@ -457,6 +462,7 @@ export async function ensureContentDraft(seed: DraftSeed): Promise<string> {
         mediaType: seed.mediaType,
         caption: seed.caption,
         ...(seed.storyStyle ? { storyStyle: seed.storyStyle } : {}),
+        ...(seed.clipSettings ? { clipSettings: seed.clipSettings } : {}),
       },
     }),
   });
@@ -516,6 +522,7 @@ async function publishViaDraft(
             location: body.location ?? null,
             ...(body.edit ? { edit: body.edit } : {}),
             ...(body.storyStyle ? { storyStyle: body.storyStyle } : {}),
+            ...(body.clipSettings ? { clipSettings: body.clipSettings } : {}),
           },
         }),
       }),
@@ -552,6 +559,7 @@ export function usePublishContentMutation() {
       // the composer open or turn a successful publish into a failed retry.
       void invalidateAfterPublish(queryClient, {
         format: input.format,
+        mediaType: input.mediaType,
         publisherProfileId: input.identity.id,
         publisherProfileType: identityProfileType(input.identity),
       }).catch(() => undefined);

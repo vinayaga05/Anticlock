@@ -37,6 +37,18 @@ describe('invalidateAfterPublish', () => {
     expect(client.calls[0]).toEqual([...contentQueryKeys.flashFeed]);
   });
 
+  it.each(['video', 'hybrid'] as const)('refreshes Clips when a Flash %s post is published', async mediaType => {
+    const client = fakeClient();
+    await invalidateAfterPublish(client as any, {
+      format: 'flash',
+      mediaType,
+      publisherProfileId: businessId,
+      publisherProfileType: 'business',
+    });
+    expect(client.calls).toContainEqual([...contentQueryKeys.flashFeed]);
+    expect(client.calls).toContainEqual([...contentQueryKeys.clipsFeed]);
+  });
+
   it('refreshes the Story tray after a Story', async () => {
     const client = fakeClient();
     await invalidateAfterPublish(client as any, {

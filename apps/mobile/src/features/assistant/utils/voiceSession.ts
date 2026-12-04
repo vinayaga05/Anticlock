@@ -119,6 +119,7 @@ export type VoiceEventHandlers = {
   onEnd: () => void;
   onError: (message: string) => void;
   onVolume: () => void;
+  onStart?: () => void;
 };
 
 type VoiceEventModule = {
@@ -150,5 +151,5 @@ export function attachVoiceHandlers(mod: VoiceEventModule, handlers: VoiceEventH
     handlers.onError(String(message));
   };
   mod.onSpeechVolumeChanged = () => handlers.onVolume();
-  mod.onSpeechStart = () => undefined;
+  mod.onSpeechStart = () => handlers.onStart?.();
 }

@@ -18,6 +18,8 @@ import type {
 import { useStoriesQuery } from '@/shared/api/storyHooks';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { LiveAvatar } from '@/features/live/LiveChrome';
+import { useLiveDiscovery } from '@/features/live/liveApi';
 import { isApiEnabled } from '@/shared/api/config';
 
 const LOAD_THRESHOLD = 56;
@@ -45,6 +47,7 @@ export function StoryTray() {
         type: identityProfileType(activeViewerProfile),
       }
     : null;
+  const liveHosts = useLiveDiscovery(viewerProfile);
   const { data: apiStories, refetch } = useStoriesQuery(viewerProfile);
 
   useEffect(() => {
@@ -123,6 +126,7 @@ export function StoryTray() {
         onScroll={maybeLoadMore}
         contentContainerStyle={styles.row}
       >
+        {liveHosts.map(session => <LiveAvatar key={session.id} session={session} viewer={viewerProfile} />)}
         {entries.map(entry => (
           <StoryRing
             key={`${entry.author.profileType ?? 'personal'}:${entry.authorId}`}

@@ -2,6 +2,8 @@ import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import { applyUsernameSchema } from "./usernameSchema.js";
 import { applyInfluencerCommerceSchema } from "./influencerCommerceSchema.js";
+import { applyLiveSchema } from './migrateLive.js';
+import { applyLiveProgrammingSchema } from './migrateLiveProgramming.js';
 import { sql } from "./client.js";
 import { syncServiceCatalog, syncCatalogServerImages } from "../seed/serviceCatalog.js";
 
@@ -2084,6 +2086,8 @@ async function migrate() {
   const influencerSchema = await readFile(new URL('../../src/db/migrations/influencer.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(influencerSchema); });
   await applyInfluencerCommerceSchema();
+  await applyLiveSchema();
+  await applyLiveProgrammingSchema();
 
   const knockReferrals = await readFile(new URL('../../src/db/migrations/knock-referrals.sql', import.meta.url), 'utf8');
   const bookingSettlements = await readFile(new URL('../../src/db/migrations/booking-settlements.sql', import.meta.url), 'utf8');

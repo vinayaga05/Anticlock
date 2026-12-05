@@ -2,11 +2,15 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert } from 'react-native';
 import { PublisherProfileView } from './PublisherProfileView';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
 
+jest.mock('@/features/live/liveApi', () => ({ useLiveDiscovery: () => [] }));
+jest.mock('@/features/live/LiveChrome', () => ({ OpenLiveBadge: () => null }));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
+jest.mock('@/shared/components/PhotoViewer', () => ({ PhotoViewer: () => null }));
 jest.mock('./FollowSuggestionsSection', () => ({ FollowSuggestionsSection: 'FollowSuggestionsSection' }));
 jest.mock('@/features/referrals/ReferralProfileTiles', () => ({ ReferralProfileTiles: 'ReferralProfileTiles' }));
 jest.mock('@/shared/services/storage', () => ({ storage: { getString: jest.fn(), set: jest.fn(), remove: jest.fn() } }));
@@ -94,6 +98,37 @@ describe('PublisherProfileView', () => {
   afterEach(() => {
     ReactTestRenderer.act(() => jest.runOnlyPendingTimers());
     jest.useRealTimers();
+  });
+
+  it.each([true, false])('opens the stored avatar without navigating (owner: %s)', viewerCanManage => {
+    const avatarUrl = 'https://cdn.example/profiles/original.jpg';
+    const id = viewerCanManage ? 'profile-1' : 'profile-2';
+    mockProfileSummary = {
+      ...mockProfileSummary,
+      publisher: { ...mockProfileSummary.publisher, id, avatarUrl },
+      viewerCanManage,
+    };
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(<PublisherProfileView profileId={id} />);
+    });
+    const open = renderer.root.findAll(node => node.props.accessibilityLabel === 'Open profile photo' && node.props.onPress)[0];
+    ReactTestRenderer.act(() => open!.props.onPress());
+    const viewer = renderer.root.findByType(PhotoViewer);
+    expect(viewer.props.url).toEqual(avatarUrl);
+    ReactTestRenderer.act(() => viewer.props.onClose());
+    expect(renderer.root.findAllByType(PhotoViewer)).toHaveLength(0);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    ReactTestRenderer.act(() => renderer.unmount());
+  });
+
+  it('does not attach an action to an initials placeholder', () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(<PublisherProfileView />);
+    });
+    expect(renderer.root.findAll(node => node.props.accessibilityLabel === 'Open profile photo')).toHaveLength(0);
+    ReactTestRenderer.act(() => renderer.unmount());
   });
 
   it('shows Clips first and opens a published profile clip in the player', () => {

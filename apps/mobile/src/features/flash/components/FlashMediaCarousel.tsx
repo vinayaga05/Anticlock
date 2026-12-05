@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -9,14 +9,22 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { Portal } from 'react-native-teleport';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { MediaScrollGestures } from '@/shared/components/MediaGestureBoundary';
 import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { MediaTapArea } from '@/features/video/components/MediaTapArea';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
+import { MainTabHorizontalScrollView, MainTabSwipeContext } from '@/shared/navigation/MainTabGestures';
+import {
+  beginFlashVideoHandoff,
+  flashVideoHostName,
+  releaseFlashVideoOwner,
+  useFlashVideoHandoff,
+} from '../flashVideoHandoff';
 
 const DEFAULT_PHOTO_ASPECT_RATIO = 3 / 2;
 const DEFAULT_MEDIA_ASPECT_RATIO = 4 / 5;
@@ -32,6 +40,9 @@ function frameAspectRatio(media: PostMedia[]) {
     ? DEFAULT_PHOTO_ASPECT_RATIO
     : DEFAULT_MEDIA_ASPECT_RATIO;
 }
+type OpenVideo = (mediaId: string, handoffId?: string) => boolean | void;
+type Transfer = ReturnType<typeof useFlashVideoHandoff.getState>['transfer'];
+
 type Props = {
   postId: string;
   media: PostMedia[];
@@ -39,7 +50,7 @@ type Props = {
   preparationEnabled?: boolean;
   onMediaDoubleTap?: () => void;
   onPhotoPress?: (id: string) => void;
-  onVideoPress?: (id: string) => void;
+  onVideoPress?: OpenVideo;
 };
 
 function ActiveMedia({
@@ -47,6 +58,7 @@ function ActiveMedia({
   memoryKey,
   postKey,
   active,
+  transfer,
   onMediaDoubleTap,
   onOpenFullscreen,
 }: {
@@ -54,6 +66,7 @@ function ActiveMedia({
   memoryKey: string;
   postKey: string;
   active: boolean;
+  transfer: Transfer;
   onMediaDoubleTap?: () => void;
   onOpenFullscreen?: () => void;
 }) {
@@ -64,20 +77,35 @@ function ActiveMedia({
   // VideoPlayer restores only once per source load, including URL refreshes.
   const initialPosition = feedMediaMemory.get(memoryKey).position;
   const isVideo = item.type === 'video';
-  return (
+  const opening = transfer?.phase === 'opening';
+  const fullscreen = transfer?.phase === 'fullscreen';
+  const controls = fullscreen ? transfer.fullscreen : null;
+  const controlsEnabled = fullscreen ? controls?.controlsEnabled === true : active;
+  const originGestures = useContext(MediaScrollGestures);
+  const originTabSwipe = useContext(MainTabSwipeContext);
+  const pagerGesture = controls?.pagerGesture;
+  const scrollGestures = useMemo(
+    () => fullscreen ? pagerGesture ? [pagerGesture] : [] : originGestures,
+    [fullscreen, originGestures, pagerGesture],
+  );
+  const player = (
     <VideoPlayer
+      {...controls}
       key={item.url}
       uri={item.url}
-      preloading={!active}
+      preloading={fullscreen ? !controlsEnabled : !(active || (opening && transfer.wasActive))}
+      playbackFocusOverride={opening ? transfer.wasActive : fullscreen ? controlsEnabled : undefined}
+      playbackReadyScope={fullscreen ? transfer.id : undefined}
+      controlsEnabled={controlsEnabled}
       poster={item.posterUrl}
-      resizeMode="contain"
+      resizeMode={controls?.resizeMode ?? 'contain'}
       mediaKind={item.type === 'audio' ? 'audio' : 'video'}
-      muted={intent.muted}
-      muteControlStyle={styles.muteControl}
-      transparentControls={isVideo}
+      muted={controls?.muted ?? intent.muted}
+      muteControlStyle={fullscreen ? undefined : styles.muteControl}
+      transparentControls={isVideo && !fullscreen}
       pinchToZoom={isVideo}
       controlsBackdrop={
-        isVideo && active ? (
+        isVideo && active && !fullscreen ? (
           <View
             style={styles.controlFade}
             pointerEvents="none"
@@ -103,26 +131,42 @@ function ActiveMedia({
           </View>
         ) : undefined
       }
-      paused={intent.paused}
+      paused={controls?.paused ?? intent.paused}
       initialPositionSeconds={initialPosition}
-      onMediaDoubleTap={onMediaDoubleTap}
-      onOpenFullscreen={onOpenFullscreen}
+      onMediaDoubleTap={fullscreen ? controls?.onMediaDoubleTap : onMediaDoubleTap}
+      onOpenFullscreen={opening || fullscreen ? undefined : onOpenFullscreen}
       onMutedChange={muted => {
         feedMediaMemory.update(memoryKey, { muted });
         feedMediaMemory.update(postKey, { muted });
         setIntent(previous => ({ ...previous, muted }));
+        controls?.onMutedChange?.(muted);
       }}
       onPausedChange={paused => {
         feedMediaMemory.update(memoryKey, { paused });
         setIntent(previous => ({ ...previous, paused }));
+        controls?.onPausedChange?.(paused);
       }}
-      onPlaybackProgress={position =>
-        feedMediaMemory.update(memoryKey, { position })
-      }
-      onPlaybackComplete={() =>
-        feedMediaMemory.update(memoryKey, { position: 0 })
-      }
+      onPlaybackProgress={(position, duration) => {
+        feedMediaMemory.update(memoryKey, { position });
+        controls?.onPlaybackProgress?.(position, duration);
+      }}
+      onPlaybackComplete={duration => {
+        feedMediaMemory.update(memoryKey, { position: 0 });
+        controls?.onPlaybackComplete?.(duration);
+      }}
     />
+  );
+
+  if (!isVideo) return player;
+  return (
+    <Portal hostName={opening || fullscreen ? flashVideoHostName(transfer.id) : undefined} style={StyleSheet.absoluteFill}>
+      {/* Move a native wrapper so the video itself never detaches from its parent. */}
+      <View collapsable={false} style={StyleSheet.absoluteFill}>
+        <MainTabSwipeContext.Provider value={fullscreen ? null : originTabSwipe}>
+          <MediaScrollGestures.Provider value={scrollGestures}>{player}</MediaScrollGestures.Provider>
+        </MainTabSwipeContext.Provider>
+      </View>
+    </Portal>
   );
 }
 
@@ -145,19 +189,35 @@ function MediaSlide({
   prepare?: boolean;
   onMediaDoubleTap?: () => void;
   onPhotoPress?: (id: string) => void;
-  onVideoPress?: (id: string) => void;
+  onVideoPress?: OpenVideo;
 }) {
   const theme = useTheme();
+  const ownerId = useId();
+  const memoryKey = `flash:${postId}:${item.id}`;
+  const transfer = useFlashVideoHandoff(state =>
+    state.transfer?.ownerId === ownerId && state.transfer.uri === item.url &&
+    state.transfer.mediaKey === memoryKey ? state.transfer : null,
+  );
+  const transferredAway = transfer?.phase === 'fullscreen';
+  useLayoutEffect(() => () => releaseFlashVideoOwner(ownerId), [item.url, memoryKey, ownerId]);
+  useLayoutEffect(() => {
+    if (active && transfer?.phase === 'returning') releaseFlashVideoOwner(ownerId);
+  }, [active, ownerId, transfer?.phase]);
+
   const playable = item.type === 'video' || item.type === 'audio';
-  const hasPlayer = playable && (active || prepare);
-  const onOpen =
-    item.type === 'image'
-      ? onPhotoPress
-      : item.type === 'video'
-      ? onVideoPress
-      : undefined;
-  const openMedia = onOpen ? () => onOpen(item.id) : undefined;
-  const tapArea = (!hasPlayer || !active) && (onMediaDoubleTap || openMedia) ? (
+  const hasPlayer = playable && (active || prepare || Boolean(transfer));
+  const openVideo = () => {
+    if (!onVideoPress || transfer) return;
+    if (!hasPlayer) {
+      onVideoPress(item.id);
+      return;
+    }
+    const id = beginFlashVideoHandoff({ ownerId, mediaKey: memoryKey, uri: item.url, wasActive: active });
+    if (id && onVideoPress(item.id, id) === false) releaseFlashVideoOwner(ownerId);
+  };
+  const openMedia = item.type === 'video' && onVideoPress ? openVideo
+    : item.type === 'image' && onPhotoPress ? () => onPhotoPress(item.id) : undefined;
+  const tapArea = !transfer && (!hasPlayer || !active) && (onMediaDoubleTap || openMedia) ? (
     <MediaTapArea
       onDoubleTap={onMediaDoubleTap}
       onSingleTap={openMedia}
@@ -177,12 +237,16 @@ function MediaSlide({
         },
       ]}
     >
+      {transferredAway && item.posterUrl ? (
+        <Image source={{ uri: item.posterUrl }} style={styles.mediaImage} resizeMode="contain" />
+      ) : null}
       {hasPlayer ? (
         <ActiveMedia
           key={`${postId}:${item.id}`}
           item={item}
           active={active}
-          memoryKey={`flash:${postId}:${item.id}`}
+          transfer={transfer}
+          memoryKey={memoryKey}
           postKey={`flash:${postId}:sound`}
           onMediaDoubleTap={onMediaDoubleTap}
           onOpenFullscreen={openMedia}
@@ -213,7 +277,7 @@ function MediaSlide({
           </Text>
         </View>
       )}
-      {playable && !active && !prepare ? (
+      {playable && !hasPlayer ? (
         <View style={styles.playBadge} pointerEvents="none">
           <AppIcon name="play" size={20} color="#fff" fill="#fff" />
         </View>

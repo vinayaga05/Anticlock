@@ -1,8 +1,11 @@
+jest.mock('@/features/live/liveApi', () => ({ useLiveDiscovery: () => [] }));
+jest.mock('@/features/live/LiveChrome', () => ({ OpenLiveBadge: () => null }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, Linking, Share, Text, StatusBar } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { BusinessProfileScreen } from './BusinessProfileScreen';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import { ApiError } from '@/shared/api/client';
 import {
   businessFixture,
@@ -142,6 +145,7 @@ jest.mock('react-native-svg', () => {
 jest.mock('../components/BusinessMediaViewer', () => ({
   BusinessMediaViewer: () => null,
 }));
+jest.mock('@/shared/components/PhotoViewer', () => ({ PhotoViewer: () => null }));
 jest.mock('../components/BusinessReviewComposer', () => ({
   BusinessReviewComposer: () => null,
 }));
@@ -212,6 +216,32 @@ beforeEach(() => {
 afterEach(() => {
   if (renderer) ReactTestRenderer.act(() => renderer.unmount());
   jest.restoreAllMocks();
+});
+
+test('opens the approved cover and logo independently without leaving the storefront', async () => {
+  const coverUrl = 'https://cdn.example/business/cover-original.jpg';
+  const avatarUrl = 'https://cdn.example/business/logo-original.jpg';
+  mockBusiness = businessFixture({ coverUrl, avatarUrl });
+  render();
+  const header = () => renderer.root.findAllByProps({ testID: 'business-profile-header' })[0];
+  const mountedHeader = header();
+  for (const [label, url] of [['Open business cover', coverUrl], ['Open business logo', avatarUrl]]) {
+    await press(label!);
+    const viewer = renderer.root.findByType(PhotoViewer);
+    expect(viewer.props.url).toBe(url);
+    ReactTestRenderer.act(() => viewer.props.onClose());
+    expect(renderer.root.findAllByType(PhotoViewer)).toHaveLength(0);
+    expect(header()).toBe(mountedHeader);
+  }
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+test('does not attach photo actions when only business placeholders are shown', () => {
+  mockBusiness = businessFixture({ coverUrl: null, avatarUrl: null });
+  render();
+  expect(actions('Open business cover')).toHaveLength(0);
+  expect(actions('Open business logo')).toHaveLength(0);
 });
 
 test('customer storefront has a real contextual booking action and no owner controls', async () => {

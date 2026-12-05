@@ -43,6 +43,7 @@ import type { MainTabParamList } from './types';
 
 const swipeEasing = Easing.out(Easing.cubic);
 const PAGE_GAP = 12;
+const DIRECTION_THRESHOLD = 5;
 
 function SwipeScene({ page, stride, cornerRadius, style, ...props }: React.ComponentProps<typeof View> & {
   page: SharedValue<number>;
@@ -51,9 +52,9 @@ function SwipeScene({ page, stride, cornerRadius, style, ...props }: React.Compo
 }) {
   const corners = useAnimatedStyle(() => {
     // Round the separated pages, restoring the full screen surface over
-    // the final 48 points of the swipe (including a cancelled swipe).
+    // the final 30 points of the swipe (including a cancelled swipe).
     const distanceToRest = Math.abs(page.value - Math.round(page.value)) * stride;
-    return { borderRadius: Math.min(1, distanceToRest / 48) * cornerRadius };
+    return { borderRadius: Math.min(1, distanceToRest / 30) * cornerRadius };
   });
   return <Animated.View {...props} style={[style, corners]} />;
 }
@@ -65,11 +66,14 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
   const { width } = useWindowDimensions();
   const stride = width + PAGE_GAP;
   const theme = useTheme();
+  // The safe area gives an approximate display curve on notched phones.
+  const swipeCornerRadius = Math.min(56, Math.max(44, Math.max(insets.top, insets.left, insets.right) - 6));
   const page = useSharedValue(state.index);
   const currentIndex = useSharedValue(state.index);
   const gestureStartIndex = useSharedValue(state.index);
   const dragging = useSharedValue(false);
   const settling = useSharedValue(false);
+  const gestureOrigin = useSharedValue({ x: 0, y: 0 });
   const navigationState = useRef({ state, enabled });
   const [visited, setVisited] = useState(() => [state.routes[state.index].key]);
   const selectedKey = state.routes[state.index].key;
@@ -121,11 +125,26 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
     return Gesture.Pan()
       .enabled(enabled && width > 0 && lastIndex > 0)
       .maxPointers(1)
-      .activeOffsetX([-12, 12])
-      .failOffsetY([-12, 12])
-      .onTouchesDown((_event, manager) => {
+      .manualActivation(true)
+      .onTouchesDown((event, manager) => {
         'worklet';
-        if (settling.value) manager.fail();
+        if (settling.value || event.allTouches.length !== 1) {
+          if (!dragging.value) manager.fail();
+          return;
+        }
+        const touch = event.allTouches[0];
+        gestureOrigin.value = { x: touch.absoluteX, y: touch.absoluteY };
+      })
+      .onTouchesMove((event, manager) => {
+        'worklet';
+        if (dragging.value || event.allTouches.length !== 1) return;
+        const touch = event.allTouches[0];
+        const x = Math.abs(touch.absoluteX - gestureOrigin.value.x);
+        const y = Math.abs(touch.absoluteY - gestureOrigin.value.y);
+        if (Math.max(x, y) < DIRECTION_THRESHOLD) return;
+        // Resolve the axis before the native scroll view reaches its drag slop.
+        if (x > y * 1.2) manager.activate();
+        else manager.fail();
       })
       .onStart(event => {
         'worklet';
@@ -154,9 +173,13 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           }
         });
       });
-  }, [currentIndex, dragging, enabled, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, width]);
+  }, [currentIndex, dragging, enabled, gestureOrigin, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, width]);
 
-  const movement = useAnimatedStyle(() => ({ transform: [{ translateX: -page.value * stride }] }));
+  const movement = useAnimatedStyle(() => ({
+    transform: [{ translateX: -page.value * stride }],
+    // A fresh touch cannot start a scroll until the destination tab owns the screen.
+    pointerEvents: settling.value ? 'none' as const : 'auto' as const,
+  }));
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
@@ -175,7 +198,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
                       key={route.key}
                       page={page}
                       stride={stride}
-                      cornerRadius={theme.radius.xl}
+                      cornerRadius={swipeCornerRadius}
                       pointerEvents={active ? 'box-none' : 'none'}
                       accessibilityElementsHidden={!active}
                       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}

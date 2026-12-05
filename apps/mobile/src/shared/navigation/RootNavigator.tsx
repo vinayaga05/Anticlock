@@ -103,6 +103,9 @@ import { SharedClipScreen } from '@/features/reels/screens/SharedClipScreen';
 import { FlashCommentsScreen } from '@/features/flash/screens/FlashCommentsScreen';
 import { SharedFlashPostScreen } from '@/features/flash/screens/SharedFlashPostScreen';
 import { StoryViewerScreen } from '@/features/flash/screens/StoryViewerScreen';
+import { LiveSetupScreen } from '@/features/live/LiveSetupScreen';
+import { LiveScheduleScreen } from '@/features/live/LiveScheduleScreen';
+import { LiveRoomScreen } from '@/features/live/LiveRoomScreen';
 import { StoryCreatorScreen } from '@/features/flash/screens/StoryCreatorScreen';
 import { SavedHubScreen } from '@/features/flash/screens/SavedHubScreen';
 import { ProviderApplicationIntroScreen } from '@/features/provider-onboarding/screens/ProviderApplicationIntroScreen';
@@ -490,7 +493,16 @@ export function RootNavigator() {
             <Stack.Screen
               name="FlashVideos"
               component={ReelFeedScreen}
-              options={{ headerShown: false, animation: 'slide_from_right' }}
+              options={({ route }) => ({
+                headerShown: false,
+                // A card animation composites both routes after moving the
+                // video, exposing the empty host or poster on the outgoing card.
+                animation: route.params.handoffId ? 'none' : 'slide_from_right',
+                // Leave the inline native hierarchy attached while its video
+                // surface is hosted by the opaque full-screen viewer.
+                presentation: route.params.handoffId ? 'transparentModal' : 'card',
+                freezeOnBlur: false,
+              })}
             />
             <Stack.Screen
               name="SharedClip"
@@ -512,6 +524,9 @@ export function RootNavigator() {
               component={FlashCommentsScreen}
               options={{ title: 'Comments' }}
             />
+            <Stack.Screen name="LiveSetup" component={LiveSetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
+            <Stack.Screen name="LiveSchedule" component={LiveScheduleScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="LiveRoom" component={LiveRoomScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="SharedFlashPost" component={SharedFlashPostScreen} options={{ headerShown: false }} />
             <Stack.Screen
               name="StoryViewer"

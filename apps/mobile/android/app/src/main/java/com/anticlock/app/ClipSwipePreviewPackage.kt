@@ -4,7 +4,9 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewGroup
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -12,16 +14,21 @@ import com.brentvatne.exoplayer.ExoPlayerView
 import com.brentvatne.exoplayer.ReactExoplayerView
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.ViewManager
 import com.facebook.react.uimanager.annotations.ReactProp
+import com.facebook.react.uimanager.events.Event
 import com.facebook.react.uimanager.util.ReactFindViewUtil
 import com.facebook.react.views.scroll.ReactScrollView
 import com.facebook.react.views.view.ReactViewGroup
 import com.facebook.react.views.view.ReactViewManager
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 
 class ClipSwipePreviewPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> = emptyList()
@@ -32,7 +39,10 @@ class ClipSwipePreviewPackage : ReactPackage {
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class ClipSwipePreviewManager : ReactViewManager() {
-  override fun getName() = "ClipSwipePreview"
+  override fun getName() = "ClipSwipePager"
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(ClipPageSettledEvent.NAME to mapOf("registrationName" to "onPageSettled"))
 
   override fun createViewInstance(context: ThemedReactContext): ReactViewGroup =
     ClipSwipePreviewView(context)
@@ -48,22 +58,42 @@ class ClipSwipePreviewManager : ReactViewManager() {
   }
 }
 
+private class ClipPageSettledEvent(surfaceId: Int, viewId: Int, private val offset: Double) :
+  Event<ClipPageSettledEvent>(surfaceId, viewId) {
+  override fun getEventName() = NAME
+  override fun canCoalesce() = false
+  override fun getEventData() = Arguments.createMap().apply { putDouble("offset", offset) }
+
+  companion object {
+    const val NAME = "topClipPageSettled"
+  }
+}
+
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup(context) {
-  private data class Config(val activeId: String, val targetId: String?, val direction: Int)
+  private data class Config(val activeId: String, val targetId: String?, val direction: Int, val pageHeight: Double)
 
   private class Drag(
     val session: Long,
     val activeId: String,
     val scrollView: ReactScrollView,
-    val originY: Int,
-    val pageHeight: Int,
+    val pageIndex: Int,
+    val pageHeight: Double,
+    val startY: Int,
+    val startTouchX: Float,
+    val startTouchY: Float,
+    val startedAt: Long,
     var lastY: Int,
     var lastAt: Long,
-    var lastTouchY: Float,
   ) {
+    val originY = (pageIndex * pageHeight).roundToInt()
     var velocity = 0f
     var releaseAt: Long? = null
+    var targetY: Int? = null
+    var moved = false
+    var multiTouch = false
+    var lastTouchY = startTouchY
+    var lastTouchAt = startedAt
     var previewStarted = false
   }
 
@@ -84,15 +114,15 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
   private var config: Config? = null
   private var swipeSequence = 0L
   private var drag: Drag? = null
+  private var touchVelocity: VelocityTracker? = null
   private var preview: Preview? = null
   private val checkFrame = Runnable { checkFrame() }
 
   fun setPreviewConfig(value: ReadableMap?) {
     val next = value?.getString("activeId")?.let { id ->
-      Config(id, if (value.hasKey("targetId")) value.getString("targetId") else null, value.getInt("direction"))
+      Config(id, value.getString("targetId"), value.getInt("direction"), value.getDouble("pageHeight") * density)
     }
     if (next == config) return
-    val current = config
     config = next
     val running = preview
     if (running != null && next?.activeId == running.targetId) {
@@ -102,24 +132,33 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
     } else if (running != null && (next == null || next.targetId != running.targetId || next.direction != running.direction)) {
       resetPreview()
     }
-    if (current?.activeId != next?.activeId) {
-      drag = null
-      removeCallbacks(checkFrame)
+    if (next == null) {
+      cancelDrag()
     }
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) beginDrag(event)
+    touchVelocity?.addMovement(event)
     // Sample after ScrollView has moved. Taps and seek gestures leave its offset unchanged.
     val handled = super.dispatchTouchEvent(event)
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> if (!handled) cancelDrag()
       MotionEvent.ACTION_MOVE -> {
-        drag?.lastTouchY = event.rawY
+        drag?.let { current ->
+          if (abs(event.rawY - current.lastTouchY) >= density) {
+            current.lastTouchY = event.rawY
+            current.lastTouchAt = event.eventTime
+          }
+        }
         sampleDrag(event.eventTime)
       }
       MotionEvent.ACTION_UP -> finishDrag(event)
-      MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelDrag()
+      MotionEvent.ACTION_CANCEL -> finishDrag(event)
+      MotionEvent.ACTION_POINTER_DOWN -> {
+        drag?.multiTouch = true
+        resetPreview()
+      }
     }
     return handled
   }
@@ -136,66 +175,68 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
 
   private fun beginDrag(event: MotionEvent) {
     cancelDrag()
-    val activeId = config?.activeId ?: return
-    val active = ReactFindViewUtil.findView(this, activeId) ?: return
-    val scroll = scrollAncestor(active) ?: return
-    if (scroll.height <= 0) return
-    val activeBounds = Rect()
-    scroll.offsetDescendantRectToMyCoords(active, activeBounds)
-    if (abs(scroll.scrollY - activeBounds.top) > 8 * density) return
-    drag = Drag(++swipeSequence, activeId, scroll, activeBounds.top, scroll.height, scroll.scrollY, event.eventTime, event.rawY)
+    val selected = config ?: return
+    val scroll = findScrollView(this) ?: return
+    val pageHeight = selected.pageHeight
+    if (pageHeight <= 0) return
+    val startY = scroll.scrollY
+    val pageIndex = (startY / pageHeight).roundToInt()
+    touchVelocity = VelocityTracker.obtain()
+    drag = Drag(
+      ++swipeSequence, selected.activeId, scroll, pageIndex, pageHeight,
+      startY, event.rawX, event.rawY, event.eventTime, startY, event.eventTime,
+    )
   }
 
   private fun finishDrag(event: MotionEvent) {
-    val at = event.eventTime
-    sampleDrag(at)
+    sampleDrag(event.eventTime)
+    val tracker = touchVelocity
+    tracker?.computeCurrentVelocity(1)
+    val velocity = -(tracker?.yVelocity ?: 0f) / density
+    tracker?.recycle()
+    touchVelocity = null
     val current = drag ?: return
-    val selected = config
-    val direction = selected?.direction ?: 0
-    val distance = (current.lastY - current.originY) * direction
-    val lastMovementAge = at - current.lastAt
-    val velocity = if (lastMovementAge < 100) current.velocity * direction else 0f
-    val halfway = current.pageHeight * 0.5f
-    val running = preview
+    val scroll = current.scrollView
+    val verticalTravel = current.startTouchY - event.rawY
+    val travelled = current.startY - current.originY + verticalTravel
+    val direction = sign(travelled).toInt()
+    val cancelled = current.multiTouch || event.actionMasked == MotionEvent.ACTION_CANCEL
     val terminalTravel = (current.lastTouchY - event.rawY) * direction
-    val reversedAtRelease = terminalTravel <= -12 * density
-    // A busy pager can miss the final MOVE. Forward travel on ACTION_UP
-    // confirms an existing preview even when the last scroll sample is old.
-    val completedFlick = running != null && distance >= 16 * density && terminalTravel >= 12 * density
-    val confirmed = !reversedAtRelease && (completedFlick || (velocity > -0.65f &&
-      (distance >= halfway || (distance >= 16 * density && velocity >= 0.65f))))
-    // A delayed release can lack a fresh scroll sample even as native paging
-    // proceeds to this target. Preserve its playhead while the snap resolves.
-    val awaitingSnap = !reversedAtRelease && running != null && running.targetId == selected?.targetId &&
-      running.direction == direction && distance >= 16 * density && velocity >= -0.18f
-    if (BuildConfig.DEBUG) {
-      val decision = when {
-        completedFlick -> "confirmed_terminal_move"
-        confirmed -> "confirmed"
-        awaitingSnap -> "awaiting_snap"
-        else -> "cancelled"
-      }
-      Log.d("ClipSwipePreview", "session=${current.session} target=${selected?.targetId} phase=release " +
-        "decision=$decision offsetDp=${distance / density} velocity=$velocity terminalDp=${terminalTravel / density} " +
-        "sampleAgeMs=$lastMovementAge at=${System.currentTimeMillis()}")
-    }
-    if (confirmed || awaitingSnap) {
-      current.releaseAt = SystemClock.uptimeMillis()
-      if (confirmed) {
-        startPreview(current, selected)
-        if (running != null && distance < halfway) {
-          // Paging can choose the nearest page despite a confirmed flick.
-          // Continue to the prepared page before the backward snap draws.
-          val scroll = current.scrollView
-          scroll.abortAnimation()
-          scroll.reactSmoothScrollTo(scroll.scrollX, current.originY + direction * current.pageHeight)
-          trace("snap_forward", running)
-        }
-      }
-      scheduleCheck()
-    } else {
+    val reversed = velocity * direction <= -0.65f || terminalTravel <= -12 * density
+    val elapsed = (event.eventTime - current.startedAt).coerceAtLeast(1)
+    val averageSpeed = abs(current.startTouchY - event.rawY) / (elapsed * density)
+    // A quick gesture can lose its velocity estimate at UP. Require recent
+    // movement so holding a short drag never counts as a flick.
+    val quickStroke = elapsed <= 180 && averageSpeed >= 0.65f &&
+      (event.eventTime - current.lastTouchAt <= 65 || terminalTravel >= 12 * density)
+    val flicked = abs(travelled) >= 24 * density && (velocity * direction >= 0.65f || quickStroke)
+    val clearlyVertical = abs(verticalTravel) >= abs(event.rawX - current.startTouchX) * 1.5f
+    val advanced = (current.moved || clearlyVertical) && !cancelled && !reversed &&
+      (abs(travelled) >= current.pageHeight * 0.36f || flicked)
+    if (!current.moved && !advanced && abs(current.startY - current.originY) <= 2) {
       cancelDrag()
+      return
     }
+    val contentHeight = scroll.getChildAt(0)?.height ?: 0
+    val maxY = (contentHeight - scroll.height + scroll.paddingTop + scroll.paddingBottom).coerceAtLeast(0)
+    val targetIndex = current.pageIndex + if (advanced) direction else 0
+    val targetY = (targetIndex * current.pageHeight).roundToInt().coerceIn(0, maxY)
+    val selected = config
+    if (targetY != current.originY && selected?.direction == direction) startPreview(current, selected)
+    if (targetY == current.originY || preview?.direction != direction) resetPreview()
+
+    // Keep the ScrollView's finger tracking. Replace its free fling before
+    // it can draw a frame, then report the one native snap to React.
+    scroll.abortAnimation()
+    scroll.getFlingAnimator().cancel()
+    current.releaseAt = SystemClock.uptimeMillis()
+    current.targetY = targetY
+    if (scroll.scrollY != targetY) scroll.reactSmoothScrollTo(scroll.scrollX, targetY)
+    if (BuildConfig.DEBUG) {
+      Log.d("ClipSwipePreview", "session=${current.session} phase=snap_requested origin=${current.originY} " +
+        "target=$targetY distanceDp=${travelled / density} velocity=$velocity durationMs=$elapsed")
+    }
+    scheduleCheck()
   }
 
   private fun sampleDrag(at: Long) {
@@ -207,6 +248,8 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
     current.velocity = delta / (density * elapsed)
     current.lastY = y
     current.lastAt = at
+    if (current.releaseAt == null) current.moved = true
+    if (current.multiTouch) return
     val selected = config ?: return
     val direction = selected.direction
     val distance = (y - current.originY) * direction
@@ -255,8 +298,20 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
 
   private fun checkFrame() {
     val now = SystemClock.uptimeMillis()
-    val releasedAt = drag?.releaseAt
-    if (releasedAt != null && now - releasedAt < RELEASE_OBSERVE_MS) sampleDrag(now)
+    val current = drag
+    val releasedAt = current?.releaseAt
+    val targetY = current?.targetY
+    if (current != null && releasedAt != null && targetY != null &&
+      (current.scrollView.scrollY == targetY || now - releasedAt >= RELEASE_OBSERVE_MS)) {
+      val scroll = current.scrollView
+      if (scroll.scrollY != targetY) {
+        scroll.getFlingAnimator().cancel()
+        scroll.scrollTo(scroll.scrollX, targetY)
+      }
+      drag = null
+      UIManagerHelper.getEventDispatcher(context as ThemedReactContext)
+        ?.dispatchEvent(ClipPageSettledEvent(UIManagerHelper.getSurfaceId(this), id, scroll.scrollY.toDouble() / density))
+    }
     val running = preview
     if (running != null && !running.frozen) {
       if (!isSamePlayer(running)) {
@@ -266,11 +321,6 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
         running.frozen = true
         running.view.setPausedModifier(true)
       }
-    }
-    val current = drag
-    if (current != null && releasedAt != null && now - releasedAt >= RELEASE_OBSERVE_MS) {
-      if (abs(current.scrollView.scrollY - current.originY) <= 8 * density) resetPreview()
-      drag = null
     }
     if ((preview?.frozen == false) || drag?.releaseAt != null) scheduleCheck()
   }
@@ -282,6 +332,8 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
 
   private fun cancelDrag() {
     drag = null
+    touchVelocity?.recycle()
+    touchVelocity = null
     resetPreview()
     removeCallbacks(checkFrame)
   }
@@ -318,6 +370,16 @@ private class ClipSwipePreviewView(context: ThemedReactContext) : ReactViewGroup
     while (ancestor != null && ancestor !== this) {
       if (ancestor is ReactScrollView) return ancestor
       ancestor = ancestor.parent
+    }
+    return null
+  }
+
+  private fun findScrollView(view: View): ReactScrollView? {
+    if (view is ReactScrollView) return view
+    if (view !is ViewGroup) return null
+    for (index in 0 until view.childCount) {
+      val scroll = findScrollView(view.getChildAt(index))
+      if (scroll != null) return scroll
     }
     return null
   }

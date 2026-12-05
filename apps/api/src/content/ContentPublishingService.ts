@@ -1326,7 +1326,7 @@ export async function requireVisiblePost(
 
 /** Apply the same live content and audience rules to every intended chat viewer. */
 export async function requireShareablePost(
-  item: ChatContentShareItem,
+  item: Omit<ChatContentShareItem, 'kind'> & { kind: 'clip' | 'flash' },
   audience: ReadonlyArray<{ userId: string; profile: PublisherRef }>,
   executor: Pick<typeof db, 'select'> = db,
 ) {

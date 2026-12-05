@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { ContentPublisherSchema, PublisherProfileTypeSchema } from './publishing.js';
+import { ProfileRefSchema } from './profile-follows.js';
 
 export const NotificationTypeSchema = z.enum([
   'provider_application_submitted',
@@ -17,6 +19,7 @@ export const NotificationTypeSchema = z.enum([
   'new_message',
   'community_post_comment',
   'community_post_like',
+  'content_post_like',
   'order_confirmed',
   'order_shipped',
   'order_delivered',
@@ -41,6 +44,19 @@ export const NotificationTypeSchema = z.enum([
 ]);
 export type NotificationType = z.infer<typeof NotificationTypeSchema>;
 
+export const ContentPostLikeNotificationDataSchema = z.object({
+  kind: z.literal('content_post_like'),
+  postId: z.string().uuid(),
+  format: z.enum(['flash', 'clip']),
+  actorProfile: ProfileRefSchema,
+  recipientProfile: z.object({
+    id: z.string().uuid(),
+    type: ContentPublisherSchema.shape.type,
+  }).strict(),
+  viewerProfile: ProfileRefSchema,
+}).strict();
+export type ContentPostLikeNotificationData = z.infer<typeof ContentPostLikeNotificationDataSchema>;
+
 export const PlatformSchema = z.enum(['android', 'ios']);
 export type Platform = z.infer<typeof PlatformSchema>;
 
@@ -51,6 +67,18 @@ export const NotificationSchema = z.object({
   title: z.string(),
   body: z.string(),
   data: z.record(z.unknown()).optional().nullable(),
+  actor: ContentPublisherSchema.pick({ displayName: true, avatarUrl: true, handle: true, verified: true })
+    .extend({ id: z.string().uuid(), type: PublisherProfileTypeSchema }).nullable().optional(),
+  contentPreviewUrl: z.string().url().optional(),
+  messagingViewer: z.object({ id: z.string().uuid(), type: PublisherProfileTypeSchema }).optional(),
+  followRequest: z.discriminatedUnion('status', [
+    z.object({
+      status: z.literal('pending'),
+      id: z.string().uuid(),
+      target: z.object({ id: z.string().uuid(), type: PublisherProfileTypeSchema }),
+    }),
+    z.object({ status: z.enum(['accepted', 'unavailable']) }),
+  ]).optional(),
   readAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
 });

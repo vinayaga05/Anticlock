@@ -9,8 +9,9 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ mutate: mockSaveClip, isPending: false }), useClipSaveStatus: (_id: string, fallback: boolean) => ({ data: { saved: mockSavedClip ?? fallback } }) }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, AppState, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
+import { AppState, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
 import { ReelFeedScreen } from './ReelFeedScreen';
+import { PortalHost } from 'react-native-teleport';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
 import { IconButton } from '@/shared/components/IconButton';
@@ -22,6 +23,7 @@ import { palette } from '@/shared/theme/colors';
 import { ClipMoreSheet } from '../components/ClipMoreSheet';
 import { GuidedReportVideoSheet } from '../components/GuidedReportVideoSheet';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
+import { beginFlashVideoHandoff, flashVideoHostName, releaseFlashVideoOwner, useFlashVideoHandoff } from '@/features/flash/flashVideoHandoff';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import type { ReelItem } from '@/shared/types';
 
@@ -77,6 +79,7 @@ jest.mock('@/features/messages/chatRichModel', () => ({ loadSharedKnockPost: jes
 jest.mock('@/features/messages/useSharedKnockPost', () => ({ isSharedPostUnavailable: () => false }));
 jest.mock('@/features/messages/components/KnockShareSheet', () => ({ KnockShareSheet: () => null }));
 jest.mock('@/features/video/components/VideoPlayer', () => ({ VideoPlayer: () => null }));
+jest.mock('react-native-teleport', () => ({ PortalHost: () => null }));
 jest.mock('@/features/reels/components/ClipSeekBar', () => ({ ClipSeekBar: () => null }));
 jest.mock('@/features/reels/components/ClipPollDialog', () => ({ ClipPollDialog: () => null }));
 jest.mock('@/features/flash/components/FlashPostLikersSheet', () => ({ FlashPostLikersSheet: () => null }));
@@ -287,6 +290,55 @@ it('uses the Clips pager, seek controls, and back action for Flash video attachm
   expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
 });
 
+it('uses the transferred Flash surface and pauses it when paging away', async () => {
+  const first = { ...mockReels[0], title: '', posterUrl: '', activeFlashVideoId: 'first', sourceFormat: 'flash' as const };
+  const second = { ...first, ...mockReels[1], activeFlashVideoId: 'second' };
+  const ownerId = 'inline-flash-item';
+  const mediaKey = 'flash:one:first';
+  const handoffId = beginFlashVideoHandoff({ ownerId, mediaKey, uri: first.videoUrl, wasActive: true });
+  if (!handoffId) throw new Error('Could not start Flash video handoff');
+  const fullscreen = () => useFlashVideoHandoff.getState().transfer?.fullscreen;
+
+  try {
+    mockFlashVideos = { reels: [first, second], initialIndex: 0, handoffId };
+    feedMediaMemory.update(mediaKey, { position: 3 });
+    await render();
+    expect(tree.root.findByType(PortalHost).props.name).toBe(flashVideoHostName(handoffId));
+    expect(fullscreen()?.paused).toBe(false);
+    expect(players()).toHaveLength(0);
+
+    pagerEvent('onScrollBeginDrag', 0);
+    expect(fullscreen()?.paused).toBe(true);
+    pagerEvent('onScrollEndDrag', 0.8);
+    pagerEvent('onMomentumScrollEnd', 1);
+    expect(fullscreen()?.controlsEnabled).toBe(false);
+    expect(playerFor('two').props.paused).toBe(false);
+
+    pagerEvent('onScrollBeginDrag', 1);
+    pagerEvent('onScrollEndDrag', 0.2);
+    pagerEvent('onMomentumScrollEnd', 0);
+    expect(fullscreen()?.paused).toBe(false);
+    expect(fullscreen()?.seekControllerId).toBe(pages()[0].key);
+    expect(playerFor('one')).toBeUndefined();
+    Renderer.act(() => fullscreen()?.onPlaybackProgress?.(8, 20));
+    expect(feedMediaMemory.get(mediaKey).position).toBe(8);
+    Renderer.act(() => fullscreen()?.onMutedChange?.(true));
+    expect(fullscreen()?.muted).toBe(true);
+    mockComments.open = true;
+    update();
+    expect(fullscreen()?.paused).toBe(true);
+    mockComments.open = false;
+    update();
+    expect(fullscreen()?.paused).toBe(false);
+
+    Renderer.act(() => releaseFlashVideoOwner(ownerId));
+    expect(tree.root.findAllByType(PortalHost)).toHaveLength(0);
+    expect(playerFor('one').props.initialPositionSeconds).toBe(8);
+  } finally {
+    Renderer.act(() => releaseFlashVideoOwner(ownerId));
+  }
+});
+
 it('opens the exact validated Clip from Messages with Back and without unrelated feed items or creation controls', async () => {
   mockSharedClip = { ...mockReels[1], title: '', posterUrl: '' };
   await render();
@@ -420,18 +472,42 @@ it('lets Android preview the adjacent surface and promotes it without a JS previ
   ready('one');
   const prepared = playerFor('two');
   const nativePreview = () => tree.root.find(node => node.props.previewConfig?.activeId);
-  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:one', targetId: 'clip:two', direction: 1 });
+  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:one', targetId: 'clip:two', direction: 1, pageHeight: expect.any(Number) });
   expect(prepared.props.nativePreviewId).toBe('clip:two');
 
   pagerEvent('onScrollBeginDrag', 0, undefined, 100);
   pagerEvent('onScroll', 0.43, undefined, 225);
   expect(prepared.props.previewPlayback).toBeUndefined();
   pagerEvent('onScrollEndDrag', 0.9, 1, 250);
-  pagerEvent('onMomentumScrollEnd', 1, undefined, 420);
+  Renderer.act(() => nativePreview().props.onPageSettled({ nativeEvent: { offset: list().props.getItemLayout(undefined, 1).offset } }));
 
   expect(playerFor('two')).toBe(prepared);
   expect(prepared.props).toMatchObject({ paused: false, preloading: false });
-  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:two', targetId: null, direction: 0 });
+  expect(nativePreview().props.previewConfig).toEqual({ activeId: 'clip:two', targetId: null, direction: 0, pageHeight: expect.any(Number) });
+});
+
+it('settles a Flash video page when Android emits scroll events without a native settlement event', async () => {
+  mockNativeSwipePreview = true;
+  mockPreloadNetwork = true;
+  mockFlashVideos = {
+    reels: mockReels.slice(0, 2).map(reel => ({
+      ...reel, title: '', posterUrl: '', sourceFormat: 'flash', activeFlashVideoId: reel.id,
+    })),
+    initialIndex: 0,
+  };
+  await render();
+  view(0);
+  ready('one');
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScroll', 0.6, undefined, 200);
+  pagerEvent('onScrollEndDrag', 0.8, 1, 250);
+  expect(players().every(player => player.props.paused)).toBe(true);
+
+  pagerEvent('onScroll', 1, undefined, 350);
+  Renderer.act(() => { jest.advanceTimersByTime(140); });
+  expect(playerFor('two').props).toMatchObject({ paused: false, preloading: false });
+  expect(players().filter(player => !player.props.paused)).toHaveLength(1);
 });
 
 it('keeps a halfway hold still and abandons a predicted preview when the drag reverses', async () => {
@@ -584,7 +660,7 @@ it.each([2, 0])('commits one adjacent page even when native snaps back after a f
   expect(playerFor('two').props.paused).toBe(false);
 });
 
-it('keeps a completed Android swipe when a stale release predicts the starting page', async () => {
+it('waits for the native Android snap even when React receives a stale drag-end or momentum offset', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
   mockNativeSwipePreview = true;
@@ -598,8 +674,12 @@ it('keeps a completed Android swipe when a stale release predicts the starting p
   pagerEvent('onScroll', 0.25, undefined, 180);
   pagerEvent('onScrollEndDrag', 0.25, 0, 400);
   pagerEvent('onMomentumScrollEnd', 0.25, undefined, 420);
+  Renderer.act(() => jest.advanceTimersByTime(350));
   expect(scrollToOffset).not.toHaveBeenCalled();
-  pagerEvent('onMomentumScrollEnd', 1, undefined, 560);
+  expect(prepared.props.paused).toBe(true);
+  expect(list().props.pagingEnabled).toBe(false);
+  const nativePager = tree.root.find(node => node.props.previewConfig?.activeId);
+  Renderer.act(() => nativePager.props.onPageSettled({ nativeEvent: { offset: list().props.getItemLayout(undefined, 1).offset } }));
 
   expect(scrollToOffset).not.toHaveBeenCalled();
   expect(playerFor('two')).toBe(prepared);
@@ -618,6 +698,20 @@ it('preserves an explicit Android reversal even if native momentarily aligns the
 
   expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
   expect(playerFor('one').props.paused).toBe(false);
+});
+
+it('hands off playback when Android settles a flick without a React drag event', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockNativeSwipePreview = true;
+  await render();
+  view(0);
+
+  const nativePager = tree.root.find(node => node.props.previewConfig?.activeId);
+  const offset = list().props.getItemLayout(undefined, 1).offset;
+  Renderer.act(() => nativePager.props.onPageSettled({ nativeEvent: { offset } }));
+
+  expect(playerFor('two').props.paused).toBe(false);
+  expect(tree.root.find(node => node.props.previewConfig?.activeId).props.previewConfig.activeId).toBe('clip:two');
 });
 
 it('repairs an interrupted native snap after motion stops away from the page boundary', async () => {
@@ -964,8 +1058,13 @@ it('fits large engagement counts and opens totals without liking the Clip or dim
   view(0);
   expect(players()[0].props.controlsBackdrop).toBeUndefined();
   expect(tree.root.findAllByProps({ accessibilityLabel: 'Open Clip details' })).toHaveLength(0);
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === '2.3M')).toBe(true);
-  expect(tree.root.findAllByType(IconButton).find(button => button.props.name === 'comment')?.props.count).toBe('12.3K');
+  const likeCount = tree.root.findAllByType(Text).find(node => node.props.children === '2.3M');
+  const comment = tree.root.findAllByType(IconButton).find(button => button.props.name === 'comment');
+  expect(likeCount?.props.numberOfLines).toBe(1);
+  expect(comment?.props.count).toBe('12.3K');
+  expect(comment?.props.accessibilityLabel).toBe('Clip comments, 12300');
+  expect(StyleSheet.flatten(likeCount?.props.style)).toEqual(StyleSheet.flatten(comment?.props.countStyle));
+  expect(likeCount?.props.maxFontSizeMultiplier).toBe(comment?.props.countMaxFontSizeMultiplier);
   press('View likes and views, 2300000 likes');
   expect(mockSetContentPostLike).not.toHaveBeenCalled();
   const sheet = tree.root.findByType(FlashPostLikersSheet);

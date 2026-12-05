@@ -48,6 +48,7 @@ export const REPORT_VIDEO_REASONS: ReadonlyArray<{
 
 type Props = {
   visible: boolean;
+  subject?: 'video' | 'live stream' | 'comment';
   onClose: () => void;
   /** Resolve only after the report has been accepted by the API. */
   onSubmit: (reason: GuidedReportVideoReason) => Promise<void> | void;
@@ -58,7 +59,7 @@ type Props = {
  * UI label—is sent to the API, which keeps moderation routing reliable when
  * app copy is localized or refined later.
  */
-export function GuidedReportVideoSheet({ visible, onClose, onSubmit }: Props) {
+export function GuidedReportVideoSheet({ visible, subject = 'video', onClose, onSubmit }: Props) {
   const theme = useTheme();
   const { reduceMotion } = useGlassAccessibility();
   const insets = useSafeAreaInsets();
@@ -117,10 +118,10 @@ export function GuidedReportVideoSheet({ visible, onClose, onSubmit }: Props) {
             </View>
             <View style={styles.headingText}>
               <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
-                Report video
+                Report {subject}
               </Text>
               <Text style={[styles.prompt, { color: theme.colors.textSecondary }]}>
-                Please tell us why you are reporting this video. Select the reason that best fits.
+                Please tell us why you are reporting this {subject}. Select the reason that best fits.
               </Text>
             </View>
           </View>

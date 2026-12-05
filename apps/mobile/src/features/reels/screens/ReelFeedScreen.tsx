@@ -5,8 +5,8 @@ import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { businessProfileLink } from '@/features/business-profile/businessProfileModel';
 import React, {
   useCallback,
-  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,7 +29,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import {
   useNavigation,
@@ -38,7 +38,9 @@ import {
   type RouteProp,
 } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MainTabSwipeContext } from '@/shared/navigation/MainTabGestures';
+import { PortalHost } from 'react-native-teleport';
+import { useShallow } from 'zustand/react/shallow';
+import { useMainTabVerticalGesture } from '@/shared/navigation/MainTabGestureProvider';
 import { MediaGestureBoundary } from '@/shared/components/MediaGestureBoundary';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
@@ -109,8 +111,15 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { mapApiFlashPost, relativeTimeLabel } from '@/shared/publishing/contentPostMappers';
 import { flashVideoRouteParams } from '@/features/flash/flashVideoItems';
+import {
+  endFlashVideoHandoff,
+  flashVideoHostName,
+  useFlashVideoHandoff,
+  type FlashVideoFullscreenControls,
+} from '@/features/flash/flashVideoHandoff';
 import { loadSharedKnockPost } from '@/features/messages/chatRichModel';
 import { isSharedPostUnavailable } from '@/features/messages/useSharedKnockPost';
+import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
 import {
   buildLoopedClipFeed,
   clipFeedPageAt,
@@ -129,6 +138,12 @@ import { useSharedClipPlayback, useSharedClipRefresh } from '../sharedClipPlayba
 
 const MINIMUM_VIEW_WATCH_MS = 2_000;
 const CLIP_CAPTION_PREVIEW_GAP = 12;
+const ACTION_RAIL_WIDTH = 56;
+const ACTION_ICON_TARGET_HEIGHT = 44;
+const ACTION_COUNT_TARGET_HEIGHT = 26;
+const ACTION_COUNT_GAP = 5;
+const ACTION_ICON_TOP = ACTION_ICON_TARGET_HEIGHT - 24 - ACTION_COUNT_GAP;
+const ACTION_COUNT_MAX_SCALE = 1.25;
 const EMPTY_REELS: ReelItem[] = [];
 type ReelViewer = { id: string; type: 'personal' | 'business' };
 type SwipePreview = { session: number; key: string; uri: ReelItem['videoUrl'] };
@@ -160,18 +175,20 @@ function playbackMemoryKey(reel: ReelItem, providerList: boolean) {
     : `clip:${reel.id}`;
 }
 
-function profileKey(profile: NonNullable<ReelItem['authorProfile']>) {
-  return `${profile.type}:${profile.id}`;
+/** The inline player moves here without replacing its source or decoder. */
+function FlashReelVideoHost({ id, controls }: { id: string; controls: FlashVideoFullscreenControls }) {
+  useLayoutEffect(() => {
+    useFlashVideoHandoff.getState().updateFullscreen(id, controls);
+  }, [id, controls]);
+  useLayoutEffect(() => () => {
+    useFlashVideoHandoff.getState().updateFullscreen(id, null);
+  }, [id]);
+
+  return <PortalHost name={flashVideoHostName(id)} style={StyleSheet.absoluteFill} />;
 }
 
-const compactCount = new Intl.NumberFormat('en', {
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-
-function formatCount(n: number) {
-  if (!Number.isFinite(n) || n < 0) return '0';
-  return compactCount.format(n);
+function profileKey(profile: NonNullable<ReelItem['authorProfile']>) {
+  return `${profile.type}:${profile.id}`;
 }
 
 function TopChromeButton({
@@ -305,6 +322,15 @@ export function ReelFeedScreen() {
   const sharedClip = useSharedClipPlayback();
   const sharedClipRefresh = useSharedClipRefresh();
   const flashVideos = route.name === 'FlashVideos' ? route.params : undefined;
+  const handoffId = flashVideos?.handoffId;
+  // Subscribe only to the transfer identity, not the controls we publish.
+  const handoffSource = useFlashVideoHandoff(useShallow(({ transfer }) => {
+    if (!transfer || transfer.id !== handoffId || transfer.phase === 'returning') return null;
+    return { mediaKey: transfer.mediaKey, uri: transfer.uri, wasActive: transfer.wasActive };
+  }));
+  useLayoutEffect(() => {
+    if (handoffId) return () => endFlashVideoHandoff(handoffId);
+  }, [handoffId]);
   const sharedViewer = route.name === 'SharedClip' || route.name === 'FlashVideos' ? route.params.viewer : undefined;
   const providerList = route.name === 'ProviderVideos' ? route.params : undefined;
   const params = route.params as
@@ -329,14 +355,11 @@ export function ReelFeedScreen() {
   // on the old page size, which makes the current clip visibly jump.
   const pageWidth = Math.max(1, Math.round(windowWidth));
   const pageHeight = Math.max(1, windowHeight);
-  const tabSwipe = useContext(MainTabSwipeContext);
-  const nativePagerGesture = useMemo(() => {
-    const gesture = Gesture.Native().shouldCancelWhenOutside(false);
-    if (tabSwipe) gesture.simultaneousWithExternalGesture(tabSwipe);
-    return gesture;
-  }, [tabSwipe]);
+  const nativePagerGesture = useMainTabVerticalGesture();
   const [currentIndex, setCurrentIndex] = useState(flashVideos?.initialIndex ?? providerList?.initialIndex ?? 0);
-  const [visibleEntryKey, setVisibleEntryKey] = useState<string | null>(null);
+  // Undefined means the pager has not reported visibility yet. Null means
+  // the initial handoff must pause until a page is visible again.
+  const [visibleEntryKey, setVisibleEntryKey] = useState<string | null | undefined>(handoffId ? undefined : null);
   const [playerOwnerKey, setPlayerOwnerKey] = useState<string | null>(null);
   const [readyEntry, setReadyEntry] = useState<{key: string; uri: ReelItem['videoUrl']} | null>(null);
   const [bufferingEntryKey, setBufferingEntryKey] = useState<string | null>(null);
@@ -354,7 +377,7 @@ export function ReelFeedScreen() {
   }, []);
   const [muted, setMuted] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState<1 | -1>(1);
-  const visibleEntryKeyRef = useRef<string | null>(null);
+  const visibleEntryKeyRef = useRef(visibleEntryKey);
   const activation = useRef<{ key: string; uri: ReelItem['videoUrl']; at: number; distance: number } | null>(null);
   const bufferingStartedAtRef = useRef<{ key: string; at: number } | null>(null);
   const updateVisibleEntryKey = useCallback((key: string | null) => {
@@ -779,7 +802,9 @@ export function ReelFeedScreen() {
     activeId: currentEntry.key,
     targetId: nativeSwipeTarget?.key ?? null,
     direction: nativeSwipeTarget && preloadIndex !== undefined ? Math.sign(preloadIndex - currentIndex) : 0,
+    pageHeight,
   } : null;
+  const nativePaging = Boolean(AndroidClipSwipePreview && nativeSwipeConfig);
 
   useEffect(() => {
     const signature = reels.map(reel => reel.id).join('|');
@@ -819,7 +844,7 @@ export function ReelFeedScreen() {
   useEffect(() => {
     const activeEntry = clipFeedPageAt(clipPages, currentIndex);
     activeReelIdRef.current = activeEntry?.reel.id ?? null;
-    setActiveClip(playbackAllowed && activeEntry?.key === visibleEntryKey ? activeEntry.key : null);
+    setActiveClip(playbackAllowed && activeEntry && activeEntry.key === visibleEntryKey ? activeEntry.key : null);
   }, [currentIndex, clipPages, playbackAllowed, setActiveClip, visibleEntryKey]);
 
   useEffect(() => clearClipPlayback, [clearClipPlayback]);
@@ -1195,7 +1220,7 @@ export function ReelFeedScreen() {
           clearPreview();
         }
       }
-      settleIfQuiet();
+      if (!nativePaging || flashVideos || pagerPhase.current === 'programmatic') settleIfQuiet();
     }
   };
 
@@ -1206,6 +1231,15 @@ export function ReelFeedScreen() {
     const at = pagerEventTime(event);
     if (!session || at < session.startedAt) return;
     const index = currentIndexRef.current;
+    if (nativePaging) {
+      pagerOffset.current = contentOffset.y;
+      pagerPhase.current = 'settling';
+      // A Flash viewer can receive scroll events without a native page-settled
+      // callback (for example with an older Android binary). Commit only
+      // once scrolling is quiet so an off-page player cannot start early.
+      if (flashVideos) settleIfQuiet();
+      return;
+    }
     const distance = contentOffset.y - index * pageHeight;
     // Android can report zero release velocity after a short flick. Use
     // the measured drag speed as a fallback with the same displacement.
@@ -1242,6 +1276,7 @@ export function ReelFeedScreen() {
   };
 
   const onPagerMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (nativePaging && pagerPhase.current !== 'programmatic') return;
     const session = swipeSession.current;
     if (session && pagerEventTime(event) < session.startedAt) return;
     const offset = event.nativeEvent.contentOffset.y;
@@ -1255,6 +1290,19 @@ export function ReelFeedScreen() {
     if (pagerPhase.current === 'settling' || pagerPhase.current === 'programmatic') {
       settlePage(offset);
     }
+  };
+
+  const onNativePageSettled = ({ nativeEvent: { offset } }: NativeSyntheticEvent<{ offset: number }>) => {
+    const landing = pageAtRest(offset);
+    if (!nativePaging || landing === null || playbackStore.getState().isScrubbing() ||
+        pagerPhase.current === 'programmatic') return;
+    if (pagerPhase.current === 'idle') {
+      // A quick native flick can arrive without a React drag event.
+      if (landing === currentIndexRef.current) return;
+      hideCreateOnSwipe.current = isFocused && isClipsTab;
+    }
+    pagerPhase.current = 'settling';
+    settlePage(offset);
   };
 
   // Do not connect RefreshControl to React Query's general `isRefetching`
@@ -1495,11 +1543,20 @@ export function ReelFeedScreen() {
     } : entry.reel;
     const clipActionsAvailable = !providerList || Boolean(intro);
     const playerWindowState = clipPlayerWindowState(index, currentIndex, preloadIndex);
-    const isActivePlayer = playbackAllowed && playerWindowState === 'active' && entry.key === visibleEntryKey;
     const mediaKey = playbackMemoryKey(entry.reel, Boolean(providerList));
+    const ownsHandoff = handoffSource?.mediaKey === mediaKey && handoffSource.uri === item.videoUrl;
+    // The tapped page may mount a frame before the initial viewability event.
+    // Preserve the transferred playback only for that initial page, while
+    // the pager is idle. Dragging or overlays still revoke playback normally.
+    const isOpeningHandoff = ownsHandoff && handoffSource.wasActive && index === flashVideos?.initialIndex &&
+      visibleEntryKey === undefined && pagerPhase.current === 'idle';
+    const isActivePlayer = playbackAllowed && playerWindowState === 'active' &&
+      (entry.key === visibleEntryKey || isOpeningHandoff);
     const mediaState = feedMediaMemory.get(mediaKey);
     const isCurrentPlayback = () => playbackAllowedRef.current &&
-      visibleEntryKeyRef.current === entry.key &&
+      (visibleEntryKeyRef.current === entry.key ||
+        (isOpeningHandoff && visibleEntryKeyRef.current === undefined && pagerPhase.current === 'idle')) &&
+      entryAt(currentIndexRef.current)?.key === entry.key &&
       entryAt(currentIndexRef.current)?.reel.videoUrl === item.videoUrl;
     const itemLike = clipLikeState(item);
     const isLiked = itemLike.liked;
@@ -1534,6 +1591,136 @@ export function ReelFeedScreen() {
     const isCurrentPage = index === currentIndex;
     const hasCaptionPreview = captionDetailsOpen && isCurrentPage;
 
+    const playbackControls: FlashVideoFullscreenControls = {
+      muted: flashVideos ? feedMediaMemory.get(`flash:${item.id}:sound`).muted : muted,
+      centeredControls: true,
+      nativePreviewId: AndroidClipSwipePreview ? entry.key : undefined,
+      controlsEnabled: isActivePlayer,
+      paused: !isActivePlayer || mediaState.paused,
+      onPlaybackTiming: __DEV__ ? event => {
+        const current = entryAt(index);
+        if (current?.key !== entry.key || current.reel.videoUrl !== item.videoUrl) return;
+        if (preloading && (event.phase === 'load_start' || event.phase === 'display_ready')) {
+          const cache = preloadTrace.current;
+          if (event.phase === 'load_start') {
+            cache.delete(entry.key);
+            cache.set(entry.key, { uri: item.videoUrl, loadStartedAt: event.at });
+            if (cache.size > 16) cache.delete(cache.keys().next().value!);
+          } else {
+            const previous = cache.get(entry.key);
+            cache.set(entry.key, {
+              uri: item.videoUrl, loadStartedAt: previous?.loadStartedAt, displayReadyAt: event.at,
+            });
+          }
+        }
+        const session = swipeSession.current;
+        if (!session || (event.previewSession !== undefined && event.previewSession !== session.id)) return;
+        if (session.settledKey && session.settledKey !== entry.key) return;
+        if (!session.visible.has(entry.key) && session.settledKey !== entry.key) return;
+        traceSwipe(session.id, entry, event.phase === 'load_start' && preloading ? 'preload_started' : event.phase, event.at);
+      } : undefined,
+      onMediaPress: isActivePlayer && isClipsTab ? () => {
+        if (isCurrentPlayback()) revealCreateButton();
+      } : undefined,
+      onMediaDoubleTap: isActivePlayer && clipActionsAvailable ? () => {
+        if (!isCurrentPlayback()) return;
+        if (isClipsTab) revealCreateButton();
+        likeClip(item);
+      } : undefined,
+      onMutedChange: value => {
+        if (flashVideos) {
+          feedMediaMemory.update(`flash:${item.id}:sound`, { muted: value });
+          setMediaStateVersion(version => version + 1);
+        } else setMuted(value);
+      },
+      onPausedChange: paused => {
+        feedMediaMemory.update(mediaKey, { paused });
+        setMediaStateVersion(version => version + 1);
+      },
+      onPlaybackReady: isActivePlayer ? timing => {
+        if (!isCurrentPlayback()) return;
+        setReadyEntry({ key: entry.key, uri: item.videoUrl });
+        const active = activation.current?.key === entry.key && activation.current.uri === item.videoUrl
+          ? activation.current : null;
+        const activatedAt = active?.at ?? timing.playRequestedAt;
+        const startupMs = Math.max(0, Math.max(timing.playRequestedAt, timing.firstFrameAt) - activatedAt);
+        if (__DEV__) {
+          console.info('[Clips startup]', {
+            id: item.id,
+            distance: active?.distance ?? 0,
+            prepared: timing.prepared,
+            activationToPlayMs: Math.max(0, timing.playRequestedAt - activatedAt),
+            sourceLoadFromActivationMs: timing.sourceStartedAt == null ? null : timing.sourceStartedAt - activatedAt,
+            activationToFrameMs: startupMs,
+          });
+        }
+        if (item.reportTarget?.kind !== 'content_post') return;
+        recordClipPlaybackPerformance(item.reportTarget.id, {
+          eventType: 'first_frame',
+          valueMs: startupMs,
+          sourceType:
+            item.playback?.type ??
+            (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
+              ? 'hls'
+              : 'mp4'),
+          preloaded: timing.prepared,
+          sessionId: analyticsSessionId.current ?? undefined,
+        }).catch(() => undefined);
+      } : undefined,
+      onBufferingChange: isActivePlayer ? isBuffering => {
+        if (!isCurrentPlayback()) return;
+        setBufferingEntryKey(isBuffering ? entry.key : null);
+        if (item.reportTarget?.kind !== 'content_post') return;
+        if (isBuffering) {
+          bufferingStartedAtRef.current ??= { key: entry.key, at: Date.now() };
+          return;
+        }
+        const buffering = bufferingStartedAtRef.current;
+        bufferingStartedAtRef.current = null;
+        if (buffering?.key !== entry.key) return;
+        recordClipPlaybackPerformance(item.reportTarget.id, {
+          eventType: 'rebuffer',
+          valueMs: Date.now() - buffering.at,
+          sourceType:
+            item.playback?.type ??
+            (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
+              ? 'hls'
+              : 'mp4'),
+          preloaded: false,
+          sessionId: analyticsSessionId.current ?? undefined,
+        }).catch(() => undefined);
+      } : undefined,
+      onPlaybackError: isActivePlayer ? message => {
+        // Restricted content can use short-lived R2 or Stream playback
+        // URLs. Refresh after an HTTP status error so the API can issue
+        // a new authorized URL without teaching the client token rules.
+        if (!providerList &&
+          message.includes('ERROR_CODE_IO_BAD_HTTP_STATUS') &&
+          item.reportTarget?.kind === 'content_post'
+        ) {
+          void refreshPlaybackUrls(item);
+        }
+      } : undefined,
+      seekControllerId: isActivePlayer ? entry.key : undefined,
+      onSeekControllerChange: isActivePlayer ? registerClipSeekController : undefined,
+      onPlaybackProgress: isActivePlayer ? (currentTime, _duration) => {
+        if (!isCurrentPlayback()) return;
+        feedMediaMemory.update(mediaKey, { position: currentTime });
+        updateClipProgress(entry.key, currentTime, _duration);
+        if (clipActionsAvailable) trackPlayback(item, currentTime * 1_000, false);
+      } : undefined,
+      onPlaybackComplete: isActivePlayer ? duration => {
+        if (!isCurrentPlayback() || duration <= 0) {
+          return;
+        }
+        feedMediaMemory.update(mediaKey, { position: 0 });
+        if (clipActionsAvailable) trackPlayback(item, duration * 1_000, true);
+        if (autoScroll) {
+          goToNextReel();
+        }
+      } : undefined,
+    };
+
     return (
       <View style={[styles.reel, { height: pageHeight, width: pageWidth }]}>
         <Animated.View
@@ -1541,12 +1728,17 @@ export function ReelFeedScreen() {
           pointerEvents={hasCaptionPreview ? 'none' : 'auto'}
         >
           {item.posterUrl ? <Image source={{ uri: item.posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
-          {!item.posterUrl && !showPlayer ? (
+          {!item.posterUrl && !showPlayer && !ownsHandoff ? (
             <View pointerEvents="none" style={styles.posterPlaceholder}>
               <AppIcon name="reels" size={34} color="rgba(255,255,255,0.55)" />
             </View>
           ) : null}
-          {showPlayer ? (
+          {ownsHandoff && handoffId ? (
+            <FlashReelVideoHost
+              id={handoffId}
+              controls={{ ...playbackControls, resizeMode: 'cover', pagerGesture: nativePagerGesture }}
+            />
+          ) : showPlayer ? (
             <VideoPlayer
               key={item.activeFlashVideoId ? `${entry.key}:${item.activeFlashVideoId}` : entry.key}
               uri={item.videoUrl}
@@ -1555,141 +1747,15 @@ export function ReelFeedScreen() {
                   ? item.playback.fallbackMp4Url : undefined
               ) ?? undefined}
               poster={item.posterUrl || undefined}
-              muted={flashVideos ? feedMediaMemory.get(`flash:${item.id}:sound`).muted : muted}
               transparentControls
               pinchToZoom
-              centeredControls
-              controlsEnabled={isActivePlayer}
               preloading={preloading}
-              nativePreviewId={AndroidClipSwipePreview ? entry.key : undefined}
               showPreparedFrame={!sharedClip}
               previewPlayback={previewSession === undefined ? undefined : {
                 session: previewSession, maxSeconds: CLIP_PREVIEW_SECONDS,
               }}
-              paused={!isActivePlayer || mediaState.paused}
               initialPositionSeconds={mediaState.position}
-              onPlaybackTiming={__DEV__ ? event => {
-                const current = entryAt(index);
-                if (current?.key !== entry.key || current.reel.videoUrl !== item.videoUrl) return;
-                if (preloading && (event.phase === 'load_start' || event.phase === 'display_ready')) {
-                  const cache = preloadTrace.current;
-                  if (event.phase === 'load_start') {
-                    cache.delete(entry.key);
-                    cache.set(entry.key, { uri: item.videoUrl, loadStartedAt: event.at });
-                    if (cache.size > 16) cache.delete(cache.keys().next().value!);
-                  } else {
-                    const previous = cache.get(entry.key);
-                    cache.set(entry.key, {
-                      uri: item.videoUrl, loadStartedAt: previous?.loadStartedAt, displayReadyAt: event.at,
-                    });
-                  }
-                }
-                const session = swipeSession.current;
-                if (!session || (event.previewSession !== undefined && event.previewSession !== session.id)) return;
-                if (session.settledKey && session.settledKey !== entry.key) return;
-                if (!session.visible.has(entry.key) && session.settledKey !== entry.key) return;
-                traceSwipe(session.id, entry, event.phase === 'load_start' && preloading ? 'preload_started' : event.phase, event.at);
-              } : undefined}
-              onMediaPress={isActivePlayer && isClipsTab ? () => {
-                if (isCurrentPlayback()) revealCreateButton();
-              } : undefined}
-              onMediaDoubleTap={isActivePlayer && clipActionsAvailable ? () => {
-                if (!isCurrentPlayback()) return;
-                if (isClipsTab) revealCreateButton();
-                likeClip(item);
-              } : undefined}
-              onMutedChange={value => {
-                if (flashVideos) {
-                  feedMediaMemory.update(`flash:${item.id}:sound`, { muted: value });
-                  setMediaStateVersion(version => version + 1);
-                } else setMuted(value);
-              }}
-              onPausedChange={paused => {
-                feedMediaMemory.update(mediaKey, { paused });
-                setMediaStateVersion(version => version + 1);
-              }}
-              onPlaybackReady={isActivePlayer ? timing => {
-                if (!isCurrentPlayback()) return;
-                setReadyEntry({ key: entry.key, uri: item.videoUrl });
-                const active = activation.current?.key === entry.key && activation.current.uri === item.videoUrl
-                  ? activation.current : null;
-                const activatedAt = active?.at ?? timing.playRequestedAt;
-                const startupMs = Math.max(0, Math.max(timing.playRequestedAt, timing.firstFrameAt) - activatedAt);
-                if (__DEV__) {
-                  console.info('[Clips startup]', {
-                    id: item.id,
-                    distance: active?.distance ?? 0,
-                    prepared: timing.prepared,
-                    activationToPlayMs: Math.max(0, timing.playRequestedAt - activatedAt),
-                    sourceLoadFromActivationMs: timing.sourceStartedAt == null ? null : timing.sourceStartedAt - activatedAt,
-                    activationToFrameMs: startupMs,
-                  });
-                }
-                if (item.reportTarget?.kind !== 'content_post') return;
-                recordClipPlaybackPerformance(item.reportTarget.id, {
-                  eventType: 'first_frame',
-                  valueMs: startupMs,
-                  sourceType:
-                    item.playback?.type ??
-                    (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
-                      ? 'hls'
-                      : 'mp4'),
-                  preloaded: timing.prepared,
-                  sessionId: analyticsSessionId.current ?? undefined,
-                }).catch(() => undefined);
-              } : undefined}
-              onBufferingChange={isActivePlayer ? isBuffering => {
-                if (!isCurrentPlayback()) return;
-                setBufferingEntryKey(isBuffering ? entry.key : null);
-                if (item.reportTarget?.kind !== 'content_post') return;
-                if (isBuffering) {
-                  bufferingStartedAtRef.current ??= { key: entry.key, at: Date.now() };
-                  return;
-                }
-                const buffering = bufferingStartedAtRef.current;
-                bufferingStartedAtRef.current = null;
-                if (buffering?.key !== entry.key) return;
-                recordClipPlaybackPerformance(item.reportTarget.id, {
-                  eventType: 'rebuffer',
-                  valueMs: Date.now() - buffering.at,
-                  sourceType:
-                    item.playback?.type ??
-                    (typeof item.videoUrl === 'string' && item.videoUrl.includes('.m3u8')
-                      ? 'hls'
-                      : 'mp4'),
-                  preloaded: false,
-                  sessionId: analyticsSessionId.current ?? undefined,
-                }).catch(() => undefined);
-              } : undefined}
-              onPlaybackError={isActivePlayer ? message => {
-                // Restricted content can use short-lived R2 or Stream playback
-                // URLs. Refresh after an HTTP status error so the API can issue
-                // a new authorized URL without teaching the client token rules.
-                if (!providerList &&
-                  message.includes('ERROR_CODE_IO_BAD_HTTP_STATUS') &&
-                  item.reportTarget?.kind === 'content_post'
-                ) {
-                  void refreshPlaybackUrls(item);
-                }
-              } : undefined}
-              seekControllerId={isActivePlayer ? entry.key : undefined}
-              onSeekControllerChange={isActivePlayer ? registerClipSeekController : undefined}
-              onPlaybackProgress={isActivePlayer ? (currentTime, _duration) => {
-                if (!isCurrentPlayback()) return;
-                feedMediaMemory.update(mediaKey, { position: currentTime });
-                updateClipProgress(entry.key, currentTime, _duration);
-                if (clipActionsAvailable) trackPlayback(item, currentTime * 1_000, false);
-              } : undefined}
-              onPlaybackComplete={isActivePlayer ? duration => {
-                if (!isCurrentPlayback() || duration <= 0) {
-                  return;
-                }
-                feedMediaMemory.update(mediaKey, { position: 0 });
-                if (clipActionsAvailable) trackPlayback(item, duration * 1_000, true);
-                if (autoScroll) {
-                  goToNextReel();
-                }
-              } : undefined}
+              {...playbackControls}
             />
           ) : null}
         </Animated.View>
@@ -1723,8 +1789,10 @@ export function ReelFeedScreen() {
                 name="heart"
                 variant={actionVariant}
                 layout="column"
-                style={canOpenLikedBy ? styles.separateLikeIcon : undefined}
-                count={showLikeCount && !canOpenLikedBy ? formatCount(itemLike.count) : undefined}
+                style={canOpenLikedBy ? styles.separateLikeIcon : showLikeCount ? styles.countedRailAction : undefined}
+                count={showLikeCount && !canOpenLikedBy ? formatEngagementCount(itemLike.count) : undefined}
+                countStyle={styles.railCount}
+                countMaxFontSizeMultiplier={ACTION_COUNT_MAX_SCALE}
                 active={isLiked}
                 filled={isLiked}
                 color={isLiked ? palette.like : undefined}
@@ -1741,8 +1809,13 @@ export function ReelFeedScreen() {
                   onPress={() => setLikedBy({ postId: contentPostId, surface: item.sourceFormat === 'flash' ? 'flash' : 'clip', likeCount: itemLike.count, viewCount: item.contentMetadata?.viewCount })}
                   style={styles.likerCountTarget}
                 >
-                  <Text numberOfLines={1} adjustsFontSizeToFit style={styles.likerCount}>
-                    {formatCount(itemLike.count)}
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={ACTION_COUNT_MAX_SCALE}
+                    style={styles.railCount}
+                  >
+                    {formatEngagementCount(itemLike.count)}
                   </Text>
                 </PressableScale>
               ) : null}
@@ -1752,7 +1825,10 @@ export function ReelFeedScreen() {
                 name="comment"
                 variant={actionVariant}
                 layout="column"
-                count={canComment ? formatCount(displayedCommentCount) : undefined}
+                style={canComment ? styles.countedRailAction : undefined}
+                count={canComment ? formatEngagementCount(displayedCommentCount) : undefined}
+                countStyle={styles.railCount}
+                countMaxFontSizeMultiplier={ACTION_COUNT_MAX_SCALE}
                 accessibilityLabel={canComment ? `Clip comments, ${displayedCommentCount}` : 'Clip comments'}
                 disabled={!canComment}
                 onPress={openClipComments}
@@ -1776,10 +1852,13 @@ export function ReelFeedScreen() {
               name="send"
               variant={actionVariant}
               layout="column"
-              count={showShareCount ? formatCount(shareCount) : undefined}
+              style={showShareCount ? styles.countedRailAction : undefined}
+              count={showShareCount ? formatEngagementCount(shareCount) : undefined}
+              countStyle={styles.railCount}
+              countMaxFontSizeMultiplier={ACTION_COUNT_MAX_SCALE}
               countColor={palette.white}
               accessibilityLabel={clipActionsAvailable
-                ? showShareCount ? `Share clip, ${formatCount(shareCount)} ${shareCount === 1 ? 'share' : 'shares'}` : 'Share clip'
+                ? showShareCount ? `Share clip, ${shareCount} ${shareCount === 1 ? 'share' : 'shares'}` : 'Share clip'
                 : 'Share business profile'}
               onPress={() => shareClip(item)}
             />
@@ -1934,7 +2013,7 @@ export function ReelFeedScreen() {
         maxToRenderPerBatch={3}
         windowSize={3}
         removeClippedSubviews={false}
-        pagingEnabled
+        pagingEnabled={!nativePaging}
         scrollEnabled={!commentsOpen && !likedBy}
         showsVerticalScrollIndicator={false}
         decelerationRate="fast"
@@ -2032,7 +2111,7 @@ export function ReelFeedScreen() {
   return (
     <View style={styles.root}>
       {AndroidClipSwipePreview ? (
-        <AndroidClipSwipePreview style={styles.list} previewConfig={nativeSwipeConfig}>
+        <AndroidClipSwipePreview style={styles.list} previewConfig={nativeSwipeConfig} onPageSettled={onNativePageSettled}>
           {pager}
         </AndroidClipSwipePreview>
       ) : pager}
@@ -2320,25 +2399,44 @@ const styles = StyleSheet.create({
   sideActions: {
     position: 'absolute',
     right: 10,
+    width: ACTION_RAIL_WIDTH,
     alignItems: 'center',
     paddingVertical: 3,
     borderRadius: 25,
   },
   actionShade: { backgroundColor: 'rgba(0,0,0,0.36)' },
   likeAction: { alignItems: 'center' },
-  separateLikeIcon: { minHeight: 44, justifyContent: 'flex-end', paddingBottom: 2 },
+  // The separate Like and count targets share the same glyph and count
+  // positions as the combined Comments and Shares buttons.
+  separateLikeIcon: {
+    width: ACTION_RAIL_WIDTH,
+    minHeight: ACTION_ICON_TARGET_HEIGHT,
+    justifyContent: 'flex-start',
+    paddingTop: ACTION_ICON_TOP,
+  },
+  countedRailAction: {
+    width: ACTION_RAIL_WIDTH,
+    minHeight: ACTION_ICON_TARGET_HEIGHT + ACTION_COUNT_TARGET_HEIGHT,
+    justifyContent: 'flex-start',
+    paddingTop: ACTION_ICON_TOP,
+    paddingBottom: 0,
+    paddingHorizontal: 3,
+    gap: ACTION_COUNT_GAP,
+  },
   likerCountTarget: {
-    width: 50,
-    minHeight: 44,
-    paddingHorizontal: 2,
+    width: ACTION_RAIL_WIDTH,
+    minHeight: ACTION_COUNT_TARGET_HEIGHT,
+    paddingHorizontal: 3,
     alignItems: 'center',
   },
-  likerCount: {
+  railCount: {
     color: palette.white,
     maxWidth: '100%',
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
     textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },

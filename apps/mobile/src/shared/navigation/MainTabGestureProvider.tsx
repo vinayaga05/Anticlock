@@ -77,16 +77,22 @@ function PriorityHorizontalScrollView({ onLayout, onContentSizeChange, onScroll,
   ) : scrollView;
 }
 
-function SimultaneousVerticalScroll({ children }: { children: React.ReactElement }) {
+export function useMainTabVerticalGesture() {
   const tabSwipe = useContext(MainTabSwipeContext);
-  const gesture = useMemo(() => tabSwipe
-    ? Gesture.Native().shouldCancelWhenOutside(false).simultaneousWithExternalGesture(tabSwipe)
-    : null, [tabSwipe]);
-  return gesture ? (
+  return useMemo(() => {
+    const gesture = Gesture.Native().shouldCancelWhenOutside(false);
+    if (tabSwipe) gesture.requireExternalGestureToFail(tabSwipe);
+    return gesture;
+  }, [tabSwipe]);
+}
+
+function PriorityVerticalScroll({ children }: { children: React.ReactElement }) {
+  const gesture = useMainTabVerticalGesture();
+  return (
     <MediaGestureBoundary gesture={gesture}>
       <GestureDetector gesture={gesture}>{children}</GestureDetector>
     </MediaGestureBoundary>
-  ) : children;
+  );
 }
 
 export function MainTabGestureProvider({
@@ -96,7 +102,7 @@ export function MainTabGestureProvider({
   return (
     <MainTabSwipeContext.Provider value={gesture}>
       <MainTabScrollViewContext.Provider value={PriorityHorizontalScrollView}>
-        <MainTabVerticalScrollContext.Provider value={SimultaneousVerticalScroll}>
+        <MainTabVerticalScrollContext.Provider value={PriorityVerticalScroll}>
           {children}
         </MainTabVerticalScrollContext.Provider>
       </MainTabScrollViewContext.Provider>

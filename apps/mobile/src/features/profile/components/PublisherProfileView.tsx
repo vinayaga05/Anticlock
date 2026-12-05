@@ -1,4 +1,6 @@
 import { FlatList } from '@/shared/components/ScrollToTop';
+import { OpenLiveBadge } from '@/features/live/LiveChrome';
+import { useLiveDiscovery } from '@/features/live/liveApi';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
@@ -18,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { IconButton } from '@/shared/components/IconButton';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
@@ -106,6 +109,7 @@ export function PublisherProfileView({
   const followerRef = globalActive
     ? { id: globalActive.id, type: identityProfileType(globalActive) }
     : null;
+  const [liveSession] = useLiveDiscovery(followerRef, activeRef);
   const [tab, setTab] = useState<Tab>('clip');
   const profileQuery = useContentProfileQuery(activeRef?.type, activeRef?.id, followerRef);
   const postsQuery = useContentProfilePostsQuery(
@@ -145,6 +149,8 @@ export function PublisherProfileView({
   const showSwitcher =
     identities.length > 1 && activeRef !== null && ownedIds.has(activeRef.id);
   const publisher = profile?.publisher;
+  const [photoProfileId, setPhotoProfileId] = useState<string | null>(null);
+  const closePhoto = useCallback(() => setPhotoProfileId(null), []);
   const followedRef = publisher ? { id: publisher.id, type: publisher.type } : null;
   const followMutation = useProfileFollowMutation(followerRef, followedRef);
   const [openingChat, setOpeningChat] = useState(false);
@@ -302,7 +308,15 @@ export function PublisherProfileView({
         />
       ) : null}
       <View style={styles.statsRow}>
-        <ProfileAvatar plain name={publisher?.displayName ?? ''} uri={publisher?.avatarUrl} size={86} business={publisher?.type === 'business'} onImageError={() => void profileQuery.refetch()} />
+        <ProfileAvatar
+          plain
+          name={publisher?.displayName ?? ''}
+          uri={publisher?.avatarUrl}
+          size={86}
+          business={publisher?.type === 'business'}
+          onImageError={() => void profileQuery.refetch()}
+          onPhotoPress={publisher ? () => setPhotoProfileId(publisher.id) : undefined}
+        />
         <View style={styles.stats}>
           {(
             [
@@ -326,6 +340,7 @@ export function PublisherProfileView({
         </View>
       </View>
       <View style={styles.identity}>
+        {liveSession ? <OpenLiveBadge session={liveSession} viewer={followerRef} /> : null}
         <View style={styles.nameRow}>
           <Text style={[styles.displayName, { color: theme.colors.textPrimary }]}>
             {publisher?.displayName ?? (profileQuery.isError ? 'Profile unavailable' : 'Loading…')}
@@ -615,6 +630,9 @@ export function PublisherProfileView({
           );
         }}
       />
+      {publisher?.avatarUrl && activeRef?.id === photoProfileId && publisher.id === photoProfileId ? (
+        <PhotoViewer key={publisher.avatarUrl} url={publisher.avatarUrl} imageLabel="Profile photo" onClose={closePhoto} />
+      ) : null}
     </View>
   );
 }

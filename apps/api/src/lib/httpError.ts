@@ -1,6 +1,6 @@
 import { ZodError } from 'zod';
 
-export type HttpErrorStatus = 400 | 401 | 403 | 404 | 408 | 409 | 410 | 422 | 429 | 500;
+export type HttpErrorStatus = 400 | 401 | 403 | 404 | 408 | 409 | 410 | 422 | 429 | 500 | 503;
 
 export type HttpErrorBody = {
   error: { code: string; message: string; details?: unknown };
@@ -69,7 +69,7 @@ export function httpError(
 
   const e = err as { status?: unknown; code?: unknown; message?: unknown };
   const status = typeof e?.status === 'number' ? e.status : undefined;
-  if (status !== undefined && status >= 400 && status < 500) {
+  if (status !== undefined && ((status >= 400 && status < 500) || (status === 503 && err instanceof ApiError))) {
     return {
       status: status as HttpErrorStatus,
       body: {

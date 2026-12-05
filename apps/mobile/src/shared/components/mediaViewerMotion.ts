@@ -1,6 +1,7 @@
 import { ReduceMotion } from 'react-native-reanimated';
 import type { StoryTrayAnchor } from '@/shared/navigation/types';
 
+/** Shared timing for photo and story dismissal. */
 export const MEDIA_VIEWER_TRANSITION = {
   duration: 240,
   reduceMotion: ReduceMotion.System,

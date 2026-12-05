@@ -74,3 +74,29 @@ it('opens follow requests for the receiving profile', () => {
     params: { profileId: 'business-id', profileType: 'business', direction: 'followers' },
   });
 });
+
+it('opens the exact liked Flash post or Clip with its recipient profile', () => {
+  const postId = '11111111-1111-4111-8111-111111111111';
+  const viewerProfile = { id: '22222222-2222-4222-8222-222222222222', type: 'business' };
+  const data = { type: 'content_post_like', kind: 'content_post_like', postId, viewerProfile };
+  expect(routeForNotification({ ...data, format: 'flash' })).toEqual({
+    screen: 'SharedFlashPost', params: { postId, viewer: viewerProfile },
+  });
+  expect(routeForNotification({ ...data, format: 'clip' })).toEqual({
+    screen: 'SharedClip', params: { clipId: postId, viewer: viewerProfile },
+  });
+  expect(routeForNotification({ ...data, format: 'story' })).toBeNull();
+  expect(routeForNotification({ ...data, format: 'clip', viewerProfile: undefined })).toBeNull();
+});
+
+test('opens exact Live and scheduled Live sessions using the authorized notification profile', () => {
+  const sessionId = '11111111-1111-4111-8111-111111111111';
+  const viewerProfile = { id: '22222222-2222-4222-8222-222222222222', type: 'business' };
+  expect(routeForNotification({ kind: 'live', type: 'status_update', sessionId, viewerProfile })).toEqual({
+    screen: 'LiveRoom', params: { sessionId, viewer: viewerProfile },
+  });
+  expect(routeForNotification({ kind: 'live_scheduled', type: 'status_update', scheduleId: sessionId, viewerProfile })).toEqual({
+    screen: 'LiveSchedule', params: { scheduleId: sessionId, viewer: viewerProfile },
+  });
+  expect(routeForNotification({ kind: 'live', sessionId: '../../other' })).toBeNull();
+});

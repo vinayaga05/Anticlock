@@ -394,7 +394,7 @@ export class ProfileFollowService {
       type: status === 'pending' ? 'follow_request' : 'new_follower',
       title: status === 'pending' ? 'Follow request' : 'New follower',
       body: `${followerPublisher?.displayName ?? 'Someone'} ${status === 'pending' ? 'requested to follow' : 'followed'} your ${followed.type === 'business' ? 'business' : 'profile'}`,
-      data: { followerProfile: follower, followedProfile: followed },
+      data: { followerProfile: follower, followedProfile: followed, ...(status === 'pending' ? { followRequestId: inserted.id } : {}) },
     }).catch(() => undefined);
     if (status === 'accepted') await syncProfileConversationQuietly(follower, followed);
     await socialChanged(follower, followed, { revoked: false, privateProfile: privacy.isPrivate });
@@ -526,7 +526,7 @@ export class ProfileFollowService {
     return { removed: Boolean(removed), followedCounts: await profileConnectionCounts(followed) };
   }
 
-  async accept(userId: string, followed: PublisherRef, follower: PublisherRef) {
+  async accept(userId: string, followed: PublisherRef, follower: PublisherRef, requestId?: string) {
     await resolveOwnedPublisher(userId, followed);
     await assertExisting(follower);
     if (await profilesAreBlocked(follower, followed)) throw appError('Profile unavailable', 'profile_blocked', 403);
@@ -538,10 +538,11 @@ export class ProfileFollowService {
       eq(profileFollows.followerProfileId, follower.id), eq(profileFollows.followerProfileType, follower.type),
       eq(profileFollows.followedProfileId, followed.id), eq(profileFollows.followedProfileType, followed.type),
       eq(profileFollows.status, 'pending'),
+        requestId ? eq(profileFollows.id, requestId) : undefined,
     )).returning();
     });
     if (!accepted) {
-      if (await hasAcceptedFollow(follower, followed)) return { accepted: true };
+      if (!requestId && await hasAcceptedFollow(follower, followed)) return { accepted: true };
       throw appError('Follow request not found', 'not_found', 404);
     }
     const followerPrivacy = await getProfilePrivacy(follower);
@@ -554,7 +555,7 @@ export class ProfileFollowService {
     return accepted;
   }
 
-  async reject(userId: string, followed: PublisherRef, follower: PublisherRef) {
+  async reject(userId: string, followed: PublisherRef, follower: PublisherRef, requestId?: string) {
     await resolveOwnedPublisher(userId, followed);
     const [removed] = await db.transaction(async tx => {
       await lockProfiles(tx, follower, followed);
@@ -562,8 +563,10 @@ export class ProfileFollowService {
       eq(profileFollows.followerProfileId, follower.id), eq(profileFollows.followerProfileType, follower.type),
       eq(profileFollows.followedProfileId, followed.id), eq(profileFollows.followedProfileType, followed.type),
       eq(profileFollows.status, 'pending'),
+        requestId ? eq(profileFollows.id, requestId) : undefined,
     )).returning({ id: profileFollows.id });
     });
+    if (requestId && !removed) throw appError('Follow request not found', 'not_found', 404);
     await socialChanged(follower, followed);
     return { removed: Boolean(removed) };
   }

@@ -80,6 +80,9 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
     const removeForeground = setForegroundNotificationHandler(({ notificationId, type, kind }) => {
       if (!current.current.userId || !notificationId) return;
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (kind === 'live' || kind === 'live_scheduled') {
+        void queryClient.invalidateQueries({ queryKey: ['knock-live'] });
+      }
       if (kind === 'knock_rewards') {
         void queryClient.invalidateQueries({ queryKey: ['referrals', 'rewards', current.current.userId] });
       }

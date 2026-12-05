@@ -183,6 +183,10 @@ function KnockCard({
     setBusy(true);
     setError('');
     try {
+      if (item.kind === 'live') {
+        navigation.navigate('LiveRoom', { sessionId: item.id, viewer });
+        return;
+      }
       await inspectKnockItem(item, viewer);
       if (!navigation.isFocused()) return;
       if (item.kind === 'profile')

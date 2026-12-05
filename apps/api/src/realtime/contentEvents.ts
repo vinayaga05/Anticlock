@@ -36,6 +36,8 @@ export type ContentEvent =
 
 export type GroupEventTarget = { userId: string; profileId: string; profileType: 'personal' | 'business' };
 export type GroupRevocation = GroupEventTarget & { groupId: string };
+type LiveRoomEvent = { type: 'live.changed'; sessionId: string };
+type BusEvent = ContentEvent | LiveRoomEvent;
 
 export const CONTENT_EVENTS_CHANNEL = "anticlock:content-events:v1";
 
@@ -51,14 +53,21 @@ function redisUrl() {
   return process.env.REDIS_URL?.trim() || null;
 }
 
-function deliver(event: ContentEvent) {
-  local.emit("event", event);
+function deliver(event: BusEvent) {
+  if (event.type === 'live.changed') {
+    local.emit(`live:${event.sessionId}`);
+  } else {
+    local.emit("event", event);
+  }
 }
 
-function parseEvent(raw: string): ContentEvent | null {
+function parseEvent(raw: string): BusEvent | null {
   try {
-    const { origin: source, ...value } = JSON.parse(raw) as Partial<ContentEvent> & { origin?: string };
+    const { origin: source, ...value } = JSON.parse(raw) as Partial<BusEvent> & { origin?: string };
     if (source === origin) return null;
+    if (value.type === 'live.changed' && typeof value.sessionId === 'string') {
+      return { type: 'live.changed', sessionId: value.sessionId };
+    }
     if (value.type === 'group.changed' && Array.isArray(value.accounts)) {
       return { type: value.type, accounts: value.accounts, revoked: Array.isArray(value.revoked) ? value.revoked : undefined };
     }
@@ -96,7 +105,7 @@ function ensureSubscriber() {
 }
 
 /** Fire-and-forget: never fails the request that changed the content. */
-export async function publishContentEvent(event: ContentEvent): Promise<void> {
+async function publishEvent(event: BusEvent): Promise<void> {
   deliver(event);
   const url = redisUrl();
   if (!url) return;
@@ -120,6 +129,30 @@ export async function publishContentEvent(event: ContentEvent): Promise<void> {
   } catch {
     // Local listeners have already received the change.
   }
+}
+
+export function publishContentEvent(event: ContentEvent) {
+  return publishEvent(event);
+}
+
+const pendingLiveEvents = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Coalesce room updates before writing to Redis and notifying room listeners. */
+export function publishLiveRoomChange(sessionId: string) {
+  if (pendingLiveEvents.has(sessionId)) return;
+  const timer = setTimeout(() => {
+    pendingLiveEvents.delete(sessionId);
+    void publishEvent({ type: 'live.changed', sessionId });
+  }, 1200);
+  timer.unref();
+  pendingLiveEvents.set(sessionId, timer);
+}
+
+export function subscribeLiveRoom(sessionId: string, listener: () => void) {
+  ensureSubscriber();
+  const event = `live:${sessionId}`;
+  local.on(event, listener);
+  return () => local.off(event, listener);
 }
 
 export function subscribeContentEvents(
@@ -152,6 +185,8 @@ export function postEvent(
 }
 
 export async function closeContentEvents() {
+  for (const timer of pendingLiveEvents.values()) clearTimeout(timer);
+  pendingLiveEvents.clear();
   await Promise.all(
     [publisher, subscriber].map((client) => client?.quit().catch(() => undefined)),
   );

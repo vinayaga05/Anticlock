@@ -31,6 +31,7 @@ import { z, ZodError } from "zod";
 import { db } from "../db/client.js";
 import { isMobileSessionActive } from '../lib/mobileSessions.js';
 import { groupEventForViewer } from '../realtime/groupEvents.js';
+import { updateContentPostLikeNotification } from '../notifications/contentPostLikeNotifications.js';
 import { influencerProfiles } from "../db/influencerSchema.js";
 import { promotionCardsForClips } from "../influencers/InfluencerService.js";
 import {
@@ -1674,6 +1675,7 @@ contentMobileRoutes.put("/posts/:id/like", async (c) => {
           .where(updateCondition)
           .returning({ likeCount: contentPosts.likeCount });
         if (!updated) throw clipNotFoundError();
+        await updateContentPostLikeNotification(tx, post, mobileUserId, true);
         return { liked: true, changed: true, likeCount: updated.likeCount };
       }
 
@@ -1694,6 +1696,7 @@ contentMobileRoutes.put("/posts/:id/like", async (c) => {
         .where(updateCondition)
         .returning({ likeCount: contentPosts.likeCount });
       if (!updated) throw clipNotFoundError();
+      await updateContentPostLikeNotification(tx, post, mobileUserId, false);
       return { liked: false, changed: true, likeCount: updated.likeCount };
     });
     const hideLikes = post.clipSettings?.hideLikeCount &&

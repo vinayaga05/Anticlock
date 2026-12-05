@@ -31,14 +31,17 @@ import {
   shouldDismissMediaViewer,
 } from './mediaViewerMotion';
 
-export function FlashPhotoViewer({
+export function PhotoViewer({
   url,
+  imageLabel,
   onClose,
 }: {
   url: string | number;
+  imageLabel: string;
   onClose: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const { width, height } = useWindowDimensions();
   const openness = useSharedValue(1);
   const drag = useSharedValue(0);
@@ -126,8 +129,12 @@ export function FlashPhotoViewer({
                   <View style={styles.recovery}>
                     <Text style={styles.label}>Couldn’t load photo</Text>
                     <PressableScale
+                      accessibilityLabel="Retry photo"
                       style={styles.retry}
-                      onPress={() => setFailed(false)}
+                      onPress={() => {
+                        setRetry(count => count + 1);
+                        setFailed(false);
+                      }}
                     >
                       <Text style={styles.label}>Try again</Text>
                     </PressableScale>
@@ -135,13 +142,13 @@ export function FlashPhotoViewer({
                 ) : (
                   <View style={styles.viewport}>
                     <PinchZoomMedia mediaKey={url}>
-                    <Image
-                      source={typeof url === 'number' ? url : { uri: url }}
-                      style={styles.photo}
-                      resizeMode="contain"
-                      accessibilityLabel="Flash photo"
-                      onError={() => setFailed(true)}
-                    />
+                      <Image
+                        source={typeof url === 'number' ? url : { uri: url, cache: retry ? 'reload' : 'default' }}
+                        style={styles.photo}
+                        resizeMode="contain"
+                        accessibilityLabel={imageLabel}
+                        onError={() => setFailed(true)}
+                      />
                     </PinchZoomMedia>
                   </View>
                 )}

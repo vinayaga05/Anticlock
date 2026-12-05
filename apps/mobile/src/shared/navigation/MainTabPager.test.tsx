@@ -7,7 +7,13 @@ import { MainTabPager } from './MainTabPager';
 import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
 
 type PanEvent = { translationX: number; velocityX: number };
+type TouchCallback = (event: { allTouches: { absoluteX: number; absoluteY: number }[] }, manager: {
+  activate: () => void;
+  fail: () => void;
+}) => void;
 type PanCallbacks = {
+  down: TouchCallback;
+  move: TouchCallback;
   start: (event: PanEvent) => void;
   update: (event: PanEvent) => void;
   finalize: (event: PanEvent, success: boolean) => void;
@@ -21,6 +27,8 @@ jest.mock('@/shared/services/tabFeedback', () => ({
 let mockPan: PanCallbacks;
 let mockFinishTiming: (finished: boolean) => void;
 let mockPosition: {value: number};
+let mockTrackPointerEvents: () => string | undefined;
+let mockSceneRadius: () => number | undefined;
 let mockCommentsOpen = false;
 let mockPagerEnabled = false;
 
@@ -31,9 +39,9 @@ jest.mock('react-native-gesture-handler', () => ({
       return {
         enabled(value: boolean) { mockPagerEnabled = value; return this; },
         maxPointers() { return this; },
-        activeOffsetX() { return this; },
-        failOffsetY() { return this; },
-        onTouchesDown() { return this; },
+        manualActivation() { return this; },
+        onTouchesDown(fn: TouchCallback) { mockPan.down = fn; return this; },
+        onTouchesMove(fn: TouchCallback) { mockPan.move = fn; return this; },
         onStart(fn: PanCallbacks['start']) { mockPan.start = fn; return this; },
         onUpdate(fn: PanCallbacks['update']) { mockPan.update = fn; return this; },
         onFinalize(fn: PanCallbacks['finalize']) { mockPan.finalize = fn; return this; },
@@ -48,11 +56,14 @@ jest.mock('react-native-reanimated', () => ({
   cancelAnimation: jest.fn(),
   Easing: { out: jest.fn(), cubic: jest.fn() },
   runOnJS: (fn: Function) => fn,
-  useAnimatedStyle: (getStyle: () => { transform?: { translateX: number }[]; borderRadius?: number }) => {
-    if (getStyle().transform) {
+  useAnimatedStyle: (getStyle: () => { transform?: { translateX: number }[]; borderRadius?: number; pointerEvents?: string }) => {
+    const style = getStyle();
+    if (style.transform) {
       mockPosition = { get value() { return -getStyle().transform![0].translateX; } };
+      mockTrackPointerEvents = () => getStyle().pointerEvents;
     }
-    return getStyle();
+    if (style.borderRadius !== undefined) mockSceneRadius = () => getStyle().borderRadius;
+    return style;
   },
   useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
   withTiming: (to: number, _config: unknown, finish: (finished: boolean) => void) => {
@@ -119,6 +130,19 @@ function byID(id: string) {
   return renderer.root.findAllByProps({ testID: id })[0];
 }
 
+test('claims a horizontal diagonal before native scrolling and yields vertical drags', () => {
+  const manager = { activate: jest.fn(), fail: jest.fn() };
+  const touch = (absoluteX: number, absoluteY: number) => ({ allTouches: [{ absoluteX, absoluteY }] });
+  mockPan.down(touch(100, 100), manager);
+  mockPan.move(touch(103, 101), manager);
+  expect(manager.activate).not.toHaveBeenCalled();
+  mockPan.move(touch(109, 105), manager);
+  expect(manager.activate).toHaveBeenCalledTimes(1);
+  mockPan.down(touch(100, 100), manager);
+  mockPan.move(touch(104, 110), manager);
+  expect(manager.fail).toHaveBeenCalledTimes(1);
+});
+
 test('moves the pager during a drag and transfers focus only after the settle animation', () => {
   expect(mockPlayFeedback).not.toHaveBeenCalled();
   expect(byID('clips-focus').props.children).toBe('true');
@@ -127,17 +151,22 @@ test('moves the pager during a drag and transfers focus only after the settle an
   expect(byID('main-tab-pager').findAllByProps({ testID: 'fixed-tab-bar' })).toHaveLength(0);
   const restingPosition = Dimensions.get('window').width + 12;
   expect(mockPosition.value).toBe(restingPosition);
+  expect(mockSceneRadius()).toBe(0);
   const touch = { translationX: -240, velocityX: 0 };
   Renderer.act(() => {
     mockPan.start({ ...touch, translationX: -15 });
     mockPan.update(touch);
   });
   expect(mockPosition.value).toBeCloseTo(restingPosition + 240);
+  expect(mockSceneRadius()).toBe(44);
   expect(byID('fixed-tab-bar').props.children).toBe(1);
   Renderer.act(() => mockPan.finalize(touch, true));
+  expect(mockTrackPointerEvents()).toBe('none');
   expect(mockPlayFeedback).not.toHaveBeenCalled();
   expect(byID('flash-focus').props.children).toBe('false');
   Renderer.act(() => mockFinishTiming(true));
+  expect(mockTrackPointerEvents()).toBe('auto');
+  expect(mockSceneRadius()).toBe(0);
   expect(mockPlayFeedback).toHaveBeenCalledTimes(1);
   expect(byID('fixed-tab-bar').props.children).toBe(2);
   expect(byID('clips-focus').props.children).toBe('false');
@@ -154,6 +183,7 @@ test('returns to the current tab when a drag is cancelled', () => {
   });
   expect(mockPlayFeedback).not.toHaveBeenCalled();
   expect(mockPosition.value).toBe(Dimensions.get('window').width + 12);
+  expect(mockTrackPointerEvents()).toBe('auto');
   expect(byID('fixed-tab-bar').props.children).toBe(1);
 });
 

@@ -3,6 +3,9 @@ import Renderer from 'react-test-renderer';
 import { StoryTray } from './StoryTray';
 
 let mockActive: any;
+let mockLiveHosts: unknown[] = [];
+jest.mock('@/features/live/liveApi', () => ({ useLiveDiscovery: () => mockLiveHosts }));
+jest.mock('@/features/live/LiveChrome', () => ({ LiveAvatar: (props: any) => require('react').createElement('live-avatar', props) }));
 const mockSetViewer = jest.fn();
 const mockRefetch = jest.fn();
 const mockOwn = {
@@ -102,4 +105,16 @@ test('an active profile avatar update refreshes Your Story and empty canonical a
   expect(mockSetViewer).toHaveBeenLastCalledWith(
     expect.objectContaining({ avatarUrl: 'https://cdn.example/updated.jpg' }),
   );
+});
+
+
+test('places eligible live broadcasts in front of story entries', () => {
+  const session = { id: 'live-session', title: 'Open Q&A' };
+  mockLiveHosts = [session];
+  try {
+    Renderer.act(() => { tree = Renderer.create(<StoryTray />); });
+    const live = tree.root.findByType('live-avatar' as any);
+    expect(live.props.session).toBe(session);
+    expect(live.parent?.parent?.findAll(node => node.type === ('live-avatar' as any) || node.type === ('story-ring' as any))[0]).toBe(live);
+  } finally { mockLiveHosts = []; }
 });

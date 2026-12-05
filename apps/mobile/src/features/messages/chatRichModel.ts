@@ -4,6 +4,7 @@ import {
   Platform,
   type ImageSourcePropType,
 } from 'react-native';
+import { getLiveSession } from '@/features/live/liveApi';
 import {
   chatKnockItemSchema,
   type ChatCatalogItemId,
@@ -114,6 +115,7 @@ export const chatCatalog: CatalogItem[] = [
 export const knockItemLabel = {
   clip: 'Clip',
   flash: 'Flash post',
+  live: 'Knock Live',
   product: 'Product',
   profile: 'Profile',
 } as const;
@@ -175,6 +177,8 @@ export function parseKnockShareLink(input: string): ChatKnockItem | null {
         ? { kind: 'clip', id }
         : segment === 'flash'
         ? { kind: 'flash', id }
+        : segment === 'live'
+        ? { kind: 'live', id }
         : segment === 'product'
         ? { kind: 'product', id }
         : segment === 'profile'
@@ -244,6 +248,10 @@ export async function inspectKnockItem(
       { signal },
     );
     return product.name;
+  }
+  if (item.kind === 'live') {
+    await getLiveSession(item.id, viewer, signal);
+    return knockItemLabel.live;
   }
   const post = await loadSharedKnockPost(item.kind, item.id, viewer, signal);
   return post.caption?.trim().slice(0, 140) || knockItemLabel[item.kind];

@@ -138,6 +138,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Notifications: { path: 'notifications', alias: ['knock/notifications'] },
       Thread: 'thread/:conversationId',
       SharedFlashPost: 'flash/:postId',
+      LiveRoom: 'live/:sessionId',
 
       // Services
       ServiceTree: { path: 'services/:treeId', alias: ['needs/:treeId'] },

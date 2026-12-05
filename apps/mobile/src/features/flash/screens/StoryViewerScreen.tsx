@@ -77,7 +77,7 @@ import {
   MEDIA_VIEWER_TRANSITION,
   minimizingMediaStyle,
   shouldDismissMediaViewer,
-} from '../components/mediaViewerMotion';
+} from '@/shared/components/mediaViewerMotion';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 const AnimatedKeyboardView =

@@ -100,27 +100,32 @@ export const ScrollView = forwardRef<NativeScrollView, ScrollViewProps>(
     const scroll = useRef<NativeScrollView | null>(null);
     const control = useScrollToTop({ ...props, enabled });
     const ScrollComponent = props.horizontal ? MainTabHorizontalScrollView : NativeScrollView;
+    const scrollView = (
+      <ScrollComponent
+        {...props}
+        ref={useCallback(
+          (node: NativeScrollView | null) => {
+            scroll.current = node;
+            if (typeof forwardedRef === 'function') forwardedRef(node);
+            else if (forwardedRef) forwardedRef.current = node;
+          },
+          [forwardedRef],
+        )}
+        scrollEventThrottle={props.scrollEventThrottle ?? 16}
+        onScroll={control.onScroll}
+        onLayout={control.onLayout}
+        onContentSizeChange={control.onContentSizeChange}
+      >
+        <InsideScrollingContent.Provider value={parentScrolls || enabled}>
+          {props.children}
+        </InsideScrollingContent.Provider>
+      </ScrollComponent>
+    );
     return (
       <>
-        <ScrollComponent
-          {...props}
-          ref={useCallback(
-            (node: NativeScrollView | null) => {
-              scroll.current = node;
-              if (typeof forwardedRef === 'function') forwardedRef(node);
-              else if (forwardedRef) forwardedRef.current = node;
-            },
-            [forwardedRef],
-          )}
-          scrollEventThrottle={props.scrollEventThrottle ?? 16}
-          onScroll={control.onScroll}
-          onLayout={control.onLayout}
-          onContentSizeChange={control.onContentSizeChange}
-        >
-          <InsideScrollingContent.Provider value={parentScrolls || enabled}>
-            {props.children}
-          </InsideScrollingContent.Provider>
-        </ScrollComponent>
+        {!props.horizontal && !parentScrolls ? (
+          <MainTabVerticalScrollBoundary>{scrollView}</MainTabVerticalScrollBoundary>
+        ) : scrollView}
         {control.visible ? (
           <ScrollToTopButton
             onPress={() => scroll.current?.scrollTo({ y: 0, animated: true })}

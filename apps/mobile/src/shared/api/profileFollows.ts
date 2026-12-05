@@ -95,7 +95,7 @@ export function useFollowRequestsQuery(profile: ProfileRef | null) {
 export function useFollowRequestAction(profile: ProfileRef | null) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ action, follower }: { action: 'accept' | 'reject' | 'block'; follower: ProfileRef }) => {
+    mutationFn: async ({ action, follower, requestId }: { action: 'accept' | 'reject' | 'block'; follower: ProfileRef; requestId?: string }) => {
       if (!profile) throw new Error('Profile identity unavailable');
       if (action === 'block') {
         return apiRequest('/v1/profile-follows/blocks', {
@@ -105,10 +105,13 @@ export function useFollowRequestAction(profile: ProfileRef | null) {
       }
       return apiRequest(`/v1/profile-follows/requests/${profile.type}/${profile.id}/${action}`, {
         method: 'POST',
-        body: JSON.stringify(follower),
+        body: JSON.stringify(requestId ? { ...follower, requestId } : follower),
       });
     },
-    onSuccess: async () => { await reconcileSocialState(client); },
+    onSuccess: async () => {
+      void client.invalidateQueries({ queryKey: ['notifications'] });
+      await reconcileSocialState(client);
+    },
   });
 }
 

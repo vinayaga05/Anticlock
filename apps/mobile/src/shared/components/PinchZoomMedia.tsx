@@ -18,10 +18,11 @@ type Pinch = {
   distance: number;
 };
 
-export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabled = true }: React.PropsWithChildren<{
+export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabled = true, focusedOverride }: React.PropsWithChildren<{
   overlay?: React.ReactNode;
   mediaKey: string | number;
   enabled?: boolean;
+  focusedOverride?: boolean;
 }>) {
   const navigation = useContext(MediaNavigationContext);
   const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
@@ -35,7 +36,7 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
       onBlur();
     };
   }, [navigation]);
-  const enabled = zoomEnabled && focused;
+  const enabled = zoomEnabled && (focusedOverride ?? focused);
   const scrollGestures = useContext(MediaScrollGestures);
   const tabSwipe = useContext(MainTabSwipeContext);
   const bounds = useSharedValue({ width: 0, height: 0 });

@@ -10,6 +10,14 @@ import { NotificationBell } from '@/shared/components/AppHeader';
 import { FollowSuggestionsSection } from '@/features/profile/components/FollowSuggestionsSection';
 
 let mockFocused = true;
+let mockLiveEnabled = false;
+jest.mock('@/features/live/liveApi', () => ({
+  useLiveConfig: () => ({ data: { enabled: mockLiveEnabled, approvedProfiles: mockLiveEnabled ? [{ id: 'me', type: 'personal' }] : [] } }),
+}));
+jest.mock('@/features/live/UpcomingLive', () => ({ UpcomingLive: () => null }));
+jest.mock('@/shared/components/GlassActionDialog', () => ({
+  GlassActionDialog: (props: any) => require('react').createElement('glass-dialog', props),
+}));
 let mockComments = false;
 let mockAssistant = false;
 let mockRefetching = false;
@@ -313,7 +321,7 @@ test('shows notifications beside search and create, and keeps feed filters below
   const bell = tree.root.findByType(NotificationBell);
   expect(bell.props.variant).toBe('plain');
   expect(bell.parent?.findAllByProps({ accessibilityLabel: 'Search people' }).length).toBeGreaterThan(0);
-  expect(bell.parent?.findAllByProps({ accessibilityLabel: 'Create Flash post' }).length).toBeGreaterThan(0);
+  expect(bell.parent?.findAllByProps({ accessibilityLabel: 'Create in Flash' }).length).toBeGreaterThan(0);
   const filters = tree.root.findByType(FilterPills);
   const composer = tree.root.findByType(FlashComposerBar);
   const headerChildren = composer.parent?.children ?? [];
@@ -335,7 +343,10 @@ test('keeps recommendations in Feed options and refreshes both Flash recommendat
   pressHeader('Flash feed options');
   expect(tree.root.findByType(FollowSuggestionsSection).props.surface).toBe('flash');
   expect(tree.root.findAllByProps({ accessibilityLabel: 'Open Settings' })).toHaveLength(0);
-  pressHeader('Create Flash post');
+  pressHeader('Create in Flash');
+  const actions = tree.root.findByType('glass-dialog' as any).props.content.buttons;
+  expect(actions.map((item: any) => item.text)).toEqual(['Post', 'Story', 'Cancel']);
+  Renderer.act(() => actions[0].onPress());
   expect(mockNavigate).toHaveBeenCalledWith('FlashComposer');
 
   Renderer.act(() => list.props.onRefresh());
@@ -421,10 +432,11 @@ test('opens the tapped video in feed order, skips photos, and restores inline pl
   geometry('one', 0);
   expect(active()).toEqual(['one']);
 
-  Renderer.act(() => card('two').props.onOpenVideo('two', 'two-video'));
+  Renderer.act(() => card('two').props.onOpenVideo('two', 'two-video', 'handoff-1'));
   expect(mockNavigate).toHaveBeenLastCalledWith('FlashVideos', expect.objectContaining({
     reels: [expect.objectContaining({ id: 'one' }), expect.objectContaining({ id: 'two', activeFlashVideoId: 'two-video' })],
     initialIndex: 1,
+    handoffId: 'handoff-1',
   }));
   mockFocused = false;
   rerender();
@@ -451,4 +463,17 @@ test('opens the tapped video in feed order, skips photos, and restores inline pl
   mockComments = false;
   scroll(0);
   expect(buttons()).toHaveLength(0);
+});
+
+
+test('opens Knock Live from the feature-gated Flash creation menu', () => {
+  mockLiveEnabled = true;
+  try {
+    rerender();
+    pressHeader('Create in Flash');
+    const actions = tree.root.findByType('glass-dialog' as any).props.content.buttons;
+    expect(actions.map((item: any) => item.text)).toEqual(['Post', 'Story', 'Live', 'Schedule Live', 'Cancel']);
+    Renderer.act(() => actions.find((action: any) => action.text === 'Live').onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('LiveSetup');
+  } finally { mockLiveEnabled = false; }
 });

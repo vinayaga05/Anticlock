@@ -159,6 +159,7 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     const { moderationAdminRoutes } = await import("./moderation.js");
     const { contentSafetyRoutes } = await import("./contentSafety.js");
     const { marketplaceRoutes } = await import("./provider.js");
+    const { notificationsMobileRoutes } = await import("./notifications.js");
     ({ signToken } = await import("../lib/auth.js"));
     const client = await import("../db/client.js");
     db = client.db;
@@ -170,6 +171,7 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     hono.route("/v1/content", content.contentPublicRoutes);
     hono.route("/v1/content", contentSafetyRoutes);
     hono.route("/v1/profile-follows", profileFollowRoutes);
+    hono.route("/v1/notifications", notificationsMobileRoutes);
     hono.route("/v1/marketplace", marketplaceRoutes);
     hono.route("/admin/moderation", moderationAdminRoutes);
     app = hono as unknown as typeof app;
@@ -210,7 +212,7 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
       { providerId: BIZ2, categoryId: otherCategoryId },
     ]);
 
-    for (const [name, id] of Object.entries({ A, B, C })) {
+    for (const [name, id] of Object.entries({ A, B, C, D })) {
       tokens[name] = await signToken({ sub: id, email: "", name, roles: [], kind: "mobile" });
     }
     adminToken = await signToken({
@@ -1613,5 +1615,92 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal((await call("A", "DELETE", detailPath)).status, 200);
     assert.ok(!ids((await getFeed()).json.items).includes(videoPost.postId));
     assert.equal((await call("B", "GET", detailPath)).status, 404);
+  });
+
+  it("records one in-app like for the business owner and clears it on unlike", async () => {
+    const { and, eq, sql } = await import("drizzle-orm");
+    const { postId } = await publish("A", {
+      contentType: "flash",
+      publisherProfileId: BIZ2,
+      publisherProfileType: "business",
+      mediaType: "text",
+    });
+    const path = `/v1/content/posts/${postId}`;
+    const readNotices = async () => db.select().from(schema.notifications).where(and(
+      eq(schema.notifications.type, "content_post_like"),
+      sql`${schema.notifications.data}->>'postId' = ${postId}`,
+    ));
+
+    const likeAsBusiness = `${path}/like?viewerProfileType=business&viewerProfileId=${BIZ_C}`;
+    const result = await Promise.all([
+      call("C", "PUT", `${path}/like`, { liked: true }),
+      call("C", "PUT", likeAsBusiness, { liked: true }),
+    ]);
+    assert.ok(result.every(({ status, json }) => status === 200 && json.data.likeCount === 1));
+    assert.equal(result.filter(({ json }) => json.data.changed).length, 1);
+    const rows = await readNotices();
+    assert.equal(rows.length, 1);
+    const [notice] = rows;
+    assert.equal(notice.mobileUserId, D);
+    assert.equal(notice.pushDelivery, null);
+    assert.deepEqual(notice.data, {
+      kind: "content_post_like",
+      postId,
+      format: "flash",
+      actorProfile: { id: C, type: "personal" },
+      recipientProfile: { id: BIZ2, type: "business" },
+      viewerProfile: { id: D, type: "personal" },
+    });
+    const inboxPath = `/v1/notifications/${notice.id}`;
+    assert.equal((await call("D", "GET", path)).status, 200);
+    const visibleNotice = await call("D", "GET", inboxPath);
+    assert.equal(visibleNotice.status, 200);
+    assert.equal(visibleNotice.json.actor.id, C);
+    assert.deepEqual(visibleNotice.json.data, {
+      kind: "content_post_like",
+      postId,
+      format: "flash",
+      viewerProfile: { id: D, type: "personal" },
+    });
+    assert.equal((await call("A", "GET", inboxPath)).status, 404);
+    assert.equal((await call("C", "GET", inboxPath)).status, 404);
+
+    const unlike = await call("C", "PUT", likeAsBusiness, { liked: false });
+    assert.deepEqual(unlike.json.data, { liked: false, changed: true, likeCount: 0 });
+    assert.equal((await readNotices()).length, 0);
+    assert.equal((await call("D", "GET", inboxPath)).status, 404);
+    assert.equal((await call("C", "PUT", `${path}/like`, { liked: true })).status, 200);
+    assert.equal((await readNotices()).length, 1);
+  });
+
+  it("notifies new Clip likes and excludes own likes and Stories", async () => {
+    const { and, eq, sql } = await import("drizzle-orm");
+    const clip = await publish("A", {
+      contentType: "reel", publisherProfileId: BIZ1, publisherProfileType: "business",
+      media: ["video"],
+    });
+    const story = await publish("A", {
+      contentType: "story", publisherProfileId: BIZ1, publisherProfileType: "business",
+      mediaType: "text",
+    });
+    const likePath = (id: string) => `/v1/content/posts/${id}/like`;
+    const readNotices = async (id: string) => db.select().from(schema.notifications).where(and(
+      eq(schema.notifications.type, "content_post_like"),
+      sql`${schema.notifications.data}->>'postId' = ${id}`,
+    ));
+    assert.equal((await call("A", "PUT", likePath(clip.postId), { liked: true })).status, 200);
+    assert.equal((await readNotices(clip.postId)).length, 0);
+    assert.equal((await call("B", "PUT", likePath(clip.postId), { liked: true })).status, 200);
+    const rows = await readNotices(clip.postId);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].mobileUserId, A);
+    assert.equal(rows[0].data.format, "clip");
+    assert.deepEqual(rows[0].data.viewerProfile, { id: BIZ1, type: "business" });
+    const ownedClip = await call("A", "GET", `/v1/content/posts/${clip.postId}?viewerProfileType=business&viewerProfileId=${BIZ1}`);
+    assert.equal(ownedClip.status, 200);
+    assert.equal(ownedClip.json.post.id, clip.postId);
+    assert.equal(ownedClip.json.post.format, "clip");
+    assert.equal((await call("B", "PUT", likePath(story.postId), { liked: true })).status, 200);
+    assert.equal((await readNotices(story.postId)).length, 0);
   });
 });

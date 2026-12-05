@@ -18,13 +18,32 @@ export function routeForNotification(
   data: Record<string, unknown> | null | undefined,
 ): NotificationRoute | null {
   if (!data) return null;
+  if (data.type === 'content_post_like' && data.kind === 'content_post_like') {
+    const profile = data.viewerProfile as { id?: unknown; type?: unknown } | undefined;
+    if (!isUuid(data.postId) || !isUuid(profile?.id) ||
+      (profile.type !== 'personal' && profile.type !== 'business')) return null;
+    const viewer = { id: profile.id, type: profile.type };
+    if (data.format === 'flash') return { screen: 'SharedFlashPost', params: { postId: data.postId, viewer } };
+    if (data.format === 'clip') return { screen: 'SharedClip', params: { clipId: data.postId, viewer } };
+    return null;
+  }
+  if (data.kind === 'live' || data.kind === 'live_scheduled') {
+    const profile = data.viewerProfile as { id?: unknown; type?: unknown } | undefined;
+    const viewer = isUuid(profile?.id) && (profile.type === 'personal' || profile.type === 'business')
+      ? { id: profile.id, type: profile.type }
+      : undefined;
+    const viewerParam = viewer ? { viewer } : {};
+    if (data.kind === 'live' && isUuid(data.sessionId)) return { screen: 'LiveRoom', params: { sessionId: data.sessionId, ...viewerParam } };
+    if (data.kind === 'live_scheduled' && isUuid(data.scheduleId)) return { screen: 'LiveSchedule', params: { scheduleId: data.scheduleId, ...viewerParam } };
+    return null;
+  }
   if (data.kind === 'knock_rewards') return { screen: 'Main', params: { screen: 'Settings', params: { screen: 'MyRewards', initial: false } } };
   if (data.type === 'new_message' && data.kind === 'group_unavailable') {
     return { screen: 'Inbox' };
   }
   if (data.type === 'new_message' && data.kind === 'group_message') {
     const profile = data.viewerProfile as { id?: unknown; type?: unknown } | undefined;
-    if (fitnessUuid(data.conversationId) && fitnessUuid(profile?.id) && (profile.type === 'personal' || profile.type === 'business')) {
+    if (isUuid(data.conversationId) && isUuid(profile?.id) && (profile.type === 'personal' || profile.type === 'business')) {
       return { screen: 'GroupThread', params: { conversationId: data.conversationId, viewerProfile: { id: profile.id, type: profile.type } } };
     }
     return null;
@@ -81,25 +100,25 @@ export function routeForNotification(
   return null;
 }
 
-const fitnessUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const isUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const fitnessDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(new Date(`${value}T12:00:00Z`).getTime()) && new Date(`${value}T12:00:00Z`).toISOString().slice(0,10) === value;
 function routeForFitnessNotification(data: Record<string, unknown>): NotificationRoute | null {
   const screen = data.screen;
   if (screen === 'FitnessHome') return { screen };
-  if (screen === 'FitnessPlan' && fitnessUuid(data.planId)) {
+  if (screen === 'FitnessPlan' && isUuid(data.planId)) {
     const version = Number(data.version);
     return { screen, params: { planId: data.planId, ...(Number.isSafeInteger(version) && version > 0 ? { version } : {}) } };
   }
-  if (screen === 'FitnessWorkspace' && fitnessUuid(data.clientId) && fitnessUuid(data.providerId)) return { screen, params: { clientId: data.clientId, providerId: data.providerId, ...(fitnessUuid(data.resourceId) ? { resourceId: data.resourceId } : {}) } };
+  if (screen === 'FitnessWorkspace' && isUuid(data.clientId) && isUuid(data.providerId)) return { screen, params: { clientId: data.clientId, providerId: data.providerId, ...(isUuid(data.resourceId) ? { resourceId: data.resourceId } : {}) } };
   if (screen === 'FitnessWorkout') {
-    if (fitnessUuid(data.workoutId)) return { screen, params: { workoutId: data.workoutId } };
+    if (isUuid(data.workoutId)) return { screen, params: { workoutId: data.workoutId } };
     const day = Number(data.day);
-    if (fitnessUuid(data.planId) && Number.isInteger(day) && day >= 0 && day <= 6 && fitnessDate(data.date)) return { screen, params: { planId: data.planId, day, date: data.date } };
+    if (isUuid(data.planId) && Number.isInteger(day) && day >= 0 && day <= 6 && fitnessDate(data.date)) return { screen, params: { planId: data.planId, day, date: data.date } };
   }
-  if (screen === 'FitnessMeals' && fitnessDate(data.date)) return { screen, params: { date: data.date, ...(fitnessUuid(data.logId) ? { logId: data.logId } : {}) } };
-  if (screen === 'FitnessLog' && ['water','weight','sleep','steps','habit'].includes(String(data.logKind)) && fitnessDate(data.date)) return { screen, params: { kind: data.logKind, date: data.date, ...(fitnessUuid(data.logId) ? { logId: data.logId } : {}) } };
+  if (screen === 'FitnessMeals' && fitnessDate(data.date)) return { screen, params: { date: data.date, ...(isUuid(data.logId) ? { logId: data.logId } : {}) } };
+  if (screen === 'FitnessLog' && ['water','weight','sleep','steps','habit'].includes(String(data.logKind)) && fitnessDate(data.date)) return { screen, params: { kind: data.logKind, date: data.date, ...(isUuid(data.logId) ? { logId: data.logId } : {}) } };
   if (screen === 'FitnessProgress' && fitnessDate(data.from) && fitnessDate(data.to)) return { screen, params: { from: data.from, to: data.to } };
-  if (screen === 'BookingDetail' && fitnessUuid(data.bookingId)) return { screen, params: { bookingId: data.bookingId } };
+  if (screen === 'BookingDetail' && isUuid(data.bookingId)) return { screen, params: { bookingId: data.bookingId } };
   return null;
 }
 

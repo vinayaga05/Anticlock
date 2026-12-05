@@ -8,7 +8,7 @@ export const chatSharePayloadSchema = z.union([chatLocationPayloadSchema, chatRi
 export type ChatShareScope = z.infer<typeof chatShareScopeSchema>;
 export type ChatSharePayload = z.infer<typeof chatSharePayloadSchema>;
 
-export const chatContentShareItemSchema = z.object({ kind: z.enum(['clip', 'flash']), id: uuid });
+export const chatContentShareItemSchema = z.object({ kind: z.enum(['clip', 'flash', 'live']), id: uuid });
 const chatContentShareRecipientSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('direct'), conversationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }),
   z.object({ kind: z.literal('profile'), profile: chatProfileRefSchema }),
@@ -98,7 +98,7 @@ export function chatSharePreview(payload?: ChatSharePayload | null, attachments:
     case 'poll': return 'Poll';
     case 'gif': return 'GIF';
     case 'sticker': return 'Sticker';
-    case 'knock': return 'Shared Knock content';
+    case 'knock': return payload.item.kind === 'live' ? 'Knock Live' : 'Shared Knock content';
   }
   if (attachments.length > 1 && attachments.every(item => item.kind === 'image' || item.kind === 'video')) return 'Album';
   if (attachments.length > 1) return 'Attachments';

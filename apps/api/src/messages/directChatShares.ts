@@ -117,7 +117,7 @@ export async function sendDirectChatShare(userId: string, conversationId: string
   // Stream owns DM ordering, read state and push hooks. Retrying uses the same
   // Stream message ID and recovers an already-published share.
   const fresh = await requireDirectChatAccess(userId, conversationId, ref);
-  if (share.payload?.kind === 'knock' && (share.payload.item.kind === 'clip' || share.payload.item.kind === 'flash')) {
+  if (share.payload?.kind === 'knock' && ['clip', 'flash', 'live'].includes(share.payload.item.kind)) {
     // A timeout can leave the durable message in Stream but not yet marked published in our database.
     const published = replayed ? await streamMessage(share.id) : null;
     if (published && publishedShareMatches(published, share)) {

@@ -1,11 +1,13 @@
 import React from 'react';
-import { ScreenContainer } from '@/shared/components/ScreenContainer';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTheme } from '@/shared/hooks/useTheme';
 import { KnockNotificationsList } from '@/features/messages/components/KnockNotificationsList';
 
 export function NotificationsScreen() {
+  const { colors } = useTheme();
   return (
-    <ScreenContainer scrollable tabAware={false} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['left', 'right', 'bottom']}>
       <KnockNotificationsList />
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }

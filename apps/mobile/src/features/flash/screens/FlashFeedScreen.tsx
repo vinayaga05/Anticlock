@@ -18,6 +18,9 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useFlashPostsQuery } from '@/shared/api/storyHooks';
 import { followSuggestionsQueryKey } from '@/shared/api/followSuggestionCache';
+import { UpcomingLive } from '@/features/live/UpcomingLive';
+import { useLiveConfig } from '@/features/live/liveApi';
+import { GlassActionDialog } from '@/shared/components/GlassActionDialog';
 import { isApiEnabled } from '@/shared/api/config';
 import {
   AppState,
@@ -121,7 +124,8 @@ export function FlashFeedScreen() {
   const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
-  const [headerPanel, setHeaderPanel] = useState<'options' | null>(
+  const live = useLiveConfig(focused && appActive);
+  const [headerPanel, setHeaderPanel] = useState<'options' | 'create' | null>(
     null,
   );
   const viewCountingEnabled = useRef(false);
@@ -163,9 +167,16 @@ export function FlashFeedScreen() {
     if (isApiEnabled && apiPosts) upsertApiPosts(apiPosts);
   }, [apiPosts, upsertApiPosts]);
 
+  const returningFromVideo = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (isApiEnabled) refetch();
+      // The feed stays mounted behind the video. Keep its viewport and buffer
+      // intact when returning; normal entry and pull-to-refresh still reload.
+      if (returningFromVideo.current) {
+        returningFromVideo.current = false;
+      } else if (isApiEnabled) {
+        void refetch();
+      }
     }, [refetch]),
   );
   const commentsOpen = useCommentsSheetStore(s => s.open || s.closing);
@@ -190,9 +201,12 @@ export function FlashFeedScreen() {
   const feedScope = `${tab}:${viewerProfile?.type ?? ''}:${
     viewerProfile?.id ?? ''
   }`;
-  const openVideo = (postId: string, mediaId: string) => {
+  const openVideo = (postId: string, mediaId: string, handoffId?: string) => {
     const params = flashVideoRouteParams(feed, postId, mediaId, viewerProfile ?? undefined);
-    if (params) navigation.navigate('FlashVideos', params);
+    if (!params) return false;
+    returningFromVideo.current = Boolean(handoffId);
+    navigation.navigate('FlashVideos', handoffId ? { ...params, handoffId } : params);
+    return true;
   };
   useLayoutEffect(() => {
     viewport.current.offset = 0;
@@ -407,10 +421,9 @@ export function FlashFeedScreen() {
                     </PressableScale>
                     <PressableScale
                       accessibilityRole="button"
-                      accessibilityLabel="Create Flash post"
+                      accessibilityLabel="Create in Flash"
                       onPress={() => {
-                        closePanel();
-                        navigation.navigate('FlashComposer');
+                        setHeaderPanel('create');
                       }}
                       style={styles.headerButton}
                     >
@@ -435,6 +448,7 @@ export function FlashFeedScreen() {
                   </View>
                 ) : null}
                 <StoryTray />
+                <UpcomingLive viewer={viewerProfile} />
                 <FlashComposerBar />
                 <View style={styles.headerPanel}>
                   <FilterPills
@@ -480,6 +494,20 @@ export function FlashFeedScreen() {
           />
         </MainTabVerticalScrollBoundary>
       </GeometryContext.Provider>
+      {headerPanel === 'create' ? <GlassActionDialog
+        content={{ title: 'Create in Flash', buttons: [
+          { text: 'Post', onPress: () => navigation.navigate('FlashComposer') },
+          { text: 'Story', onPress: () => navigation.navigate('StoryCreator') },
+          ...(live.data?.enabled && !live.isError && (live.data.approvedProfiles.length || live.data.activeSession)
+            ? [
+                { text: 'Live', onPress: () => navigation.navigate('LiveSetup') },
+                { text: 'Schedule Live', onPress: () => navigation.navigate('LiveSchedule') },
+              ]
+            : []),
+          { text: 'Cancel', style: 'cancel' },
+        ] }}
+        onClose={closePanel}
+      /> : null}
       {showScrollToTop && !commentsOpen && !assistantOpen && overlays.size === 0 ? (
         <ScrollToTopButton
           testID="flash-scroll-to-top"

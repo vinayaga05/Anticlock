@@ -127,6 +127,9 @@ export type RootStackParamList = SharedSettingsRoutes & {
   Checkout: undefined;
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
   FlashProfileSearch: undefined;
+  LiveSetup: { scheduleId?: string; scheduleViewer?: GroupViewer } | undefined;
+  LiveRoom: { sessionId: string; viewer?: GroupViewer; setup?: { start: boolean; position: 'front' | 'back'; muted: boolean } };
+  LiveSchedule: { scheduleId?: string; viewer?: GroupViewer } | undefined;
   ClipComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ProfileClips: { profileType: 'personal' | 'business'; profileId: string; reelId?: string };
   ProviderVideos: {
@@ -144,7 +147,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
     providerHasClips?: boolean;
   };
   FlashComments: { postId: string };
-  FlashVideos: { reels: ReelItem[]; initialIndex: number; viewer?: GroupViewer };
+  FlashVideos: { reels: ReelItem[]; initialIndex: number; viewer?: GroupViewer; handoffId?: string };
   SharedClip: { clipId: string; viewer: GroupViewer };
   SharedFlashPost: { postId: string; viewer?: GroupViewer };
   StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };

@@ -9,6 +9,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import type { Readable } from 'node:stream';
 import type { MediaAccessLevel, MediaTransform } from '@anticlock/contracts';
 import type {
   ObjectMetadata,
@@ -153,6 +154,15 @@ export class R2ObjectStorageProvider implements ObjectStorageProvider {
       }),
       { abortSignal: input.signal },
     );
+  }
+
+  async putObjectStream(input: {
+    bucket: StorageBucket; key: string; body: Readable; contentType: string; byteSize: number; signal: AbortSignal;
+  }): Promise<void> {
+    await this.client.send(new PutObjectCommand({
+      Bucket: bucketName(input.bucket), Key: input.key, Body: input.body,
+      ContentType: input.contentType, ContentLength: input.byteSize,
+    }), { abortSignal: input.signal });
   }
 
   async getObjectBuffer(input: {

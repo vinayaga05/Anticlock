@@ -4,6 +4,11 @@ import Renderer from 'react-test-renderer';
 import { FlashMediaCarousel } from './FlashMediaCarousel';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
+import { endFlashVideoHandoff, flashVideoHostName, useFlashVideoHandoff } from '../flashVideoHandoff';
+
+jest.mock('react-native-teleport', () => ({
+  Portal: (props: any) => require('react').createElement('test-portal', props),
+}));
 
 jest.mock('@/shared/components/PinchZoomMedia', () => ({
   PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
@@ -99,10 +104,74 @@ it('routes double-taps through the visible Flash photo or through the existing v
   expect(decoder.props.controlsBackdrop.props.pointerEvents).toBe('none');
   expect(tapAreas()).toHaveLength(0);
   Renderer.act(() => decoder.props.onOpenFullscreen());
-  expect(onVideoPress).toHaveBeenCalledWith(movie.id);
+  expect(onVideoPress).toHaveBeenCalledWith(movie.id, expect.any(String));
   Renderer.act(() => decoder.props.onMediaDoubleTap());
   expect(onMediaDoubleTap).toHaveBeenCalledTimes(2);
   expect(players()[0]).toBe(decoder);
+});
+
+it('moves the already-mounted player into full screen and restores its controls on return', () => {
+  const movie = video('handoff');
+  const open = jest.fn();
+  const carousel = (active: boolean) => (
+    <FlashMediaCarousel postId="post" media={[movie]} playbackActive={active} onVideoPress={open} />
+  );
+  Renderer.act(() => { tree = Renderer.create(carousel(true)); });
+  const player = players()[0];
+  Renderer.act(() => player.props.onPlaybackProgress(8, 20));
+  Renderer.act(() => player.props.onOpenFullscreen());
+  const [mediaId, transferId] = open.mock.calls[0];
+  expect(mediaId).toBe(movie.id);
+  expect(tree.root.findByType('test-portal' as any).props.hostName).toBe(flashVideoHostName(transferId));
+  Renderer.act(() => tree.update(carousel(false)));
+  expect(players()[0]).toBe(player);
+  expect(player.props.preloading).toBe(false);
+
+  Renderer.act(() => {
+    useFlashVideoHandoff.getState().updateFullscreen(transferId, {
+      controlsEnabled: true, centeredControls: true,
+    });
+  });
+  expect(players()[0]).toBe(player);
+  expect(player.props.initialPositionSeconds).toBe(8);
+  expect(player.props.onOpenFullscreen).toBeUndefined();
+  expect(player.props.centeredControls).toBe(true);
+  Renderer.act(() => {
+    player.props.onPausedChange(true);
+    player.props.onMutedChange(true);
+    useFlashVideoHandoff.getState().updateFullscreen(transferId, null);
+  });
+  expect(player.props.controlsEnabled).toBe(false);
+  expect(player.props.preloading).toBe(true);
+
+  Renderer.act(() => endFlashVideoHandoff(transferId));
+  expect(tree.root.findByType('test-portal' as any).props.hostName).toBeUndefined();
+  Renderer.act(() => tree.update(carousel(true)));
+  expect(players()[0]).toBe(player);
+  expect(player.props.paused).toBe(true);
+  expect(player.props.muted).toBe(true);
+  expect(player.props.controlsEnabled).toBe(true);
+  expect(useFlashVideoHandoff.getState().transfer).toBeNull();
+});
+
+it('releases the handoff if the inline attachment is removed or its URL changes', () => {
+  const movie = video('removed');
+  const carousel = (item?: PostMedia) => (
+    <FlashMediaCarousel postId="post" media={item ? [item] : []} playbackActive onVideoPress={jest.fn()} />
+  );
+  Renderer.act(() => { tree = Renderer.create(carousel(movie)); });
+  Renderer.act(() => players()[0].props.onOpenFullscreen());
+  const original = useFlashVideoHandoff.getState().transfer;
+  expect(original?.uri).toBe(movie.url);
+  Renderer.act(() => tree.update(carousel({ ...movie, url: 'https://cdn.example/renewed.mp4' })));
+  expect(useFlashVideoHandoff.getState().transfer).toBeNull();
+  expect(players()[0].props.uri).toBe('https://cdn.example/renewed.mp4');
+  expect(tree.root.findByType('test-portal' as any).props.hostName).toBeUndefined();
+  Renderer.act(() => players()[0].props.onOpenFullscreen());
+  expect(useFlashVideoHandoff.getState().transfer).not.toBeNull();
+  Renderer.act(() => tree.update(carousel()));
+  expect(useFlashVideoHandoff.getState().transfer).toBeNull();
+  expect(players()).toHaveLength(0);
 });
 
 it('fits portrait photos and landscape videos using their dimensions', () => {
@@ -353,5 +422,5 @@ it('opens a video full screen when its inline player is still preparing silently
 
   expect(players()[0].props.preloading).toBe(true);
   Renderer.act(() => tree.root.findByType('test-media-tap' as any).props.onSingleTap());
-  expect(onVideoPress).toHaveBeenCalledWith('warm');
+  expect(onVideoPress).toHaveBeenCalledWith('warm', expect.any(String));
 });

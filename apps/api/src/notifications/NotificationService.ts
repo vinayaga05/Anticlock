@@ -57,7 +57,7 @@ export interface NotifyUserPayload {
 
 const chatPreviewLabels = new Set([
   'Photo', 'Video', 'Audio', 'Voice message', 'Document', 'Album', 'Attachments',
-  'Shared a location', 'Shared live location', 'Contact', 'Poll', 'GIF', 'Sticker', 'Shared Knock content',
+  'Shared a location', 'Shared live location', 'Contact', 'Poll', 'GIF', 'Sticker', 'Shared Knock content', 'Knock Live',
 ]);
 
 export function notificationChatPreview(value: unknown) {
@@ -116,10 +116,15 @@ class NotificationService {
     return this.deliverPush(notificationId, userId, { type: 'new_message', body: preview }, mayDeliver);
   }
 
+  async deliverLivePush(notificationId: string, userId: string, kind: 'live' | 'live_scheduled', mayDeliver: () => Promise<boolean>) {
+    return this.deliverPush(notificationId, userId, { type: 'status_update', data: { kind }, body: '' }, mayDeliver);
+  }
+
   private async deliverPush(notificationId: string, userId: string, payload: Pick<NotifyUserPayload, 'type' | 'data' | 'body'>, mayDeliver?: () => Promise<boolean>) {
     let accepted = 0;
     try {
-      const tokens = await this.getUserDeviceTokens(userId, Boolean(mayDeliver));
+      const live = payload.data?.kind === 'live' || payload.data?.kind === 'live_scheduled' ? payload.data.kind : undefined;
+      const tokens = await this.getUserDeviceTokens(userId, Boolean(mayDeliver && !live));
       const fcm = tokens.length ? messaging() : null;
       let failed = 0;
       let suppressed = false;
@@ -131,6 +136,7 @@ class NotificationService {
         : channel === 'messages' ? payload.data?.channelId : undefined;
       const pushData = { notificationId, type: payload.type } as Record<string, string>;
       if (mayDeliver) pushData.kind = 'group_message';
+      if (live) pushData.kind = live;
       if (payload.data?.kind === 'knock_rewards') pushData.kind = 'knock_rewards';
       if (typeof relatedId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(relatedId)) {
         pushData.entityId = relatedId;
@@ -149,7 +155,9 @@ class NotificationService {
               token: device.token,
               notification: {
                 title: 'Anticlock',
-                body: channel === 'messages' ? (messagePreview ?? 'You have a new message.')
+                body: live === 'live' ? 'A profile you follow is live on Knock.'
+                  : live === 'live_scheduled' ? 'An upcoming Knock Live starts soon.'
+                  : channel === 'messages' ? (messagePreview ?? 'You have a new message.')
                   : channel === 'bookings' ? 'You have a booking update.' : 'You have a new notification.',
               },
               data: pushData,

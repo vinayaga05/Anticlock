@@ -6,6 +6,7 @@ const compactText = (maximum: number) => z.string().trim().min(1).max(maximum);
 export const chatKnockItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('clip'), id: uuid }),
   z.object({ kind: z.literal('flash'), id: uuid }),
+  z.object({ kind: z.literal('live'), id: uuid }),
   z.object({ kind: z.literal('product'), id: uuid }),
   z.object({ kind: z.literal('profile'), id: uuid, profileType: z.enum(['personal', 'business']) }),
 ]);

@@ -1,18 +1,17 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { IconButton } from '@/shared/components/IconButton';
 import { ActionFeedback } from '@/shared/components/ActionFeedback';
 import { PressableScale } from '@/shared/components/PressableScale';
 import type { ReactionType } from '@/shared/data/flash/types';
 import { REACTION_META } from '@/features/flash/components/ReactionPicker';
+import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
 
 const CONTENT_PAD = 12;
-
-function formatCount(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
-  return String(n);
-}
+const ICON_SIZE = 24;
+const MAX_COUNT_FONT_SCALE = 2;
+const TOUCH_SIZE = Platform.OS === 'android' ? 48 : 44;
 
 type Props = {
   presentation?: 'feed' | 'detail';
@@ -79,7 +78,7 @@ export function FlashActionRow({
   return (
     <View style={[styles.wrap, inFeed && styles.feedWrap]}>
       <View style={styles.row}>
-        <View style={styles.leftGroup}>
+        <View style={styles.likeGroup}>
           <IconButton
             name={
               viewerReaction && viewerReaction !== 'like'
@@ -87,19 +86,27 @@ export function FlashActionRow({
                 : 'heart'
             }
             variant="plain"
+            size={ICON_SIZE}
             active={liked}
             filled={liked}
             busy={likePending}
             animateSelection
             color={liked ? reaction?.color ?? theme.colors.like : iconColor}
-            count={onLikesPress || inFeed ? undefined : formatCount(likeCount)}
+            count={
+              onLikesPress || inFeed
+                ? undefined
+                : formatEngagementCount(likeCount)
+            }
+            countStyle={styles.countLabel}
+            countMaxFontSizeMultiplier={MAX_COUNT_FONT_SCALE}
+            style={onLikesPress ? styles.likeGlyph : styles.inlineAction}
             onPress={onLikePress}
             onLongPress={onLikeLongPress}
             delayLongPress={280}
             accessibilityLabel={
               onLikesPress
                 ? reactionLabel
-                : `${reactionLabel}, ${formatCount(likeCount)} ${
+                : `${reactionLabel}, ${likeCount} ${
                     likeCount === 1 ? 'reaction' : 'reactions'
                   }`
             }
@@ -107,47 +114,62 @@ export function FlashActionRow({
           {onLikesPress ? (
             <PressableScale
               onPress={onLikesPress}
-              style={styles.count}
+              style={styles.likeCountTarget}
               accessibilityRole="button"
               accessibilityLabel={likesLabel}
             >
-              <Text style={[theme.typography.label, { color: iconColor }]}>
-                {formatCount(likeCount)}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_COUNT_FONT_SCALE}
+                style={[styles.countLabel, { color: iconColor }]}
+              >
+                {formatEngagementCount(likeCount)}
               </Text>
             </PressableScale>
           ) : null}
-          <IconButton
-            name="comment"
-            variant="plain"
-            color={iconColor}
-            count={inFeed ? undefined : formatCount(commentCount)}
-            onPress={onComment}
-            accessibilityLabel={`Comment, ${formatCount(commentCount)} ${
-              commentCount === 1 ? 'comment' : 'comments'
-            }`}
-          />
-          <IconButton
-            name={inFeed ? 'send' : 'share'}
-            glass={!inFeed}
-            variant="plain"
-            color={iconColor}
-            count={inFeed ? undefined : formatCount(shareCount)}
-            onPress={onShare}
-            accessibilityLabel={`Share, ${formatCount(shareCount)} ${
-              shareCount === 1 ? 'share' : 'shares'
-            }`}
-          />
         </View>
         <IconButton
-          name="bookmark"
+          name="comment"
           variant="plain"
-          color={saved ? theme.colors.primary : iconColor}
-          active={Boolean(saved)}
-          filled={saved}
-          animateSelection
-          onPress={onSave}
-          accessibilityLabel={saved ? 'Remove from saved posts' : 'Save post'}
+          size={ICON_SIZE}
+          color={iconColor}
+          count={formatEngagementCount(commentCount)}
+          countStyle={styles.countLabel}
+          countMaxFontSizeMultiplier={MAX_COUNT_FONT_SCALE}
+          style={styles.inlineAction}
+          onPress={onComment}
+          accessibilityLabel={`Comment, ${commentCount} ${
+            commentCount === 1 ? 'comment' : 'comments'
+          }`}
         />
+        <IconButton
+          name={inFeed ? 'send' : 'share'}
+          glass={!inFeed}
+          variant="plain"
+          size={ICON_SIZE}
+          color={iconColor}
+          count={inFeed ? undefined : formatEngagementCount(shareCount)}
+          countStyle={styles.countLabel}
+          countMaxFontSizeMultiplier={MAX_COUNT_FONT_SCALE}
+          style={styles.inlineAction}
+          onPress={onShare}
+          accessibilityLabel={`Share, ${shareCount} ${
+            shareCount === 1 ? 'share' : 'shares'
+          }`}
+        />
+        <View style={styles.saveAction}>
+          <IconButton
+            name="bookmark"
+            variant="plain"
+            size={ICON_SIZE}
+            color={saved ? theme.colors.primary : iconColor}
+            active={Boolean(saved)}
+            filled={saved}
+            animateSelection
+            onPress={onSave}
+            accessibilityLabel={saved ? 'Remove from saved posts' : 'Save post'}
+          />
+        </View>
       </View>
       {inFeed && !onLikesPress && likeCount > 0 ? (
         <Text style={[likesTextStyle, styles.feedLikesCopy]}>{likesCopy}</Text>
@@ -163,21 +185,33 @@ const styles = StyleSheet.create({
   wrap: { paddingHorizontal: CONTENT_PAD, paddingVertical: 4 },
   row: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    columnGap: 4,
   },
-  leftGroup: {
+  likeGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    flexShrink: 1,
   },
+  likeGlyph: { justifyContent: 'flex-end', paddingEnd: 3 },
+  inlineAction: { gap: 6, paddingHorizontal: 4 },
+  saveAction: { marginStart: 'auto' },
   feedWrap: { paddingVertical: 0 },
   feedLikesCopy: { paddingBottom: 6 },
-  count: {
-    minHeight: 48,
-    minWidth: 48,
-    alignItems: 'center',
+  likeCountTarget: {
+    minHeight: TOUCH_SIZE,
+    minWidth: TOUCH_SIZE,
+    alignItems: 'flex-start',
     justifyContent: 'center',
+    paddingStart: 2,
+    paddingEnd: 4,
+  },
+  countLabel: {
+    minWidth: 0,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
 });

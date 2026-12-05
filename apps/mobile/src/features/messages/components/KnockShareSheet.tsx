@@ -452,7 +452,7 @@ export function KnockShareSheet({
                     { color: theme.colors.textPrimary },
                   ]}
                 >
-                  {item.kind === 'clip' ? 'Share Clip' : 'Share Flash post'}
+                  {item.kind === 'clip' ? 'Share Clip' : item.kind === 'live' ? 'Share Live' : 'Share Flash post'}
                 </Text>
                 <Text
                   style={[

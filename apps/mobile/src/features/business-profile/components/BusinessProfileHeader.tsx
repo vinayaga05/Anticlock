@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -16,6 +16,7 @@ import { glassTokens } from '@/shared/theme/glassTokens';
 import { businessInitials, type BusinessBrand } from '../businessProfileModel';
 
 type Props = {
+  liveBadge?: React.ReactNode;
   name: string;
   category: string;
   tagline: string | null;
@@ -38,6 +39,7 @@ type Props = {
   onSave: () => void;
   onMore: () => void;
   onCover?: () => void;
+  onLogo?: () => void;
 };
 
 function HeaderButton({
@@ -77,6 +79,9 @@ export function BusinessProfileHeader(props: Props) {
   const surface = dark ? '#171D20' : '#FFFDF9';
   const ink = dark ? '#F8F3EA' : '#232A27';
   const muted = dark ? '#B5BDB8' : '#6B746E';
+  const openCover = props.coverUrl && !coverFailed ? props.onCover : undefined;
+  const openLogo = props.logoUrl && !logoFailed ? props.onLogo : undefined;
+  const LogoFrame = openLogo ? Pressable : View;
   return (
     <View testID="business-profile-header">
       <View
@@ -153,9 +158,17 @@ export function BusinessProfileHeader(props: Props) {
           </Defs>
           <Rect width="100%" height="100%" fill="url(#businessCoverShade)" />
         </Svg>
-        <View style={[styles.topBar, { paddingTop: props.topInset + 8 }]}>
+        {openCover ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open business cover"
+            onPress={openCover}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: props.topInset + 8 }]}>
           <HeaderButton icon="back" label="Back" onPress={props.onBack} />
-          <View style={styles.topActions}>
+          <View pointerEvents="box-none" style={styles.topActions}>
             <HeaderButton
               icon="share"
               label="Share business profile"
@@ -182,20 +195,22 @@ export function BusinessProfileHeader(props: Props) {
             Discover the people behind the craft.
           </Text>
         </View>
-        {props.onCover && props.coverUrl && !coverFailed ? (
-          <PressableScale
-            accessibilityLabel="Open business cover"
-            onPress={props.onCover}
-            style={styles.coverExpand}
-          >
+        {openCover ? (
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.coverExpand}>
             <GlassBackdrop variant="media" radius={glassTokens.radius.control} />
             <AppIcon name="images" size={16} color="#FFFFFF" />
-          </PressableScale>
+          </View>
         ) : null}
       </View>
       <View style={[styles.identity, { backgroundColor: surface }]}>
+        {props.liveBadge}
         <View style={styles.logoRow}>
-          <View style={[styles.logoFrame, { backgroundColor: surface }]}>
+          <LogoFrame
+            accessibilityRole={openLogo ? 'button' : undefined}
+            accessibilityLabel={openLogo ? 'Open business logo' : undefined}
+            onPress={openLogo}
+            style={[styles.logoFrame, { backgroundColor: surface }]}
+          >
             {props.logoUrl && !logoFailed ? (
               <Image
                 testID="business-logo"
@@ -217,7 +232,7 @@ export function BusinessProfileHeader(props: Props) {
                 </Text>
               </View>
             )}
-          </View>
+          </LogoFrame>
           {props.approved ? (
             <View
               style={[styles.approved, { backgroundColor: props.brand.soft }]}

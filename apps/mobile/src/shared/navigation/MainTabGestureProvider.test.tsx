@@ -9,7 +9,7 @@ const mockNativeScroll = {
   enabled: jest.fn().mockReturnThis(),
   shouldCancelWhenOutside: jest.fn().mockReturnThis(),
   blocksExternalGesture: jest.fn().mockReturnThis(),
-  simultaneousWithExternalGesture: jest.fn().mockReturnThis(),
+  requireExternalGestureToFail: jest.fn().mockReturnThis(),
   onTouchesDown: jest.fn().mockReturnThis(),
   onTouchesMove: jest.fn().mockReturnThis(),
 };
@@ -105,7 +105,7 @@ test('hands outward drags to the pager at either edge and keeps inward drags', (
   expect(manager.fail).toHaveBeenCalledTimes(2);
 });
 
-test('lets a vertical list and the pager recognize together', () => {
+test('gives the tab swipe priority over a vertical list', () => {
   const pagerGesture = Gesture.Pan();
   Renderer.act(() => {
     tree = Renderer.create(
@@ -116,7 +116,7 @@ test('lets a vertical list and the pager recognize together', () => {
       </MainTabGestureProvider>,
     );
   });
-  expect(mockNativeScroll.simultaneousWithExternalGesture).toHaveBeenCalledWith(pagerGesture);
+  expect(mockNativeScroll.requireExternalGestureToFail).toHaveBeenCalledWith(pagerGesture);
   expect(mockNativeScroll.blocksExternalGesture).not.toHaveBeenCalled();
 });
 

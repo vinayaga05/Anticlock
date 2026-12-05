@@ -66,7 +66,7 @@ type PlaybackStartup = {
   prepared: boolean;
 };
 
-interface VideoPlayerProps {
+export interface VideoPlayerProps {
   /** Tried after a decoder error or when the original object no longer exists. */
   compatibleUri?: VideoSource;
   uri: VideoSource;
@@ -111,6 +111,10 @@ interface VideoPlayerProps {
   showPreparedFrame?: boolean;
   /** Captures native load, play intent and first frame for the current source. */
   onPlaybackReady?: (startup: PlaybackStartup) => void;
+  /** Report an existing first frame when this player moves to another presentation. */
+  playbackReadyScope?: string;
+  /** The presentation that owns this player's native view supplies its focus. */
+  playbackFocusOverride?: boolean;
   /** First native playhead advance is a diagnostic, separate from visible motion. */
   onPlaybackTiming?: (event: VideoPlaybackTiming) => void;
   onBufferingChange?: (isBuffering: boolean) => void;
@@ -203,6 +207,8 @@ export function VideoPlayer({
   nativePreviewId,
   showPreparedFrame = false,
   onPlaybackReady,
+  playbackReadyScope,
+  playbackFocusOverride,
   onPlaybackTiming,
   onBufferingChange,
   onMediaDoubleTap,
@@ -215,7 +221,8 @@ export function VideoPlayer({
   const pendingSeek = useRef<{ seconds: number; until: number } | null>(null);
   const scrub = useRef<{ key: string; shouldResume: boolean } | null>(null);
   const [scrubbingAttempt, setScrubbingAttempt] = useState<string | null>(null);
-  const isFocused = useIsFocused();
+  const screenFocused = useIsFocused();
+  const isFocused = playbackFocusOverride ?? screenFocused;
   const [appActive, setAppActive] = useState(
     () => AppState.currentState === 'active',
   );
@@ -486,13 +493,16 @@ export function VideoPlayer({
     }).start();
   }, [failed, posterOpacity, preloading, ready, showPreparedFrame]);
 
+  const reportedReady = useRef<{ timing: typeof timing; scope?: string } | null>(null);
   useEffect(() => {
-    if (!ready || isPaused || preloading || timing.reported || !onPlaybackReady) return;
+    if (!ready || isPaused || preloading || !onPlaybackReady) return;
+    if (reportedReady.current?.timing === timing && reportedReady.current.scope === playbackReadyScope) return;
     const { sourceStartedAt, playRequestedAt, firstFrameAt, prepared } = timing;
     if (playRequestedAt === null || firstFrameAt === null) return;
     timing.reported = true;
+    reportedReady.current = { timing, scope: playbackReadyScope };
     onPlaybackReady({ sourceStartedAt, playRequestedAt, firstFrameAt, prepared });
-  }, [isPaused, onPlaybackReady, preloading, ready, timing]);
+  }, [isPaused, onPlaybackReady, playbackReadyScope, preloading, ready, timing]);
 
   const handleLoad = (data: OnLoadData) => {
     const mediaDuration = Number.isFinite(data.duration) ? data.duration : 0;
@@ -814,7 +824,8 @@ export function VideoPlayer({
   return (
     <View style={[styles.container, poster ? styles.transparent : null]}>
       {zoomable ? (
-        <PinchZoomMedia mediaKey={attemptKey} enabled={controlsEnabled && !preloading && !failed} overlay={controls}>
+        <PinchZoomMedia mediaKey={attemptKey} focusedOverride={playbackFocusOverride}
+          enabled={controlsEnabled && !preloading && !failed} overlay={controls}>
           {surface}
         </PinchZoomMedia>
       ) : <>{surface}{controls}</>}

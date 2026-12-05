@@ -2424,3 +2424,5 @@ export const fitnessCatalogLimits = pgTable('fitness_catalog_limits', {
 export * from "./groupChatSchema.js";
 export * from "./chatPollSchema.js";
 export * from "./chatLocationSchema.js";
+export * from "./liveSchema.js";
+export * from "./liveProgrammingSchema.js";

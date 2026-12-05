@@ -8,6 +8,8 @@ import {
 } from "@anticlock/contracts";
 import { notificationService } from "../notifications/NotificationService.js";
 import { groupNotificationDataForViewer } from '../notifications/groupMessagePush.js';
+import { presentNotificationInbox } from '../notifications/inboxPresentation.js';
+import { presentContentActivity } from '../notifications/contentActivityPresentation.js';
 import {
   requireAuth,
   requirePermission,
@@ -45,7 +47,13 @@ notificationsMobileRoutes.get("/", async (c) => {
       auth.sub,
       validated
     );
-    return c.json(result);
+    const [inbox, content] = await Promise.all([
+      presentNotificationInbox(auth.sub, result.notifications),
+      presentContentActivity(auth.sub, result.notifications),
+    ]);
+    const notifications = inbox.map((row, index) => row.type === 'content_post_like' ? content[index]! : row);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ ...result, notifications });
   } catch (err) {
     const { status, body } = httpError(err, 'notifications');
     return c.json(body, status);
@@ -81,8 +89,12 @@ notificationsMobileRoutes.get('/:id', async c => {
     const auth = requireMobileAuth(c);
     const notification = await notificationService.getNotification(c.req.param('id'), auth.sub);
     if (!notification) return c.json({ error: { code: 'not_found', message: 'Notification not found' } }, 404);
-    const data = await groupNotificationDataForViewer(auth.sub, notification.data);
     c.header('Cache-Control', 'private, no-store');
+    if (notification.type === 'content_post_like') {
+      const [content] = await presentContentActivity(auth.sub, [notification]);
+      return c.json(content);
+    }
+    const data = await groupNotificationDataForViewer(auth.sub, notification.data);
     return c.json({ ...notification, data });
   } catch (error) {
     const { status, body } = httpError(error, 'notifications');

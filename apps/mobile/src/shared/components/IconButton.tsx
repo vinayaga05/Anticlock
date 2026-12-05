@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
@@ -26,6 +26,8 @@ type Props = {
   layout?: 'row' | 'column';
   count?: string | number;
   countColor?: string;
+  countStyle?: StyleProp<TextStyle>;
+  countMaxFontSizeMultiplier?: number;
   label?: string;
   accessibilityLabel: string;
   style?: StyleProp<ViewStyle>;
@@ -37,7 +39,7 @@ export function IconButton({
   name, onPress, onLongPress, delayLongPress, size, color, active,
   filled = false, animateSelection = false, loading = false, busy = false,
   disabled = false, glass = false, variant = 'surface', layout = 'row',
-  count, countColor, label, accessibilityLabel, style, testID, hitSlop,
+  count, countColor, countStyle, countMaxFontSizeMultiplier, label, accessibilityLabel, style, testID, hitSlop,
 }: Props) {
   const theme = useTheme();
   const media = variant === 'media';
@@ -77,7 +79,19 @@ export function IconButton({
     </Animated.View>
   );
   const text = copy != null ? (
-    <Text numberOfLines={1} adjustsFontSizeToFit={overMedia && column} style={[styles.copy, count != null && !column && styles.inlineCount, column && styles.columnCopy, overMedia && column && styles.mediaColumnCopy, { color: count != null ? countColor ?? iconColor : iconColor }]}>
+    <Text
+      numberOfLines={1}
+      adjustsFontSizeToFit={overMedia && column}
+      maxFontSizeMultiplier={count != null ? countMaxFontSizeMultiplier : undefined}
+      style={[
+        styles.copy,
+        count != null && !column && styles.inlineCount,
+        column && styles.columnCopy,
+        overMedia && column && styles.mediaColumnCopy,
+        { color: count != null ? countColor ?? iconColor : iconColor },
+        count != null && countStyle,
+      ]}
+    >
       {copy}
     </Text>
   ) : null;

@@ -39,6 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'content', label: 'Content & Community', icon: 'film', items: [
       { href: '/reels', label: 'Clips', permission: 'cms.read' },
+      { href: '/live', label: 'Knock Live', permission: 'moderation.act' },
       { href: '/moderation', label: 'Moderation', permission: 'moderation.act' },
       { href: '/communities', label: 'Communities', permission: 'catalog.read' },
       { href: '/explore/events', label: 'Event review', permission: 'catalog.read' },

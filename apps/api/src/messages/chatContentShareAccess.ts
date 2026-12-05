@@ -11,7 +11,7 @@ export type ChatParticipant = { profile: GroupProfileRef; userId: string };
 
 function contentItem(payload?: ChatSharePayload | null): ChatContentShareItem | undefined {
   if (payload?.kind !== 'knock') return undefined;
-  if (payload.item.kind === 'clip' || payload.item.kind === 'flash') return payload.item;
+  if (payload.item.kind === 'clip' || payload.item.kind === 'flash' || payload.item.kind === 'live') return payload.item;
   return undefined;
 }
 
@@ -46,7 +46,14 @@ export async function confirmChatContentAudience(
       throw messagingUnavailable();
     }
   }
-  await requireShareablePost(item, [sender, ...recipients], executor);
+  if (item.kind === 'live') {
+    const { requireShareableLive } = await import('../live/liveService.js');
+    await requireShareableLive(item.id, sender.userId, sender.profile, executor);
+    // Only the sender needs Live access. The card contains an opaque ID and the
+    // recipient independently resolves their access when they open it.
+    return;
+  }
+  await requireShareablePost({ ...item, kind: item.kind }, [sender, ...recipients], executor);
 }
 
 export function confirmChatContentRetry(input: ChatMessageInput, existing: { text: string; payload: ChatSharePayload | null }) {

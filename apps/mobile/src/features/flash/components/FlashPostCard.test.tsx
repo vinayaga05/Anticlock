@@ -1,7 +1,8 @@
 import React from 'react';
-import { Image, Modal, Pressable } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { CaptionPreview } from '@/shared/components/CaptionPreview';
+import { IconButton } from '@/shared/components/IconButton';
 import { FlashPostCard } from './FlashPostCard';
 import { FlashMediaCarousel } from './FlashMediaCarousel';
 import type { FlashPost } from '@/shared/data/flash/types';
@@ -231,6 +232,23 @@ test('keeps the photo open after short or cancelled drags and restores feed play
   Renderer.act(() => tree.unmount());
 });
 
+test('retries the original full-size photo URL and closes through the modal back handler', () => {
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => {
+    tree = Renderer.create(<FlashPostCard post={post} />);
+  });
+  const carousel = tree.root.findByType(FlashMediaCarousel);
+  Renderer.act(() => carousel.props.onPhotoPress('photo'));
+  const modal = tree.root.findByType(Modal);
+  Renderer.act(() => modal.findByType(Image).props.onError());
+  const retry = modal.findAll(node => node.props.accessibilityLabel === 'Retry photo' && node.props.onPress)[0];
+  Renderer.act(() => retry!.props.onPress());
+  expect(modal.findByType(Image).props.source).toEqual({ uri: 'https://example.test/photo.jpg', cache: 'reload' });
+  Renderer.act(() => modal.props.onRequestClose());
+  expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+  Renderer.act(() => tree.unmount());
+});
+
 test('keeps post media before its caption and opens comments and saves from the feed', () => {
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
@@ -293,6 +311,38 @@ test.each([
     expect(
       tree.root.findAllByProps({ testID: expectedSheet }).length,
     ).toBeGreaterThan(0);
+    Renderer.act(() => tree.unmount());
+  },
+);
+
+test.each(['feed', 'detail'] as const)(
+  'aligns compact Flash %s counts and keeps the full count available to accessibility',
+  presentation => {
+    const commentCount = 2_310_456;
+    let tree!: Renderer.ReactTestRenderer;
+    Renderer.act(() => {
+      tree = Renderer.create(
+        <FlashPostCard
+          post={{ ...post, reactionCounts: { like: 12_345 }, commentCount }}
+          presentation={presentation}
+        />,
+      );
+    });
+    const likesCount = tree.root.findAllByType(Text).find(node => node.props.children === '12.3K');
+    const comment = tree.root.findAllByType(IconButton).find(node => node.props.name === 'comment');
+    expect(likesCount?.props.numberOfLines).toBe(1);
+    expect(comment?.props.count).toBe('2.3M');
+    expect(StyleSheet.flatten(likesCount?.props.style)).toMatchObject(comment?.props.countStyle);
+    expect(comment?.props.accessibilityLabel).toBe('Comment, 2310456 comments');
+    expect(
+      tree.root.findAllByProps({ accessibilityLabel: 'View likes and views, 12345 likes' }).length,
+    ).toBeGreaterThan(0);
+    if (presentation === 'feed') {
+      const footer = tree.root.findAllByProps({ accessibilityLabel: 'View all 2310456 comments' })[0];
+      expect(footer.findByType(Text).props.children).toBe('View all 2.3M comments');
+    }
+    Renderer.act(() => comment?.props.onPress());
+    expect(mockOpenComments).toHaveBeenLastCalledWith(expect.objectContaining({ commentCount }));
     Renderer.act(() => tree.unmount());
   },
 );

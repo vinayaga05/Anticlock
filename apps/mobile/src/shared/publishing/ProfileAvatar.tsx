@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { palette } from '@/shared/theme/colors';
@@ -43,6 +43,7 @@ type Props = {
   /** Match the requested footprint when no selection ring is needed. */
   plain?: boolean;
   onImageError?: () => void;
+  onPhotoPress?: () => void;
   /** Check badge on the active profile. */
   showCheck?: boolean;
   /** Muted look for a profile that cannot be selected yet. */
@@ -71,6 +72,7 @@ export function ProfileAvatar({
   active = false,
   plain = false,
   onImageError,
+  onPhotoPress,
   showCheck = false,
   dimmed = false,
   badgeBorderColor,
@@ -92,7 +94,7 @@ export function ProfileAvatar({
   const checkSize = Math.max(18, Math.round(size * 0.34));
   const showImage = Boolean(uri) && failedUri !== uri;
 
-  return (
+  const avatar = (
     <View
       testID={testID}
       style={[
@@ -161,6 +163,12 @@ export function ProfileAvatar({
       ) : null}
     </View>
   );
+
+  return showImage && onPhotoPress ? (
+    <Pressable accessibilityRole="button" accessibilityLabel="Open profile photo" onPress={onPhotoPress}>
+      {avatar}
+    </Pressable>
+  ) : avatar;
 }
 
 const styles = StyleSheet.create({

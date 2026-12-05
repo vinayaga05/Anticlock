@@ -538,6 +538,41 @@ it('promotes the prepared native source and reports load, play and first frame t
   expect(ready).toHaveBeenCalledTimes(1);
 });
 
+it('keeps the same playback source and reports retained readiness for each full-screen visit', () => {
+  const onPlaybackReady = jest.fn();
+  const player = (scope?: string) => (
+    <VideoPlayer uri="https://cdn.example.com/flash.mp4" playbackReadyScope={scope}
+      playbackFocusOverride={scope ? true : undefined} onPlaybackReady={onPlaybackReady} />
+  );
+  render(player());
+  const native = video();
+  const source = native.props.source;
+  ReactTestRenderer.act(() => {
+    native.props.onLoadStart();
+    native.props.onLoad({ duration: 12 });
+    native.props.onReadyForDisplay();
+  });
+  expect(onPlaybackReady).toHaveBeenCalledTimes(1);
+
+  mockFocused = false;
+  update(player('first'));
+  expect(video()).toBe(native);
+  expect(native.props.source).toBe(source);
+  expect(native.props.paused).toBe(false);
+  expect(onPlaybackReady).toHaveBeenCalledTimes(2);
+  update(player('first'));
+  expect(onPlaybackReady).toHaveBeenCalledTimes(2);
+
+  mockFocused = true;
+  update(player());
+  mockFocused = false;
+  update(player('second'));
+  expect(video()).toBe(native);
+  expect(native.props.source).toBe(source);
+  expect(onPlaybackReady).toHaveBeenLastCalledWith(onPlaybackReady.mock.calls[0][0]);
+  expect(mockSeek).not.toHaveBeenCalled();
+});
+
 it('hides speculative errors and retries once on promotion', () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   const player = (preloading: boolean) => (

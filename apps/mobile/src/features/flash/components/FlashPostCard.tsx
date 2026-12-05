@@ -34,7 +34,7 @@ import {
 } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
 import { FlashPostLikersSheet } from './FlashPostLikersSheet';
-import { FlashPhotoViewer } from './FlashPhotoViewer';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import {
   flashPostTime,
   flashVideoRouteParams,
@@ -49,6 +49,7 @@ import {
 } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
 
 const CONTENT_PAD = 12;
 
@@ -72,7 +73,7 @@ type Props = {
     bounds: { y: number; height: number },
   ) => void;
   onOverlayChange?: (postId: string, open: boolean) => void;
-  onOpenVideo?: (postId: string, mediaId: string) => void;
+  onOpenVideo?: (postId: string, mediaId: string, handoffId?: string) => boolean | void;
 };
 
 export function FlashPostCard({
@@ -485,12 +486,14 @@ export function FlashPostCard({
             onVideoPress={
               overlayOpen
                 ? undefined
-                : mediaId => {
-                    if (onOpenVideo) onOpenVideo(post.id, mediaId);
-                    else {
-                      const params = flashVideoRouteParams([post], post.id, mediaId, viewer);
-                      if (params) navigation.navigate('FlashVideos', params);
-                    }
+                : (mediaId, handoffId) => {
+                    if (onOpenVideo) return handoffId
+                      ? onOpenVideo(post.id, mediaId, handoffId)
+                      : onOpenVideo(post.id, mediaId);
+                    const params = flashVideoRouteParams([post], post.id, mediaId, viewer);
+                    if (!params) return false;
+                    navigation.navigate('FlashVideos', handoffId ? { ...params, handoffId } : params);
+                    return true;
                   }
             }
           />
@@ -570,7 +573,9 @@ export function FlashPostCard({
                   { color: theme.colors.textSecondary },
                 ]}
               >
-                {commentsLabel}
+                {post.commentCount === 1
+                  ? commentsLabel
+                  : `View all ${formatEngagementCount(post.commentCount)} comments`}
               </Text>
             </Pressable>
           ) : null}
@@ -612,9 +617,10 @@ export function FlashPostCard({
         />
       ) : null}
       {preview?.type === 'image' ? (
-        <FlashPhotoViewer
+        <PhotoViewer
           key={preview.url}
           url={preview.url}
+          imageLabel="Flash photo"
           onClose={() => setSelectedMedia(null)}
         />
       ) : null}

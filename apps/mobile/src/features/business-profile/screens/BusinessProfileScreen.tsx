@@ -1,4 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { OpenLiveBadge } from '@/features/live/LiveChrome';
+import { useLiveDiscovery } from '@/features/live/liveApi';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messagingUnavailableReason } from '@/features/messages/profileMessaging';
 import {
   ActivityIndicator,
@@ -335,6 +338,7 @@ export function BusinessProfileScreen() {
     viewer?.id
   }:${getApiToken()}`;
   const reportOperation = useRef<object | null>(null);
+  const [liveSession] = useLiveDiscovery(viewer, providerId ? { type: 'business', id: providerId } : null);
   const query = useBusinessProfileQuery(providerId, viewer);
   const reviewsQuery = useBusinessReviewsQuery(providerId, viewer);
   const business = query.data;
@@ -357,6 +361,11 @@ export function BusinessProfileScreen() {
   const [reportReason, setReportReason] = useState('misleading');
   const [reportDetails, setReportDetails] = useState('');
   const [reviewing, setReviewing] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState<{ id: string; kind: 'cover' | 'logo' } | null>(null);
+  const closeProfilePhoto = useCallback(() => setProfilePhoto(null), []);
+  const profilePhotoUrl = profilePhoto && profilePhoto.id === business?.id
+    ? profilePhoto.kind === 'cover' ? business.coverUrl : business.avatarUrl
+    : null;
   const [gallery, setGallery] = useState<{
     items: BusinessGalleryItem[];
     index: number;
@@ -815,6 +824,7 @@ export function BusinessProfileScreen() {
         }
       >
         <BusinessProfileHeader
+          liveBadge={liveSession ? <OpenLiveBadge session={liveSession} viewer={viewer} /> : undefined}
           name={business.name}
           category={business.categories
             .map(category => category.name)
@@ -841,17 +851,8 @@ export function BusinessProfileScreen() {
             void doSave();
           }}
           onMore={() => setMore(true)}
-          onCover={
-            business.coverUrl
-              ? () =>
-                  setGallery({
-                    items: [
-                      { id: 'cover', kind: 'image', url: business.coverUrl! },
-                    ],
-                    index: 0,
-                  })
-              : undefined
-          }
+          onCover={() => setProfilePhoto({ id: business.id, kind: 'cover' })}
+          onLogo={() => setProfilePhoto({ id: business.id, kind: 'logo' })}
         />
         <View style={[styles.social, { backgroundColor: colors.surface }]}>
           <Action
@@ -1949,6 +1950,14 @@ export function BusinessProfileScreen() {
           </Text>
           <AppIcon name="close" color={colors.muted} size={16} />
         </PressableScale>
+      ) : null}
+      {profilePhotoUrl ? (
+        <PhotoViewer
+          key={profilePhotoUrl}
+          url={profilePhotoUrl}
+          imageLabel={profilePhoto?.kind === 'cover' ? 'Business cover photo' : 'Business logo'}
+          onClose={closeProfilePhoto}
+        />
       ) : null}
       <BusinessMediaViewer
         items={gallery?.items ?? []}

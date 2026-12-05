@@ -6,7 +6,7 @@ import {
   ProfileRefSchema,
   ProfileConnectionsQuerySchema,
 } from '@anticlock/contracts';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import { normalizePublisherType, resolveOwnedPublisher, type PublisherRef } from '../publishing/publisher.js';
 import { profileFollowService } from '../social/ProfileFollowService.js';
@@ -79,15 +79,17 @@ profileFollowRoutes.get('/requests/:type/:id/page', async c => {
   }
 });
 
+const followRequestDecisionSchema = ProfileRefSchema.extend({ requestId: z.string().uuid().optional() });
+
 for (const action of ['accept', 'reject'] as const) {
   profileFollowRoutes.post(`/requests/:type/:id/${action}`, async c => {
     try {
       const userId = mobileUserId(c.get('auth'));
-      const follower = ProfileRefSchema.parse(await c.req.json());
+      const { requestId, ...follower } = followRequestDecisionSchema.parse(await c.req.json());
       const followed = routeRef(c.req.param('type'), c.req.param('id'));
       const data = action === 'accept'
-        ? await profileFollowService.accept(userId, followed, follower)
-        : await profileFollowService.reject(userId, followed, follower);
+        ? await profileFollowService.accept(userId, followed, follower, requestId)
+        : await profileFollowService.reject(userId, followed, follower, requestId);
       return c.json({ data });
     } catch (error) {
       const { status, body } = httpError(error);

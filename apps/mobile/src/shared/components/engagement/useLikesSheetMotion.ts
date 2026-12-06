@@ -38,6 +38,8 @@ export function useLikesSheetMotion(topInset: number, onExit: () => void) {
   const dragging = useSharedValue(false);
   const dismissing = useSharedValue(false);
   const dismissingOnJS = useRef(false);
+  const scrollOffset = useSharedValue(0);
+  const listScroll = Gesture.Native();
   const reduce = reduceMotion ? ReduceMotion.Always : ReduceMotion.System;
   const spring = { ...glassTokens.motion.sheetSpring, reduceMotion: reduce };
 
@@ -97,11 +99,11 @@ export function useLikesSheetMotion(topInset: number, onExit: () => void) {
   };
 
   // Drag from the header so the list keeps its native scroll and pull-to-refresh gestures.
-  const pan = Gesture.Pan()
+  const makePan = (fromList: boolean) => Gesture.Pan()
     .activeOffsetY([-10, 10])
     .failOffsetX([-15, 15])
     .onStart(() => {
-      if (dismissing.value) return;
+      if (dismissing.value || (fromList && scrollOffset.value > 1)) return;
       cancelAnimation(progress);
       cancelAnimation(scrim);
       dragStart.value = progress.value;
@@ -111,6 +113,10 @@ export function useLikesSheetMotion(topInset: number, onExit: () => void) {
     })
     .onUpdate(event => {
       if (!dragging.value || dismissing.value) return;
+      if (fromList && event.translationY < 0) {
+        dragging.value = false;
+        return;
+      }
       const next = Math.max(
         0,
         Math.min(1, dragStart.value - event.translationY / availableHeight),
@@ -132,6 +138,9 @@ export function useLikesSheetMotion(topInset: number, onExit: () => void) {
         runOnJS(snapTo)(snap);
       dragging.value = false;
     });
+  const pan = makePan(false);
+  const listPan = makePan(true).simultaneousWithExternalGesture(listScroll);
+  listScroll.simultaneousWithExternalGesture(listPan);
 
   const sheetStyle = useAnimatedStyle(() => ({
     height: availableHeight * Math.max(0, progress.value),
@@ -142,6 +151,9 @@ export function useLikesSheetMotion(topInset: number, onExit: () => void) {
     backdropStyle,
     dismiss,
     pan,
+    listPan,
+    listScroll,
+    scrollOffset,
     setViewportHeight,
     sheetStyle,
     snap,

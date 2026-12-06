@@ -1,12 +1,12 @@
 import { FlatList } from '@/shared/components/ScrollToTop';
 import { useSavedClipsQuery, useSetClipSavedMutation } from '@/shared/api/clipSaves';
 import { isApiEnabled } from '@/shared/api/config';
-import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
-import { FilterPills } from '@/shared/components/FilterPills';
-import { Card } from '@/shared/components/Card';
+import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
+import { AppIcon } from '@/shared/components/AppIcon';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { SavedContentKind } from '@/shared/data/flash/types';
@@ -15,6 +15,7 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useSavedExploreEventsQuery } from '@/shared/api/exploreHooks';
 import { useSavedProductsQuery, useSaveProductMutation } from '@/shared/api/shopHooks';
+import { readStoredSession } from '@/shared/services/auth/authService';
 import { apiRequest } from '@/shared/api/client';
 import { mapApiFlashPost } from '@/shared/publishing/contentPostMappers';
 import { flashVideoRouteParams } from '../flashVideoItems';
@@ -24,6 +25,7 @@ import { Button } from '@/shared/components/Button';
 import { ActionFeedback } from '@/shared/components/ActionFeedback';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useSavedBusinessesQuery, useUnsaveBusinessMutation } from '@/features/business-profile/businessSavedHooks';
+import { DiscoveryMediaTile } from '../components/DiscoveryMediaTile';
 
 type SavedHubKind = SavedContentKind | 'business';
 type SavedHubItem = Omit<SavedContent, 'kind'> & { kind: SavedHubKind };
@@ -45,8 +47,26 @@ export function SavedHubScreen() {
   const saved = useEngagementStore(s => s.saved);
   const unsaveContent = useEngagementStore(s => s.unsaveContent);
   const [bucket, setBucket] = useState<SavedHubKind | 'all'>('all');
+  const [showSearch, setShowSearch] = useState(false);
+  const [search, setSearch] = useState('');
+  const [managing, setManaging] = useState(false);
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <PressableScale accessibilityLabel={showSearch ? 'Close saved search' : 'Search saved items'}
+          style={styles.toolbarButton} onPress={() => {
+            if (showSearch) setSearch('');
+            setShowSearch(!showSearch);
+          }}>
+          <AppIcon name={showSearch ? 'close' : 'search'} size={24} color={theme.colors.textPrimary} />
+        </PressableScale>
+      ),
+    });
+  }, [navigation, showSearch, theme.colors.textPrimary]);
   const { active } = useActiveProfile();
-  const viewer = active ? { id: active.id, type: identityProfileType(active) } : undefined;
+  const accountId = readStoredSession()?.user.id;
+  const viewer = active ? { id: active.id, type: identityProfileType(active) }
+    : accountId ? { id: accountId, type: 'personal' as const } : undefined;
   const clipsQuery = useSavedClipsQuery(viewer);
   const removeClip = useSetClipSavedMutation(viewer);
   const eventsQuery = useSavedExploreEventsQuery(viewer);
@@ -139,15 +159,17 @@ export function SavedHubScreen() {
     () => {
       const legacy = saved.filter(item => item.kind !== 'event' && item.kind !== 'product' && (!isApiEnabled || item.kind !== 'clip'));
       const all = [...new Map([...serverSaved, ...legacy].map(item => [`${item.kind}:${item.refId}`, item])).values()].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-      return bucket === 'all' ? all : all.filter(item => item.kind === bucket);
+      const term = search.trim().toLocaleLowerCase();
+      return all.filter(item => (bucket === 'all' || item.kind === bucket) &&
+        (!term || [item.title, item.subtitle].some(value => value?.toLocaleLowerCase().includes(term))));
     },
-    [saved, serverSaved, bucket],
+    [saved, serverSaved, bucket, search],
   );
 
   const openItem = (kind: SavedHubKind, refId: string) => {
     switch (kind) {
       case 'flash':
-        navigation.navigate('Main', { screen: 'Flash' });
+        navigation.navigate('SharedFlashPost', { postId: refId, viewer });
         break;
       case 'clip': {
         const savedClip = clipsQuery.data?.pages.flatMap(page => page.items).find(clip => clip.id === refId);
@@ -158,7 +180,7 @@ export function SavedHubScreen() {
           if (params) navigation.navigate('FlashVideos', params);
           break;
         }
-        navigation.navigate('Main', { screen: 'PlayFeed', params: { reelId: refId, profileId: undefined, profileType: undefined, q: undefined } });
+        if (viewer) navigation.navigate('SharedClip', { clipId: refId, viewer, backLabel: 'Back to Saved' });
         break;
       }
       case 'product':
@@ -180,6 +202,7 @@ export function SavedHubScreen() {
   };
   const showClips = bucket === 'all' || bucket === 'clip';
   const showBusinesses = bucket === 'all' || bucket === 'business';
+  const canLoadMore = (showClips && clipsQuery.hasNextPage) || (showBusinesses && businessesQuery.hasNextPage);
   const loading = bucket === 'clip' ? clipsQuery.isLoading : bucket === 'business' ? businessesQuery.isLoading : eventsQuery.isLoading || productsQuery.isLoading || businessesQuery.isLoading || clipsQuery.isLoading;
   const loadError = bucket === 'clip' ? clipsQuery.error : bucket === 'business' ? businessesQuery.error : eventsQuery.error || productsQuery.error || businessesQuery.error || clipsQuery.error;
   const refresh = () => {
@@ -191,20 +214,43 @@ export function SavedHubScreen() {
 
   return (
     <ScreenContainer scrollable={false} tabAware={false} padded={false} contentStyle={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: theme.spacing.lg, gap: theme.spacing.md, flex: 1 }}>
-        <FilterPills
-          activeId={bucket}
-          onChange={id => setBucket(id as SavedHubKind | 'all')}
-          pills={BUCKETS}
-        />
+      <View style={styles.screen}>
+        <MainTabHorizontalScrollView horizontal showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled" style={styles.filters} contentContainerStyle={styles.filterRow}>
+          {BUCKETS.map(option => (
+            <PressableScale key={option.id} accessibilityLabel={option.label} accessibilityRole="button"
+              accessibilityState={{ selected: bucket === option.id }} onPress={() => setBucket(option.id)}
+              style={[styles.filter, { backgroundColor: bucket === option.id ? theme.colors.surfaceMuted : theme.colors.background,
+                borderColor: bucket === option.id ? theme.colors.surfaceMuted : theme.colors.border }]}>
+              <Text style={[styles.filterText, { color: theme.colors.textPrimary }]}>{option.label}</Text>
+            </PressableScale>
+          ))}
+        </MainTabHorizontalScrollView>
+        <View style={styles.toolbar}>
+          <Text accessibilityRole="header" style={[theme.typography.section, { color: theme.colors.textPrimary }]}>{bucket === 'all' ? 'Saved items' : bucket === 'clip' || bucket === 'flash' ? 'Clips and posts' : BUCKETS.find(option => option.id === bucket)?.label}</Text>
+          <View style={styles.toolbarActions}>
+            <PressableScale accessibilityLabel={managing ? 'Done managing' : 'Manage'} style={styles.toolbarButton}
+              onPress={() => setManaging(value => !value)}>
+              <Text style={[theme.typography.body, { color: theme.colors.primary }]}>{managing ? 'Done' : 'Manage'}</Text>
+            </PressableScale>
+          </View>
+        </View>
+        {showSearch ? <TextInput accessibilityLabel="Filter saved items" placeholder="Search saved items" value={search}
+          onChangeText={setSearch} autoFocus autoCorrect={false} returnKeyType="search"
+          placeholderTextColor={theme.colors.textTertiary}
+          style={[styles.searchField, { color: theme.colors.textPrimary, backgroundColor: theme.colors.surfaceMuted }]} /> : null}
         {removeClip.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>This Clip could not be removed. Try Remove again.</Text> : null}
         {removeBusiness.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>This business could not be removed. Try Remove again.</Text> : null}
         <ActionFeedback message={removeProduct.error ? 'Couldn’t remove this product from Saved.' : undefined} />
         <FlatList
           style={{ flex: 1 }}
           data={items}
+          numColumns={3}
+          columnWrapperStyle={styles.gridRow}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           keyExtractor={item => item.id}
-          contentContainerStyle={{ gap: 10, paddingBottom: 40 }}
+          contentContainerStyle={{ gap: 1, paddingBottom: 40 }}
           refreshing={Boolean(eventsQuery.isRefetching || productsQuery.isRefetching || businessesQuery.isRefetching || clipsQuery.isRefetching)}
           onRefresh={refresh}
           ListFooterComponent={<View style={{ gap: 10, paddingTop: 10 }}>
@@ -214,51 +260,27 @@ export function SavedHubScreen() {
           ListEmptyComponent={
             <EmptyState
               icon="save"
-              title={loading ? 'Loading saved items…' : 'Nothing saved yet'}
+              title={loading ? 'Loading saved items…' : search.trim() ? 'No saved matches' : 'Nothing saved yet'}
               description={loadError
                 ? 'Some saved items could not be loaded. Pull down to retry.'
+                : search.trim() ? (canLoadMore ? 'Try another word or load more saved items below.' : 'Try another word.')
                 : bucket === 'business' ? 'Save an approved business from its profile to find it here.' : 'Save businesses, Flash posts, Play videos, and marketplace items to find them here.'}
             />
           }
           renderItem={({ item }) => (
-            <Card
-              onPress={() => openItem(item.kind, item.refId)}
-              style={styles.row}>
-              {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.thumb} />
-              ) : (
-                <View
-                  style={[
-                    styles.thumb,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                />
-              )}
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text
-                  style={[
-                    theme.typography.body,
-                    { color: theme.colors.textPrimary, fontWeight: '700' },
-                  ]}
-                  numberOfLines={2}>
-                  {item.title}
-                </Text>
-                <Text
-                  style={[theme.typography.caption, { color: theme.colors.textSecondary }]}
-                  numberOfLines={1}>
-                  {item.kind}
-                  {item.subtitle ? ` · ${item.subtitle}` : ''}
-                </Text>
-              </View>
-              <PressableScale
+            <View style={styles.cell}>
+              <DiscoveryMediaTile title={item.title} imageUrl={item.imageUrl} video={item.kind === 'clip'}
+                subtitle={item.kind !== 'clip' ? item.subtitle : undefined}
+                style={styles.tile} onPress={() => openItem(item.kind, item.refId)} />
+              {managing ? <PressableScale
                 accessibilityLabel={`Remove ${item.title}`}
                 accessibilityState={{ disabled: removing[item.kind], busy: removing[item.kind] }}
                 disabled={removing[item.kind]}
                 onPress={() => removeSavedItem(item)}
-                style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 8 }}>
+                style={styles.remove}>
                 <Text style={[theme.typography.caption, { color: theme.colors.primary }]}>Remove</Text>
-              </PressableScale>
-            </Card>
+              </PressableScale> : null}
+            </View>
           )}
         />
       </View>
@@ -267,14 +289,17 @@ export function SavedHubScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  thumb: {
-    width: 56,
-    height: 56,
-    borderRadius: 12,
-  },
+  screen: { flex: 1, gap: 10 },
+  filters: { flexGrow: 0 },
+  filterRow: { paddingHorizontal: 16, gap: 10, paddingVertical: 8 },
+  filter: { minHeight: 34, paddingHorizontal: 14, borderWidth: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  filterText: { fontSize: 14, fontWeight: '600' },
+  toolbar: { paddingHorizontal: 16, marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  toolbarButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  searchField: { marginHorizontal: 16, minHeight: 44, paddingHorizontal: 14, borderRadius: 12 },
+  gridRow: { gap: 1 },
+  cell: { flex: 1 / 3 },
+  tile: { width: '100%', borderRadius: 0 },
+  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

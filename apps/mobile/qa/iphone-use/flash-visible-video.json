@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "name": "Flash visible video playback regression",
+  "app": "com.anticlock.app",
+  "description": "iPhone 16, portrait, English. Start in the real Knock Flash feed with a playable video filling the upper screen and its comment button centered near x=0.325, y=0.59, above the tab bar. The flow preserves the current app session, opens and returns from full screen twice, opens and closes comments, then scrolls away and back. Record the run to inspect frame continuity; UI assertions alone do not measure video smoothness. Coordinates are calibrated for this phone; reposition the feed before each run. No posting, likes, follows, or sharing.",
+  "risk": "navigation",
+  "category": "social",
+  "locale": "en",
+  "steps": [
+    {
+      "kind": "launch_app",
+      "bundle": "com.anticlock.app"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "Open video full screen"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap",
+      "x": 0.5,
+      "y": 0.35
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "present": [
+          {
+            "label": "Back to Flash"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap_label",
+      "label": "Back to Flash"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "Open video full screen"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap",
+      "x": 0.5,
+      "y": 0.35
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "present": [
+          {
+            "label": "Back to Flash"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap_label",
+      "label": "Back to Flash"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "Open video full screen"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap",
+      "x": 0.325,
+      "y": 0.59
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "present": [
+          {
+            "label": "Close"
+          },
+          {
+            "label": "Send comment"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "tap_label",
+      "label": "Close"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "absent": [
+          {
+            "label": "Send comment"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 420
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": -420
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "Open video full screen"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": -400
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 400
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "Open video full screen"
+          }
+        ]
+      },
+      "timeout_ms": 5000
+    }
+  ]
+}

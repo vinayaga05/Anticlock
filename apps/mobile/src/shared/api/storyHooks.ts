@@ -6,6 +6,7 @@ import type { UserStory } from '@/shared/data/flash/storyTypes';
 import type { FlashPost } from '@/shared/data/flash/types';
 import { contentQueryKeys, storyTrayQueryKey } from '@/shared/publishing/contentQueryKeys';
 import { beginContentLikeRead } from '@/shared/services/contentLikeCoordinator';
+import { warmFlashFeedImages } from '@/shared/publishing/flashImagePreload';
 import {
   mapApiFlashPost,
   mapApiStoriesToUserStories,
@@ -75,7 +76,9 @@ export function useFlashPostsQuery(
       const posts = postsOf(response);
       receiveLikes(posts);
       const now = Date.now();
-      return posts.map(post => mapApiFlashPost(post, now));
+      const feed = posts.map(post => mapApiFlashPost(post, now));
+      warmFlashFeedImages(feed);
+      return feed;
     },
     enabled: isApiEnabled,
     staleTime: 30_000,

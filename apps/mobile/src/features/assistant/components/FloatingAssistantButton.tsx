@@ -11,11 +11,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CLIP_SEEK_TAB_GAP, CLIP_SEEK_TOUCH_HEIGHT, useTabBarTopInset } from '@/shared/navigation/tabBarInset';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { AdaptiveGlyph } from '@/shared/components/AdaptiveGlyph';
 import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { stopGenieSpeech } from '../services/speechOutput';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { STORAGE_KEYS } from '@/shared/constants';
 import { storage } from '@/shared/services/storage';
+import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 
 const BUTTON_SIZE = 52;
 const DEFAULT_RIGHT = 16;
@@ -86,12 +88,13 @@ export function FloatingAssistantButton() {
   const { width, height } = useWindowDimensions();
   const enabled = useAssistantStore(s => s.enabled &&
     s.currentScreen !== 'ProfileClips' && s.currentScreen !== 'ProviderVideos' &&
-    s.currentScreen !== 'ClipUpload' &&
+    s.currentScreen !== 'ClipUpload' && s.currentScreen !== 'FollowSuggestions' &&
     !CHAT_SCREENS.has(s.currentScreen ?? ''));
   const onClipsTab = useAssistantStore(s => s.currentScreen === 'PlayFeed');
   const compact = useAssistantStore(s => s.currentScreen === 'PlayFeed' || s.currentScreen === 'ProviderClips');
   const tabBarTop = useTabBarTopInset();
   const open = useAssistantStore(s => s.open);
+  const clipPreviewOpen = useCommentsSheetStore(s => (s.open || s.closing) && Boolean(s.clipPreviewProgress));
   const speaking = useAssistantStore(s => s.speaking);
   const openAssistant = useAssistantStore(s => s.openAssistant);
   const savedPosition = React.useRef(loadSavedPosition()).current;
@@ -195,7 +198,7 @@ export function FloatingAssistantButton() {
     [clearHoldTimer, openAssistant, persistPosition, setClampedPosition],
   );
 
-  if (!enabled || open) return null;
+  if (!enabled || open || clipPreviewOpen) return null;
   if (speaking) return (
     <Pressable accessibilityRole="button" accessibilityLabel="Stop Genie reply"
       onPress={stopGenieSpeech}
@@ -219,20 +222,11 @@ export function FloatingAssistantButton() {
           left: visiblePosition.x,
           top: visiblePosition.y,
         },
-        !compact && theme.shadows.float,
       ]}
     >
-      {compact ? (
-        <View pointerEvents="none" style={[styles.compactAccent, theme.shadows.float]}>
-          <GlassBackdrop variant="selected" radius={19} />
-          <AppIcon name="sparkles" size={19} color="#fff" />
-        </View>
-      ) : (
-        <>
-          <GlassBackdrop variant="selected" radius={BUTTON_SIZE / 2} />
-          <AppIcon name="sparkles" size={22} color="#fff" />
-        </>
-      )}
+      <AdaptiveGlyph fallback={theme.mode === 'dark' || onClipsTab ? '#fff' : '#000'}>
+        {ink => <AppIcon name="sparkles" size={compact ? 19 : 22} color={ink} />}
+      </AdaptiveGlyph>
     </View>
   );
 }
@@ -245,13 +239,6 @@ const styles = StyleSheet.create({
     width: BUTTON_SIZE,
     height: BUTTON_SIZE,
     borderRadius: BUTTON_SIZE / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactAccent: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },

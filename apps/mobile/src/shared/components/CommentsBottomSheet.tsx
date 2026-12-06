@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Image,
   Keyboard,
   Platform,
   StyleSheet,
@@ -31,9 +30,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import { PressableScale } from '@/shared/components/PressableScale';
-import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { glassTokens } from '@/shared/theme/glassTokens';
-import { CURRENT_USER } from '@/shared/data/flash';
 import { FlashComment } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import type { ContentViewerProfile } from '@/shared/api/contentEngagement';
@@ -49,6 +46,7 @@ import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 
 const DEFAULT_VISIBLE = 0.72;
+const QUICK_REACTIONS = ['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂'];
 
 const SPRING = { ...glassTokens.motion.sheetSpring, reduceMotion: ReduceMotion.System };
 const DISMISS = { duration: glassTokens.motion.sheetExitMs, reduceMotion: ReduceMotion.System };
@@ -126,11 +124,11 @@ export function CommentsBottomSheet({
     return viewerProfile ? { ...viewerProfile, name: 'You', avatarUrl: null } : undefined;
   }, [active, identities, viewerProfile]);
 
-  const hasClipPreview = Boolean(postDetails && clipPreviewProgress);
+  const hasClipPreview = Boolean(clipPreviewProgress);
   const expandedY = insets.top + COMMENTS_SHEET_TOP_GAP;
   const closedY = screenHeight;
   const defaultY = hasClipPreview
-    ? getClipDetailsSheetTop(screenHeight, insets.top)
+    ? getClipDetailsSheetTop(screenHeight, insets.top, Boolean(postDetails))
     : expandedY + (1 - DEFAULT_VISIBLE) * (closedY - expandedY);
   const defaultScrim = hasClipPreview ? 0 : 0.45;
   const expandedScrim = hasClipPreview ? 0 : 0.55;
@@ -158,21 +156,28 @@ export function CommentsBottomSheet({
   const [sheetMounted, setSheetMounted] = useState(false);
   const [snap, setSnap] = useState<Snap>('default');
   const dismissing = useRef(false);
+  const commentInput = useRef<TextInput>(null);
 
   const nativeGesture = useMemo(() => Gesture.Native(), []);
 
+  const displayComments = useMemo(() => comments.map(comment => {
+    const identity = identities.find(profile => profile.id === comment.author.id &&
+      identityProfileType(profile) === (comment.author.profileType ?? (comment.author.isProvider ? 'business' : 'personal')));
+    return identity ? { ...comment, author: { ...comment.author, name: identity.name, avatarUrl: identity.avatarUrl ?? '' } } : comment;
+  }), [comments, identities]);
+
   const roots = useMemo(
     () =>
-      comments
+      displayComments
         .filter(c => c.postId === contentId && !c.parentId)
         .sort(
           (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
         ),
-    [comments, contentId],
+    [displayComments, contentId],
   );
 
   const repliesFor = (parentId: string) =>
-    comments.filter(c => c.parentId === parentId);
+    displayComments.filter(c => c.parentId === parentId);
 
   const liveCount = Math.max(
     commentCount,
@@ -384,7 +389,7 @@ export function CommentsBottomSheet({
   }));
 
   const keyboardPadStyle = useAnimatedStyle(() => ({
-    paddingBottom: bottomInset + keyboard.height.value,
+    paddingBottom: keyboard.height.value > 0 ? keyboard.height.value + 6 : bottomInset,
   }));
 
   const submit = async () => {
@@ -392,7 +397,7 @@ export function CommentsBottomSheet({
     const trimmed = text.trim();
     if (!trimmed) return;
     if (replyTo) {
-      createReply(contentId, replyTo.id, trimmed);
+      createReply(contentId, replyTo.id, trimmed, activePublisher);
       setExpandedReplies(prev => ({ ...prev, [replyTo.id]: true }));
       setReplyTo(null);
       setText('');
@@ -426,8 +431,7 @@ export function CommentsBottomSheet({
         </View>
       </GestureDetector>
 
-      <Animated.View style={[styles.sheet, sheetStyle]}>
-        <GlassBackdrop variant="sheet" squareBottom />
+      <Animated.View style={[styles.sheet, { backgroundColor: theme.mode === 'dark' ? '#121212' : '#FFFFFF' }, sheetStyle]}>
         <GestureDetector gesture={headerPan}>
           <View>
             <View style={styles.handleWrap}>
@@ -568,6 +572,14 @@ export function CommentsBottomSheet({
               { borderTopColor: theme.colors.borderSoft },
               keyboardPadStyle,
             ]}>
+            <View style={styles.quickReactions}>
+              {QUICK_REACTIONS.map(emoji => (
+                <PressableScale key={emoji} accessibilityLabel={`Add ${emoji} to comment`} style={styles.quickReaction}
+                  onPress={() => { setText(value => value + emoji); commentInput.current?.focus(); }}>
+                  <Text style={styles.quickReactionText}>{emoji}</Text>
+                </PressableScale>
+              ))}
+            </View>
             {replyTo ? (
               <View style={styles.replyBanner}>
                 <Text
@@ -586,40 +598,37 @@ export function CommentsBottomSheet({
               </View>
             ) : null}
             <View style={styles.composerRow}>
-              <Image
-                source={{ uri: activePublisher?.avatarUrl ?? CURRENT_USER.avatarUrl }}
-                style={styles.composerAvatar}
+              <ProfileAvatar
+                testID="comment-composer-avatar"
+                name={activePublisher?.name ?? 'You'}
+                uri={activePublisher?.avatarUrl}
+                business={activePublisher?.type === 'business'}
+                circular
+                plain
+                size={44}
               />
-              <TextInput
-                value={text}
-                onChangeText={setText}
-                placeholder="Add a comment…"
-                placeholderTextColor={theme.colors.textTertiary}
-                style={[
-                  styles.input,
-                  {
-                    color: theme.colors.textPrimary,
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderRadius: theme.radius.pill,
-                  },
-                ]}
-                onSubmitEditing={submit}
-                returnKeyType="send"
-              />
-              <PressableScale onPress={submit} accessibilityLabel="Send comment">
-                <Text
+              <View style={[styles.inputBox, { borderColor: theme.colors.border }]}>
+                <TextInput
+                  ref={commentInput}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="Add a comment…"
+                  placeholderTextColor={theme.colors.textTertiary}
                   style={[
-                    theme.typography.body,
+                    styles.input,
                     {
-                      color: text.trim()
-                        ? theme.colors.primary
-                        : theme.colors.textTertiary,
-                      fontWeight: '700',
+                      color: theme.colors.textPrimary,
                     },
-                  ]}>
-                  Send
-                </Text>
-              </PressableScale>
+                  ]}
+                  accessibilityLabel="Add a comment"
+                  multiline
+                  textAlignVertical="center"
+                  scrollEnabled
+                />
+                {text.trim() ? <PressableScale onPress={submit} accessibilityLabel="Send comment" style={styles.sendButton}>
+                  <AppIcon name="arrow-up" size={19} strokeWidth={2.5} color="#FFFFFF" />
+                </PressableScale> : null}
+              </View>
             </View>
           </Animated.View>
         ) : null}
@@ -702,7 +711,7 @@ function CommentRow({
   const theme = useTheme();
   return (
     <View style={styles.commentRow}>
-      <Image source={{ uri: comment.author.avatarUrl }} style={styles.avatar} />
+      <ProfileAvatar name={comment.author.name} uri={comment.author.avatarUrl} size={32} plain circular />
       <View style={{ flex: 1, gap: 4 }}>
         <Text
           style={[
@@ -885,8 +894,8 @@ const styles = StyleSheet.create({
   },
   composer: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingTop: 10,
+    paddingHorizontal: 16,
+    paddingTop: 0,
     gap: 6,
   },
   replyBanner: {
@@ -894,20 +903,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 4,
   },
+  quickReactions: { flexDirection: 'row', justifyContent: 'space-between', height: 44 },
+  quickReaction: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44 },
+  quickReactionText: { fontSize: 24 },
   composerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
-  composerAvatar: {
-    width: 32,
+  inputBox: {
+    flex: 1,
+    minHeight: 46,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: 6,
+  },
+  sendButton: {
+    width: 50,
     height: 32,
     borderRadius: 16,
+    backgroundColor: '#4A5DF9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingTop: 12,
+    paddingBottom: 12,
+    maxHeight: 120,
     fontSize: 15,
+    lineHeight: 20,
   },
 });

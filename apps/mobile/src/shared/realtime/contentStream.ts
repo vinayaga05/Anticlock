@@ -12,7 +12,7 @@ import { backoffDelay, parseSseChunk } from './liveClipMerge';
  * - Reconnects with exponential backoff and jitter; a silent connection
  *   (no heartbeat for 70s) is treated as dead.
  * - Disconnects in the background and reconnects on foreground.
- * - Every (re)connect and foreground emits `resync`, so screens fetch what
+ * - The server's `ready` event emits `resync`, so screens fetch what
  *   they missed with `?since=`. After repeated failures it also emits
  *   `resync` on a timer, which acts as a polling fallback.
  */
@@ -208,7 +208,6 @@ function onAppState(next: AppStateStatus) {
   if (next === 'active' && !wasActive) {
     attempt = 0;
     connect();
-    emit({ type: 'resync' });
   } else if (next !== 'active') {
     closeConnection();
     stopPolling();

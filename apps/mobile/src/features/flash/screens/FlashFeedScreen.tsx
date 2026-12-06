@@ -11,13 +11,13 @@ import React, {
   useState,
 } from 'react';
 import {
-  useFocusEffect,
   useIsFocused,
   useNavigation,
 } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFlashPostsQuery } from '@/shared/api/storyHooks';
 import { followSuggestionsQueryKey } from '@/shared/api/followSuggestionCache';
+import { storyTrayQueryKey } from '@/shared/publishing/contentQueryKeys';
 import { UpcomingLive } from '@/features/live/UpcomingLive';
 import { useLiveConfig } from '@/features/live/liveApi';
 import { GlassActionDialog } from '@/shared/components/GlassActionDialog';
@@ -45,6 +45,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { flashFeedAccent } from '@/features/flash/flashFeedColors';
 import { useFlashPostViews } from '@/features/flash/hooks/useFlashPostViews';
+import { useClipPreload } from '@/features/reels/screens/useClipPreload';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { FeedTab } from '@/shared/data/flash/types';
@@ -59,6 +60,9 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { TAB_BAR_VISIBLE_HEIGHT } from '@/shared/navigation/FloatingPillTabBar';
 import { MainTabVerticalScrollBoundary } from '@/shared/navigation/MainTabGestures';
+import { preloadFlashImages } from '@/shared/publishing/flashImagePreload';
+import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
+import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 
 const FEED_PILLS = [
   { id: 'forYou', label: 'For You' },
@@ -69,6 +73,8 @@ const FEED_PILLS = [
 type Row = { y: number; height: number; index: number };
 const GeometryContext = createContext<{
   record: (id: string, row: Row | null) => void;
+  showSuggestions?: boolean;
+  hideSuggestions?: () => void;
 }>({ record: () => {} });
 function FeedCell({
   item,
@@ -77,7 +83,10 @@ function FeedCell({
   style,
   onLayout,
 }: CellRendererProps<FlashPost>) {
-  const { record } = useContext(GeometryContext);
+  const { record, showSuggestions, hideSuggestions } = useContext(GeometryContext);
+  const hasSuggestions = showSuggestions && index === 1;
+  const cellLayout = useRef<Row | null>(null);
+  const postHeight = useRef<number | null>(null);
   useEffect(() => () => record(item.id, null), [item.id, record]);
   return (
     <View
@@ -85,10 +94,28 @@ function FeedCell({
       onLayout={event => {
         onLayout?.(event);
         const { y, height } = event.nativeEvent.layout;
-        record(item.id, { y, height, index });
+        cellLayout.current = { y, height, index };
+        const measuredPostHeight = postHeight.current;
+        if (index !== 1 || measuredPostHeight !== null)
+          record(item.id, { y, height: index === 1 ? measuredPostHeight ?? height : height, index });
       }}
     >
-      {children}
+      {index === 1 ? (
+        <>
+          <View onLayout={event => {
+            const { height } = event.nativeEvent.layout;
+            postHeight.current = height;
+            if (cellLayout.current) record(item.id, { ...cellLayout.current, height, index });
+          }}>
+            {children}
+          </View>
+          {hasSuggestions ? (
+            <View style={styles.inlineSuggestions}>
+              <FollowSuggestionsSection surface="flash" horizontalInset={14} onHideSection={hideSuggestions} />
+            </View>
+          ) : null}
+        </>
+      ) : children}
     </View>
   );
 }
@@ -105,13 +132,20 @@ export function FlashFeedScreen() {
   const [appActive, setAppActive] = useState(
     AppState.currentState === 'active',
   );
-  const [preparedPostId, setPreparedPostId] = useState<string | null>(null);
+  const [preparedPostIds, setPreparedPostIds] = useState<string[]>([]);
   const [activePostId, setActivePostId] = useState<string | null>(null);
   const [overlays, setOverlays] = useState<Set<string>>(() => new Set());
+  const [likesTarget, setLikesTarget] = useState<{ postId: string; count: number } | null>(null);
   const rows = useRef(new Map<string, Row>());
   const mediaBounds = useRef(new Map<string, MediaBounds>());
   const viewport = useRef({ offset: 0, height: 0, topInset: 0 });
   const feedRef = useRef<FlashPost[]>([]);
+  const [lastVisibleIndex, setLastVisibleIndex] = useState(0);
+  const imageViewability = useRef({ itemVisiblePercentThreshold: 10 }).current;
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { index: number | null; isViewable: boolean }[] }) => {
+    const indices = viewableItems.filter(item => item.isViewable && item.index !== null).map(item => item.index!);
+    if (indices.length) setLastVisibleIndex(Math.max(...indices));
+  }).current;
   const eligible = useRef(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state =>
@@ -124,6 +158,8 @@ export function FlashFeedScreen() {
   const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [tab, setTab] = useState<FeedTab>('forYou');
   const [recent, setRecent] = useState(false);
+  const [suggestionsHidden, setSuggestionsHidden] = useState(false);
+  const hideSuggestions = useCallback(() => setSuggestionsHidden(true), []);
   const live = useLiveConfig(focused && appActive);
   const [headerPanel, setHeaderPanel] = useState<'options' | 'create' | null>(
     null,
@@ -160,6 +196,7 @@ export function FlashFeedScreen() {
     isLoading,
     error,
   } = useFlashPostsQuery(viewerProfile);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
 
   // Server-published Flash posts (personal + business publishers) lead the
   // feed; previously this screen only rendered the local mock store.
@@ -167,19 +204,10 @@ export function FlashFeedScreen() {
     if (isApiEnabled && apiPosts) upsertApiPosts(apiPosts);
   }, [apiPosts, upsertApiPosts]);
 
-  const returningFromVideo = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      // The feed stays mounted behind the video. Keep its viewport and buffer
-      // intact when returning; normal entry and pull-to-refresh still reload.
-      if (returningFromVideo.current) {
-        returningFromVideo.current = false;
-      } else if (isApiEnabled) {
-        void refetch();
-      }
-    }, [refetch]),
-  );
   const commentsOpen = useCommentsSheetStore(s => s.open || s.closing);
+  const commentsPreviewPostId = useCommentsSheetStore(s =>
+    (s.open || s.closing) && s.sourceType === 'flashPost' && s.clipPreviewProgress ? s.contentId : null,
+  );
 
   const feed = useMemo(() => {
     const authoritative = isApiEnabled && (recent || tab === 'following');
@@ -204,7 +232,6 @@ export function FlashFeedScreen() {
   const openVideo = (postId: string, mediaId: string, handoffId?: string) => {
     const params = flashVideoRouteParams(feed, postId, mediaId, viewerProfile ?? undefined);
     if (!params) return false;
-    returningFromVideo.current = Boolean(handoffId);
     navigation.navigate('FlashVideos', handoffId ? { ...params, handoffId } : params);
     return true;
   };
@@ -215,23 +242,27 @@ export function FlashFeedScreen() {
     mediaBounds.current.clear();
     reportVisiblePostsRef.current([]);
     setActivePostId(null);
-    setPreparedPostId(null);
+    setPreparedPostIds([]);
   }, [feedScope, recent]);
 
   feedRef.current = feed;
+  const likesPost = likesTarget ? feed.find(post => post.id === likesTarget.postId) : undefined;
+  useEffect(() => {
+    if (!focused || (likesTarget && !likesPost)) setLikesTarget(null);
+  }, [focused, likesPost, likesTarget]);
   eligible.current =
     focused &&
     appActive &&
-    !isRefetching &&
+    !isPullRefreshing &&
     !commentsOpen &&
     !assistantOpen &&
-    overlays.size === 0;
+    overlays.size === 0 && !likesTarget;
   const tabClearance = TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8;
   const calculate = useCallback(() => {
     if (!eligible.current) {
       reportVisiblePostsRef.current([]);
-      setActivePostId(null);
-      setPreparedPostId(null);
+      // Playback is gated separately. Retain the visible native surface while
+      // covered so closing comments or returning to Flash does not reload it.
       return;
     }
     const { offset, height, topInset } = viewport.current;
@@ -265,20 +296,28 @@ export function FlashFeedScreen() {
       Math.max(0, viewport.current.height - tabClearance),
     );
     setActivePostId(owner);
-    // At most one upcoming video may prepare, within one viewport of the fold.
-    const ownerIndex = feedRef.current.findIndex(post => post.id === owner);
-    const next = geometry.find(bounds => {
-      const index = feedRef.current.findIndex(post => post.id === bounds.id);
+    // Keep at most two nearby videos warm in either scroll direction, plus
+    // the active surface. Distant virtualized rows never create decoders.
+    const videoIds = new Set(feedRef.current.filter(post =>
+      post.media.some(media => media.type === 'video'),
+    ).map(post => post.id));
+    const center = offset + height / 2;
+    const nearby = geometry.filter(bounds => {
       const top = bounds.rowY + bounds.media.y;
       return (
-        index > ownerIndex &&
         bounds.id !== owner &&
-        top >= viewport.current.offset &&
-        top < viewport.current.offset + viewport.current.height * 2 &&
-        feedRef.current[index]?.media.some(media => media.type === 'video')
+        videoIds.has(bounds.id) &&
+        top + bounds.media.height > offset - height &&
+        top < offset + height * 2
       );
-    });
-    setPreparedPostId(next?.id ?? null);
+    }).sort((a, b) =>
+      Math.abs(a.rowY + a.media.y + a.media.height / 2 - center) -
+      Math.abs(b.rowY + b.media.y + b.media.height / 2 - center),
+    ).slice(0, 2).map(bounds => bounds.id);
+    setPreparedPostIds(previous =>
+      previous.length === nearby.length && previous.every((id, index) => id === nearby[index])
+        ? previous : nearby,
+    );
   }, [tabClearance]);
   const recordRow = useCallback(
     (id: string, row: Row | null) => {
@@ -315,31 +354,53 @@ export function FlashFeedScreen() {
     focused,
     insets.top,
     appActive,
-    isRefetching,
+    isPullRefreshing,
     commentsOpen,
     headerPanel,
     assistantOpen,
     overlays,
+    likesTarget,
   ]);
-  const geometryContext = useMemo(() => ({ record: recordRow }), [recordRow]);
+  const showSuggestions = Boolean(viewerProfile) && tab === 'forYou' && !recent && !suggestionsHidden && headerPanel !== 'options';
+  const geometryContext = useMemo(() => ({ record: recordRow, showSuggestions, hideSuggestions }), [recordRow, showSuggestions, hideSuggestions]);
   const playbackEnabled =
     focused &&
     appActive &&
-    !isRefetching &&
+    !isPullRefreshing &&
     !commentsOpen &&
     !assistantOpen &&
-    overlays.size === 0;
+    overlays.size === 0 && !likesTarget;
+  const preloadEnabled = useClipPreload(playbackEnabled);
+  const upcomingImages = feed.slice(lastVisibleIndex + 1, lastVisibleIndex + 3)
+    .map(post => post.media[0])
+    .filter(media => media?.type === 'image' && typeof media.url === 'string')
+    .map(media => media.url as string);
+  const upcomingImageKey = JSON.stringify(upcomingImages);
+  useEffect(() => {
+    if (!preloadEnabled) return;
+    const urls: string[] = JSON.parse(upcomingImageKey);
+    preloadFlashImages(urls);
+  }, [preloadEnabled, upcomingImageKey]);
 
   const bottomPad =
     TAB_BAR_VISIBLE_HEIGHT + Math.max(insets.bottom, 8) + 8 + 24;
-  const refreshFeed = () => {
-    void refetch();
+  const refreshFeed = async () => {
+    if (commentsOpen || overlays.size > 0 || likesTarget) return;
+    // Sheet dismissal gestures must never become a refresh of the feed below.
+    if (!eligible.current || isPullRefreshing) return;
+    setIsPullRefreshing(true);
+    void queryClient.invalidateQueries({ queryKey: storyTrayQueryKey(isApiEnabled, viewerProfile) });
     void queryClient.invalidateQueries({
       queryKey: [...followSuggestionsQueryKey, 'flash'],
     });
     void queryClient.invalidateQueries({
       queryKey: [...followSuggestionsQueryKey, 'search'],
     });
+    try {
+      await refetch();
+    } finally {
+      setIsPullRefreshing(false);
+    }
   };
 
   return (
@@ -351,8 +412,10 @@ export function FlashFeedScreen() {
             onScrollToIndexFailed={({index,averageItemLength})=>listRef.current?.scrollToOffset({offset:index*averageItemLength,animated:true})}
             key={`${feedScope}:${recent}`}
             data={feed}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={imageViewability}
             CellRendererComponent={FeedCell}
-            extraData={[activePostId, preparedPostId, playbackEnabled]}
+            extraData={[activePostId, preparedPostIds, playbackEnabled, preloadEnabled]}
             scrollEventThrottle={16}
             onLayout={event => {
               viewport.current.height = event.nativeEvent.layout.height;
@@ -367,8 +430,11 @@ export function FlashFeedScreen() {
             windowSize={5}
             initialNumToRender={3}
             keyExtractor={item => item.id}
-            scrollEnabled={!commentsOpen}
-            refreshing={isApiEnabled ? isRefetching : false}
+            scrollEnabled={!commentsOpen && overlays.size === 0 && !likesTarget}
+            removeClippedSubviews={!commentsOpen}
+            refreshing={isPullRefreshing}
+            // Preserve the native refresh-control tree while media/sheets open.
+            // Toggling onRefresh unmounts rows, including their photo viewers.
             onRefresh={isApiEnabled ? refreshFeed : undefined}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
@@ -406,10 +472,10 @@ export function FlashFeedScreen() {
                     <NotificationBell variant="plain" />
                     <PressableScale
                       accessibilityRole="button"
-                      accessibilityLabel="Search people"
+                      accessibilityLabel="Search Knock"
                       onPress={() => {
                         closePanel();
-                        navigation.navigate('FlashProfileSearch');
+                        navigation.navigate('Search');
                       }}
                       style={styles.headerButton}
                     >
@@ -484,16 +550,30 @@ export function FlashFeedScreen() {
               <FlashPostCard
                 presentation="feed"
                 post={item}
-                preparationEnabled={playbackEnabled && item.id === preparedPostId}
+                preparationEnabled={item.id === commentsPreviewPostId || item.id === activePostId ||
+                  (preloadEnabled && preparedPostIds.includes(item.id))}
                 playbackActive={playbackEnabled && item.id === activePostId}
                 onMediaLayout={recordMedia}
                 onOverlayChange={overlayChange}
+                likesSheetOpen={likesTarget?.postId === item.id}
+                onOpenLikes={(postId, count) => setLikesTarget({ postId, count })}
                 onOpenVideo={openVideo}
               />
             )}
           />
         </MainTabVerticalScrollBoundary>
       </GeometryContext.Provider>
+      {likesTarget && likesPost && focused ? (
+        <LikesAndViewsSheet
+          postId={likesPost.source === 'api' ? likesPost.id : undefined}
+          viewer={viewerProfile ?? undefined}
+          surface="flash"
+          likeCount={likesTarget.count}
+          viewCount={likesPost.viewCount}
+          onClose={() => setLikesTarget(null)}
+          onProfile={id => navigateToProfile(navigation, { id, type: 'personal' })}
+        />
+      ) : null}
       {headerPanel === 'create' ? <GlassActionDialog
         content={{ title: 'Create in Flash', buttons: [
           { text: 'Post', onPress: () => navigation.navigate('FlashComposer') },
@@ -536,4 +616,5 @@ const styles = StyleSheet.create({
   headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   headerPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
   options: { borderBottomWidth: StyleSheet.hairlineWidth },
+  inlineSuggestions: { marginVertical: 12 },
 });

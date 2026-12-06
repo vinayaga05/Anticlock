@@ -1,16 +1,21 @@
 import React from 'react';
 import { Dimensions, Text, TextInput } from 'react-native';
 import Renderer from 'react-test-renderer';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { CommentsBottomSheetHost } from '@/shared/navigation/CommentsBottomSheetHost';
 import {
   getClipDetailsSheetTop,
   useCommentsSheetStore,
 } from '@/shared/store/commentsSheetStore';
 
+let mockActiveProfile: any = null;
+let mockIdentities: any[] = [];
+let mockComments: any[] = [];
 const mockSync = jest.fn();
 const mockCount = jest.fn();
 const mockFrame = jest.fn();
 const mockSpring = jest.fn((value: number, _config: unknown) => value);
+jest.mock('react-native-teleport', () => ({ PortalHost: () => null }));
 let mounted: Renderer.ReactTestRenderer | undefined;
 
 jest.mock(
@@ -39,14 +44,14 @@ jest.mock('@/shared/data/flash', () => ({
   CURRENT_USER: { avatarUrl: 'avatar' },
 }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({
-  useActiveProfile: () => ({ active: null, identities: [] }),
+  useActiveProfile: () => ({ active: mockActiveProfile, identities: mockIdentities }),
 }));
 jest.mock('@/shared/publishing/publisherSelection', () => ({
-  identityProfileType: () => 'personal',
+  identityProfileType: (profile: any) => profile.type === 'provider' ? 'business' : 'personal',
 }));
 jest.mock('@/shared/services/engagementRepository', () => {
   const state = {
-    comments: [],
+    get comments() { return mockComments; },
     syncApiComments: (...args: unknown[]) => mockSync(...args),
     setKnownCommentCount: (...args: unknown[]) => mockCount(...args),
   };
@@ -75,6 +80,7 @@ jest.mock('react-native-reanimated', () => ({
   withSpring: (value: number, config: unknown) => mockSpring(value, config),
 }));
 jest.mock('react-native-gesture-handler', () => {
+  const React = require('react');
   const gesture = {
     onBegin: () => gesture,
     onUpdate: () => gesture,
@@ -87,10 +93,12 @@ jest.mock('react-native-gesture-handler', () => {
     FlatList: ({
       ListHeaderComponent,
       ListEmptyComponent,
-    }: Record<string, React.ReactNode>) => (
+      data = [],
+      renderItem,
+    }: any) => (
       <>
         {ListHeaderComponent}
-        {ListEmptyComponent}
+        {data.length ? data.map((item: any, index: number) => <React.Fragment key={item.id}>{renderItem({ item, index })}</React.Fragment>) : ListEmptyComponent}
       </>
     ),
   };
@@ -130,6 +138,9 @@ function findText(tree: Renderer.ReactTestRenderer, text: string) {
 }
 
 beforeEach(() => {
+  mockActiveProfile = null;
+  mockIdentities = [];
+  mockComments = [];
   jest.useFakeTimers();
 });
 
@@ -213,4 +224,35 @@ test('keeps regular comments and uses the standalone host identity for API posts
   expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
   expect(mockSync).toHaveBeenCalledTimes(1);
   expect(mockSync).toHaveBeenCalledWith('shared-a', viewer, true);
+});
+
+
+test('composer follows the selected profile avatar updates and uses initials when its photo is removed', () => {
+  mockActiveProfile = { id: 'me', type: 'user', name: 'My Profile', avatarUrl: 'https://example.test/current.jpg' };
+  mockIdentities = [mockActiveProfile];
+  mockComments = [{ id: 'own-comment', postId: 'post-a', author: { id: 'me', name: 'Old name', avatarUrl: 'old', profileType: 'personal' }, text: 'My comment', createdAt: new Date().toISOString(), likeCount: 0 }];
+  const tree = open({ sourceType: 'flashPost', contentId: 'post-a', commentCount: 0 });
+  const avatar = () => tree.root.findAllByType(ProfileAvatar).find(node => node.props.testID === 'comment-composer-avatar')!;
+  expect(avatar().props.uri).toBe('https://example.test/current.jpg');
+  mockActiveProfile = { ...mockActiveProfile, avatarUrl: null };
+  mockIdentities = [mockActiveProfile];
+  Renderer.act(() => tree.update(<CommentsBottomSheetHost />));
+  expect(avatar().props.uri).toBeNull();
+  expect(avatar().props.name).toBe('My Profile');
+  const author = tree.root.findAllByType(ProfileAvatar).find(node => node.props.testID !== 'comment-composer-avatar')!;
+  expect(author.props.name).toBe('My Profile');
+  expect(author.props.uri).toBe('');
+});
+
+test('quick reactions edit the multiline composer and reveal the send control only with content', () => {
+  const tree = open({ sourceType: 'clip', contentId: 'clip-a', commentCount: 0 });
+  const send = () => tree.root.findAll(node => node.props.accessibilityLabel === 'Send comment' && node.props.onPress);
+  expect(send()).toHaveLength(0);
+  const emoji = tree.root.findAll(node => node.props.accessibilityLabel === 'Add ❤️ to comment' && node.props.onPress)[0];
+  Renderer.act(() => emoji.props.onPress());
+  expect(tree.root.findByType(TextInput).props.value).toBe('❤️');
+  expect(tree.root.findByType(TextInput).props.multiline).toBe(true);
+  expect(send().length).toBeGreaterThan(0);
+  Renderer.act(() => tree.root.findByType(TextInput).props.onChangeText('   '));
+  expect(send()).toHaveLength(0);
 });

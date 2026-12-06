@@ -28,9 +28,23 @@ const settingsLinks: Pick<typeof settingsConfig, 'screens'> = settingsConfig;
  */
 
 export const linking: LinkingOptions<RootStackParamList> = {
-  getStateFromPath: (path, options) => normalizeBusinessNavigationState(getStateFromPath(path, options)),
+  getStateFromPath: (path, options) => {
+    const state = normalizeBusinessNavigationState(getStateFromPath(path, options));
+    const viewer = state?.routes.at(-1);
+    if (!state || (viewer?.name !== 'SharedClip' && viewer?.name !== 'SharedFlashPost')) return state;
+    // Cold links need a real screen below the viewer for native back gestures.
+    // Warm links still dispatch only the final viewer action, preserving the
+    // existing stack, selected tab and all state owned by the origin screen.
+    return { ...state, index: 1, routes: [
+      { name: 'Main', state: { routes: [{ name: viewer.name === 'SharedClip' ? 'PlayFeed' : 'Flash' }] } },
+      viewer,
+    ] };
+  },
   getActionFromState: (state, options) => {
     const route = state.routes.at(-1);
+    if (route?.name === 'SharedClip' || route?.name === 'SharedFlashPost') {
+      return CommonActions.navigate(route.name, route.params);
+    }
     // Each warm shared link is its own visit, including a second tap on the same video.
     return route?.name === 'InfluencerPromotion'
       ? CommonActions.navigate(route.name, { ...route.params, visitId: String(++promotionVisit) })
@@ -54,15 +68,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
         path: '',
         screens: {
           Flash: 'flash',
-          PlayFeed: {
-            path: 'reels/:reelId?',
-            parse: {
-              reelId: (reelId: string) => reelId || undefined,
-            },
-            stringify: {
-              reelId: (reelId: string | undefined) => reelId || '',
-            },
-          },
+          PlayFeed: 'reels',
           Settings: settingsLinks,
           Needs: 'needs',
           Community: 'community',
@@ -138,6 +144,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Notifications: { path: 'notifications', alias: ['knock/notifications'] },
       Thread: 'thread/:conversationId',
       SharedFlashPost: 'flash/:postId',
+      SharedClip: 'reels/:clipId',
       LiveRoom: 'live/:sessionId',
 
       // Services

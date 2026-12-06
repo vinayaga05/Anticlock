@@ -5,7 +5,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MainTabHorizontalScrollView } from '@/shared/navigation/MainTabGestures';
@@ -48,7 +48,7 @@ export function StoryTray() {
       }
     : null;
   const liveHosts = useLiveDiscovery(viewerProfile);
-  const { data: apiStories, refetch } = useStoriesQuery(viewerProfile);
+  const { data: apiStories } = useStoriesQuery(viewerProfile);
 
   useEffect(() => {
     setViewerProfile(
@@ -69,12 +69,6 @@ export function StoryTray() {
     }
   }, [apiStories, setApiStories]);
 
-  // New stories from other profiles appear when the Flash tab regains focus.
-  useFocusEffect(
-    useCallback(() => {
-      if (isApiEnabled) refetch();
-    }, [refetch]),
-  );
 
   useEffect(() => {
     const timer = setInterval(

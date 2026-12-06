@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { measure, ReduceMotion, runOnJS, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Portal } from 'react-native-teleport';
 import { NavigationContext } from '@react-navigation/native';
 import { MainTabSwipeContext } from '@/shared/navigation/MainTabGestures';
 import { MediaPinchGesture, MediaScrollGestures } from './MediaGestureBoundary';
+import { PinchZoomOverlayContext } from './PinchZoomOverlay';
 
 const MediaNavigationContext = NavigationContext ?? createContext(undefined);
 const returnMotion = { duration: 180, reduceMotion: ReduceMotion.System };
@@ -18,12 +20,20 @@ type Pinch = {
   distance: number;
 };
 
-export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabled = true, focusedOverride }: React.PropsWithChildren<{
+export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabled = true, focusedOverride, liftOnPinch = false }: React.PropsWithChildren<{
   overlay?: React.ReactNode;
   mediaKey: string | number;
   enabled?: boolean;
   focusedOverride?: boolean;
+  liftOnPinch?: boolean;
 }>) {
+  const screenOverlay = useContext(PinchZoomOverlayContext);
+  const liftOverlay = liftOnPinch ? screenOverlay : null;
+  const owner = useId();
+  const viewport = useAnimatedRef<View>();
+  const [lifted, setLifted] = useState(false);
+  const frame = useSharedValue({ x: 0, y: 0, width: 0, height: 0 });
+  const generation = useSharedValue(0);
   const navigation = useContext(MediaNavigationContext);
   const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
   useLayoutEffect(() => {
@@ -48,13 +58,32 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
   const y = useSharedValue(0);
 
   useLayoutEffect(() => {
+    generation.value += 1;
+    setLifted(false);
+    if (liftOverlay?.owner.value === owner) {
+      liftOverlay.owner.value = null;
+      liftOverlay.progress.value = 0;
+    }
     pinch.value = null;
     scale.value = 1;
     x.value = 0;
     y.value = 0;
-  }, [enabled, mediaKey, pinch, scale, x, y]);
+    return () => {
+      generation.value += 1;
+      if (liftOverlay?.owner.value === owner) {
+        liftOverlay.owner.value = null;
+        liftOverlay.progress.value = 0;
+      }
+    };
+  }, [enabled, generation, liftOverlay, mediaKey, owner, pinch, scale, x, y]);
 
   const motion = useAnimatedStyle(() => ({
+    left: lifted ? frame.value.x : 0,
+    top: lifted ? frame.value.y : 0,
+    width: lifted ? frame.value.width : '100%',
+    height: lifted ? frame.value.height : '100%',
+    right: undefined,
+    bottom: undefined,
     transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
   }));
 
@@ -62,7 +91,14 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
     const restore = () => {
       'worklet';
       pinch.value = null;
-      scale.value = withTiming(1, returnMotion);
+      const returning = generation.value;
+      if (liftOverlay?.owner.value === owner) liftOverlay.progress.value = withTiming(0, returnMotion);
+      scale.value = withTiming(1, returnMotion, finished => {
+        if (finished && returning === generation.value && liftOverlay?.owner.value === owner) {
+          liftOverlay.owner.value = null;
+          runOnJS(setLifted)(false);
+        }
+      });
       x.value = withTiming(0, returnMotion);
       y.value = withTiming(0, returnMotion);
     };
@@ -85,6 +121,17 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
           return;
         }
         captured.value = true;
+        generation.value += 1;
+        if (liftOverlay) {
+          const source = measure(viewport);
+          const host = measure(liftOverlay.host);
+          if (source && host && source.width > 0 && source.height > 0) {
+            frame.value = { x: source.pageX - host.pageX, y: source.pageY - host.pageY, width: source.width, height: source.height };
+            liftOverlay.owner.value = owner;
+            liftOverlay.progress.value = withTiming(1, { duration: 100, reduceMotion: ReduceMotion.System });
+            runOnJS(setLifted)(true);
+          }
+        }
         pinch.value = {
           first: first.id,
           second: second.id,
@@ -154,20 +201,23 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
     if (tabSwipe) pinchGesture.blocksExternalGesture(tabSwipe);
     if (scrollGestures.length) pinchGesture.blocksExternalGesture(...scrollGestures);
     return pinchGesture;
-  }, [bounds, captured, enabled, initialTouch, pinch, scale, scrollGestures, tabSwipe, x, y]);
+  }, [bounds, captured, enabled, frame, generation, initialTouch, liftOverlay, owner, pinch, scale, scrollGestures, tabSwipe, viewport, x, y]);
 
   return (
     <GestureDetector gesture={gesture}>
       <View
+        ref={viewport}
         collapsable={false}
         style={styles.viewport}
         onLayout={({ nativeEvent: { layout: { width, height } } }) => {
           bounds.value = { width, height };
         }}
       >
-        <Animated.View style={[StyleSheet.absoluteFill, motion]}>
+        <Portal hostName={lifted ? liftOverlay?.hostName : undefined} style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.surface, motion]}>
           {children}
         </Animated.View>
+        </Portal>
         <MediaPinchGesture.Provider value={enabled ? gesture : null}>
           {overlay}
         </MediaPinchGesture.Provider>
@@ -178,4 +228,5 @@ export function PinchZoomMedia({ children, overlay, mediaKey, enabled: zoomEnabl
 
 const styles = StyleSheet.create({
   viewport: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  surface: { overflow: 'hidden' },
 });

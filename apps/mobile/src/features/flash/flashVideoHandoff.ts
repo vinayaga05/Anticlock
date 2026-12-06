@@ -15,6 +15,7 @@ type Origin = {
   mediaKey: string;
   uri: VideoPlayerProps['uri'];
   wasActive: boolean;
+  frameUri?: string;
 };
 
 type Transfer = Origin & {
@@ -29,9 +30,12 @@ let cleanup: ReturnType<typeof setTimeout> | undefined;
 
 export const useFlashVideoHandoff = create<{
   transfer: Transfer | null;
+  updateFrame: (id: string, frameUri: string) => void;
   updateFullscreen: (id: string, controls: FlashVideoFullscreenControls | null) => void;
 }>(set => ({
   transfer: null,
+  updateFrame: (id, frameUri) => set(state => state.transfer?.id === id
+    ? { transfer: { ...state.transfer, frameUri } } : state),
   updateFullscreen: (id, controls) => set(state => {
     const transfer = state.transfer;
     if (!transfer || transfer.id !== id || transfer.phase === 'returning') return state;

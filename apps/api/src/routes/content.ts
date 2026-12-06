@@ -852,6 +852,7 @@ contentMobileRoutes.get("/posts", async (c) => {
     const query = ContentPostsQuerySchema.parse({
       format: c.req.query("format"),
       publisherProfileId: c.req.query("publisherProfileId"),
+      search: c.req.query("search"),
       limit: c.req.query("limit"),
       cursor: c.req.query("cursor"),
     });
@@ -863,6 +864,7 @@ contentMobileRoutes.get("/posts", async (c) => {
     const viewerProfile = (await resolveOwnedPublisher(mobileUserId, { id: viewerId, type: viewerType })).ref;
     const result = await listPosts(mobileUserId, {
       format: query.format,
+      search: query.search,
       publisher: query.publisherProfileId
         ? { id: query.publisherProfileId, type: publisherType }
         : undefined,

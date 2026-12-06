@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
@@ -9,6 +10,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,13 +25,14 @@ import {
   type ContentViewerProfile,
 } from '@/shared/api/contentEngagement';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { useContentProfileQuery } from '@/shared/api/storyHooks';
+import { useProfileFollowMutation } from '@/shared/api/profileFollows';
 import { IconButton } from '@/shared/components/IconButton';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { getSheetBottomInset } from '@/shared/store/commentsSheetStore';
 import { glassTokens } from '@/shared/theme/glassTokens';
-import { flashFeedAccent } from '../flashFeedColors';
+import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
 import { useLikesSheetMotion } from './useLikesSheetMotion';
 
 type Props = {
@@ -42,56 +45,63 @@ type Props = {
   onProfile?: (id: string) => void;
 };
 
-function EngagementTotal({
-  label,
-  icon,
-  value,
-}: {
+function EngagementTotal({ label, icon, value }: {
   label: string;
   icon: 'heart' | 'eye';
   value: number | undefined;
 }) {
   const theme = useTheme();
-  const accent = flashFeedAccent(theme.mode);
-  const formatted = value?.toLocaleString();
   const spokenLabel = value === 1 ? label.slice(0, -1) : label;
-
   return (
-    <View
-      accessible
-      accessibilityLabel={
-        formatted === undefined
-          ? `${label} unavailable`
-          : `${formatted} ${spokenLabel}`
-      }
-      style={[styles.total, { backgroundColor: theme.colors.primarySoft }]}
-    >
-      <View style={styles.totalIcon}>
-        <AppIcon name={icon} color={accent} size={19} />
-      </View>
-      <View style={styles.totalText}>
-        <Text
-          style={[
-            theme.typography.section,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
-          {formatted ?? '—'}
-        </Text>
-        <Text
-          style={[
-            theme.typography.caption,
-            { color: theme.colors.textSecondary },
-          ]}
-        >
-          {label}
-        </Text>
-      </View>
+    <View accessible
+      accessibilityLabel={value === undefined ? `${label} unavailable` : `${value.toLocaleString()} ${spokenLabel}`}
+      style={styles.inlineTotal}>
+      <AppIcon name={icon} color={theme.colors.textPrimary} size={16} />
+      <Text style={[styles.inlineCount, { color: theme.colors.textPrimary }]}>
+        {value === undefined ? '—' : formatEngagementCount(value)}
+      </Text>
     </View>
   );
 }
 
-export function FlashPostLikersSheet({
+function LikerFollowAction({ id, name, viewer }: { id: string; name: string; viewer: ContentViewerProfile }) {
+  const theme = useTheme();
+  const profile = useContentProfileQuery('personal', id, viewer, { refetchInterval: false });
+  const follow = useProfileFollowMutation(viewer, { type: 'personal', id });
+  const relationship = profile.data?.relationship;
+  if (!relationship?.canFollow) return null;
+
+  const status = relationship.followStatus;
+  const selected = status === 'following' || status === 'requested';
+  const label = status === 'following' ? 'Following' : status === 'requested' ? 'Requested' : 'Follow';
+  const update = (action: 'follow' | 'unfollow') => follow.mutate(action, {
+    onError: () => Alert.alert('Couldn’t update follow', 'Please try again.'),
+  });
+  const onPress = () => {
+    if (!selected) {
+      update('follow');
+      return;
+    }
+    Alert.alert(label, name, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: status === 'requested' ? 'Cancel request' : 'Unfollow', style: 'destructive', onPress: () => update('unfollow') },
+    ]);
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${name}`}
+      accessibilityState={{ selected, busy: follow.isPending, disabled: follow.isPending }}
+      disabled={follow.isPending}
+      onPress={onPress}
+      style={[styles.followButton, { backgroundColor: selected ? theme.colors.surfaceMuted : theme.colors.primarySoft }]}
+    >
+      <Text style={[styles.followLabel, { color: selected ? theme.colors.textPrimary : theme.colors.primary }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function LikesAndViewsSheet({
   postId,
   viewer,
   surface = 'flash',
@@ -102,6 +112,8 @@ export function FlashPostLikersSheet({
 }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const [search, setSearch] = useState('');
+  const searchTerm = search.trim().replace(/^@/, '').toLocaleLowerCase();
   const query = useInfiniteQuery({
     queryKey: ['post-likers', postId, viewer?.id, viewer?.type, surface],
     queryFn: postId
@@ -122,6 +134,10 @@ export function FlashPostLikersSheet({
     ).values(),
   );
   const [visible, setVisible] = useState(true);
+  const visibleRows = searchTerm ? rows.filter(item =>
+    item.displayName.toLocaleLowerCase().includes(searchTerm) ||
+    item.handle?.toLocaleLowerCase().includes(searchTerm),
+  ) : rows;
   const finished = useRef(false);
   const destination = useRef<string | undefined>(undefined);
   const finishClose = () => {
@@ -177,6 +193,7 @@ export function FlashPostLikersSheet({
               style={[
                 styles.sheet,
                 motion.sheetStyle,
+                { backgroundColor: theme.colors.surface },
                 {
                   paddingBottom: getSheetBottomInset(insets.bottom),
                   paddingLeft: insets.left,
@@ -184,7 +201,6 @@ export function FlashPostLikersSheet({
                 },
               ]}
             >
-              <GlassBackdrop variant="sheet" squareBottom />
               <GestureDetector gesture={motion.pan}>
                 <View style={styles.header} collapsable={false}>
                   <Pressable
@@ -226,7 +242,7 @@ export function FlashPostLikersSheet({
                   </View>
                 </View>
               </GestureDetector>
-              <View style={styles.overview}>
+              <View style={[styles.inlineOverview, { borderBottomColor: theme.colors.border }]}>
                 <EngagementTotal
                   label="Likes"
                   icon="heart"
@@ -249,16 +265,35 @@ export function FlashPostLikersSheet({
                   >
                     Liked by
                   </Text>
+                  {(
+                    <View style={[styles.searchField, { backgroundColor: theme.colors.surfaceMuted }]}>
+                      <AppIcon name="search" size={17} color={theme.colors.textSecondary} />
+                      <TextInput
+                        accessibilityLabel="Search people who liked this post"
+                        placeholder="Search likes"
+                        placeholderTextColor={theme.colors.textSecondary}
+                        value={search}
+                        onChangeText={setSearch}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        returnKeyType="search"
+                        style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+                      />
+                    </View>
+                  )}
+                  <GestureDetector gesture={motion.listPan}>
+                    <View collapsable={false} style={styles.fill}>
+                    <GestureDetector gesture={motion.listScroll}>
                   <FlatList
-                    data={rows}
+                    data={visibleRows}
+                    keyboardShouldPersistTaps="handled"
                     keyExtractor={item => item.id}
-                    refreshing={query.isRefetching}
-                    onRefresh={() =>
-                      void query.refetch({ cancelRefetch: false })
-                    }
+                    bounces={false}
+                    onScroll={event => { motion.scrollOffset.value = Math.max(0, event.nativeEvent.contentOffset.y); }}
+                    scrollEventThrottle={16}
                     onEndReached={() => {
                       if (
-                        query.hasNextPage &&
+                        !searchTerm && query.hasNextPage &&
                         !query.isFetching &&
                         !query.isError
                       ) {
@@ -266,34 +301,36 @@ export function FlashPostLikersSheet({
                       }
                     }}
                     renderItem={({ item }) => (
-                      <Pressable
-                        onPress={() => close(item.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${item.displayName} profile`}
-                        style={styles.likerRow}
-                      >
-                        <ProfileAvatar
-                          plain
-                          size={44}
-                          name={item.displayName}
-                          uri={item.avatarUrl}
-                        />
-                        <View style={styles.likerName}>
-                          <Text
-                            style={[
-                              theme.typography.label,
-                              { color: theme.colors.textPrimary },
-                            ]}
-                          >
-                            {item.displayName}
-                          </Text>
-                          {item.handle ? (
-                            <Text style={{ color: theme.colors.textSecondary }}>
-                              @{item.handle.replace(/^@/, '')}
+                      <View style={styles.likerRow}>
+                        <Pressable
+                          onPress={() => close(item.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${item.displayName} profile`}
+                          style={styles.profileTarget}
+                        >
+                          <ProfileAvatar
+                            plain
+                            size={48}
+                            name={item.displayName}
+                            uri={item.avatarUrl}
+                          />
+                          <View style={styles.likerName}>
+                            <Text numberOfLines={1}
+                              style={[theme.typography.label, { color: theme.colors.textPrimary }]}
+                            >
+                              {item.handle ? item.handle.replace(/^@/, '') : item.displayName}
                             </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
+                            {item.handle ? (
+                              <Text numberOfLines={1} style={{ color: theme.colors.textSecondary }}>
+                                {item.displayName}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                        {viewer && (viewer.type !== 'personal' || viewer.id !== item.id) ? (
+                          <LikerFollowAction id={item.id} name={item.displayName} viewer={viewer} />
+                        ) : null}
+                      </View>
                     )}
                     ListEmptyComponent={
                       query.isPending ? (
@@ -318,7 +355,7 @@ export function FlashPostLikersSheet({
                             { color: theme.colors.textSecondary },
                           ]}
                         >
-                          {totals?.likeCount
+                          {searchTerm ? (query.hasNextPage ? 'No matches in loaded likes' : 'No matching likes') : totals?.likeCount
                             ? 'No visible likers'
                             : 'No likes yet'}
                         </Text>
@@ -337,9 +374,16 @@ export function FlashPostLikersSheet({
                         </Pressable>
                       ) : query.isFetchingNextPage ? (
                         <ActivityIndicator color={theme.colors.primary} />
+                      ) : searchTerm && query.hasNextPage ? (
+                        <Pressable style={styles.message} accessibilityRole="button" onPress={() => void query.fetchNextPage()}>
+                          <Text style={{ color: theme.colors.primary }}>Load more likes</Text>
+                        </Pressable>
                       ) : null
                     }
                   />
+                    </GestureDetector>
+                    </View>
+                  </GestureDetector>
                 </>
               ) : null}
             </Animated.View>
@@ -376,31 +420,46 @@ const styles = StyleSheet.create({
   },
   grabber: { width: 36, height: 4, borderRadius: 2 },
   closeButton: { position: 'absolute', end: 12, bottom: 4 },
-  overview: { flexDirection: 'row', paddingHorizontal: 16, gap: 10 },
-  total: {
-    flex: 1,
-    minHeight: 60,
-    alignItems: 'center',
+  inlineOverview: {
     flexDirection: 'row',
-    padding: 10,
-    gap: 8,
-    borderRadius: 16,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    columnGap: 28,
+    rowGap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 3,
+    paddingBottom: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  totalIcon: { flexShrink: 0 },
-  totalText: { flex: 1 },
+  inlineTotal: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  inlineCount: { fontSize: 16, fontWeight: '700' },
   listHeading: {
     marginHorizontal: 16,
     marginTop: 16,
     marginBottom: 4,
     fontWeight: '600',
   },
+  searchField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    paddingHorizontal: 14,
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 14,
+  },
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 8 },
   likerRow: {
-    minHeight: 60,
+    minHeight: 68,
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   likerName: { flex: 1, gap: 2 },
+  profileTarget: { flex: 1, minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  followButton: { minHeight: 44, minWidth: 84, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  followLabel: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   message: { padding: 16 },
 });

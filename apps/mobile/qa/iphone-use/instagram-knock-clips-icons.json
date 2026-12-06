@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "name": "Instagram and Knock Clips icon comparison",
+  "app": "com.anticlock.app",
+  "risk": "navigation",
+  "category": "social",
+  "locale": "en",
+  "description": "Visual comparison on iPhone 16 in portrait, English. Prerequisites: Instagram is already on Reels and Knock is already on Clips; both accounts are signed in, with comments, menus, keyboard and other overlays closed. Record the run with phone_record(start) before running and phone_record(stop) afterward. It samples three videos in Instagram and then three in Knock, with two-second observation windows. Review the recording for consistent white outlined playback action icons, subtle dark shadows, no black/white color switching as video changes, white counts, and no circular glass backgrounds. Existing liked hearts remain red. Inspect both light and dark footage; if the sampled feed lacks either, select suitable content and rerun. Navigation gates check the screen only, not pixel appearance. Does not like, save, follow, comment, share or publish anything. Ends on Knock Clips.",
+  "steps": [
+    {
+      "kind": "launch_app",
+      "bundle": "com.burbn.instagram"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Instagram",
+        "present": [
+          {
+            "label": "Reels"
+          }
+        ]
+      },
+      "timeout_ms": 15000
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 580
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 580
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    },
+    {
+      "kind": "launch_app",
+      "bundle": "com.anticlock.app"
+    },
+    {
+      "kind": "wait_for",
+      "expect": {
+        "application": "Knock",
+        "present": [
+          {
+            "label": "More options"
+          }
+        ]
+      },
+      "timeout_ms": 15000
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 580
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    },
+    {
+      "kind": "scroll",
+      "x": 0.5,
+      "y": 0.5,
+      "dx": 0,
+      "dy": 580
+    },
+    {
+      "kind": "pause",
+      "ms": 2000
+    }
+  ]
+}

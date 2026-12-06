@@ -1,10 +1,12 @@
 import React from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text } from 'react-native';
 import Renderer from 'react-test-renderer';
+import { PostEndDivider } from './PostEndDivider';
 import { CaptionPreview } from '@/shared/components/CaptionPreview';
 import { IconButton } from '@/shared/components/IconButton';
 import { FlashPostCard } from './FlashPostCard';
 import { FlashMediaCarousel } from './FlashMediaCarousel';
+import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
 import type { FlashPost } from '@/shared/data/flash/types';
 
 const mockOpenComments = jest.fn();
@@ -61,6 +63,7 @@ jest.mock('@/shared/services/contentLikeCoordinator', () => ({
   useContentLikes: () => undefined,
 }));
 jest.mock('@/shared/store/commentsSheetStore', () => ({
+  getCommentsPreviewFrame: jest.requireActual('@/shared/store/commentsSheetStore').getCommentsPreviewFrame,
   useCommentsSheetStore: (select: (state: unknown) => unknown) =>
     select({ openComments: mockOpenComments }),
 }));
@@ -68,9 +71,11 @@ jest.mock('@/shared/publishing/useActiveProfile', () => ({
   useActiveProfile: () => ({}),
 }));
 jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
   SafeAreaView: require('react-native').View,
   SafeAreaProvider: require('react-native').View,
 }));
+jest.mock('react-native-teleport', () => ({ Portal: ({ children }: React.PropsWithChildren) => children }));
 jest.mock('react-native-reanimated', () => ({
   ...require('@/test/componentMocks').reanimatedModule,
   runOnJS: (fn: () => void) => fn,
@@ -125,10 +130,10 @@ jest.mock('./ReactionPicker', () => ({
   ReactionPicker: () => null,
   REACTION_META: [],
 }));
-jest.mock('./FlashPostLikersSheet', () => {
+jest.mock('@/shared/components/engagement/LikesAndViewsSheet', () => {
   const { View } = require('react-native');
   return {
-    FlashPostLikersSheet: () => <View testID="mock-post-like-totals" />,
+    LikesAndViewsSheet: () => <View testID="mock-post-like-totals" />,
   };
 });
 
@@ -154,6 +159,18 @@ const post: FlashPost = {
   feedTabs: ['forYou'],
   source: 'api',
 };
+
+test('retains the standalone media surface across likes-sheet opening and dismissal', () => {
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => { tree = Renderer.create(<FlashPostCard post={post} playbackActive />); });
+  const carousel = tree.root.findByType(FlashMediaCarousel);
+  Renderer.act(() => tree.root.findAllByProps({ accessibilityLabel: 'View likes and views, 8 likes' })[0].props.onPress());
+  expect(carousel.props).toMatchObject({ preparationEnabled: true, playbackActive: false });
+  Renderer.act(() => tree.root.findByType(LikesAndViewsSheet).props.onClose());
+  expect(tree.root.findByType(FlashMediaCarousel)).toBe(carousel);
+  expect(carousel.props).toMatchObject({ preparationEnabled: true, playbackActive: true });
+  Renderer.act(() => tree.unmount());
+});
 
 test.each([
   [
@@ -254,6 +271,7 @@ test('keeps post media before its caption and opens comments and saves from the 
   Renderer.act(() => {
     tree = Renderer.create(<FlashPostCard post={post} presentation="feed" />);
   });
+  expect(tree.root.findAllByType(PostEndDivider)).toHaveLength(0);
   const nodes = tree.root.findAll(
     node =>
       node.props.testID === 'mock-post-media' || node.type === CaptionPreview,

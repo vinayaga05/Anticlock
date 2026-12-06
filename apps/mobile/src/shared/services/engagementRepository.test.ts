@@ -187,3 +187,12 @@ it('toggles the bookmark on a shared Flash post before the feed has loaded', () 
     useEngagementStore.setState(original, true);
   }
 });
+
+
+it('creates replies with the selected profile instead of the sample account', () => {
+  useEngagementStore.setState({ comments: [], commentCounts: {} });
+  useEngagementStore.getState().createReply(postId, 'parent', 'Reply', business);
+  expect(useEngagementStore.getState().comments[0].author).toMatchObject({
+    id: business.id, name: business.name, avatarUrl: business.avatarUrl, profileType: 'business',
+  });
+});

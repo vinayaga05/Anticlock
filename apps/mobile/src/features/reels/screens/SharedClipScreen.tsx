@@ -12,12 +12,36 @@ import {
 import { mapApiProfileClipToItem } from '@/shared/api/hooks';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { SharedClipPlaybackContext } from '../sharedClipPlayback';
-import { ReelFeedScreen } from './ReelFeedScreen';
+import { ReelFeedScreen, ReelViewerBackHeader } from './ReelFeedScreen';
+import { groupProfileRefSchema } from '@anticlock/contracts';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
+import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { useVideoViewerNavigation } from '@/shared/navigation/useVideoViewerNavigation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SharedClip'>;
 
-export function SharedClipScreen({ navigation, route }: Props) {
-  const { clipId, viewer } = route.params;
+export function SharedClipScreen({ route }: Props) {
+  const profile = useActiveProfile();
+  const providedViewer = groupProfileRefSchema.safeParse(route.params.viewer);
+  const viewer = providedViewer.data ?? (profile.active
+    ? { id: profile.active.id, type: identityProfileType(profile.active) } : undefined);
+  const { goBack, backLabel } = useVideoViewerNavigation('PlayFeed');
+  const header = <ReelViewerBackHeader accessibilityLabel={backLabel} onPress={goBack} />;
+  return viewer ? (
+    <SharedClipContent clipId={route.params.clipId} viewer={viewer} header={header} onBack={goBack} />
+  ) : (
+    <GroupPage title="Clip" onBack={goBack}>
+      <GroupStatus loading={profile.isLoading} message={profile.isLoading ? 'Opening Clip…' : 'Choose a Knock profile to open this Clip.'} />
+    </GroupPage>
+  );
+}
+
+function SharedClipContent({ clipId, viewer, header, onBack }: {
+  clipId: string;
+  viewer: NonNullable<Props['route']['params']['viewer']>;
+  header: React.ReactNode;
+  onBack: () => void;
+}) {
   const post = useSharedKnockPost('clip', clipId, viewer, 'playback');
   const reel = useMemo(
     () => (post.data ? mapApiProfileClipToItem(post.data) : null),
@@ -28,13 +52,13 @@ export function SharedClipScreen({ navigation, route }: Props) {
       <SharedClipPlaybackContext.Provider
         value={{ reel, refresh: post.refetch }}
       >
-        <ReelFeedScreen />
+        <ReelFeedScreen header={header} />
       </SharedClipPlaybackContext.Provider>
     );
   }
   const canRetry = post.isError && !isSharedPostUnavailable(post.error);
   return (
-    <GroupPage title="Clip" onBack={navigation.goBack}>
+    <GroupPage title="Clip" onBack={onBack}>
       <GroupStatus
         loading={post.isFetching}
         message={

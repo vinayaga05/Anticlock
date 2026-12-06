@@ -148,7 +148,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   };
   FlashComments: { postId: string };
   FlashVideos: { reels: ReelItem[]; initialIndex: number; viewer?: GroupViewer; handoffId?: string };
-  SharedClip: { clipId: string; viewer: GroupViewer };
+  SharedClip: { clipId: string; viewer?: GroupViewer; backLabel?: string };
   SharedFlashPost: { postId: string; viewer?: GroupViewer };
   StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;

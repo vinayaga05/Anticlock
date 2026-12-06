@@ -25,10 +25,12 @@ import { mapApiFlashPost } from '@/shared/publishing/contentPostMappers';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
+import { useVideoViewerNavigation } from '@/shared/navigation/useVideoViewerNavigation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SharedFlashPost'>;
 
-export function SharedFlashPostScreen({ navigation, route }: Props) {
+export function SharedFlashPostScreen({ route }: Props) {
+  const { goBack } = useVideoViewerNavigation('Flash');
   const { postId } = route.params;
   const profile = useActiveProfile();
   const providedViewer = groupProfileRefSchema.safeParse(route.params.viewer);
@@ -52,16 +54,7 @@ export function SharedFlashPostScreen({ navigation, route }: Props) {
     <View style={styles.screen}>
       <GroupPage
         title="Flash post"
-        onBack={() => {
-          const sheet = useCommentsSheetStore.getState();
-          if (sheet.hostKey === hostKey && (sheet.open || sheet.closing)) {
-            sheet.requestClose();
-          } else if (navigation.canGoBack()) {
-            navigation.goBack();
-          } else {
-            navigation.navigate('Main', { screen: 'Flash' });
-          }
-        }}
+        onBack={goBack}
       >
         {viewer ? (
           <SharedFlashPostContent

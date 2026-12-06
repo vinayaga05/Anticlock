@@ -1,14 +1,25 @@
 import React from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { FlashMediaCarousel } from './FlashMediaCarousel';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import { endFlashVideoHandoff, flashVideoHostName, useFlashVideoHandoff } from '../flashVideoHandoff';
 
+import { Portal } from 'react-native-teleport';
+let mockCanCapture = false;
+const mockCaptureFrame = jest.fn();
+jest.mock('../flashVideoFrame', () => ({
+  canCaptureFlashVideoFrame: () => mockCanCapture,
+  captureFlashVideoFrame: (bounds: unknown) => mockCaptureFrame(bounds),
+}));
+
+jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
+
 jest.mock('react-native-teleport', () => ({
   Portal: (props: any) => require('react').createElement('test-portal', props),
 }));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 
 jest.mock('@/shared/components/PinchZoomMedia', () => ({
   PinchZoomMedia: ({ children, overlay }: any) => <>{children}{overlay}</>,
@@ -53,6 +64,19 @@ const video = (id: string): PostMedia => ({
   url: `https://cdn.example/${id}.mp4`,
 });
 let tree: Renderer.ReactTestRenderer;
+test('moves the existing video into the comments host and restores it without changing its source', () => {
+  const media = [video('comment-video')];
+  Renderer.act(() => { tree = Renderer.create(<FlashMediaCarousel postId="post" media={media} playbackActive preparationEnabled />); });
+  const player = tree.root.findByType('test-media-player' as any);
+  const props = { hostName: 'comments-media:main:post', style: {} as any };
+  Renderer.act(() => tree.update(<FlashMediaCarousel postId="post" media={media} playbackActive preparationEnabled commentsPreview={props} />));
+  expect(tree.root.findByType('test-media-player' as any)).toBe(player);
+  expect(tree.root.findByType(Portal).props.hostName).toBe(props.hostName);
+  expect(player.props.uri).toBe(media[0].url);
+  Renderer.act(() => tree.update(<FlashMediaCarousel postId="post" media={media} playbackActive preparationEnabled />));
+  expect(tree.root.findByType('test-media-player' as any)).toBe(player);
+  expect(tree.root.findByType(Portal).props.hostName).toBeUndefined();
+});
 const players = () => tree.root.findAllByType('test-media-player' as any);
 const list = () => tree.root.findByType('test-media-list' as any);
 const render = (postId: string, media: PostMedia[], playbackActive = true) =>
@@ -75,7 +99,12 @@ const update = (postId: string, media: PostMedia[], playbackActive = true) =>
       />,
     );
   });
-beforeEach(() => feedMediaMemory.clear());
+beforeEach(() => {
+  jest.spyOn(Image, 'prefetch').mockResolvedValue(true);
+  feedMediaMemory.clear();
+  mockCanCapture = false;
+  mockCaptureFrame.mockReset();
+});
 afterEach(() => Renderer.act(() => tree?.unmount()));
 
 it('routes double-taps through the visible Flash photo or through the existing video player', () => {
@@ -122,7 +151,7 @@ it('moves the already-mounted player into full screen and restores its controls 
   Renderer.act(() => player.props.onOpenFullscreen());
   const [mediaId, transferId] = open.mock.calls[0];
   expect(mediaId).toBe(movie.id);
-  expect(tree.root.findByType('test-portal' as any).props.hostName).toBe(flashVideoHostName(transferId));
+  expect(tree.root.findByType('test-portal' as any).props.hostName).toBeUndefined();
   Renderer.act(() => tree.update(carousel(false)));
   expect(players()[0]).toBe(player);
   expect(player.props.preloading).toBe(false);
@@ -134,6 +163,7 @@ it('moves the already-mounted player into full screen and restores its controls 
   });
   expect(players()[0]).toBe(player);
   expect(player.props.initialPositionSeconds).toBe(8);
+  expect(tree.root.findByType('test-portal' as any).props.hostName).toBe(flashVideoHostName(transferId));
   expect(player.props.onOpenFullscreen).toBeUndefined();
   expect(player.props.centeredControls).toBe(true);
   Renderer.act(() => {
@@ -216,6 +246,33 @@ it('uses the previous photo ratio when dimensions are missing and keeps carousel
   expect(frameRatio()).toBe(3 / 2);
 });
 
+it('adopts decoded dimensions for an older video without replacing its player', () => {
+  render('post', [{ ...video('old'), aspectRatio: Infinity }]);
+  const decoder = players()[0];
+  const ratio = () => StyleSheet.flatten(tree.root.findAllByType(View).find(node =>
+    node.props.collapsable === false && StyleSheet.flatten(node.props.style)?.aspectRatio,
+  )?.props.style)?.aspectRatio;
+  expect(ratio()).toBe(4 / 5);
+  Renderer.act(() => decoder.props.onVideoDimensions(0, 216));
+  expect(ratio()).toBe(4 / 5);
+  Renderer.act(() => decoder.props.onVideoDimensions(384, 216));
+  expect(ratio()).toBe(16 / 9);
+  expect(players()[0]).toBe(decoder);
+  expect(decoder.props.uri).toBe(video('old').url);
+});
+
+it('bounds older photos using their decoded display dimensions', () => {
+  render('post', [{ id: 'old-photo', type: 'image', url: 'https://cdn.example/photo.jpg' }]);
+  const photo = tree.root.findByType(Image);
+  const frame = () => tree.root.findAllByType(View).find(node =>
+    node.props.collapsable === false && StyleSheet.flatten(node.props.style)?.aspectRatio,
+  );
+  expect(StyleSheet.flatten(frame()?.props.style)?.aspectRatio).toBe(3 / 2);
+  Renderer.act(() => photo.props.onLoad({ nativeEvent: { source: { width: 200, height: 600 } } }));
+  expect(StyleSheet.flatten(frame()?.props.style)?.aspectRatio).toBe(9 / 16);
+  expect(photo.props.resizeMode).toBe('contain');
+});
+
 it('never mounts a playable native surface for an inactive vertical post or still image', () => {
   render('post', [video('one')], false);
   expect(players()).toHaveLength(0);
@@ -227,16 +284,20 @@ it('never mounts a playable native surface for an inactive vertical post or stil
   expect(players()).toHaveLength(0);
 });
 
-it('allows only one horizontal page and stops promptly while swiping or with no visible page', () => {
+it('keeps the outgoing decoder paused during a swipe and releases it when no page settles', () => {
   const media = [video('one'), video('two')];
   render('post', media);
   expect(players()).toHaveLength(1);
   expect(players()[0].props.uri).toContain('one.mp4');
+  const outgoing = players()[0];
   Renderer.act(() => list().props.onScrollBeginDrag());
-  expect(players()).toHaveLength(0);
+  expect(players()).toEqual([outgoing]);
+  expect(outgoing.props.preloading).toBe(true);
+  expect(outgoing.props.controlsEnabled).toBe(false);
   Renderer.act(() =>
     list().props.onViewableItemsChanged({ viewableItems: [] }),
   );
+  expect(players()).toEqual([outgoing]);
   Renderer.act(() => list().props.onMomentumScrollEnd());
   expect(players()).toHaveLength(0);
   Renderer.act(() =>
@@ -304,7 +365,7 @@ it('clears an interrupted horizontal gesture when the feed becomes inactive', ()
   const media = [video('one'), video('two')];
   render('post', media);
   Renderer.act(() => list().props.onScrollBeginDrag());
-  expect(players()).toHaveLength(0);
+  expect(players()[0].props.preloading).toBe(true);
   // A lifecycle interruption may prevent both native scroll-end events.
   update('post', media, false);
   update('post', media);
@@ -423,4 +484,68 @@ it('opens a video full screen when its inline player is still preparing silently
   expect(players()[0].props.preloading).toBe(true);
   Renderer.act(() => tree.root.findByType('test-media-tap' as any).props.onSingleTap());
   expect(onVideoPress).toHaveBeenCalledWith('warm', expect.any(String));
+});
+
+it('keeps the same decoded cover underneath preparation, playback, and player removal', () => {
+  const media = [{ ...video('cover'), posterUrl: 'https://cdn.example/cover.jpg' }];
+  render('post', media, false);
+  const cover = tree.root.findByProps({ testID: 'flash-video-placeholder' });
+  Renderer.act(() => tree.update(
+    <FlashMediaCarousel postId="post" media={media} preparationEnabled />,
+  ));
+  const warm = players()[0];
+  expect(warm.props.showPreparedFrame).toBe(true);
+  expect(tree.root.findByProps({ testID: 'flash-video-placeholder' })).toBe(cover);
+  update('post', media);
+  expect(players()[0]).toBe(warm);
+  expect(tree.root.findByProps({ testID: 'flash-video-placeholder' })).toBe(cover);
+  update('post', media, false);
+  expect(players()).toHaveLength(0);
+  expect(tree.root.findByProps({ testID: 'flash-video-placeholder' })).toBe(cover);
+});
+
+it('resumes the same decoder after a cancelled horizontal swipe and prepares only the incoming page', () => {
+  const media = [video('one'), video('two'), video('three')];
+  render('post', media);
+  const outgoing = players()[0];
+  Renderer.act(() => list().props.onScrollBeginDrag());
+  Renderer.act(() => list().props.onViewableItemsChanged({ viewableItems: [] }));
+  expect(players()).toEqual([outgoing]);
+  Renderer.act(() => list().props.onViewableItemsChanged({
+    viewableItems: [{ item: media[1], index: 1, isViewable: true }],
+  }));
+  expect(players()).toHaveLength(2);
+  expect(players().every(player => player.props.preloading && !player.props.controlsEnabled)).toBe(true);
+  Renderer.act(() => list().props.onViewableItemsChanged({
+    viewableItems: [{ item: media[0], index: 0, isViewable: true }],
+  }));
+  Renderer.act(() => list().props.onMomentumScrollEnd());
+  expect(players()).toEqual([outgoing]);
+  expect(outgoing.props.preloading).toBe(false);
+});
+
+it('decodes the held video frame before navigating and keeps it under the transferred player', async () => {
+  mockCanCapture = true;
+  const frame = 'data:image/jpeg;base64,current-frame';
+  mockCaptureFrame.mockResolvedValue(frame);
+  const open = jest.fn();
+  await Renderer.act(async () => {
+    tree = Renderer.create(
+      <FlashMediaCarousel postId="post" media={[video('frame')]} playbackActive onVideoPress={open} />,
+    );
+  });
+  const surface = tree.root.findAllByType(View).find(node =>
+    node.props.collapsable === false && StyleSheet.flatten(node.props.style)?.aspectRatio,
+  )!;
+  surface.instance.measureInWindow = (done: Function) => done(0, 100, 390, 400);
+  const player = players()[0];
+  await Renderer.act(async () => { player.props.onOpenFullscreen(); });
+  expect(mockCaptureFrame).toHaveBeenCalledWith({ x: 0, y: 100, width: 390, height: 400 });
+  expect(open).not.toHaveBeenCalled();
+  const held = tree.root.findByProps({ testID: 'flash-video-placeholder' });
+  expect(held.props.source.uri).toBe(frame);
+  Renderer.act(() => held.props.onLoad());
+  expect(open).toHaveBeenCalledWith('frame', expect.any(String));
+  expect(useFlashVideoHandoff.getState().transfer?.frameUri).toBe(frame);
+  expect(players()[0]).toBe(player);
 });

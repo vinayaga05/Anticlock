@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -8,7 +8,9 @@ import {
   type ViewToken,
   useWindowDimensions,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useIsFocused } from '@react-navigation/native';
 import { Portal } from 'react-native-teleport';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { MediaScrollGestures } from '@/shared/components/MediaGestureBoundary';
@@ -18,7 +20,10 @@ import { MediaTapArea } from '@/features/video/components/MediaTapArea';
 import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import type { PostMedia } from '@/shared/data/flash/types';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { preloadFlashImages } from '@/shared/publishing/flashImagePreload';
+import type { useCommentsMediaPreview } from '@/shared/components/engagement/useCommentsMediaPreview';
 import { MainTabHorizontalScrollView, MainTabSwipeContext } from '@/shared/navigation/MainTabGestures';
+import { canCaptureFlashVideoFrame, captureFlashVideoFrame } from '../flashVideoFrame';
 import {
   beginFlashVideoHandoff,
   flashVideoHostName,
@@ -29,18 +34,27 @@ import {
 const DEFAULT_PHOTO_ASPECT_RATIO = 3 / 2;
 const DEFAULT_MEDIA_ASPECT_RATIO = 4 / 5;
 
+function validRatio(ratio: number | undefined): ratio is number {
+  return ratio !== undefined && Number.isFinite(ratio) && ratio > 0;
+}
+
+function boundedRatio(ratio: number) {
+  return Math.max(9 / 16, Math.min(2, ratio));
+}
+
 function frameAspectRatio(media: PostMedia[]) {
   const first = media[0];
   const ratio = first.aspectRatio;
   // Limit extreme formats to a usable feed height. Media still fits uncropped.
-  if (first.type !== 'audio' && ratio && Number.isFinite(ratio) && ratio > 0) {
-    return Math.max(9 / 16, Math.min(2, ratio));
+  if (first.type !== 'audio' && validRatio(ratio)) {
+    return boundedRatio(ratio);
   }
   return media.every(item => item.type === 'image')
     ? DEFAULT_PHOTO_ASPECT_RATIO
     : DEFAULT_MEDIA_ASPECT_RATIO;
 }
 type OpenVideo = (mediaId: string, handoffId?: string) => boolean | void;
+type CommentsPreview = { hostName: string; style: ReturnType<typeof useCommentsMediaPreview>['mediaStyle'] };
 type Transfer = ReturnType<typeof useFlashVideoHandoff.getState>['transfer'];
 
 type Props = {
@@ -51,6 +65,8 @@ type Props = {
   onMediaDoubleTap?: () => void;
   onPhotoPress?: (id: string) => void;
   onVideoPress?: OpenVideo;
+  commentsPreview?: CommentsPreview;
+  onActiveMediaChange?: (id: string | null) => void;
 };
 
 function ActiveMedia({
@@ -61,6 +77,8 @@ function ActiveMedia({
   transfer,
   onMediaDoubleTap,
   onOpenFullscreen,
+  onVideoDimensions,
+  commentsPreview,
 }: {
   item: PostMedia;
   memoryKey: string;
@@ -69,6 +87,8 @@ function ActiveMedia({
   transfer: Transfer;
   onMediaDoubleTap?: () => void;
   onOpenFullscreen?: () => void;
+  onVideoDimensions?: (width: number, height: number) => void;
+  commentsPreview?: CommentsPreview;
 }) {
   const [intent, setIntent] = useState(() => ({
     ...feedMediaMemory.get(memoryKey),
@@ -98,12 +118,15 @@ function ActiveMedia({
       playbackReadyScope={fullscreen ? transfer.id : undefined}
       controlsEnabled={controlsEnabled}
       poster={item.posterUrl}
-      resizeMode={controls?.resizeMode ?? 'contain'}
+      showPreparedFrame={isVideo}
+      resizeMode="contain"
+      onVideoDimensions={onVideoDimensions}
       mediaKind={item.type === 'audio' ? 'audio' : 'video'}
       muted={controls?.muted ?? intent.muted}
       muteControlStyle={fullscreen ? undefined : styles.muteControl}
-      transparentControls={isVideo && !fullscreen}
+      transparentControls={isVideo}
       pinchToZoom={isVideo}
+      pinchEscapesBounds={!fullscreen}
       controlsBackdrop={
         isVideo && active && !fullscreen ? (
           <View
@@ -159,13 +182,14 @@ function ActiveMedia({
 
   if (!isVideo) return player;
   return (
-    <Portal hostName={opening || fullscreen ? flashVideoHostName(transfer.id) : undefined} style={StyleSheet.absoluteFill}>
+    <Portal hostName={fullscreen ? flashVideoHostName(transfer.id) : commentsPreview?.hostName} style={StyleSheet.absoluteFill}>
+      {/* Keep the inline surface attached until the destination host mounts. */}
       {/* Move a native wrapper so the video itself never detaches from its parent. */}
-      <View collapsable={false} style={StyleSheet.absoluteFill}>
+      <Animated.View collapsable={false} pointerEvents={commentsPreview ? 'none' : 'auto'} style={commentsPreview ? commentsPreview.style : StyleSheet.absoluteFill}>
         <MainTabSwipeContext.Provider value={fullscreen ? null : originTabSwipe}>
           <MediaScrollGestures.Provider value={scrollGestures}>{player}</MediaScrollGestures.Provider>
         </MainTabSwipeContext.Provider>
-      </View>
+      </Animated.View>
     </Portal>
   );
 }
@@ -175,30 +199,53 @@ function MediaSlide({
   postId,
   width,
   aspectRatio,
+  resolveAspectRatio = false,
   active,
   prepare = false,
   onMediaDoubleTap,
   onPhotoPress,
   onVideoPress,
+  commentsPreview,
 }: {
   item: PostMedia;
   postId: string;
   width: number | '100%';
   aspectRatio: number;
+  resolveAspectRatio?: boolean;
   active: boolean;
   prepare?: boolean;
   onMediaDoubleTap?: () => void;
   onPhotoPress?: (id: string) => void;
   onVideoPress?: OpenVideo;
+  commentsPreview?: CommentsPreview;
 }) {
   const theme = useTheme();
+  const focused = useIsFocused();
   const ownerId = useId();
+  const surfaceRef = useRef<View>(null);
+  const [decodedRatio, setDecodedRatio] = useState<number>();
+  const onDimensions = (width: number, height: number) => {
+    if (!resolveAspectRatio || !validRatio(width) || !validRatio(height)) return;
+    const ratio = width / height;
+    if (validRatio(ratio)) setDecodedRatio(boundedRatio(ratio));
+  };
+  const [heldFrame, setHeldFrame] = useState<string>();
+  const pendingOpen = useRef<{ finish: (frameUri?: string) => void; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  useLayoutEffect(() => {
+    setHeldFrame(undefined);
+    return () => {
+      clearTimeout(pendingOpen.current?.timer);
+      pendingOpen.current = null;
+    };
+  }, [item.url, focused]);
   const memoryKey = `flash:${postId}:${item.id}`;
   const transfer = useFlashVideoHandoff(state =>
     state.transfer?.ownerId === ownerId && state.transfer.uri === item.url &&
     state.transfer.mediaKey === memoryKey ? state.transfer : null,
   );
-  const transferredAway = transfer?.phase === 'fullscreen';
+  useLayoutEffect(() => {
+    if (transfer?.frameUri) setHeldFrame(transfer.frameUri);
+  }, [transfer?.frameUri]);
   useLayoutEffect(() => () => releaseFlashVideoOwner(ownerId), [item.url, memoryKey, ownerId]);
   useLayoutEffect(() => {
     if (active && transfer?.phase === 'returning') releaseFlashVideoOwner(ownerId);
@@ -207,13 +254,36 @@ function MediaSlide({
   const playable = item.type === 'video' || item.type === 'audio';
   const hasPlayer = playable && (active || prepare || Boolean(transfer));
   const openVideo = () => {
-    if (!onVideoPress || transfer) return;
+    if (!onVideoPress || transfer || pendingOpen.current) return;
     if (!hasPlayer) {
       onVideoPress(item.id);
       return;
     }
-    const id = beginFlashVideoHandoff({ ownerId, mediaKey: memoryKey, uri: item.url, wasActive: active });
-    if (id && onVideoPress(item.id, id) === false) releaseFlashVideoOwner(ownerId);
+    const open = (frameUri?: string) => {
+      const id = beginFlashVideoHandoff({ ownerId, mediaKey: memoryKey, uri: item.url, wasActive: active, frameUri });
+      if (id && onVideoPress(item.id, id) === false) releaseFlashVideoOwner(ownerId);
+    };
+    if (!canCaptureFlashVideoFrame() || !surfaceRef.current) {
+      open();
+      return;
+    }
+    const request = { finish: (frameUri?: string) => {
+      if (pendingOpen.current !== request) return;
+      clearTimeout(pendingOpen.current.timer);
+      pendingOpen.current = null;
+      open(frameUri);
+    }, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    pendingOpen.current = request;
+    // A failed capture or interrupted native measure must never block opening.
+    request.timer = setTimeout(() => request.finish(), 500);
+    surfaceRef.current.measureInWindow((x, y, width, height) => {
+      void captureFlashVideoFrame({ x, y, width, height }).then(frame => {
+        if (pendingOpen.current !== request) return;
+        if (!frame) request.finish();
+        else if (frame === heldFrame) request.finish(frame);
+        else setHeldFrame(frame);
+      });
+    });
   };
   const openMedia = item.type === 'video' && onVideoPress ? openVideo
     : item.type === 'image' && onPhotoPress ? () => onPhotoPress(item.id) : undefined;
@@ -225,20 +295,32 @@ function MediaSlide({
       accessibilityLabel={openMedia ? `Open ${item.type === 'image' ? 'photo' : 'video'} full screen` : undefined}
     />
   ) : null;
-  const photoVisible = !hasPlayer && (item.type === 'image' || Boolean(item.posterUrl));
+  const photoVisible = !hasPlayer && item.type === 'image';
+  const videoPoster = item.type === 'video' && (transfer?.frameUri ?? heldFrame ?? item.posterUrl);
   return (
     <View
+      ref={surfaceRef}
+      collapsable={false}
       style={[
         styles.slide,
         {
           width,
-          aspectRatio,
+          aspectRatio: resolveAspectRatio ? decodedRatio ?? aspectRatio : aspectRatio,
           backgroundColor: theme.colors.surfaceMuted,
         },
       ]}
     >
-      {transferredAway && item.posterUrl ? (
-        <Image source={{ uri: item.posterUrl }} style={styles.mediaImage} resizeMode="contain" />
+      {videoPoster ? (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Image
+            testID="flash-video-placeholder"
+            source={{ uri: videoPoster }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="contain"
+            onLoad={() => { if (heldFrame === videoPoster) pendingOpen.current?.finish(videoPoster); }}
+            onError={() => { if (heldFrame === videoPoster) pendingOpen.current?.finish(); }}
+          />
+        </View>
       ) : null}
       {hasPlayer ? (
         <ActiveMedia
@@ -250,9 +332,11 @@ function MediaSlide({
           postKey={`flash:${postId}:sound`}
           onMediaDoubleTap={onMediaDoubleTap}
           onOpenFullscreen={openMedia}
+          onVideoDimensions={onDimensions}
+          commentsPreview={commentsPreview}
         />
-      ) : item.type === 'image' || item.posterUrl ? (
-        <PinchZoomMedia mediaKey={`${postId}:${item.id}:${item.url}`} overlay={tapArea}>
+      ) : item.type === 'image' || (item.type === 'audio' && item.posterUrl) ? (
+        <PinchZoomMedia mediaKey={`${postId}:${item.id}:${item.url}`} overlay={tapArea} liftOnPinch>
         <Image
           source={
             item.type === 'image'
@@ -263,9 +347,14 @@ function MediaSlide({
           }
           style={styles.mediaImage}
           resizeMode="contain"
+          resizeMethod="resize"
+          fadeDuration={0}
+          onLoad={item.type === 'image' ? ({ nativeEvent: { source } }) => {
+            if (source) onDimensions(source.width, source.height);
+          } : undefined}
         />
         </PinchZoomMedia>
-      ) : (
+      ) : videoPoster ? null : (
         <View style={styles.placeholder}>
           <AppIcon
             name={item.type === 'audio' ? 'music' : 'play'}
@@ -295,16 +384,23 @@ export function FlashMediaCarousel({
   onMediaDoubleTap,
   onPhotoPress,
   onVideoPress,
+  commentsPreview,
+  onActiveMediaChange,
 }: Props) {
   const { width: windowWidth } = useWindowDimensions();
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const width = measuredWidth || windowWidth;
   const [activeId, setActiveId] = useState<string | null>(media[0]?.id ?? null);
   const [moving, setMoving] = useState(false);
+  const [dragOriginId, setDragOriginId] = useState<string | null>(null);
+  useEffect(() => { onActiveMediaChange?.(activeId); }, [activeId, onActiveMediaChange]);
   useLayoutEffect(() => {
     // A tab/overlay/background transition can interrupt a gesture before its
     // end event arrives. Do not retain that transient lock on return.
-    if (!playbackActive) setMoving(false);
+    if (!playbackActive) {
+      setMoving(false);
+      setDragOriginId(null);
+    }
   }, [playbackActive]);
   const mediaIds = JSON.stringify(media.map(item => item.id));
   const previousMediaIds = useRef(mediaIds);
@@ -331,6 +427,11 @@ export function FlashMediaCarousel({
     },
     [],
   );
+  const nextPhoto = media[media.findIndex(item => item.id === activeId) + 1];
+  const nextPhotoUrl = nextPhoto?.type === 'image' && typeof nextPhoto.url === 'string' ? nextPhoto.url : undefined;
+  useEffect(() => {
+    if (playbackActive && nextPhotoUrl) preloadFlashImages([nextPhotoUrl]);
+  }, [nextPhotoUrl, playbackActive]);
   if (!media.length) return null;
   // Size once from the first attachment so swiping does not move the feed.
   const aspectRatio = frameAspectRatio(media);
@@ -339,15 +440,18 @@ export function FlashMediaCarousel({
   if (media.length === 1)
     return (
       <MediaSlide
+        key={JSON.stringify([postId, media[0].id, media[0].url])}
         item={media[0]}
         postId={postId}
         width="100%"
         aspectRatio={aspectRatio}
+        resolveAspectRatio={!validRatio(media[0].aspectRatio)}
         prepare={preparationEnabled}
         active={playbackActive}
         onMediaDoubleTap={onMediaDoubleTap}
         onPhotoPress={onPhotoPress}
         onVideoPress={onVideoPress}
+        commentsPreview={commentsPreview}
       />
     );
   return (
@@ -373,17 +477,27 @@ export function FlashMediaCarousel({
           preparationEnabled,
           currentId,
           moving,
+          dragOriginId,
           onPhotoPress,
           onVideoPress,
         ]}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewability}
-        onScrollBeginDrag={() => setMoving(true)}
+        onScrollBeginDrag={() => {
+          setDragOriginId(currentId);
+          setMoving(true);
+        }}
         onMomentumScrollBegin={() => setMoving(true)}
         onScrollEndDrag={event => {
-          if (!event.nativeEvent.velocity?.x) setMoving(false);
+          if (!event.nativeEvent.velocity?.x) {
+            setMoving(false);
+            setDragOriginId(null);
+          }
         }}
-        onMomentumScrollEnd={() => setMoving(false)}
+        onMomentumScrollEnd={() => {
+          setMoving(false);
+          setDragOriginId(null);
+        }}
         initialNumToRender={1}
         windowSize={3}
         getItemLayout={(_, index) => ({
@@ -397,7 +511,10 @@ export function FlashMediaCarousel({
             postId={postId}
             width={width}
             aspectRatio={aspectRatio}
-            prepare={preparationEnabled && !moving && item.id === currentId}
+            // Pause the existing decoder during a swipe rather than replacing
+            // its last frame with the cover and loading the source again.
+            prepare={(preparationEnabled || playbackActive) &&
+              (item.id === currentId || (moving && item.id === dragOriginId))}
             active={playbackActive && !moving && item.id === currentId}
             onMediaDoubleTap={
               !moving && item.id === currentId ? onMediaDoubleTap : undefined
@@ -408,6 +525,7 @@ export function FlashMediaCarousel({
             onVideoPress={
               !moving && item.id === currentId ? onVideoPress : undefined
             }
+            commentsPreview={item.id === currentId ? commentsPreview : undefined}
           />
         )}
       />

@@ -33,7 +33,7 @@ import {
   useContentLikes,
 } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
-import { FlashPostLikersSheet } from './FlashPostLikersSheet';
+import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
 import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import {
   flashPostTime,
@@ -44,12 +44,12 @@ import { PostEndDivider } from '@/features/flash/components/PostEndDivider';
 import { ReactionPicker } from '@/features/flash/components/ReactionPicker';
 import { FlashShareSheet } from '@/features/flash/components/FlashShareSheet';
 import {
-  useCommentsSheetStore,
   type CommentsPostDetails,
 } from '@/shared/store/commentsSheetStore';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
+import { useCommentsMediaPreview } from '@/shared/components/engagement/useCommentsMediaPreview';
 
 const CONTENT_PAD = 12;
 
@@ -73,6 +73,8 @@ type Props = {
     bounds: { y: number; height: number },
   ) => void;
   onOverlayChange?: (postId: string, open: boolean) => void;
+  onOpenLikes?: (postId: string, count: number) => void;
+  likesSheetOpen?: boolean;
   onOpenVideo?: (postId: string, mediaId: string, handoffId?: string) => boolean | void;
 };
 
@@ -85,6 +87,8 @@ export function FlashPostCard({
   preparationEnabled = false,
   onMediaLayout,
   onOverlayChange,
+  onOpenLikes,
+  likesSheetOpen = false,
   onOpenVideo,
 }: Props) {
   const theme = useTheme();
@@ -102,7 +106,8 @@ export function FlashPostCard({
   const toggleComments = useEngagementStore(s => s.toggleComments);
   const pinPost = useEngagementStore(s => s.pinPost);
   const followAuthor = useEngagementStore(s => s.followAuthor);
-  const openComments = useCommentsSheetStore(s => s.openComments);
+  const commentsPreview = useCommentsMediaPreview(post.id, commentsHostKey);
+  const [activeMediaId, setActiveMediaId] = useState<string | null>(post.media[0]?.id ?? null);
   const { active } = useActiveProfile();
   const viewer =
     viewerProfile ??
@@ -137,6 +142,7 @@ export function FlashPostCard({
     shareOpen ||
     Boolean(dialog) ||
     likersOpen ||
+    likesSheetOpen ||
     Boolean(preview);
   useEffect(() => {
     onOverlayChange?.(post.id, overlayOpen);
@@ -303,7 +309,7 @@ export function FlashPostCard({
       ? 'View 1 comment'
       : `View all ${post.commentCount} comments`;
   const showComments = (postDetails?: CommentsPostDetails) =>
-    openComments({
+    commentsPreview.open({
       sourceType: 'flashPost',
       contentId: post.id,
       commentCount: post.commentCount,
@@ -311,7 +317,7 @@ export function FlashPostCard({
       serverBacked: post.source === 'api',
       hostKey: commentsHostKey,
       postDetails,
-    });
+    }, post.media.some(media => media.id === activeMediaId && media.type === 'video'));
   const onComment = () => showComments();
   const caption = captionText ? (
     <CaptionPreview
@@ -470,13 +476,17 @@ export function FlashPostCard({
 
       {post.media.length > 0 ? (
         <View
+          ref={commentsPreview.source}
+          collapsable={false}
           onLayout={event => onMediaLayout?.(post.id, event.nativeEvent.layout)}
         >
           <FlashMediaCarousel
+            commentsPreview={commentsPreview.active ? { hostName: commentsPreview.hostName, style: commentsPreview.mediaStyle } : undefined}
+            onActiveMediaChange={setActiveMediaId}
             postId={post.id}
-            preparationEnabled={preparationEnabled && !overlayOpen}
+            preparationEnabled={preparationEnabled || playbackActive || commentsPreview.active}
             media={post.media}
-            playbackActive={playbackActive && !overlayOpen}
+            playbackActive={(playbackActive || (commentsPreview.active && commentsPreview.playing)) && !overlayOpen}
             onMediaDoubleTap={overlayOpen ? undefined : likePost}
             onPhotoPress={
               overlayOpen
@@ -547,7 +557,7 @@ export function FlashPostCard({
         commentCount={post.commentCount}
         shareCount={post.shareCount}
         onLikePress={togglePostLike}
-        onLikesPress={() => setLikersOpen(true)}
+        onLikesPress={() => onOpenLikes ? onOpenLikes(post.id, likeState?.count ?? total) : setLikersOpen(true)}
         onLikeLongPress={() => setReactionsOpen(true)}
         onComment={onComment}
         onShare={() => setShareOpen(true)}
@@ -592,13 +602,7 @@ export function FlashPostCard({
           ) : null}
         </View>
       ) : null}
-      {inFeed ? (
-        <View style={styles.contentPad}>
-          <PostEndDivider id={post.id} />
-        </View>
-      ) : (
-        <PostEndDivider id={post.id} />
-      )}
+      {!inFeed ? <PostEndDivider id={post.id} /> : null}
 
       {dialog ? (
         <GlassActionDialog content={dialog} onClose={() => setDialog(null)} />
@@ -625,7 +629,7 @@ export function FlashPostCard({
         />
       ) : null}
       {likersOpen ? (
-        <FlashPostLikersSheet
+        <LikesAndViewsSheet
           postId={post.source === 'api' ? post.id : undefined}
           viewer={viewer}
           likeCount={likeState?.count ?? total}
@@ -644,7 +648,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 8,
   },
-  feedPost: { paddingTop: 0, gap: 0 },
+  feedPost: { paddingTop: 0, paddingBottom: 28, gap: 0 },
   feedHeader: { minHeight: 56 },
   authorTarget: {
     flex: 1,
@@ -654,7 +658,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     minWidth: 0,
   },
-  feedFooter: { paddingHorizontal: CONTENT_PAD, paddingBottom: 4 },
+  feedFooter: { paddingHorizontal: CONTENT_PAD },
   timestamp: { marginTop: 4 },
   captionAuthor: { fontWeight: '800' },
   commentsLink: {

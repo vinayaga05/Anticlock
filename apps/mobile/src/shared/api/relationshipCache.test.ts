@@ -168,3 +168,24 @@ test('private revocation removes saved thumbnails for that viewer while retainin
   ]);
   expect(client.getQueryData(otherKey)).toBe(data);
 });
+
+test('private revocation evicts discovery media and commerce only for the revoked viewer', async () => {
+  const key = (viewerId: string) => ['content', 'posts', 'clip', 'discovery', 'query', 'personal', viewerId];
+  const commerceKey = (viewerId: string) => ['content', 'discovery-commerce', 'products', 'query', 'personal', viewerId];
+  const privatePost = { id: 'private', publisher: followed, format: 'clip', visibility: 'public' };
+  const publicPost = { id: 'other', publisher: { type: 'personal', id: 'other' }, format: 'clip', visibility: 'public' };
+  const data = { pages: [{ items: [publicPost, privatePost], nextCursor: 'next' }], pageParams: [undefined] };
+  const commerce = [{ id: 'product', title: 'Restricted product' }];
+  for (const viewerId of [follower.id, 'other-viewer']) {
+    client.setQueryData(key(viewerId), data);
+    client.setQueryData(commerceKey(viewerId), commerce);
+  }
+  await reconcileRelationshipChange(client, { follower, followed, revoked: true, privateProfile: true });
+  expect(client.getQueryData<any>(key(follower.id))).toMatchObject({
+    pages: [{ items: [publicPost], nextCursor: 'next' }], pageParams: [undefined],
+  });
+  expect(client.getQueryData<any>(key(follower.id)).pages[0].items[0]).toBe(publicPost);
+  expect(client.getQueryData(commerceKey(follower.id))).toBeUndefined();
+  expect(client.getQueryData(key('other-viewer'))).toBe(data);
+  expect(client.getQueryData(commerceKey('other-viewer'))).toBe(commerce);
+});

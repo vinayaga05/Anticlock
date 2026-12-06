@@ -21,6 +21,8 @@ type OpenPayload = {
   hostKey?: string;
   postDetails?: CommentsPostDetails;
   clipPreviewProgress?: SharedValue<number>;
+  previewHostName?: string;
+  previewFrame?: { x: number; y: number; width: number; height: number };
 };
 
 type CommentsSheetState = {
@@ -34,6 +36,8 @@ type CommentsSheetState = {
   hostKey?: string;
   postDetails?: CommentsPostDetails;
   clipPreviewProgress?: SharedValue<number>;
+  previewHostName?: string;
+  previewFrame?: { x: number; y: number; width: number; height: number };
   /** Clips: whether the reel should keep playing under the sheet. */
   playbackActive: boolean;
   pendingAfterClose: (() => void) | null;
@@ -67,6 +71,8 @@ export const useCommentsSheetStore = create<CommentsSheetState>((set, get) => ({
       hostKey: payload.hostKey,
       postDetails: payload.postDetails,
       clipPreviewProgress: payload.clipPreviewProgress,
+      previewHostName: payload.previewHostName,
+      previewFrame: payload.previewFrame,
       playbackActive: true,
       pendingAfterClose: null,
     }),
@@ -96,6 +102,8 @@ export const useCommentsSheetStore = create<CommentsSheetState>((set, get) => ({
       hostKey: undefined,
       postDetails: undefined,
       clipPreviewProgress: undefined,
+      previewHostName: undefined,
+      previewFrame: undefined,
       playbackActive: true,
       pendingAfterClose: null,
     });
@@ -108,9 +116,19 @@ export const useCommentsSheetStore = create<CommentsSheetState>((set, get) => ({
 
 export const COMMENTS_SHEET_TOP_GAP = 10;
 
-export function getClipDetailsSheetTop(screenHeight: number, topInset: number) {
+export function getClipDetailsSheetTop(screenHeight: number, topInset: number, includesPostDetails = true) {
   const expandedTop = topInset + COMMENTS_SHEET_TOP_GAP;
-  return expandedTop + Math.max(0, screenHeight - expandedTop) * 0.42;
+  return expandedTop + Math.max(0, screenHeight - expandedTop) * (includesPostDetails ? 0.42 : 0.35);
+}
+
+export function getCommentsPreviewFrame(width: number, height: number, topInset: number, aspectRatio: number, includesPostDetails: boolean) {
+  const gap = 12;
+  const ratio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 9 / 16;
+  const top = topInset + gap;
+  const areaHeight = Math.max(1, getClipDetailsSheetTop(height, topInset, includesPostDetails) - gap - top);
+  const fittedHeight = Math.min(areaHeight, Math.max(1, width - gap * 2) / ratio);
+  const fittedWidth = fittedHeight * ratio;
+  return { width: fittedWidth, height: fittedHeight, left: (width - fittedWidth) / 2, top: top + (areaHeight - fittedHeight) / 2 };
 }
 
 /** Floating pill bar height (excludes safe-area padding). */

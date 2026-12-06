@@ -316,7 +316,7 @@ export function FlashComposerScreen() {
                   <Image
                     source={{ uri: typeof photo.previewSource === 'string' ? photo.previewSource : undefined }}
                     style={styles.mediaPreviewThumb}
-                    resizeMode="cover"
+                    resizeMode="contain"
                   />
                   <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
                     Photo
@@ -326,7 +326,7 @@ export function FlashComposerScreen() {
               {pickedVideos.map((video, idx) => (
                 <View key={`video-${idx}`} style={styles.mediaPreviewItem}>
                   <View style={styles.mediaPreviewThumb}>
-                    <VideoPlayer uri={video.previewSource} muted paused />
+                    <VideoPlayer uri={video.previewSource} resizeMode="contain" muted paused />
                   </View>
                   <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
                     {Math.round(video.durationMs / 1000)}s

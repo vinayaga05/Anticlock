@@ -122,6 +122,11 @@ export async function reconcileRelationshipChange(
   // Mark media lists stale for the next normal refresh without replacing the
   // playing clip merely because a relationship button changed.
   await Promise.all([
+    // Commerce discovery returns compact titles without publisher metadata;
+    // purge revoked results before refetch rather than retaining restricted rows.
+    change.revoked
+      ? client.resetQueries({ queryKey: ['content', 'discovery-commerce'], predicate: affected })
+      : client.invalidateQueries({ queryKey: ['content', 'discovery-commerce'], predicate: affected }),
     relationship && reconcileFollowSuggestion(client, change.follower, change.followed, relationship.followStatus),
     ...feedKeys.map(queryKey =>
       client.invalidateQueries({ queryKey, refetchType: 'none' }),

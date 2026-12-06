@@ -10,13 +10,14 @@ jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ m
 import React from 'react';
 import Renderer from 'react-test-renderer';
 import { AppState, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
-import { ReelFeedScreen } from './ReelFeedScreen';
+import { ReelFeedScreen, ReelViewerBackHeader } from './ReelFeedScreen';
+import { ClipsTabScreen, FlashVideosScreen, ProfileClipsScreen, ProviderVideosScreen } from './ReelViewerScreens';
 import { PortalHost } from 'react-native-teleport';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
 import { IconButton } from '@/shared/components/IconButton';
 import { CaptionPreview } from '@/shared/components/CaptionPreview';
-import { FlashPostLikersSheet } from '@/features/flash/components/FlashPostLikersSheet';
+import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
 import { GlassActionDialog } from '@/shared/components/GlassActionDialog';
 import { KnockShareSheet } from '@/features/messages/components/KnockShareSheet';
 import { palette } from '@/shared/theme/colors';
@@ -26,6 +27,7 @@ import { feedMediaMemory } from '@/features/video/playback/feedMediaMemory';
 import { beginFlashVideoHandoff, flashVideoHostName, releaseFlashVideoOwner, useFlashVideoHandoff } from '@/features/flash/flashVideoHandoff';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import type { ReelItem } from '@/shared/types';
+import { PressableScale } from '@/shared/components/PressableScale';
 
 let mockFocused = true;
 let mockPreloadNetwork = false;
@@ -47,6 +49,7 @@ const mockComments = {
   closing: false,
   playbackActive: true,
   hostKey: undefined as string | undefined,
+  postDetails: undefined as object | undefined,
   clipPreviewProgress: null as { value: number } | null,
   openComments: jest.fn(),
   completeClose: jest.fn(),
@@ -60,15 +63,25 @@ const mockQuery = {
   isFetchingNextPage: false, isLoading: false, isSuccess: true,
   refetch: jest.fn().mockResolvedValue(undefined), fetchNextPage: jest.fn(),
 };
-const mockNavigation = { navigate: jest.fn(), goBack: jest.fn() };
+const mockNavigation = {
+  navigate: jest.fn(), goBack: jest.fn(), dispatch: jest.fn(), isFocused: () => mockFocused,
+  getState: () => ({ type: 'stack', key: 'root-stack', index: 1, routes: [
+    { key: 'origin', name: mockProfileClips ? 'Profile' : mockProviderVideos ? 'BusinessProfile' : 'Main',
+      state: !mockProfileClips && !mockProviderVideos ? { index: 0, routes: [{ name: 'Flash' }] } : undefined },
+    { key: 'viewer', name: 'FlashVideos' },
+  ] }),
+};
 const mockLive = { pending: [], showPending: jest.fn(), revealClip: jest.fn() };
 const mockCommentCounts = {};
 jest.mock('@react-navigation/native', () => ({
+  StackActions: jest.requireActual('@react-navigation/routers').StackActions,
   useNavigation: () => mockNavigation,
   useRoute: () => mockFlashVideos ? { key: 'flash-videos', name: 'FlashVideos', params: mockFlashVideos } : mockSharedClip ? { key: 'shared-clip', name: 'SharedClip', params: { clipId: mockSharedClip.id, viewer: { type: 'personal', id: 'viewer' } } }
     : mockProviderVideos ? { key: 'provider-videos', name: 'ProviderVideos', params: mockProviderVideos }
     : mockProfileClips ? { key: 'profile-clips', name: 'ProfileClips', params: mockProfileClips } : { key: 'play-feed', name: 'PlayFeed' },
   useIsFocused: () => mockFocused,
+  usePreventRemove: jest.fn(),
+  useFocusEffect: (callback: () => unknown) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('./useClipPreload', () => ({ useClipPreload: (enabled: boolean) => enabled && mockPreloadNetwork }));
 jest.mock('./AndroidClipSwipePreview', () => ({
@@ -82,7 +95,7 @@ jest.mock('@/features/video/components/VideoPlayer', () => ({ VideoPlayer: () =>
 jest.mock('react-native-teleport', () => ({ PortalHost: () => null }));
 jest.mock('@/features/reels/components/ClipSeekBar', () => ({ ClipSeekBar: () => null }));
 jest.mock('@/features/reels/components/ClipPollDialog', () => ({ ClipPollDialog: () => null }));
-jest.mock('@/features/flash/components/FlashPostLikersSheet', () => ({ FlashPostLikersSheet: () => null }));
+jest.mock('@/shared/components/engagement/LikesAndViewsSheet', () => ({ LikesAndViewsSheet: () => null }));
 jest.mock('../components/ClipMoreSheet', () => ({ ClipMoreSheet: () => null }));
 jest.mock('../components/GuidedReportVideoSheet', () => ({ GuidedReportVideoSheet: () => null }));
 jest.mock('@/shared/components/GlassActionDialog', () => ({ GlassActionDialog: () => null }));
@@ -91,6 +104,7 @@ jest.mock('@/features/assistant/store/assistantStore', () => ({
 }));
 jest.mock('@/shared/store/commentsSheetStore', () => ({
   getClipDetailsSheetTop: jest.requireActual('@/shared/store/commentsSheetStore').getClipDetailsSheetTop,
+  getCommentsPreviewFrame: jest.requireActual('@/shared/store/commentsSheetStore').getCommentsPreviewFrame,
   useCommentsSheetStore: Object.assign((select: any) => select(mockComments), {
     getState: () => mockComments,
   }),
@@ -140,15 +154,24 @@ let appStateChanged: (state: string) => void;
 const players = () => tree.root.findAllByType(VideoPlayer);
 const playerFor = (id: string) => players().find(player => player.props.uri === `https://cdn.test/${id}.mp4`)!;
 const list = () => tree.root.findByType(VirtualizedList);
+function TestViewer() {
+  if (mockFlashVideos) return <FlashVideosScreen />;
+  if (mockProfileClips) return <ProfileClipsScreen />;
+  if (mockProviderVideos) return <ProviderVideosScreen />;
+  if (mockSharedClip) return <ReelFeedScreen header={
+    <ReelViewerBackHeader accessibilityLabel="Back to conversation" onPress={mockNavigation.goBack} />
+  } />;
+  return <ClipsTabScreen />;
+}
 const pages = () => {
   const { data, getItem, getItemCount } = list().props;
   return Array.from({ length: getItemCount(data) }, (_, index) => getItem(data, index));
 };
 async function render() {
-  await Renderer.act(async () => { tree = Renderer.create(<ReelFeedScreen />); });
+  await Renderer.act(async () => { tree = Renderer.create(<TestViewer />); });
 }
 function update() {
-  Renderer.act(() => tree.update(<ReelFeedScreen />));
+  Renderer.act(() => tree.update(<TestViewer />));
 }
 function view(index: number | null) {
   Renderer.act(() => {
@@ -217,7 +240,9 @@ beforeEach(() => {
   mockComments.completeClose.mockReset();
   mockComments.open = false;
   mockComments.closing = false;
+  mockComments.playbackActive = true;
   mockComments.hostKey = undefined;
+  mockComments.postDetails = undefined;
   mockComments.clipPreviewProgress = null;
   mockQuery.data = { pages: [{ items: mockReels }] };
   mockQuery.refetch.mockReset().mockResolvedValue(undefined);
@@ -236,6 +261,8 @@ it('puts one Create action in the Clips header and keeps creator Follow without 
   view(0);
   expect(tree.root.findAllByType(IconButton).filter(button => button.props.accessibilityLabel === 'Create Reel')).toHaveLength(1);
   expect(tree.root.findAll(node => ['Search', 'Coins', 'Message one'].includes(node.props.accessibilityLabel))).toHaveLength(0);
+  press('Search Clips');
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('Search');
   press('Create Reel');
   expect(mockNavigation.navigate).toHaveBeenCalledWith('ClipComposer');
   press('Follow one');
@@ -285,9 +312,11 @@ it('uses the Clips pager, seek controls, and back action for Flash video attachm
   expect(pages()[0].key).not.toBe(pages()[1].key);
   view(1);
   expect(players().some(player => player.props.uri === second.videoUrl && !player.props.paused)).toBe(true);
-  expect(tree.root.findAllByType(ClipSeekBar).some(bar => bar.props.active)).toBe(true);
+  const seekBar = tree.root.findAllByType(ClipSeekBar).find(bar => bar.props.active);
+  expect(StyleSheet.flatten(seekBar?.props.style)?.bottom).toBe(14);
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Create Reel' })).toHaveLength(0);
   press('Back to Flash');
-  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  expect(mockNavigation.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'POP', target: 'root-stack', payload: { count: 1 } }));
 });
 
 it('uses the transferred Flash surface and pauses it when paging away', async () => {
@@ -304,6 +333,7 @@ it('uses the transferred Flash surface and pauses it when paging away', async ()
     feedMediaMemory.update(mediaKey, { position: 3 });
     await render();
     expect(tree.root.findByType(PortalHost).props.name).toBe(flashVideoHostName(handoffId));
+    expect(fullscreen()?.resizeMode).toBe('contain');
     expect(fullscreen()?.paused).toBe(false);
     expect(players()).toHaveLength(0);
 
@@ -313,6 +343,7 @@ it('uses the transferred Flash surface and pauses it when paging away', async ()
     pagerEvent('onMomentumScrollEnd', 1);
     expect(fullscreen()?.controlsEnabled).toBe(false);
     expect(playerFor('two').props.paused).toBe(false);
+    expect(playerFor('two').props.resizeMode).toBe('contain');
 
     pagerEvent('onScrollBeginDrag', 1);
     pagerEvent('onScrollEndDrag', 0.2);
@@ -372,7 +403,21 @@ it('opens the selected profile clip, pages through that profile, and keeps Back 
   expect(players()[0].props.uri).toBe(mockReels[2].videoUrl);
   expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Search')).toHaveLength(0);
   press('Back to profile');
-  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  expect(mockNavigation.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'POP', target: 'root-stack', payload: { count: 1 } }));
+});
+
+it.each(['clips', 'flash'])('shows Book above the creator in %s and opens the linked booking destination', async surface => {
+  const clip = { ...mockReels[0], title: '', posterUrl: '', bookTarget: { entityType: 'event' as const, entityId: 'event-1' } };
+  mockQuery.data = { pages: [{ items: [clip] }] };
+  if (surface === 'flash') mockFlashVideos = { reels: [clip], initialIndex: 0 };
+  await render();
+  view(0);
+
+  const labels = tree.root.findAllByType(PressableScale).map(node => node.props.accessibilityLabel);
+  expect(labels.filter(label => label === 'Book with business' || label === 'Open one profile'))
+    .toEqual(['Book with business', 'Open one profile']);
+  press('Book with business');
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('EventDetail', { eventId: 'event-1' });
 });
 
 it('keeps ordered provider playback while attaching actions to the published intro Clip', async () => {
@@ -409,8 +454,8 @@ it('keeps ordered provider playback while attaching actions to the published int
   expect(players()[0].props.uri).toBe(mockReels[2].videoUrl);
   view(1);
   expect(players()[0].props.uri).toBe(mockReels[1].videoUrl);
-  press('Back to provider list');
-  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  press('Back to profile');
+  expect(mockNavigation.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'POP', target: 'root-stack', payload: { count: 1 } }));
   mockComments.hostKey = 'provider-videos';
   mockComments.open = true;
   mockFocused = false;
@@ -889,6 +934,57 @@ it('pauses the retained player for tab blur, app background, comments and the as
   expect(players()[0].props.paused).toBe(false);
 });
 
+it.each(['inactive', 'background', 'unknown'])('resumes the same later clip after %s and a feed revalidation', async state => {
+  const scrollToIndex = jest.spyOn(VirtualizedList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  await render();
+  view(1);
+  const decoder = playerFor('two');
+  Renderer.act(() => {
+    decoder.props.onPlaybackProgress(6, 30);
+    decoder.props.onMutedChange(true);
+    appStateChanged(state);
+  });
+  expect(decoder.props.paused).toBe(true);
+  // React Query revalidates the existing page without dropping its rows.
+  mockQuery.data = { pages: [{ items: mockReels.map(reel => ({ ...reel, likeCount: 3 })) }] };
+  update();
+  Renderer.act(() => appStateChanged('active'));
+  expect(playerFor('two')).toBe(decoder);
+  expect(decoder.props).toMatchObject({ paused: false, muted: true, initialPositionSeconds: 6 });
+  expect(mockQuery.refetch).not.toHaveBeenCalled();
+  expect(scrollToIndex).not.toHaveBeenCalled();
+});
+
+it('returns an interrupted swipe to the last committed clip', async () => {
+  const scrollToOffset = jest.spyOn(VirtualizedList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  await render();
+  view(1);
+  const decoder = playerFor('two');
+  pagerEvent('onScrollBeginDrag', 1);
+  pagerEvent('onScroll', 1.6);
+  Renderer.act(() => appStateChanged('inactive'));
+  view(2);
+  pagerEvent('onMomentumScrollEnd', 2);
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: list().props.getItemLayout(undefined, 1).offset, animated: false });
+  Renderer.act(() => appStateChanged('active'));
+  expect(playerFor('two')).toBe(decoder);
+  expect(decoder.props.paused).toBe(false);
+});
+
+it('keeps a manually paused clip paused through foregrounding', async () => {
+  await render();
+  view(1);
+  const decoder = playerFor('two');
+  Renderer.act(() => {
+    decoder.props.onPlaybackProgress(6, 30);
+    decoder.props.onPausedChange(true);
+  });
+  Renderer.act(() => appStateChanged('background'));
+  Renderer.act(() => appStateChanged('active'));
+  expect(playerFor('two')).toBe(decoder);
+  expect(decoder.props).toMatchObject({ paused: true, initialPositionSeconds: 6 });
+});
+
 it('pauses throughout the more menu, report sheet and caption details sheet', async () => {
   await render();
   view(0);
@@ -922,6 +1018,7 @@ it('opens the full caption with comments settings and resizes the same player un
   mockQuery.data = { pages: [{ items: [clip, ...mockReels.slice(1)] }] };
   mockComments.openComments.mockImplementation(payload => {
     mockComments.open = true;
+    mockComments.postDetails = payload.postDetails;
     mockComments.clipPreviewProgress = payload.clipPreviewProgress;
     payload.clipPreviewProgress.value = 1;
   });
@@ -959,6 +1056,40 @@ it('opens the full caption with comments settings and resizes the same player un
   expect(playerFor('one')).toBe(decoder);
   expect(decoder.props).toMatchObject({ paused: false, initialPositionSeconds: 4 });
   expect(viewport().height).toBe(fullHeight);
+});
+
+it('fits the same playing Clip above comments and restores it on dismissal', async () => {
+  mockComments.openComments.mockImplementation(payload => {
+    mockComments.open = true;
+    mockComments.clipPreviewProgress = payload.clipPreviewProgress;
+    payload.clipPreviewProgress.value = 1;
+  });
+  await render();
+  view(0);
+  const decoder = playerFor('one');
+  const viewportHeight = () => StyleSheet.flatten(decoder.parent?.props.style).height;
+  const fullHeight = viewportHeight();
+  press('Clip comments, 0');
+  update();
+  expect(mockComments.openComments).toHaveBeenCalledWith(expect.objectContaining({
+    contentId: 'one', clipPreviewProgress: expect.any(Object),
+  }));
+  expect(playerFor('one')).toBe(decoder);
+  expect(decoder.props.paused).toBe(false);
+  expect(viewportHeight()).toBeLessThan(fullHeight);
+  expect(list().props.scrollEnabled).toBe(false);
+
+  mockComments.playbackActive = false;
+  update();
+  expect(decoder.props.paused).toBe(true);
+
+  mockComments.clipPreviewProgress!.value = 0;
+  mockComments.open = false;
+  mockComments.clipPreviewProgress = null;
+  update();
+  expect(playerFor('one')).toBe(decoder);
+  expect(decoder.props.paused).toBe(false);
+  expect(viewportHeight()).toBe(fullHeight);
 });
 
 it('opens the Knock recipient picker and resumes the same Clip after external sharing', async () => {
@@ -1067,7 +1198,7 @@ it('fits large engagement counts and opens totals without liking the Clip or dim
   expect(likeCount?.props.maxFontSizeMultiplier).toBe(comment?.props.countMaxFontSizeMultiplier);
   press('View likes and views, 2300000 likes');
   expect(mockSetContentPostLike).not.toHaveBeenCalled();
-  const sheet = tree.root.findByType(FlashPostLikersSheet);
+  const sheet = tree.root.findByType(LikesAndViewsSheet);
   expect(sheet.props).toMatchObject({ likeCount: 2_300_000, viewCount: 18 });
   expect(players()[0].props.paused).toBe(true);
   Renderer.act(() => sheet.props.onClose());

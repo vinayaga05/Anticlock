@@ -1,5 +1,5 @@
 import React from 'react';
-import { ReelFeedScreen } from '@/features/reels/screens/ReelFeedScreen';
+import { ClipsTabScreen } from '@/features/reels/screens/ReelViewerScreens';
 import { ClipUploadTabScreen } from '@/features/reels/screens/ClipComposerScreen';
 import { FlashFeedScreen } from '@/features/flash/screens/FlashFeedScreen';
 import { NeedsScreen } from '@/features/needs/screens/NeedsScreen';
@@ -23,7 +23,7 @@ export function MainNavigator() {
       />
       <Tab.Screen
         name="PlayFeed"
-        component={ReelFeedScreen}
+        component={ClipsTabScreen}
         options={{ tabBarAccessibilityLabel: 'Clips', sceneStyle: { backgroundColor: '#000' } }}
       />
       <Tab.Screen

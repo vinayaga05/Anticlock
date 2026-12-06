@@ -13,6 +13,8 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AssistantBottomSheetHost } from '@/features/assistant/components/AssistantBottomSheet';
 import { FloatingAssistantButton } from '@/features/assistant/components/FloatingAssistantButton';
+import { PinchZoomOverlayProvider } from '@/shared/components/PinchZoomOverlay';
+import { videoViewerScreenOptions } from './videoViewerNavigation';
 import { useGenieSearch } from '@/features/assistant/search/searchState';
 import { Linking, StyleSheet, View } from 'react-native';
 import { linking } from '@/shared/navigation/linking';
@@ -41,7 +43,7 @@ import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConn
 import { useIncomingReferralLinks } from '@/features/referrals/incomingReferral';
 import { referralCodeFromUrl } from '@/features/referrals/referralCode';
 import { FollowSuggestionsScreen } from '@/features/profile/screens/FollowSuggestionsScreen';
-import { followSuggestionsTitle } from '@/features/profile/components/FollowSuggestionsSection';
+import { followSuggestionsScreenTitle } from '@/features/profile/components/FollowSuggestionsSection';
 import { ProfileRouteScreen, UniversalDetailRouteScreen } from '@/shared/navigation/businessRouteScreens';
 import { BusinessProfileScreen } from '@/features/business-profile/screens/BusinessProfileScreen';
 import { BusinessBookingScreen } from '@/features/business-profile/screens/BusinessBookingScreen';
@@ -98,7 +100,7 @@ import { ComingSoonScreen } from '@/features/services/screens/ComingSoonScreen';
 import { FlashComposerScreen } from '@/features/flash/screens/FlashComposerScreen';
 import { FlashProfileSearchScreen } from '@/features/flash/screens/FlashProfileSearchScreen';
 import { ClipComposerScreen } from '@/features/reels/screens/ClipComposerScreen';
-import { ReelFeedScreen } from '@/features/reels/screens/ReelFeedScreen';
+import { FlashVideosScreen, ProfileClipsScreen, ProviderClipsScreen, ProviderVideosScreen } from '@/features/reels/screens/ReelViewerScreens';
 import { SharedClipScreen } from '@/features/reels/screens/SharedClipScreen';
 import { FlashCommentsScreen } from '@/features/flash/screens/FlashCommentsScreen';
 import { SharedFlashPostScreen } from '@/features/flash/screens/SharedFlashPostScreen';
@@ -216,6 +218,7 @@ export function RootNavigator() {
   }
 
   return (
+    <PinchZoomOverlayProvider>
     <NavigationContainer
       ref={rootNavigationRef}
       theme={navigationTheme}
@@ -269,7 +272,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="Search"
               component={SearchScreen}
-              options={{ title: 'Search' }}
+              options={{ headerShown: false }}
             />
             <Stack.Screen
               name="Profile"
@@ -278,7 +281,7 @@ export function RootNavigator() {
             />
             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} options={{ headerShown: false }} />
             <Stack.Screen name="ProfileConnections" component={ProfileConnectionsScreen} options={{ headerShown: false }} />
-            <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsTitle(route.params.surface) })} />
+            <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsScreenTitle(route.params.surface) })} />
             <Stack.Screen name="BusinessBooking" component={BusinessBookingScreen} options={{ headerShown: false }} />
             <Stack.Screen name="BusinessManage" component={BusinessManageScreen} options={{ headerShown: false }} />
             <Stack.Screen
@@ -487,37 +490,33 @@ export function RootNavigator() {
             />
             <Stack.Screen
               name="ProfileClips"
-              component={ReelFeedScreen}
-              options={{ headerShown: false, animation: 'slide_from_right' }}
+              component={ProfileClipsScreen}
+              options={videoViewerScreenOptions}
             />
             <Stack.Screen
               name="FlashVideos"
-              component={ReelFeedScreen}
+              component={FlashVideosScreen}
               options={({ route }) => ({
-                headerShown: false,
+                ...videoViewerScreenOptions,
                 // A card animation composites both routes after moving the
                 // video, exposing the empty host or poster on the outgoing card.
                 animation: route.params.handoffId ? 'none' : 'slide_from_right',
-                // Leave the inline native hierarchy attached while its video
-                // surface is hosted by the opaque full-screen viewer.
-                presentation: route.params.handoffId ? 'transparentModal' : 'card',
-                freezeOnBlur: false,
               })}
             />
             <Stack.Screen
               name="SharedClip"
               component={SharedClipScreen}
-              options={{ headerShown: false, animation: 'slide_from_right' }}
+              options={videoViewerScreenOptions}
             />
             <Stack.Screen
               name="ProviderVideos"
-              component={ReelFeedScreen}
-              options={{ headerShown: false, animation: 'slide_from_right' }}
+              component={ProviderVideosScreen}
+              options={videoViewerScreenOptions}
             />
             <Stack.Screen
               name="ProviderClips"
-              component={ReelFeedScreen}
-              options={{ headerShown: false, animation: 'slide_from_right' }}
+              component={ProviderClipsScreen}
+              options={videoViewerScreenOptions}
             />
             <Stack.Screen
               name="FlashComments"
@@ -660,5 +659,6 @@ export function RootNavigator() {
         </View>
       ) : null}
     </NavigationContainer>
+    </PinchZoomOverlayProvider>
   );
 }

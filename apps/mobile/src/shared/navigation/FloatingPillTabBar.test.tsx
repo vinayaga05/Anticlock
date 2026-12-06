@@ -11,6 +11,9 @@ import { FloatingPillTabBar } from './FloatingPillTabBar';
 
 const mockPlayFeedback = jest.fn();
 const mockPrepareFeedback = jest.fn();
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: React.PropsWithChildren) => children,
+}));
 jest.mock('@/shared/services/tabFeedback', () => ({
   playTabFeedback: () => mockPlayFeedback(),
   prepareTabFeedback: () => mockPrepareFeedback(),
@@ -109,7 +112,7 @@ test('keeps the common tab bar, icons, Settings and unread count when Flash take
   ]);
   expect(buttons[1].props.accessibilityState.selected).toBe(true);
   expect(tree.root.findByType(ProfileAvatar).props.uri).toBe('https://example.com/personal.png');
-  expect(tree.root.findAllByProps({ testID: 'tab-selection-pill' }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByType(View).filter(view => view.props.testID === 'tab-selection-pill')).toHaveLength(1);
   Renderer.act(() => buttons[6].props.onPress());
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'JUMP_TO', payload: { name: 'Settings', params: undefined } }));
   Renderer.act(() => buttons[4].props.onPress());
@@ -120,14 +123,21 @@ test('keeps the common tab bar, icons, Settings and unread count when Flash take
   expect(pill.props.optics).toBe(true);
 });
 
-test('keeps one touch-through selection pill mounted as the latest tab takes focus', () => {
+test('moves one persistent selection pill and keeps transparent glyph targets as focus changes', () => {
   render();
-  const selection = () => tree.root.findAllByType(View).filter(view => view.props.testID === 'tab-selection-pill');
-  const [pill] = selection();
-  expect(pill.props.pointerEvents).toBe('none');
+  const surface = tree.root.findByType(GlassSurface);
+  const glyphs = () => tree.root.findAllByType(View).filter(view => view.props.testID === 'tab-glyph');
+  const selection = () => tree.root.findAllByType(View).find(view => view.props.testID === 'tab-selection-pill')!;
+  const indicator = selection();
+  const translation = () => StyleSheet.flatten(selection().props.style).transform[0].translateX;
+  const initialX = translation();
+  expect(glyphs()).toHaveLength(6);
   for (const index of [6, 0, 1, 4, 2]) {
     Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index }} />));
-    expect(selection()).toEqual([pill]);
+    expect(tree.root.findByType(GlassSurface)).toBe(surface);
+    expect(selection()).toBe(indicator);
+    expect(translation() > initialX).toBe(index > 2);
+    expect(glyphs().every(glyph => !StyleSheet.flatten(glyph.props.style)?.backgroundColor)).toBe(true);
     expect(tree.root.findAllByType(PressableScale)[index].props.accessibilityState.selected).toBe(true);
   }
 });

@@ -12,6 +12,7 @@ import type {
 import type { ProfileRelationship } from '@/shared/api/profileFollows';
 import type { PublisherProfileType } from './publisherSelection';
 import type { ClipSettings, ReelCta } from '@anticlock/contracts';
+import { flashImageDeliveryUrl } from './flashImageDelivery';
 
 /** `publisher` block returned by every content feed/profile endpoint. */
 export type ApiContentPublisher = {
@@ -157,7 +158,7 @@ function postMedia(post: ApiContentPost): PostMedia[] {
           : item.kind === 'audio'
           ? ('audio' as const)
           : ('image' as const),
-      url: item.url,
+      url: post.format === 'flash' && item.kind === 'image' ? flashImageDeliveryUrl(item.url) : item.url,
       aspectRatio:
         item.width && item.width > 0 && item.height && item.height > 0
           ? item.width / item.height

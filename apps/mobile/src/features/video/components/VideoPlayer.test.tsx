@@ -140,7 +140,19 @@ it('opens Flash video full screen without toggling the inline player and fits it
   expect(video().props.paused).toBe(false);
 });
 
-it('only shows the glass Clips controls when paused and keeps the chosen audio state on resume', () => {
+it('reports the native display dimensions without applying orientation again', () => {
+  const onVideoDimensions = jest.fn();
+  render(<VideoPlayer uri="https://cdn.example.com/rotated.mp4" onVideoDimensions={onVideoDimensions} />);
+  const decoder = video();
+  ReactTestRenderer.act(() => decoder.props.onLoad({
+    duration: 10,
+    naturalSize: { width: 1080, height: 1920, orientation: 'portrait' },
+  }));
+  expect(onVideoDimensions).toHaveBeenCalledWith(1080, 1920);
+  expect(video()).toBe(decoder);
+});
+
+it('only shows the transparent Clips controls when paused and keeps the chosen audio state on resume', () => {
   render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" centeredControls transparentControls muted={false} />);
   const decoder = video();
   ReactTestRenderer.act(() => decoder.props.onReadyForDisplay());
@@ -150,7 +162,7 @@ it('only shows the glass Clips controls when paused and keeps the chosen audio s
   ReactTestRenderer.act(() => playback().props.onPress());
   expect(playback().props.accessibilityLabel).toBe('Play video');
   expect(mute().props.accessibilityLabel).toBe('Mute audio');
-  expect(renderer.root.findAllByType(GlassBackdrop).map(backdrop => backdrop.props.variant)).toEqual(['media', 'media']);
+  expect(renderer.root.findAllByType(GlassBackdrop)).toHaveLength(0);
   pressMute();
   expect(mute().props.accessibilityLabel).toBe('Unmute audio');
   expect(video().props.paused).toBe(true);

@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { IconButton } from '@/shared/components/IconButton';
-import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { AdaptiveGlyph } from '@/shared/components/AdaptiveGlyph';
 import Video, {
   ViewType,
   OnLoadData,
@@ -29,19 +29,18 @@ import Video, {
   VideoRef,
 } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
-import { palette } from '@/shared/theme/colors';
 import type { ClipSeekController } from '@/shared/store/clipPlaybackStore';
 import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { MediaTapArea } from './MediaTapArea';
 import { isMissingVideoSource, isVideoDecodeError } from '../playback/isVideoDecodeError';
 
-const clipPlaySize = 64;
-const clipSpeakerSize = 48;
+const clipPlaySize = 58;
+const clipSpeakerSize = 46;
 
-function PlaybackControlGlass({ size, children }: React.PropsWithChildren<{ size: number }>) {
+function PlaybackControlSlot({ size, shaded, children }: React.PropsWithChildren<{ size: number; shaded?: boolean }>) {
   return (
-    <View style={[styles.playbackGlass, { width: size, height: size }]}>
-      <GlassBackdrop variant="media" radius={size / 2} />
+    <View style={[styles.playbackControlSlot, { width: size, height: size }]}>
+      {shaded ? <View style={[styles.controlCircle, { width: size, height: size }]} /> : null}
       {children}
     </View>
   );
@@ -86,8 +85,10 @@ export interface VideoPlayerProps {
   controlsEnabled?: boolean;
   controlsBackdrop?: React.ReactNode;
   pinchToZoom?: boolean;
+  pinchEscapesBounds?: boolean;
   poster?: string;
   resizeMode?: 'cover' | 'contain';
+  onVideoDimensions?: (width: number, height: number) => void;
   /** ID used by an external full-screen Clip playback controller. */
   seekControllerId?: string;
   /** Registers an external seek controller for this playback attempt. */
@@ -192,11 +193,13 @@ export function VideoPlayer({
   controlsEnabled = true,
   controlsBackdrop,
   pinchToZoom = false,
+  pinchEscapesBounds = false,
   onPausedChange,
   initialPositionSeconds = 0,
   mediaKind = 'video',
   poster,
   resizeMode = 'cover',
+  onVideoDimensions,
   seekControllerId,
   onSeekControllerChange,
   onPlaybackProgress,
@@ -505,6 +508,9 @@ export function VideoPlayer({
   }, [isPaused, onPlaybackReady, playbackReadyScope, preloading, ready, timing]);
 
   const handleLoad = (data: OnLoadData) => {
+    // AVPlayer and ExoPlayer report display dimensions after applying rotation.
+    const size = data.naturalSize;
+    if (mediaKind === 'video' && size) onVideoDimensions?.(size.width, size.height);
     const mediaDuration = Number.isFinite(data.duration) ? data.duration : 0;
     durationRef.current = mediaDuration;
     setDuration(mediaDuration);
@@ -620,16 +626,18 @@ export function VideoPlayer({
   const showClipPauseControls = centeredControls && (userPaused || paused || interrupted)
     && isFocused && appActive && ready && !failed;
   const showPauseOverlay = centeredControls ? showClipPauseControls : (userPaused || interrupted) && ready;
-  const playIconColor = palette.white;
   const playIcon = (
-    <AppIcon name="play" size={transparentControls ? 30 : 36} color={playIconColor} fill={playIconColor} strokeWidth={0} />
+    <AdaptiveGlyph enabled={!centeredControls} fallback="#fff">
+      {ink => <AppIcon name="play" size={centeredControls ? 26 : transparentControls ? 30 : 36} color={ink} fill={ink} strokeWidth={0} />}
+    </AdaptiveGlyph>
   );
   const muteButton = (
     <IconButton
       testID="media-mute-toggle"
       name={isMuted ? 'mute' : 'volume'}
       variant={centeredControls ? 'plain' : transparentControls ? 'over-media' : 'media'}
-      color={centeredControls ? palette.white : undefined}
+      adaptiveGlyph={!centeredControls}
+      color={centeredControls ? '#fff' : undefined}
       accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
       active={isMuted}
       hitSlop={transparentControls || centeredControls ? undefined : 8}
@@ -808,14 +816,14 @@ export function VideoPlayer({
       ) : null}
       {controlsEnabled && !preloading && showPauseOverlay ? (
         <View style={styles.pauseOverlay} pointerEvents="none" testID="video-play-overlay">
-          <PlaybackControlGlass size={centeredControls ? clipPlaySize : transparentControls ? 56 : 72}>
+          <PlaybackControlSlot shaded={centeredControls} size={centeredControls ? clipPlaySize : transparentControls ? 56 : 72}>
             <View style={styles.playIcon}>{playIcon}</View>
-          </PlaybackControlGlass>
+          </PlaybackControlSlot>
         </View>
       ) : null}
       {controlsEnabled && !preloading && source && !failed && (!centeredControls || showClipPauseControls) ? (
         <View style={[centeredControls ? styles.centerMuteButton : styles.muteButton, muteControlStyle]} pointerEvents="box-none">
-          {centeredControls ? <PlaybackControlGlass size={clipSpeakerSize}>{muteButton}</PlaybackControlGlass> : muteButton}
+          {centeredControls ? <PlaybackControlSlot size={clipSpeakerSize}><View pointerEvents="none" style={[styles.controlCircle, styles.soundCircle]} />{muteButton}</PlaybackControlSlot> : muteButton}
         </View>
       ) : null}
     </>
@@ -824,7 +832,7 @@ export function VideoPlayer({
   return (
     <View style={[styles.container, poster ? styles.transparent : null]}>
       {zoomable ? (
-        <PinchZoomMedia mediaKey={attemptKey} focusedOverride={playbackFocusOverride}
+        <PinchZoomMedia mediaKey={attemptKey} focusedOverride={playbackFocusOverride} liftOnPinch={pinchEscapesBounds}
           enabled={controlsEnabled && !preloading && !failed} overlay={controls}>
           {surface}
         </PinchZoomMedia>
@@ -904,7 +912,13 @@ const styles = StyleSheet.create({
     top: '50%',
     marginTop: -(clipPlaySize / 2 + 8 + clipSpeakerSize),
   },
-  playbackGlass: {
+  controlCircle: {
+    position: 'absolute',
+    borderRadius: 999,
+    backgroundColor: 'rgba(17, 22, 29, 0.42)',
+  },
+  soundCircle: { width: 36, height: 36 },
+  playbackControlSlot: {
     alignItems: 'center',
     justifyContent: 'center',
   },

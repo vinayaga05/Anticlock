@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { BlurView } from '@react-native-community/blur';
+import { AdaptiveGlyph } from '@/shared/components/AdaptiveGlyph';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 
@@ -46,9 +47,9 @@ type Props = {
   accessibilityLabel: string;
   onPress?: () => void;
   disabled?: boolean;
-  /** White filled circle with a dark icon. */
+  /** Selected state of this control. */
   active?: boolean;
-  /** Skip the frosted backdrop (icon floats on the preview). */
+  /** Retained for callers that used overlay-only targets. */
   bare?: boolean;
   size?: number;
   iconSize?: number;
@@ -61,14 +62,13 @@ type Props = {
   style?: ViewStyle;
 };
 
-/** Round, translucent, white-icon button with a 44pt hit target. */
+/** A floating glyph with a 44pt minimum hit target. */
 export function GlassIconButton({
   icon,
   accessibilityLabel,
   onPress,
   disabled,
   active,
-  bare,
   size = HIT,
   iconSize = 22,
   badge,
@@ -84,6 +84,7 @@ export function GlassIconButton({
       onPress={onPress}
       disabled={disabled}
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: active, disabled }}
       style={[
         styles.hit,
         { minWidth: box, minHeight: box },
@@ -91,15 +92,13 @@ export function GlassIconButton({
         ...(style ? [style] : []),
       ]}
     >
-      <View style={[styles.circle, { width: size, height: size, borderRadius: r }, active && styles.active]}>
-        {!active && !bare ? <GlassFill radius={r} /> : null}
-        <AppIcon
-          name={icon}
-          size={iconSize}
-          color={active ? '#111' : '#fff'}
-          strokeWidth={2}
-          fill={iconFill}
-        />
+      <View style={[styles.circle, { width: size, height: size, borderRadius: r }]}>
+        <AdaptiveGlyph fallback="#fff">
+          {ink => (
+            <AppIcon name={icon} size={iconSize} color={ink} strokeWidth={2}
+              fill={iconFill === '#fff' ? ink : iconFill} />
+          )}
+        </AdaptiveGlyph>
         {badge ? (
           <View style={styles.badge} pointerEvents="none">
             <Text style={styles.badgeText}>{badge}</Text>
@@ -120,7 +119,6 @@ const styles = StyleSheet.create({
   hit: { alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.4 },
   circle: { alignItems: 'center', justifyContent: 'center' },
-  active: { backgroundColor: '#fff' },
   badge: {
     position: 'absolute',
     right: -4,

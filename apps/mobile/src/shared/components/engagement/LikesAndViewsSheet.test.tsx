@@ -1,10 +1,10 @@
 import React from 'react';
-import { FlatList, Modal, Platform } from 'react-native';
+import { FlatList, Modal, Platform, TextInput } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Renderer from 'react-test-renderer';
 import { glassTokens } from '@/shared/theme/glassTokens';
-import { FlashPostLikersSheet } from './FlashPostLikersSheet';
-import { FlashActionRow } from './FlashActionRow';
+import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
+import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
 
 const mockSpring = jest.fn((value: number, _config: unknown) => value);
 const mockTotals = jest.fn();
@@ -14,6 +14,13 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/shared/api/contentEngagement', () => ({
   fetchContentPostLikers: jest.fn(),
+}));
+const mockFollow = jest.fn();
+jest.mock('@/shared/api/profileFollows', () => ({
+  useProfileFollowMutation: () => ({ mutate: mockFollow }),
+}));
+jest.mock('@/shared/api/storyHooks', () => ({
+  useContentProfileQuery: () => ({ data: { relationship: { canFollow: true, followStatus: 'not_following' } } }),
 }));
 const mockTiming = jest.fn((value: number, _config: unknown) => value);
 let mockAnimationEnd: ((finished: boolean) => void) | undefined;
@@ -40,6 +47,7 @@ jest.mock('react-native-gesture-handler', () => {
     GestureHandlerRootView: View,
     GestureDetector: ({ children }: React.PropsWithChildren) => children,
     Gesture: {
+      Native: () => ({ simultaneousWithExternalGesture: jest.fn() }),
       Pan: () => {
         const handlers: Record<string, unknown> = {};
         const gesture: Record<string, unknown> = { handlers };
@@ -50,6 +58,7 @@ jest.mock('react-native-gesture-handler', () => {
           'onUpdate',
           'onEnd',
           'onFinalize',
+          'simultaneousWithExternalGesture',
         ]) {
           gesture[event] = (value: unknown) => {
             handlers[event] = value;
@@ -87,7 +96,6 @@ jest.mock('@/shared/components/AppIcon', () => ({ AppIcon: () => null }));
 jest.mock('@/shared/components/ActionFeedback', () => ({
   ActionFeedback: () => null,
 }));
-jest.mock('./ReactionPicker', () => ({ REACTION_META: [] }));
 jest.mock('@/shared/publishing/ProfileAvatar', () => ({
   ProfileAvatar: () => null,
 }));
@@ -95,7 +103,7 @@ test('shows only the supplied likes and views totals', () => {
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
     tree = Renderer.create(
-      <FlashPostLikersSheet likeCount={8} viewCount={20} onClose={jest.fn()} />,
+      <LikesAndViewsSheet likeCount={8} viewCount={20} onClose={jest.fn()} />,
     );
   });
   expect(
@@ -124,7 +132,7 @@ test('refreshes the liker list and totals when opened for a published post', () 
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
     tree = Renderer.create(
-      <FlashPostLikersSheet
+      <LikesAndViewsSheet
         postId="post-a"
         likeCount={8}
         viewCount={20}
@@ -143,8 +151,49 @@ test('refreshes the liker list and totals when opened for a published post', () 
   ).toBeGreaterThan(0);
   const list = tree.root.findByType(FlatList);
   expect(list.props.data).toEqual([liker]);
-  Renderer.act(() => list.props.onRefresh());
-  expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false });
+  expect(list.props.onRefresh).toBeUndefined();
+  expect(refetch).not.toHaveBeenCalled();
+  Renderer.act(() => tree.unmount());
+});
+
+test('filters the Clip liker rows and exposes a separate follow action', () => {
+  mockFollow.mockClear();
+  const liker = { id: 'b', displayName: 'Bala', handle: 'balaknock', avatarUrl: null };
+  const other = { id: 'c', displayName: 'Priya', handle: 'priya', avatarUrl: null };
+  mockTotals.mockReturnValue({ data: { pages: [{ items: [liker, other], likeCount: 1500 }] }, isRefetching: false });
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => {
+    tree = Renderer.create(<LikesAndViewsSheet postId="clip-a" viewer={{ id: 'a', type: 'personal' }} onClose={jest.fn()} />);
+  });
+  const search = tree.root.findByType(TextInput);
+  Renderer.act(() => search.props.onChangeText('@BALAK'));
+  expect(tree.root.findByType(FlatList).props.data).toEqual([liker]);
+  expect(tree.root.findAllByProps({ children: '1.5K' }).length).toBeGreaterThan(0);
+  const follow = tree.root.findAllByProps({ accessibilityLabel: 'Follow Bala' }).find(node => typeof node.props.onPress === 'function');
+  Renderer.act(() => follow!.props.onPress());
+  expect(mockFollow).toHaveBeenCalledWith('follow', expect.any(Object));
+  Renderer.act(() => tree.unmount());
+});
+
+test('a downward drag on the liker list dismisses without refetching it', () => {
+  const refetch = jest.fn();
+  const onClose = jest.fn();
+  mockTotals.mockReturnValue({ data: { pages: [{ items: [] }] }, refetch });
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => { tree = Renderer.create(<LikesAndViewsSheet postId="post-a" onClose={onClose} />); });
+  const modal = tree.root.findByType(Modal);
+  Renderer.act(() => modal.props.onShow());
+  const pan = tree.root.findAllByType(GestureDetector)[1].props.gesture.handlers;
+  Renderer.act(() => {
+    pan.onStart();
+    pan.onUpdate({ translationY: 190 });
+    pan.onEnd({ velocityY: 1400 });
+    pan.onFinalize({}, true);
+  });
+  Renderer.act(() => mockAnimationEnd!(true));
+  if (Platform.OS === 'ios') Renderer.act(() => modal.props.onDismiss());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(refetch).not.toHaveBeenCalled();
   Renderer.act(() => tree.unmount());
 });
 
@@ -152,11 +201,11 @@ test('uses the comment spring and snaps and dismisses when dragged from the hand
   const onClose = jest.fn();
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
-    tree = Renderer.create(<FlashPostLikersSheet onClose={onClose} />);
+    tree = Renderer.create(<LikesAndViewsSheet onClose={onClose} />);
   });
   const modal = () => tree.root.findByType(Modal);
   const drag = (translationY: number, velocityY: number, completed = true) => {
-    const { handlers } = tree.root.findByType(GestureDetector).props.gesture;
+    const { handlers } = tree.root.findAllByType(GestureDetector)[0].props.gesture;
     Renderer.act(() => {
       handlers.onStart();
       handlers.onUpdate({ translationY });

@@ -15,6 +15,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    // Full-width feed photos exceed React Native's default 2 MB decoded limit.
+    // Bound the shared cache while keeping several screen-sized images warm.
+    RCTSetImageCacheLimits(16 * 1024 * 1024, 64 * 1024 * 1024)
     if let mapsKey = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String,
        !mapsKey.isEmpty {
       GMSServices.provideAPIKey(mapsKey)

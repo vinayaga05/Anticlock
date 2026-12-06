@@ -70,6 +70,7 @@ import { exceedsClipDuration, musicAttributionFromEdit } from "./musicTracks.js"
 import { introVideoMediaIdFromPublicProfile } from "./providerIntroClip.js";
 import { resolveBusinessClipCtas, type EligibleClipProductLink } from "./clipBusinessCta.js";
 import { clipVideoPostCondition, flashVideoPostCondition } from "./clipVideoPost.js";
+import { contentPostSearchCondition } from "./contentPostSearch.js";
 
 export { introVideoMediaIdFromPublicProfile } from "./providerIntroClip.js";
 
@@ -919,6 +920,7 @@ export async function listPosts(
   viewerUserId: string,
   query: {
     format: ContentFormat;
+    search?: string;
     publisher?: Partial<PublisherRef> & { id: string };
     viewerProfile?: PublisherRef;
     limit: number;
@@ -944,6 +946,7 @@ export async function listPosts(
     query.format === "story" ? gt(contentPosts.expiresAt, now) : liveCondition(now),
     decodeCursor(query.cursor),
   ];
+  conditions.push(contentPostSearchCondition(query.search));
   if (query.publisher) {
     conditions.push(eq(contentPosts.publisherProfileId, query.publisher.id));
     if (query.publisher.type) {

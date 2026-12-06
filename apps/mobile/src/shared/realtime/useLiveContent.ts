@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { GroupInbox } from '@anticlock/contracts';
 import { groupChatKeys } from '@/features/messages/groupInbox';
-import { reconcileSocialState } from '@/shared/api/profileFollows';
+import { reconcileSocialState, revalidateSocialState } from '@/shared/api/profileFollows';
 import { apiRequest } from '@/shared/api/client';
 import {
   isPublishedContentClipFeedItem,
@@ -39,7 +39,7 @@ export function liveClipItem(raw: unknown): ReelItem | null {
   return isPublishedContentClipFeedItem(raw) ? mapApiContentClipToItem(raw) : null;
 }
 
-function dropRemovedClip(queryClient: QueryClient, id: string) {
+async function dropRemovedClip(queryClient: QueryClient, id: string) {
   void evictSavedClipFromCaches(queryClient, id).catch(() => undefined);
   queryClient.setQueriesData<ClipFeedData>({ queryKey: CLIP_FEED_KEY }, data =>
     data && Array.isArray(data.pages) ? removeClipFromPages(data, id) : data,
@@ -47,6 +47,23 @@ function dropRemovedClip(queryClient: QueryClient, id: string) {
   queryClient.setQueriesData<ReelItem[]>({ queryKey: ['reels', 'profile'] }, data =>
     Array.isArray(data) ? data.filter(item => item.id !== id) : data,
   );
+  const discovery = {
+    queryKey: ['content', 'posts'],
+    predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[3] === 'discovery',
+  };
+  // Abort an older search response before evicting its deleted thumbnail.
+  await queryClient.cancelQueries(discovery);
+  queryClient.setQueriesData<{ pages: Array<{ items: Array<{ id: string }> }> }>(discovery, data => {
+    if (!data) return data;
+    let changed = false;
+    const pages = data.pages.map(page => {
+      const items = page.items.filter(item => item.id !== id);
+      if (items.length === page.items.length) return page;
+      changed = true;
+      return { ...page, items };
+    });
+    return changed ? { ...data, pages } : data;
+  });
 }
 
 /**
@@ -92,17 +109,26 @@ export function useLiveContentSync(
         void reconcileRelationshipChange(queryClient, change).catch(() => undefined);
         return;
       }
-      if (event.type === 'resync' || event.type === 'social.changed') {
-        if (event.type === 'resync') void queryClient.invalidateQueries({ queryKey: ['group-chat'] }).catch(() => undefined);
+      if (event.type === 'resync') {
+        void revalidateSocialState(queryClient).catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: ['group-chat'] }, { cancelRefetch: false }).catch(() => undefined);
+        return;
+      }
+      if (event.type === 'social.changed') {
         void reconcileSocialState(queryClient).catch(() => undefined);
         return;
       }
       if (event.type === 'post.removed') {
-        dropRemovedClip(queryClient, event.id);
         // Removal events carry no publisher; refresh profile surfaces broadly.
-        queryClient
-          .invalidateQueries({ queryKey: contentQueryKeys.all })
+        dropRemovedClip(queryClient, event.id)
+          .then(() => queryClient.invalidateQueries({ queryKey: contentQueryKeys.all }))
           .catch(() => undefined);
+      }
+      if (event.type === 'post.published') {
+        void queryClient.invalidateQueries({
+          queryKey: ['content', 'posts'],
+          predicate: query => query.queryKey[3] === 'discovery',
+        }).catch(() => undefined);
       }
       const type = profileTypeOf(event.publisherProfileType);
       if (type && event.publisherProfileId) {

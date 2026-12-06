@@ -1,7 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { reconcileSocialState, useProfileConnections } from './profileFollows';
+import { reconcileSocialState, revalidateSocialState, useProfileConnections } from './profileFollows';
 
 const mockRequest = jest.fn();
 jest.mock('./client', () => ({
@@ -87,8 +87,26 @@ test('social changes purge cached private content, lists and counts before refet
     ['saved-clips', 'account', 'personal', owner.id],
     ['profile-follows', 'connections', owner.id],
     ['business-profile', owner.id],
+    ['content', 'posts', 'clip', 'discovery', '', owner.type, owner.id],
+    ['content', 'discovery-commerce', 'products', 'private', owner.type, owner.id],
   ];
   for (const key of keys) client.setQueryData(key, ['private old result']);
   await reconcileSocialState(client);
   for (const key of keys) expect(client.getQueryData(key)).toBeUndefined();
+});
+
+test('reconnect marks discovery stale while retaining its loaded media and commerce results', async () => {
+  const client = new QueryClient();
+  clients.push(client);
+  const keys = [
+    ['content', 'posts', 'flash', 'discovery', 'query', viewer.type, viewer.id],
+    ['content', 'discovery-commerce', 'events', 'query', viewer.type, viewer.id],
+  ];
+  const loaded = { pages: [{ items: [{ id: 'loaded' }], nextCursor: 'next' }] };
+  for (const key of keys) client.setQueryData(key, loaded);
+  await revalidateSocialState(client);
+  for (const key of keys) {
+    expect(client.getQueryData(key)).toBe(loaded);
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  }
 });

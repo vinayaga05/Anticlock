@@ -38,7 +38,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { FloatingPillTabBar } from './FloatingPillTabBar';
 import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
 import { MainTabGestureProvider } from './MainTabGestureProvider';
-import { mainTabDragPosition, resolveMainTabSwipe } from './mainTabPaging';
+import { mainTabDragPosition, resolveMainTabSwipe, tabPositionAtTouch, TAB_SELECTION_DURATION } from './mainTabPaging';
 import type { MainTabParamList } from './types';
 
 const swipeEasing = Easing.out(Easing.cubic);
@@ -64,14 +64,20 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
   onUploadSwipeBlocked: (blocked: boolean) => void;
 }) {
   const { width } = useWindowDimensions();
+  const visibleTabIndices = useMemo(() => state.routes.flatMap((route, index) => route.name === 'ClipUpload' ? [] : [index]), [state.routes]);
+  const firstVisibleIndex = visibleTabIndices[0] ?? 0;
+  const selectedTab = Math.max(0, visibleTabIndices.indexOf(state.index));
   const stride = width + PAGE_GAP;
   const theme = useTheme();
   // The safe area gives an approximate display curve on notched phones.
   const swipeCornerRadius = Math.min(56, Math.max(44, Math.max(insets.top, insets.left, insets.right) - 6));
   const page = useSharedValue(state.index);
+  const tabPosition = useSharedValue(selectedTab);
+  const barWidth = useSharedValue(0);
+  const onBarWidthChange = React.useCallback((value: number) => { barWidth.value = value; }, [barWidth]);
   const currentIndex = useSharedValue(state.index);
   const gestureStartIndex = useSharedValue(state.index);
-  const dragging = useSharedValue(false);
+  const dragSurface = useSharedValue(0);
   const settling = useSharedValue(false);
   const gestureOrigin = useSharedValue({ x: 0, y: 0 });
   const navigationState = useRef({ state, enabled });
@@ -103,77 +109,109 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
   useLayoutEffect(() => {
     // A tap, deep link, back action, or overlay may take over during a drag.
     cancelAnimation(page);
-    dragging.value = false;
+    dragSurface.value = 0;
     settling.value = false;
     currentIndex.value = state.index;
     page.value = state.index;
-  }, [currentIndex, dragging, enabled, page, settling, state.index, width]);
+    tabPosition.value = withTiming(selectedTab, { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
+  }, [currentIndex, dragSurface, enabled, page, selectedTab, settling, state.index, tabPosition, width]);
 
-  const swipe = useMemo(() => {
+  const [swipe, tabBarSwipe] = useMemo(() => {
     const commit = (from: number, to: number) => {
       const latest = navigationState.current;
       const target = latest.state.routes[to];
       if (!latest.enabled || !navigation.isFocused() || latest.state.index !== from || !target) {
         settling.value = false;
         page.value = latest.state.index;
+        tabPosition.value = withTiming(Math.max(0, visibleTabIndices.indexOf(latest.state.index)), { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
         return;
       }
       requestTabFeedback(latest.state.routes[from].key, target.key);
       navigation.dispatch({ ...TabActions.jumpTo(target.name, target.params), target: latest.state.key });
     };
 
-    return Gesture.Pan()
-      .enabled(enabled && width > 0 && lastIndex > 0)
-      .maxPointers(1)
-      .manualActivation(true)
-      .onTouchesDown((event, manager) => {
+    // The scene drag reveals its neighbor. The bar drag only moves the
+    // selection until release so it can skip tabs without mounting them.
+    const makeSwipe = (fromBar: boolean) => {
+      const surface = fromBar ? 2 : 1;
+      const updateDrag = (translationX: number, x: number) => {
         'worklet';
-        if (settling.value || event.allTouches.length !== 1) {
-          if (!dragging.value) manager.fail();
-          return;
+        if (fromBar) {
+          const startTab = Math.max(0, visibleTabIndices.indexOf(gestureStartIndex.value));
+          tabPosition.value = tabPositionAtTouch(x, barWidth.value, visibleTabIndices.length, startTab);
+        } else {
+          const nextPage = mainTabDragPosition(gestureStartIndex.value, lastIndex, translationX, stride);
+          page.value = nextPage;
+          tabPosition.value = Math.max(0, nextPage - firstVisibleIndex);
         }
-        const touch = event.allTouches[0];
-        gestureOrigin.value = { x: touch.absoluteX, y: touch.absoluteY };
-      })
-      .onTouchesMove((event, manager) => {
-        'worklet';
-        if (dragging.value || event.allTouches.length !== 1) return;
-        const touch = event.allTouches[0];
-        const x = Math.abs(touch.absoluteX - gestureOrigin.value.x);
-        const y = Math.abs(touch.absoluteY - gestureOrigin.value.y);
-        if (Math.max(x, y) < DIRECTION_THRESHOLD) return;
-        // Resolve the axis before the native scroll view reaches its drag slop.
-        if (x > y * 1.2) manager.activate();
-        else manager.fail();
-      })
-      .onStart(event => {
-        'worklet';
-        gestureStartIndex.value = currentIndex.value;
-        dragging.value = true;
-        page.value = mainTabDragPosition(gestureStartIndex.value, lastIndex, event.translationX, stride);
-      })
-      .onUpdate(event => {
-        'worklet';
-        if (!dragging.value) return;
-        page.value = mainTabDragPosition(gestureStartIndex.value, lastIndex, event.translationX, stride);
-      })
-      .onFinalize((event, success) => {
-        'worklet';
-        if (!dragging.value) return;
-        dragging.value = false;
-        settling.value = true;
-        const from = gestureStartIndex.value;
-        const to = success ? resolveMainTabSwipe(from, lastIndex, event.translationX, event.velocityX, width) : from;
-        const duration = Math.min(240, 110 + Math.round(Math.abs(to - page.value) * 150));
-        page.value = withTiming(to, { duration, easing: swipeEasing }, finished => {
-          if (finished && to !== from) {
-            runOnJS(commit)(from, to);
-          } else {
-            settling.value = false;
+      };
+      return Gesture.Pan()
+        .enabled(enabled && width > 0 && lastIndex > 0)
+        .maxPointers(1)
+        .manualActivation(true)
+        .onTouchesDown((event, manager) => {
+          'worklet';
+          if (settling.value || dragSurface.value !== 0 || event.allTouches.length !== 1) {
+            if (dragSurface.value !== surface) manager.fail();
+            return;
           }
+          const touch = event.allTouches[0];
+          gestureOrigin.value = { x: touch.absoluteX, y: touch.absoluteY };
+        })
+        .onTouchesMove((event, manager) => {
+          'worklet';
+          if (dragSurface.value !== 0 || event.allTouches.length !== 1) return;
+          const touch = event.allTouches[0];
+          const x = Math.abs(touch.absoluteX - gestureOrigin.value.x);
+          const y = Math.abs(touch.absoluteY - gestureOrigin.value.y);
+          if (Math.max(x, y) < DIRECTION_THRESHOLD) return;
+          // Resolve the axis before the native scroll view reaches its drag slop.
+          if (x > y * 1.2) manager.activate();
+          else manager.fail();
+        })
+        .onStart(event => {
+          'worklet';
+          cancelAnimation(tabPosition);
+          gestureStartIndex.value = currentIndex.value;
+          dragSurface.value = surface;
+          updateDrag(event.translationX, event.x);
+        })
+        .onUpdate(event => {
+          'worklet';
+          if (dragSurface.value !== surface) return;
+          updateDrag(event.translationX, event.x);
+        })
+        .onFinalize((event, success) => {
+          'worklet';
+          if (dragSurface.value !== surface) return;
+          dragSurface.value = 0;
+          const from = gestureStartIndex.value;
+          const startTab = Math.max(0, visibleTabIndices.indexOf(from));
+          if (fromBar) {
+            const toTab = success ? Math.round(tabPositionAtTouch(event.x, barWidth.value, visibleTabIndices.length, startTab)) : startTab;
+            const to = visibleTabIndices[toTab] ?? from;
+            tabPosition.value = withTiming(toTab, { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
+            if (to !== from) {
+              settling.value = true;
+              runOnJS(commit)(from, to);
+            }
+            return;
+          }
+          settling.value = true;
+          const to = success ? resolveMainTabSwipe(from, lastIndex, event.translationX, event.velocityX, width) : from;
+          const duration = Math.min(240, 110 + Math.round(Math.abs(to - page.value) * 150));
+          tabPosition.value = withTiming(Math.max(0, visibleTabIndices.indexOf(to)), { duration, easing: swipeEasing });
+          page.value = withTiming(to, { duration, easing: swipeEasing }, finished => {
+            if (finished && to !== from) {
+              runOnJS(commit)(from, to);
+            } else {
+              settling.value = false;
+            }
+          });
         });
-      });
-  }, [currentIndex, dragging, enabled, gestureOrigin, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, width]);
+    };
+    return [makeSwipe(false), makeSwipe(true)];
+  }, [barWidth, currentIndex, dragSurface, enabled, firstVisibleIndex, gestureOrigin, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, tabPosition, visibleTabIndices, width]);
 
   const movement = useAnimatedStyle(() => ({
     transform: [{ translateX: -page.value * stride }],
@@ -222,7 +260,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           </MainTabGestureProvider>
         </View>
       </GestureDetector>
-      <FloatingPillTabBar state={state} descriptors={descriptors} navigation={navigation} insets={insets} onTabChangeRequested={requestTabFeedback} />
+      <FloatingPillTabBar state={state} descriptors={descriptors} navigation={navigation} insets={insets} onTabChangeRequested={requestTabFeedback} swipeGesture={tabBarSwipe} tabPosition={tabPosition} onBarWidthChange={onBarWidthChange} />
     </View>
   );
 }

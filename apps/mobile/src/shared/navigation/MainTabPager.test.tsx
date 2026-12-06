@@ -6,7 +6,7 @@ import { FloatingPillTabBar } from './FloatingPillTabBar';
 import { MainTabPager } from './MainTabPager';
 import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
 
-type PanEvent = { translationX: number; velocityX: number };
+type PanEvent = { translationX: number; velocityX: number; x?: number };
 type TouchCallback = (event: { allTouches: { absoluteX: number; absoluteY: number }[] }, manager: {
   activate: () => void;
   fail: () => void;
@@ -25,6 +25,7 @@ jest.mock('@/shared/services/tabFeedback', () => ({
   prepareTabFeedback: () => mockPrepareFeedback(),
 }));
 let mockPan: PanCallbacks;
+let mockBarPan: PanCallbacks;
 let mockFinishTiming: (finished: boolean) => void;
 let mockPosition: {value: number};
 let mockTrackPointerEvents: () => string | undefined;
@@ -35,20 +36,24 @@ let mockPagerEnabled = false;
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
     Pan: () => {
-      mockPan = {} as PanCallbacks;
+      const callbacks = {} as PanCallbacks;
       return {
+        callbacks,
         enabled(value: boolean) { mockPagerEnabled = value; return this; },
         maxPointers() { return this; },
         manualActivation() { return this; },
-        onTouchesDown(fn: TouchCallback) { mockPan.down = fn; return this; },
-        onTouchesMove(fn: TouchCallback) { mockPan.move = fn; return this; },
-        onStart(fn: PanCallbacks['start']) { mockPan.start = fn; return this; },
-        onUpdate(fn: PanCallbacks['update']) { mockPan.update = fn; return this; },
-        onFinalize(fn: PanCallbacks['finalize']) { mockPan.finalize = fn; return this; },
+        onTouchesDown(fn: TouchCallback) { callbacks.down = fn; return this; },
+        onTouchesMove(fn: TouchCallback) { callbacks.move = fn; return this; },
+        onStart(fn: PanCallbacks['start']) { callbacks.start = fn; return this; },
+        onUpdate(fn: PanCallbacks['update']) { callbacks.update = fn; return this; },
+        onFinalize(fn: PanCallbacks['finalize']) { callbacks.finalize = fn; return this; },
       };
     },
   },
-  GestureDetector: ({ children }: React.PropsWithChildren) => children,
+  GestureDetector: ({ children, gesture }: React.PropsWithChildren<{ gesture: { callbacks: PanCallbacks } }>) => {
+    mockPan = gesture.callbacks;
+    return children;
+  },
 }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -66,14 +71,15 @@ jest.mock('react-native-reanimated', () => ({
     return style;
   },
   useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
-  withTiming: (to: number, _config: unknown, finish: (finished: boolean) => void) => {
-    mockFinishTiming = finish;
+  withTiming: (to: number, _config: unknown, finish?: (finished: boolean) => void) => {
+    if (finish) mockFinishTiming = finish;
     return to;
   },
 }));
 jest.mock('./MainTabGestureProvider', () => ({ MainTabGestureProvider: ({ children }: React.PropsWithChildren) => children }));
 jest.mock('./FloatingPillTabBar', () => ({
-  FloatingPillTabBar: ({ state }: { state: { index: number } }) => {
+  FloatingPillTabBar: ({ state, swipeGesture }: { state: { index: number }; swipeGesture: { callbacks: PanCallbacks } }) => {
+    mockBarPan = swipeGesture.callbacks;
     const {Text: Label} = require('react-native');
     return <Label testID="fixed-tab-bar">{state.index}</Label>;
   },
@@ -277,5 +283,47 @@ test('keeps automatic navigation quiet', () => {
   const { navigation, state } = renderer.root.findByType(FloatingPillTabBar).props;
   Renderer.act(() => navigation.dispatch({ type: 'JUMP_TO', payload: { name: 'Flash' }, target: state.key }));
   expect(byID('fixed-tab-bar').props.children).toBe(2);
+  expect(mockPlayFeedback).not.toHaveBeenCalled();
+});
+
+test('scrubs the selection across visible tabs and only focuses the destination on release', () => {
+  const { tabPosition, onBarWidthChange } = renderer.root.findByType(FloatingPillTabBar).props;
+  onBarWidthChange(308);
+  const start = mockPosition.value;
+  const previous = { translationX: -180, velocityX: 0, x: -5 };
+  Renderer.act(() => {
+    mockBarPan.start(previous);
+    expect(mockPosition.value).toBe(start);
+    mockBarPan.finalize(previous, true);
+  });
+  expect(byID('clips-focus').props.children).toBe('true');
+  expect(byID('upload-focus').props.children).toBe('false');
+  expect(mockPlayFeedback).not.toHaveBeenCalled();
+
+  const next = { translationX: 175, velocityX: 0, x: 229 };
+  Renderer.act(() => {
+    mockBarPan.start({ ...next, x: 54 });
+    mockBarPan.update(next);
+    expect(tabPosition.value).toBeCloseTo(1.75);
+    expect(mockPosition.value).toBe(start);
+    expect(byID('clips-focus').props.children).toBe('true');
+    mockBarPan.finalize(next, true);
+  });
+  expect(byID('needs-focus').props.children).toBe('true');
+  expect(byID('flash-focus').props.children).toBe('false');
+  expect(mockPlayFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('returns the indicator to the current tab after a cancelled bar drag', () => {
+  const { tabPosition, onBarWidthChange } = renderer.root.findByType(FloatingPillTabBar).props;
+  onBarWidthChange(308);
+  const touch = { translationX: 185, velocityX: 0, x: 239 };
+  Renderer.act(() => {
+    mockBarPan.start(touch);
+    expect(tabPosition.value).toBeGreaterThan(1);
+    mockBarPan.finalize(touch, false);
+  });
+  expect(tabPosition.value).toBe(0);
+  expect(byID('clips-focus').props.children).toBe('true');
   expect(mockPlayFeedback).not.toHaveBeenCalled();
 });

@@ -11,6 +11,8 @@ import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { PortalHost } from 'react-native-teleport';
 
 /** Mounts the comments sheet over the owning tab or standalone screen. */
 export function CommentsBottomSheetHost({
@@ -31,6 +33,8 @@ export function CommentsBottomSheetHost({
   const ownerKey = useCommentsSheetStore(s => s.hostKey);
   const postDetails = useCommentsSheetStore(s => s.postDetails);
   const clipPreviewProgress = useCommentsSheetStore(s => s.clipPreviewProgress);
+  const previewHostName = useCommentsSheetStore(s => s.previewHostName);
+  const canvasStyle = useAnimatedStyle(() => ({ opacity: clipPreviewProgress?.value ?? 0 }));
   const requestClose = useCommentsSheetStore(s => s.requestClose);
   const completeClose = useCommentsSheetStore(s => s.completeClose);
   const setPlaybackActive = useCommentsSheetStore(s => s.setPlaybackActive);
@@ -87,6 +91,12 @@ export function CommentsBottomSheetHost({
 
   return (
     <View pointerEvents="box-none" style={[styles.host, { height }]}>
+      {previewHostName ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }, canvasStyle]} />
+          <PortalHost name={previewHostName} style={StyleSheet.absoluteFill} />
+        </View>
+      ) : null}
       <CommentsBottomSheet
         key={`${sourceType}:${contentId}`}
         sourceType={sourceType}

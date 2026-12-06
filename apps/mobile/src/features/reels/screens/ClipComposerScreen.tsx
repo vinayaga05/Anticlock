@@ -872,7 +872,9 @@ function ClipComposer({ params, hosted }: {
 
       {panel === 'preview' && video ? (
         <ClipComposerPanel title="Clip preview" onClose={closePanel}>
-          <View style={styles.fullPreview}><VideoPlayer uri={video.previewSource} muted={false} /></View>
+          <View style={styles.fullPreview}>
+            <VideoPlayer uri={video.previewSource} resizeMode="contain" muted={false} />
+          </View>
         </ClipComposerPanel>
       ) : null}
       {panel === 'cover' ? (

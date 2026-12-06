@@ -2,6 +2,17 @@ const COMMIT_DISTANCE = 0.3;
 const MIN_FLICK_DISTANCE = 22;
 const MIN_FLICK_VELOCITY = 650;
 
+export const TAB_BAR_INNER_PADDING = 4;
+export const TAB_SELECTION_DURATION = 230;
+
+export function tabPositionAtTouch(x: number, width: number, tabCount: number, fallback: number) {
+  'worklet';
+  const innerWidth = width - TAB_BAR_INNER_PADDING * 2;
+  if (innerWidth <= 0 || tabCount < 1) return fallback;
+  const slotWidth = innerWidth / tabCount;
+  return Math.min(tabCount - 1, Math.max(0, (x - TAB_BAR_INNER_PADDING) / slotWidth - 0.5));
+}
+
 export function mainTabDragPosition(
   startIndex: number,
   lastIndex: number,

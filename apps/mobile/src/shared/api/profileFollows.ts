@@ -186,10 +186,18 @@ export async function reconcileProfileFollowResult(
 
 /** Clear restricted content before refetching: invalidation alone leaves old
  * private posts visible while a revoked relationship is being refreshed. */
+const socialQueryKeys = [['content'], ['reels'], ['saved-clips'], ['profile-follows'], ['business-profile'], ['search'], ['people'], ['follow-suggestions']];
+
 export async function reconcileSocialState(client: QueryClient) {
-  const keys = [['content'], ['reels'], ['saved-clips'], ['profile-follows'], ['business-profile'], ['search'], ['people'], ['follow-suggestions']];
-  await Promise.all(keys.map(queryKey => client.cancelQueries({ queryKey })));
-  await Promise.all(keys.map(queryKey => client.resetQueries({ queryKey })));
+  await Promise.all(socialQueryKeys.map(queryKey => client.cancelQueries({ queryKey })));
+  await Promise.all(socialQueryKeys.map(queryKey => client.resetQueries({ queryKey })));
+}
+
+/** Recheck missed changes after reconnecting without removing visible data. */
+export async function revalidateSocialState(client: QueryClient) {
+  await Promise.all(socialQueryKeys.map(queryKey =>
+    client.invalidateQueries({ queryKey }, { cancelRefetch: false }),
+  ));
 }
 
 export function useProfileConnections(target: ProfileRef, viewer: ProfileRef | null, direction: 'followers' | 'following') {

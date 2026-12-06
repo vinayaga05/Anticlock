@@ -656,6 +656,7 @@ export type ContentPostView = z.infer<typeof ContentPostViewSchema>;
 export const ContentPostsQuerySchema = z.object({
   format: ContentFormatSchema,
   publisherProfileId: z.string().uuid().optional(),
+  search: z.string().trim().max(80).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   /** Opaque cursor returned as `nextCursor`. */
   cursor: z.string().max(200).optional(),

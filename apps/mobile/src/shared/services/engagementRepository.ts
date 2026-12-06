@@ -89,7 +89,7 @@ type EngagementState = {
     publisher?: ActiveCommentPublisher,
     forceApi?: boolean,
   ) => Promise<boolean>;
-  createReply: (postId: string, parentId: string, text: string) => void;
+  createReply: (postId: string, parentId: string, text: string, publisher?: ActiveCommentPublisher) => void;
   deleteComment: (commentId: string) => void;
   toggleCommentLike: (commentId: string, viewer?: ContentViewerProfile) => void;
 
@@ -361,14 +361,14 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
     return true;
   },
 
-  createReply: (postId, parentId, text) => {
+  createReply: (postId, parentId, text, publisher) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const comment: FlashComment = {
       id: `c-${Date.now()}`,
       postId,
       parentId,
-      author: CURRENT_USER,
+      author: publisher ? { id: publisher.id, name: publisher.name, avatarUrl: publisher.avatarUrl ?? '', isProvider: publisher.type === 'business', profileType: publisher.type } : CURRENT_USER,
       text: trimmed,
       createdAt: new Date().toISOString(),
       likeCount: 0,

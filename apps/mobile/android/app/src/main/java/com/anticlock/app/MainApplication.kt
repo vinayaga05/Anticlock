@@ -25,6 +25,7 @@ class MainApplication : Application(), ReactApplication {
           add(KnockChatContactsPackage())
           add(KnockReferralPackage())
           add(KnockTabFeedbackPackage())
+          add(KnockGlyphContrastPackage())
           add(ClipSwipePreviewPackage())
         },
     )

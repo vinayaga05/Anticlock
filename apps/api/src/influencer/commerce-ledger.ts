@@ -10,6 +10,7 @@ import {
 } from './commerce-policy.js';
 import type { z } from 'zod';
 import type { CommerceTransaction } from './commerce-referrals.js';
+import { checkouts } from '../payments/paymentSchema.js';
 
 type Notice = { userId: string; key: string; title: string; body: string; data: Record<string, unknown> };
 type Commission = {
@@ -98,6 +99,15 @@ async function createPendingCommissions(
   `);
 }
 
+export async function recordVerifiedShopCapture(tx: CommerceTransaction, order: typeof orders.$inferSelect, reference: string) {
+  const now = new Date();
+  await lockOrderInfluencers(tx, order.id);
+  await createPendingCommissions(tx, order, `razorpay:${reference}`, null, now);
+  await tx.update(orders).set({
+    paymentStatus: 'paid', status: 'confirmed', paymentHoldUntil: null, updatedAt: now,
+  }).where(eq(orders.id, order.id));
+}
+
 async function changeCommission(
   tx: CommerceTransaction,
   commission: Commission,
@@ -170,6 +180,12 @@ export async function reconcileOrderEvent(
   const result = await db.transaction(async tx => {
     const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
     if (!order) throw new ApiError(404, 'not_found', 'Order not found');
+    const [gateway] = await tx.select({ id: checkouts.id }).from(checkouts).where(eq(checkouts.purchaseId, orderId));
+    if (order.status === 'awaiting_payment' || (gateway && [
+      'payment_captured', 'payment_failed', 'order_reversed',
+    ].includes(event.type))) {
+      throw new ApiError(409, 'gateway_managed', 'Use Payments to reconcile Razorpay orders.');
+    }
     const itemIndex = 'itemIndex' in event ? event.itemIndex : -1;
     if (itemIndex >= order.items.length) throw new ApiError(404, 'item_not_found', 'Order item not found');
 

@@ -253,6 +253,7 @@ export class ProductService {
       publisherProfileType,
       publisher,
       reviewStatus: row.reviewStatus as Product['reviewStatus'],
+      fulfillmentType: row.fulfillmentType,
       requestedVisibility: row.requestedVisibility as Product['requestedVisibility'],
       reviewReason: row.reviewReason,
       reviewVersion: row.reviewVersion,
@@ -373,6 +374,8 @@ export class ProductService {
       if (request[key] !== undefined) values[key] = request[key];
     }
     const previous = previousMetadata;
+    if (request.categoryId !== undefined || request.name !== undefined || request.description !== undefined ||
+        request.deliveryMethods !== undefined) values.fulfillmentType = 'unclassified';
     if (request.tags !== undefined || request.deliveryMethods !== undefined || request.pickupDetails !== undefined || request.contact !== undefined) {
       values.metadata = {
         ...previous,

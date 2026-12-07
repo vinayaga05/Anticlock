@@ -6,7 +6,7 @@ import {
   useRoute,
   type RouteProp,
 } from '@react-navigation/native';
-import type { ServiceMode } from '@anticlock/contracts';
+import type { CreateBookingRequest, ServiceMode } from '@anticlock/contracts';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { getApiToken, ApiError } from '@/shared/api/client';
@@ -15,6 +15,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { isBookingCreditError, useBookingCredits } from '@/shared/api/bookingHooks';
 import { BookingCredits } from '@/features/booking/components/BookingCredits';
+import { usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
 import { DateField } from '@/features/provider-onboarding/components/DateTimeFields';
 import {
   BusinessWorkspace,
@@ -43,6 +44,8 @@ export function BusinessBookingScreen() {
   const navigation = useNavigation<any>();
   const theme = useTheme();
   const { user, logout } = useAuth();
+  const paymentAvailability = usePaymentAvailability(user?.id);
+  const startPayment = useStartPayment(user?.id);
   const signedIn = Boolean(user && user.id !== 'temporary-guest');
   const profile = useBusinessProfileQuery(providerId);
   const business = profile.data;
@@ -66,6 +69,7 @@ export function BusinessBookingScreen() {
   const service = bookableServices?.find(
     item => item.categoryId === categoryId,
   );
+  const useRazorpay = mode !== 'online' && service?.price != null && (paymentAvailability.data?.booking ?? true);
   const firstAvailableCategory = bookableServices?.find(
     item => item.available,
   )?.categoryId;
@@ -162,7 +166,7 @@ export function BusinessBookingScreen() {
       ownerRef.current === expectedUser &&
       getApiToken() === expectedToken;
     try {
-      const booking = await create.mutateAsync({
+      const draft: CreateBookingRequest = {
         providerId,
         categoryId,
         category: mode === 'home' ? 'home_service' : 'appointment',
@@ -185,7 +189,15 @@ export function BusinessBookingScreen() {
                   .join(', '),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
         },
-      });
+      };
+      if (useRazorpay) {
+        const payment = await startPayment({ kind: 'booking', booking: draft });
+        if (stillHere()) navigation.navigate('PaymentCheckout', {
+          checkoutId: payment.checkoutId, reviewedPaise: credits.creditQuote?.payablePaise ?? service.price! * 100,
+        });
+        return;
+      }
+      const booking = await create.mutateAsync(draft);
       if (!stillHere()) return;
       if (!booking.id || booking.providerId !== providerId)
         throw new Error('The booking confirmation could not be checked.');
@@ -197,6 +209,9 @@ export function BusinessBookingScreen() {
       if (isBookingCreditError(problem)) {
         setError(problem.message);
         credits.refresh();
+      } else if (useRazorpay && problem instanceof ApiError && problem.code === 'checkout_in_progress') {
+        setError(problem.message);
+        setUncertain(true);
       } else if (problem instanceof ApiError && problem.status === 409) {
         setStartsAt(null);
         setError('That time is no longer available. Choose another time.');
@@ -247,7 +262,7 @@ export function BusinessBookingScreen() {
               />
             ) : (
               <Button
-                title="Request booking"
+                title={useRazorpay ? 'Review payment' : 'Request booking'}
                 loading={pending}
                 disabled={
                   pending ||

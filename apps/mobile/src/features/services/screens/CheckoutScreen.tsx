@@ -11,6 +11,7 @@ import { useCreateOrderMutation, isApiEnabled } from '@/shared/api';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
 import { checkoutReferralTokens } from '@/features/influencers/referrals';
+import { cartPaymentSignature, usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
 
 const FLAT_SHIPPING_RATE = 5;
 const FREE_SHIPPING_THRESHOLD = 500;
@@ -22,6 +23,10 @@ export function CheckoutScreen() {
   const { count, items, clear, getTotal, removeTestItems } = useCartStore();
   const createOrderMutation = useCreateOrderMutation();
   const { user } = useAuth();
+  const paymentAvailability = usePaymentAvailability(user?.id);
+  const startPayment = useStartPayment(user?.id);
+  const payOnline = paymentAvailability.data?.shop ?? true;
+  const [preparingPayment, setPreparingPayment] = useState(false);
   const checkoutInProgress = useRef(false);
   const attemptedCheckout = useRef<{ request: string; key: string; tokens: string[] } | undefined>(undefined);
 
@@ -103,6 +108,18 @@ export function CheckoutScreen() {
         };
       }
       const checkout = attemptedCheckout.current;
+      if (payOnline) {
+        setPreparingPayment(true);
+        const payment = await startPayment({
+          kind: 'shop', cart: { ...request, referralTokens: checkout.tokens },
+        }, checkout.key);
+        if (payment.status === 'expired') attemptedCheckout.current = undefined;
+        navigation.navigate('PaymentCheckout', {
+          checkoutId: payment.checkoutId, reviewedPaise: Math.round(total * 100),
+          cartSnapshot: cartPaymentSignature(items),
+        });
+        return;
+      }
       const order = await createOrderMutation.mutateAsync({
         ...request,
         idempotencyKey: checkout.key,
@@ -120,6 +137,7 @@ export function CheckoutScreen() {
       Alert.alert('Could not create order', (error as Error).message);
     } finally {
       checkoutInProgress.current = false;
+      setPreparingPayment(false);
     }
   };
 
@@ -333,18 +351,18 @@ export function CheckoutScreen() {
       )}
 
       <View style={{ gap: 10, marginTop: 8 }}>
-        {isApiEnabled && !hasTestItems ? (
+        {isApiEnabled && !hasTestItems && !payOnline ? (
           <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
             Knock Shop saves an unpaid order. Track payment confirmation in My Orders.
           </Text>
         ) : null}
         <Button
-          title={createOrderMutation.isPending ? 'Creating order…' : 'Create order'}
+          title={payOnline ? 'Review payment' : createOrderMutation.isPending ? 'Creating order…' : 'Create order'}
           icon="shopping-bag"
-          disabled={hasTestItems || createOrderMutation.isPending}
+          disabled={hasTestItems || createOrderMutation.isPending || preparingPayment}
           onPress={handlePlaceOrder}
         />
-        {createOrderMutation.isPending && (
+        {(createOrderMutation.isPending || preparingPayment) && (
           <ActivityIndicator size="small" color={theme.colors.primary} />
         )}
         <Button

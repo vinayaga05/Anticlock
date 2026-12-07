@@ -1423,6 +1423,7 @@ export const bookings = pgTable(
     creditPayablePaise: integer("credit_payable_paise"),
     creditStatus: text("credit_status").$type<"reserved" | "applied" | "released" | "restored">(),
     creditReservationExpiresAt: timestamp("credit_reservation_expires_at", { withTimezone: true }),
+    paymentHoldUntil: timestamp("payment_hold_until", { withTimezone: true }),
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -1477,6 +1478,7 @@ export const products = pgTable(
     price: integer("price").notNull(),
     compareAtPrice: integer("compare_at_price"),
     inventory: integer("inventory").notNull().default(0),
+    fulfillmentType: text("fulfillment_type").$type<"unclassified" | "physical" | "digital">().notNull().default("unclassified"),
     status: text("status").notNull().default("draft"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     ownerMobileUserId: uuid("owner_mobile_user_id").references(
@@ -1669,6 +1671,7 @@ export const orders = pgTable(
       .notNull(),
     status: text("status").notNull().default("pending"),
     paymentStatus: text("payment_status").notNull().default("pending"),
+    paymentHoldUntil: timestamp("payment_hold_until", { withTimezone: true }),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

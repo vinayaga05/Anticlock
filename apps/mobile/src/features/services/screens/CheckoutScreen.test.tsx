@@ -9,6 +9,9 @@ const mockCreateOrder = jest.fn();
 const mockClearCart = jest.fn();
 const mockReadReferralTokens = jest.fn();
 const mockCreateCheckoutKey = jest.fn();
+const mockStartPayment = jest.fn();
+const mockNavigate = jest.fn();
+let mockPaymentEnabled = false;
 const regularItem = { name: 'Shop product', price: 100, quantity: 1, productId: 'product-1' };
 let mockCartItems: CartItem[];
 const mockRemoveTestItems = jest.fn();
@@ -16,6 +19,11 @@ const mockRemoveTestItems = jest.fn();
 jest.mock('@/shared/api', () => ({
   isApiEnabled: true,
   useCreateOrderMutation: () => ({ mutateAsync: mockCreateOrder, isPending: false }),
+}));
+jest.mock('@/features/payments/paymentApi', () => ({
+  usePaymentAvailability: () => ({ data: { shop: mockPaymentEnabled } }),
+  useStartPayment: () => mockStartPayment,
+  cartPaymentSignature: () => 'fixture-cart',
 }));
 jest.mock('@/shared/api/reelAnalytics', () => ({
   createAnalyticsEventId: () => mockCreateCheckoutKey(),
@@ -33,7 +41,7 @@ jest.mock('@/shared/store/cartStore', () => ({
     removeTestItems: mockRemoveTestItems,
   }),
 }));
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ replace: jest.fn(), navigate: jest.fn() }) }));
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ replace: jest.fn(), navigate: mockNavigate }) }));
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/Button', () => ({ Button: () => null }));
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: React.PropsWithChildren) => children }));
@@ -53,6 +61,7 @@ const shippingFields = {
 beforeEach(() => {
   jest.resetAllMocks();
   mockCartItems = [regularItem];
+  mockPaymentEnabled = false;
   mockRemoveTestItems.mockImplementation(() => {
     mockCartItems = mockCartItems.filter(item => !item.isTestProduct);
   });
@@ -135,4 +144,17 @@ test('keeps the same key and referral when retrying an order after a network err
   expect(mockCreateOrder.mock.calls[0]).toEqual(mockCreateOrder.mock.calls[1]);
   expect(mockClearCart).toHaveBeenCalledTimes(1);
   expect(Alert.alert).toHaveBeenLastCalledWith('Order created', 'Track order K-101 under My Orders.', expect.any(Array));
+});
+
+test('reviews a Razorpay checkout without placing an unpaid order or clearing the cart', async () => {
+  mockPaymentEnabled = true;
+  mockStartPayment.mockResolvedValueOnce({ checkoutId: 'payment-1', status: 'pending' });
+  Renderer.act(() => tree.update(<CheckoutScreen />));
+  const button = tree.root.findAllByType(Button).find(node => node.props.title === 'Review payment');
+  expect(button).toBeDefined();
+  await Renderer.act(async () => { await button?.props.onPress(); });
+  expect(mockCreateOrder).not.toHaveBeenCalled();
+  expect(mockClearCart).not.toHaveBeenCalled();
+  expect(mockStartPayment).toHaveBeenCalledWith(expect.objectContaining({ kind: 'shop' }), 'checkout-1');
+  expect(mockNavigate).toHaveBeenCalledWith('PaymentCheckout', { checkoutId: 'payment-1', reviewedPaise: 12300, cartSnapshot: 'fixture-cart' });
 });

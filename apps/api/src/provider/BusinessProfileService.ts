@@ -11,13 +11,13 @@ import { resolveOwnedPublisher, type PublisherRef } from '../publishing/publishe
 import { businessSlots, dayKey, istDate, validBusinessDate, validWorkingDay } from './businessAvailability.js';
 import { enabledPilotServiceCategoryIds } from './FormSchemaService.js';
 import { hasPilotServiceDetails, serviceOfferingView } from './serviceOfferingView.js';
+import { bookingOccupiesSlot } from '../booking/bookingOccupancy.js';
 
 type Provider = typeof providers.$inferSelect;
 type ReviewRow = typeof businessReviews.$inferSelect;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const MANAGE = ['owner', 'admin'];
 const PUBLISH = [...MANAGE, 'content_creator'];
-const ACTIVE_BOOKINGS = ['pending', 'confirmed', 'reschedule_requested'];
 export const objectValue = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v.trim() : null;
 const number = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -198,7 +198,7 @@ export class BusinessProfileService {
     if (service.durationMinutes && query.durationMinutes && service.durationMinutes !== query.durationMinutes) throw new ApiError(400, 'invalid_duration', 'Use the duration configured for this service.');
     const fields = businessPublicFields(provider);
     const dayStart = new Date(`${query.date}T00:00:00+05:30`), nextDay = new Date(dayStart.getTime() + 86_400_000);
-    const existing = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), inArray(bookings.status, ACTIVE_BOOKINGS), lt(bookings.startsAt, nextDay), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${dayStart.toISOString()}::timestamptz`));
+    const existing = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), bookingOccupiesSlot, lt(bookings.startsAt, nextDay), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${dayStart.toISOString()}::timestamptz`));
     return businessSlots({ ...query, durationMinutes: query.durationMinutes ?? service.durationMinutes ?? 60, ...fields, serviceAvailable: service.available, allowedModes: service.modes, bookings: existing, now });
   }
 
@@ -227,7 +227,7 @@ export class BusinessProfileService {
     const imageFor = (ids: string[]) => ids.map(id => cardMedia.find(m => m.id === id && m.kind === 'image')?.url).find(Boolean) ?? null;
     const now = new Date(), today = istDate(now);
     const scanStart = new Date(`${today}T00:00:00+05:30`), scanEnd = new Date(scanStart.getTime() + 14 * 86_400_000);
-    const occupied = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), inArray(bookings.status, ACTIVE_BOOKINGS), lt(bookings.startsAt, scanEnd), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${scanStart.toISOString()}::timestamptz`));
+    const occupied = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), bookingOccupiesSlot, lt(bookings.startsAt, scanEnd), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${scanStart.toISOString()}::timestamptz`));
     const services = offerings.map(row => row.service);
     const eligible = offerings.flatMap(({ service, bookable }) => bookable && service.available && service.modes.length ? [service] : []);
     const pilotOnly = offerings.length > 0 && offerings.every(row => row.typed);
@@ -437,7 +437,7 @@ export class BusinessProfileService {
 
   async analytics(providerId: string, userId: string): Promise<BusinessAnalytics> {
     await this.requireManager(providerId, userId, true);
-    const [totals] = await db.select({ totalBookings: sql<number>`count(*)::int`, upcomingBookings: sql<number>`count(*) FILTER (WHERE status IN ('pending','confirmed','reschedule_requested') AND starts_at >= now())::int`, completedBookings: sql<number>`count(*) FILTER (WHERE status = 'completed')::int`, paidRevenue: sql<string>`COALESCE(sum(amount) FILTER (WHERE payment_status = 'paid'),0)` }).from(bookings).where(eq(bookings.providerId, providerId));
+    const [totals] = await db.select({ totalBookings: sql<number>`count(*)::int`, upcomingBookings: sql<number>`count(*) FILTER (WHERE status IN ('pending','confirmed','reschedule_requested') AND starts_at >= now())::int`, completedBookings: sql<number>`count(*) FILTER (WHERE status = 'completed')::int`, paidRevenue: sql<string>`COALESCE(sum(amount) FILTER (WHERE payment_status = 'paid'),0)` }).from(bookings).where(and(eq(bookings.providerId, providerId), sql`${bookings.status} <> 'awaiting_payment'`));
     const [reviews] = await db.select({ count: sql<number>`count(*)::int`, average: sql<string | null>`avg(${businessReviews.rating})` }).from(businessReviews).where(eq(businessReviews.providerId, providerId));
     return { totalBookings: totals?.totalBookings ?? 0, upcomingBookings: totals?.upcomingBookings ?? 0, completedBookings: totals?.completedBookings ?? 0, paidRevenue: Number(totals?.paidRevenue ?? 0), totalReviews: reviews?.count ?? 0, averageRating: reviews?.average == null ? null : Number(reviews.average), profileViews: null };
   }

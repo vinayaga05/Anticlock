@@ -30,6 +30,8 @@ import {
   previewCheckoutCredits,
   referralsEnabled,
   reserveCheckoutCredits,
+  finalizeCheckoutCredits,
+  releaseCheckoutCredits,
 } from '../referrals/ReferralService.js';
 import { bookingSettlementHistory, bookingSettlementsEnabled, syncBookingSettlement } from './BookingSettlementService.js';
 import { db } from '../db/client.js';
@@ -42,21 +44,24 @@ import {
   serviceCategories,
 } from '../db/schema.js';
 import { parseCursorDate } from '../lib/cursor.js';
+import { ApiError } from '../lib/httpError.js';
 import { notificationService } from '../notifications/NotificationService.js';
 import { businessProfileService, businessPublicFields } from '../provider/BusinessProfileService.js';
 import { businessSlots, configuredServiceDuration, istDate } from '../provider/businessAvailability.js';
 import { serviceOfferingView } from '../provider/serviceOfferingView.js';
+import { checkouts } from '../payments/paymentSchema.js';
+import { bookingSettlements } from './bookingSettlementSchema.js';
 import {
   bookingChangedEvent,
   publishBookingEvent,
 } from '../realtime/bookingEvents.js';
 
-const ACTIVE_STATUSES = ['pending', 'confirmed', 'reschedule_requested'];
+import { ACTIVE_STATUSES, bookingOccupiesSlot } from './bookingOccupancy.js';
 const PROVIDER_ROLES = ['owner', 'admin'];
 type BookingTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function appError(message: string, code: string, status: 400 | 403 | 404 | 409) {
-  return Object.assign(new Error(message), { code, status });
+  return new ApiError(status, code, message);
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -225,7 +230,7 @@ export class BookingService {
       .from(bookings)
       .where(and(
         eq(bookings.providerId, providerId),
-        inArray(bookings.status, ACTIVE_STATUSES),
+        bookingOccupiesSlot,
         excludeBookingId ? ne(bookings.id, excludeBookingId) : undefined,
         lt(bookings.startsAt, endsAt),
         sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes}, 60) * interval '1 minute') > ${startsAt.toISOString()}::timestamptz`,
@@ -243,6 +248,12 @@ export class BookingService {
   }
 
   async createBooking(mobileUserId: string, request: CreateBookingRequest): Promise<Booking> {
+    const row = await db.transaction(tx => this.reserveBooking(tx, mobileUserId, request));
+    await this.publishBookingCreated(row);
+    return this.mapBookingRow(row, 'customer');
+  }
+
+  async reserveBooking(tx: BookingTransaction, mobileUserId: string, request: CreateBookingRequest, holdUntil?: Date) {
     if (!request.providerId) {
       throw appError('Choose an approved service provider', 'provider_required', 400);
     }
@@ -250,105 +261,183 @@ export class BookingService {
     if (startsAt.getTime() <= Date.now()) {
       throw appError('Choose a future date and time', 'invalid_schedule', 400);
     }
-    const [row] = await db.transaction(async tx => {
-      // Service edits share this lock, so booking cannot accept an old mode,
-      // duration or price while an owner changes the offering.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${request.providerId!}))`);
-      const providerData = await this.assertProviderCanBook(request.providerId!, request.categoryId, request.serviceMode, tx);
-      await businessProfileService.assertBookingAccess(providerData.provider, mobileUserId, tx);
-      const configuredDuration = configuredServiceDuration(object(providerData.offering.metadata).durationMinutes);
-      const effectiveDuration = configuredDuration ?? request.durationMinutes ?? 60;
-      const endsAt = bookingEnd(startsAt, { ...request, durationMinutes: request.durationMinutes ?? effectiveDuration });
-      if (endsAt <= startsAt) throw appError('End time must be after start time', 'invalid_schedule', 400);
-      const actualDuration = (endsAt.getTime() - startsAt.getTime()) / 60_000;
-      if (!Number.isInteger(actualDuration) || actualDuration > 2147483647) throw appError('Choose a duration in whole minutes', 'invalid_duration', 400);
-      if (configuredDuration !== null && actualDuration !== configuredDuration) throw appError('Use the duration configured for this service', 'invalid_duration', 400);
-      if (providerData.terms.typed) {
-        const fields = businessPublicFields(providerData.provider);
-        const { publicTerms } = providerData.terms;
-        const available = businessSlots({
-          ...fields,
-          date: istDate(startsAt),
-          categoryId: providerData.offering.categoryId,
-          serviceMode: request.serviceMode,
-          durationMinutes: effectiveDuration,
-          serviceAvailable: publicTerms.available,
-          allowedModes: publicTerms.modes,
-          bookings: [],
-          now: new Date(),
-        }).slots.some(slot => slot.available && slot.startsAt === startsAt.toISOString());
-        if (!available) throw appError('Choose an available start time', 'outside_availability', 409);
-      } else {
-        assertWithinProviderHours(providerData.provider, startsAt, endsAt);
-      }
-      // A missing business price remains unquoted; the customer cannot invent
-      // a payable amount for an offering by supplying one in the request.
-      const amount = providerData.offering.pricingStartsAt ?? null;
-      await this.assertNoConflict(tx, request.providerId!, mobileUserId, startsAt, endsAt);
-      const [created] = await tx
-        .insert(bookings)
-        .values({
-          mobileUserId,
-          providerId: request.providerId,
-          categoryId: providerData.offering.categoryId,
-          category: providerData.terms.typed ? (request.serviceMode === 'home' ? 'home_service' : 'appointment') : request.category,
-          status: 'pending',
-          serviceMode: request.serviceMode,
-          startsAt,
-          endsAt,
-          durationMinutes: actualDuration,
-          amount,
-          paymentStatus: 'pending',
-          detail: {
-            ...request.detail,
-            providerName: providerData.provider.name,
-            serviceTitle: providerData.categoryName,
-          },
-          metadata: {
-            ...(request.metadata ?? {}),
-            bookingType: request.bookingType ?? request.category,
-            // This will become provider-configurable; clients cannot weaken it.
-            cancellationWindowHours: 2,
-          },
-        })
-        .returning();
-      if (!request.creditQuote) return [created!];
-      const amountPaise = this.creditQuoteAmountPaise(providerData);
-      if (!bookingSettlementsEnabled() || amountPaise === null) {
-        throw appError('Knock Credits are unavailable for this booking.', 'credit_quote_changed', 409);
-      }
-      const credit = await reserveCheckoutCredits(tx, {
-        userId: mobileUserId,
-        bookingId: created!.id,
+    // Service edits share this lock, so booking cannot accept an old mode,
+    // duration or price while an owner changes the offering.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${request.providerId!}))`);
+    const providerData = await this.assertProviderCanBook(request.providerId!, request.categoryId, request.serviceMode, tx);
+    await businessProfileService.assertBookingAccess(providerData.provider, mobileUserId, tx);
+    const configuredDuration = configuredServiceDuration(object(providerData.offering.metadata).durationMinutes);
+    const effectiveDuration = configuredDuration ?? request.durationMinutes ?? 60;
+    const endsAt = bookingEnd(startsAt, { ...request, durationMinutes: request.durationMinutes ?? effectiveDuration });
+    if (endsAt <= startsAt) throw appError('End time must be after start time', 'invalid_schedule', 400);
+    const actualDuration = (endsAt.getTime() - startsAt.getTime()) / 60_000;
+    if (!Number.isInteger(actualDuration) || actualDuration > 2147483647) throw appError('Choose a duration in whole minutes', 'invalid_duration', 400);
+    if (configuredDuration !== null && actualDuration !== configuredDuration) throw appError('Use the duration configured for this service', 'invalid_duration', 400);
+    if (providerData.terms.typed) {
+      const fields = businessPublicFields(providerData.provider);
+      const { publicTerms } = providerData.terms;
+      const available = businessSlots({
+        ...fields,
+        date: istDate(startsAt),
         categoryId: providerData.offering.categoryId,
-        amountPaise,
-      });
-      if (credit.discountPaise !== request.creditQuote.discountPaise ||
-          credit.payablePaise !== request.creditQuote.payablePaise) {
-        throw appError('Your credit or booking total changed. Review the updated price.', 'credit_quote_changed', 409);
-      }
-      return tx.update(bookings).set({
-        creditDiscountPaise: credit.discountPaise,
-        creditPayablePaise: credit.payablePaise,
-        creditStatus: 'reserved',
-        creditReservationExpiresAt: credit.expiresAt,
-      }).where(eq(bookings.id, created!.id)).returning();
-    });
-
-    const booking = this.mapBookingRow(row!, 'customer');
-    await this.notifyProviderOwners(request.providerId, {
-      type: 'booking_created',
-      title: 'New booking request',
-      body: `${booking.detail.serviceTitle} was requested for ${startsAt.toLocaleString('en-IN')}.`,
-      data: {
-        kind: 'booking',
-        bookingId: booking.id,
+        serviceMode: request.serviceMode,
+        durationMinutes: effectiveDuration,
+        serviceAvailable: publicTerms.available,
+        allowedModes: publicTerms.modes,
+        bookings: [],
+        now: new Date(),
+      }).slots.some(slot => slot.available && slot.startsAt === startsAt.toISOString());
+      if (!available) throw appError('Choose an available start time', 'outside_availability', 409);
+    } else {
+      assertWithinProviderHours(providerData.provider, startsAt, endsAt);
+    }
+    // A missing business price remains unquoted; the customer cannot invent
+    // a payable amount for an offering by supplying one in the request.
+    const amount = providerData.offering.pricingStartsAt ?? null;
+    const action = providerData.actionType ?? '';
+    const physicalService = providerData.terms.typed || [
+      'appointment', 'home_service', 'class_booking', 'lab_booking', 'hospital_booking', 'transport_booking',
+    ].includes(action);
+    if (holdUntil && (request.serviceMode === 'online' || amount === null || !physicalService ||
+        ['course_enrollment', 'event_booking', 'ticket_purchase'].includes(action))) {
+      throw appError('This purchase is not eligible for Razorpay.', 'payment_ineligible', 400);
+    }
+    if (!holdUntil && request.serviceMode !== 'online' && amount !== null && amount > 0) {
+      throw appError('Review and pay for this booking through Checkout.', 'payment_required', 409);
+    }
+    await this.assertNoConflict(tx, request.providerId!, mobileUserId, startsAt, endsAt);
+    const [created] = await tx
+      .insert(bookings)
+      .values({
+        mobileUserId,
         providerId: request.providerId,
-        screen: 'BookingDetail',
-      },
+        categoryId: providerData.offering.categoryId,
+        category: providerData.terms.typed ? (request.serviceMode === 'home' ? 'home_service' : 'appointment') : request.category,
+        status: holdUntil ? 'awaiting_payment' : 'pending',
+        paymentHoldUntil: holdUntil,
+        serviceMode: request.serviceMode,
+        startsAt,
+        endsAt,
+        durationMinutes: actualDuration,
+        amount,
+        paymentStatus: 'pending',
+        detail: {
+          ...request.detail,
+          providerName: providerData.provider.name,
+          serviceTitle: providerData.categoryName,
+        },
+        metadata: {
+          ...(request.metadata ?? {}),
+          bookingType: request.bookingType ?? request.category,
+          // This will become provider-configurable; clients cannot weaken it.
+          cancellationWindowHours: 2,
+        },
+      })
+      .returning();
+    if (!request.creditQuote) return created!;
+    const amountPaise = this.creditQuoteAmountPaise(providerData);
+    if (!bookingSettlementsEnabled() || amountPaise === null) {
+      throw appError('Knock Credits are unavailable for this booking.', 'credit_quote_changed', 409);
+    }
+    const credit = await reserveCheckoutCredits(tx, {
+      userId: mobileUserId,
+      bookingId: created!.id,
+      categoryId: providerData.offering.categoryId,
+      amountPaise,
     });
-    await this.publishChange(row!);
-    return booking;
+    if (credit.discountPaise !== request.creditQuote.discountPaise ||
+        credit.payablePaise !== request.creditQuote.payablePaise) {
+      throw appError('Your credit or booking total changed. Review the updated price.', 'credit_quote_changed', 409);
+    }
+    const [reserved] = await tx.update(bookings).set({
+      creditDiscountPaise: credit.discountPaise,
+      creditPayablePaise: credit.payablePaise,
+      creditStatus: 'reserved',
+      creditReservationExpiresAt: credit.expiresAt,
+    }).where(eq(bookings.id, created!.id)).returning();
+    return reserved!;
+  }
+
+  async publishBookingCreated(row: typeof bookings.$inferSelect, receiptKey?: string) {
+    const booking = this.mapBookingRow(row, 'customer');
+    const providerId = row.providerId;
+    if (!providerId) return;
+    const notify = {
+      type: 'booking_created' as const,
+      title: 'New booking request',
+      body: `${booking.detail.serviceTitle} was requested for ${row.startsAt.toLocaleString('en-IN')}.`,
+      data: { kind: 'booking', bookingId: row.id, providerId, screen: 'BookingDetail' },
+      idempotencyKey: receiptKey,
+    };
+    if (receiptKey) {
+      for (const userId of await this.providerOwnerIds(providerId)) {
+        await notificationService.notifyUser(userId, notify);
+      }
+    } else {
+      await this.notifyProviderOwners(providerId, notify);
+    }
+    await this.publishChange(row);
+  }
+
+  async finalizeHeldBooking(tx: BookingTransaction, bookingId: string, capture?: { reference: string; amountPaise: number }) {
+    const [draft] = await tx.select().from(bookings).where(eq(bookings.id, bookingId));
+    if (!draft?.providerId) return false;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${draft.providerId}))`);
+    const [row] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
+    if (!row || row.status !== 'awaiting_payment' || row.startsAt <= new Date() || row.providerId !== draft.providerId) return false;
+    try {
+      const data = await this.assertProviderCanBook(draft.providerId, row.categoryId, row.serviceMode as CreateBookingRequest['serviceMode'], tx);
+      await businessProfileService.assertBookingAccess(data.provider, row.mobileUserId, tx);
+      const endsAt = row.endsAt ?? bookingEnd(row.startsAt, { durationMinutes: row.durationMinutes });
+      if (data.terms.typed) {
+        const fields = businessPublicFields(data.provider);
+        const terms = data.terms.publicTerms;
+        const duration = configuredServiceDuration(object(data.offering.metadata).durationMinutes) ?? row.durationMinutes ?? 60;
+        if (duration !== row.durationMinutes || !businessSlots({
+          ...fields, date: istDate(row.startsAt), categoryId: data.offering.categoryId,
+          serviceMode: row.serviceMode as CreateBookingRequest['serviceMode'], durationMinutes: duration,
+          serviceAvailable: terms.available, allowedModes: terms.modes, bookings: [], now: new Date(),
+        }).slots.some(slot => slot.available && slot.startsAt === row.startsAt.toISOString())) return false;
+      } else {
+        assertWithinProviderHours(data.provider, row.startsAt, endsAt);
+      }
+      await this.assertNoConflict(tx, draft.providerId, row.mobileUserId, row.startsAt, endsAt, row.id);
+    } catch (error) {
+      if (typeof (error as { status?: unknown }).status === 'number' && Number((error as { status: number }).status) < 500) return false;
+      throw error;
+    }
+    if (row.creditDiscountPaise && (row.creditStatus !== 'reserved' ||
+        !row.creditReservationExpiresAt || row.creditReservationExpiresAt <= new Date())) return false;
+    if (capture) {
+      await tx.insert(bookingSettlements).values({
+        bookingId: row.id, reference: capture.reference, type: 'payment',
+        amountPaise: capture.amountPaise, occurredAt: new Date(), reason: 'Verified Razorpay capture',
+      });
+    }
+    const [updated] = await tx.update(bookings).set({
+      status: 'pending', paymentStatus: 'paid', paymentHoldUntil: null, updatedAt: new Date(),
+    }).where(eq(bookings.id, row.id)).returning();
+    if (!capture && row.creditStatus === 'reserved') {
+      if (await finalizeCheckoutCredits(tx, row.id) !== row.creditDiscountPaise) {
+        throw appError('Your booking credits changed. Review the new total.', 'credit_quote_changed', 409);
+      }
+      await tx.update(bookings).set({ creditStatus: 'applied' }).where(eq(bookings.id, row.id));
+    } else if (updated && capture) {
+      await syncBookingSettlement(tx, updated, undefined, true);
+    }
+    return true;
+  }
+
+  async expireHeldBooking(tx: BookingTransaction, bookingId: string) {
+    const [row] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
+    if (row?.status !== 'awaiting_payment') return;
+    if (row.creditStatus === 'reserved') {
+      await releaseCheckoutCredits(tx, row.id);
+    }
+    await tx.update(bookings).set({
+      paymentHoldUntil: null,
+      ...(row.creditStatus === 'reserved' ? { creditStatus: 'released' } : {}),
+    }).where(eq(bookings.id, row.id));
   }
 
   private creditQuoteAmountPaise(data: Awaited<ReturnType<BookingService['assertProviderCanBook']>>) {
@@ -390,7 +479,7 @@ export class BookingService {
       .select({ booking: bookings, customerName: mobileUsers.displayName })
       .from(bookings)
       .innerJoin(mobileUsers, eq(bookings.mobileUserId, mobileUsers.id))
-      .where(and(eq(bookings.id, bookingId), access));
+      .where(and(eq(bookings.id, bookingId), ne(bookings.status, 'awaiting_payment'), access));
     return row
       ? this.mapBookingRow(
           row.booking,
@@ -416,7 +505,7 @@ export class BookingService {
     const access = providerIds.length
       ? or(eq(bookings.mobileUserId, mobileUserId), inArray(bookings.providerId, providerIds))!
       : eq(bookings.mobileUserId, mobileUserId);
-    const conditions = [access];
+    const conditions = [access, ne(bookings.status, 'awaiting_payment')];
     if (options.cursor) conditions.push(lt(bookings.startsAt, parseCursorDate(options.cursor)));
     if (options.category) conditions.push(eq(bookings.category, options.category));
     if (options.status === 'upcoming') {
@@ -760,7 +849,7 @@ export class BookingService {
     from?: string; to?: string; limit?: number; cursor?: string;
   }): Promise<{ bookings: BookingAdminListItem[]; nextCursor: string | null }> {
     const limit = Math.min(filters.limit ?? 20, 100);
-    const conditions = [];
+    const conditions = [ne(bookings.status, 'awaiting_payment')];
     if (filters.userId) conditions.push(eq(bookings.mobileUserId, filters.userId));
     if (filters.providerId) conditions.push(eq(bookings.providerId, filters.providerId));
     if (filters.status) conditions.push(eq(bookings.status, filters.status));
@@ -790,7 +879,7 @@ export class BookingService {
       .from(bookings)
       .innerJoin(mobileUsers, eq(bookings.mobileUserId, mobileUsers.id))
       .leftJoin(providers, eq(bookings.providerId, providers.id))
-      .where(eq(bookings.id, bookingId));
+      .where(and(eq(bookings.id, bookingId), ne(bookings.status, 'awaiting_payment')));
     return row ? {
       ...this.mapBookingRow(row.booking),
       userName: row.user.displayName,
@@ -803,6 +892,11 @@ export class BookingService {
     const row = await db.transaction(async tx => {
       const [existing] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
       if (!existing) return null;
+      const [gateway] = await tx.select({ id: checkouts.id }).from(checkouts).where(eq(checkouts.purchaseId, bookingId));
+      if (existing.status === 'awaiting_payment' ||
+          (gateway && (update.amount !== undefined || update.paymentStatus !== undefined))) {
+        throw appError('Use Payments to reconcile Razorpay bookings.', 'settlement_required', 409);
+      }
       const history = (bookingSettlementsEnabled() || existing.creditStatus || ['paid', 'refunded'].includes(existing.paymentStatus))
         ? await bookingSettlementHistory(bookingId, tx)
         : undefined;

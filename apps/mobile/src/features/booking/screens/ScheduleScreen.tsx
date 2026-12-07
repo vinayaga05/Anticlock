@@ -20,6 +20,8 @@ import { useAuth } from '@/shared/context/AuthProvider';
 import { BookingCredits } from '../components/BookingCredits';
 import { isApiEnabled } from '@/shared/api/config';
 import { scheduleToIso } from '@/shared/utils/bookingDates';
+import { usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
+import type { CreateBookingRequest } from '@anticlock/contracts';
 
 export { scheduleToIso };
 
@@ -32,8 +34,13 @@ export function ScheduleScreen() {
   const { kind, title, fee, providerId, categoryId } = route.params;
   const createBooking = useCreateBookingMutation();
   const { user } = useAuth();
+  const paymentAvailability = usePaymentAvailability(user?.id);
+  const startPayment = useStartPayment(user?.id);
+  const openingPayment = React.useRef(false);
+  const [preparing, setPreparing] = React.useState(false);
   const isHealth = HEALTH_KINDS.has(kind);
   const [mode, setMode] = React.useState<ServiceMode>('center');
+  const useRazorpay = mode !== 'online' && (paymentAvailability.data?.booking ?? true);
   const [notes, setNotes] = React.useState('');
   const [address, setAddress] = React.useState('');
   const { selectedDate, selectedTime, setSelectedDate, setSelectedTime } =
@@ -46,6 +53,7 @@ export function ScheduleScreen() {
   );
 
   const confirm = async () => {
+    if (openingPayment.current) return;
     if (!selectedDate || !selectedTime) {
       Alert.alert('Select schedule', 'Please choose a date and time slot.');
       return;
@@ -73,7 +81,7 @@ export function ScheduleScreen() {
         return;
       }
       try {
-        const booking = await createBooking.mutateAsync({
+        const draft: CreateBookingRequest = {
           providerId,
           categoryId,
           category: kind === 'class' ? 'class' : 'appointment',
@@ -88,7 +96,22 @@ export function ScheduleScreen() {
             locationLabel: mode === 'home' ? address.trim() : place,
             ...(notes.trim() ? { notes: notes.trim() } : {}),
           },
-        });
+        };
+        if (useRazorpay) {
+          openingPayment.current = true;
+          setPreparing(true);
+          try {
+            const payment = await startPayment({ kind: 'booking', booking: draft });
+            navigation.navigate('PaymentCheckout', {
+              checkoutId: payment.checkoutId, reviewedPaise: credits.creditQuote?.payablePaise ?? Math.round(fee * 100),
+            });
+          } finally {
+            openingPayment.current = false;
+            setPreparing(false);
+          }
+          return;
+        }
+        const booking = await createBooking.mutateAsync(draft);
         if (credits.creditQuote) {
           navigation.replace('BookingDetail', { bookingId: booking.id });
           return;
@@ -179,11 +202,11 @@ export function ScheduleScreen() {
         />
       ) : null}
       <Button
-        title="Confirm booking"
+        title={useRazorpay ? 'Review payment' : 'Confirm booking'}
         variant={isHealth ? 'health' : 'primary'}
         icon="calendar"
         onPress={() => void confirm()}
-        loading={createBooking.isPending}
+        loading={createBooking.isPending || preparing}
       />
     </Shell>
   );

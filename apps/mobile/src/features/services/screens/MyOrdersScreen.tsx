@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Card } from '@/shared/components/Card';
 import { Button } from '@/shared/components/Button';
@@ -9,6 +9,10 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { marketplaceProducts } from '@/shared/data/services';
 import { useOrdersQuery, useCancelOrderMutation, isApiEnabled } from '@/shared/api';
 import type { PaymentStatus } from '@anticlock/contracts';
+import { PaymentDetails, PendingPayments } from '@/features/payments/PaymentHistory';
+import { usePaymentHistory } from '@/features/payments/paymentApi';
+import { useAuth } from '@/shared/context/AuthProvider';
+import type { RootStackParamList } from '@/shared/navigation/types';
 
 const paymentStatusLabels: Record<PaymentStatus, string> = {
   pending: 'Awaiting payment confirmation',
@@ -19,7 +23,10 @@ const paymentStatusLabels: Record<PaymentStatus, string> = {
 
 export function MyOrdersScreen() {
   const theme = useTheme();
+  const { user } = useAuth();
+  const { data: paymentHistory } = usePaymentHistory(user?.id, 'shop');
   const navigation = useNavigation<any>();
+  const focusOrderId = useRoute<RouteProp<RootStackParamList, 'MyOrders'>>().params?.focusOrderId;
   const {
     data: apiData,
     isLoading,
@@ -29,6 +36,9 @@ export function MyOrdersScreen() {
 
   const mockOrders = marketplaceProducts.filter(p => !p.isProperty).slice(0, 3);
   const orders = isApiEnabled ? apiData?.orders ?? [] : mockOrders;
+  const apiOrders = apiData?.orders ?? [];
+  const focusedOrder = apiOrders.find(order => order.id === focusOrderId);
+  const sortedOrders = focusedOrder ? [focusedOrder, ...apiOrders.filter(order => order !== focusedOrder)] : apiOrders;
 
   if (isLoading && isApiEnabled) {
     return (
@@ -54,7 +64,8 @@ export function MyOrdersScreen() {
 
   if (orders.length === 0) {
     return (
-      <ScreenContainer tabAware={false}>
+      <ScreenContainer scrollable tabAware={false}>
+        <PendingPayments kind="shop" />
         <EmptyState
           icon="shopping-bag"
           title="No orders yet"
@@ -79,9 +90,11 @@ export function MyOrdersScreen() {
 
   return (
     <ScreenContainer scrollable tabAware={false}>
+      <PendingPayments kind="shop" />
       {isApiEnabled
-        ? (apiData?.orders ?? []).map(order => {
+        ? sortedOrders.map(order => {
             const statusInfo = getStatusLabel(order.status);
+            const payment = paymentHistory?.find(item => item.purchaseId === order.id);
             const canCancel =
               order.status === 'pending' || order.status === 'confirmed';
             
@@ -103,9 +116,10 @@ export function MyOrdersScreen() {
                 >
                   Order #{order.orderNumber}
                 </Text>
+                {payment ? <PaymentDetails kind="shop" purchaseId={order.id} payment={payment} /> :
                 <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
                   {paymentStatusLabels[order.paymentStatus]}
-                </Text>
+                </Text>}
                 {order.items.map((item, idx) => (
                   <Text
                     key={idx}

@@ -5,6 +5,7 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { BookingsTimeline } from '@/features/booking/components/BookingsTimeline';
+import { PendingPayments } from '@/features/payments/PaymentHistory';
 
 export function MyBookingsScreen() {
   const navigation = useNavigation<any>();
@@ -21,6 +22,7 @@ export function MyBookingsScreen() {
         showVoiceControls
         compact
       />
+      <PendingPayments kind="booking" />
       <BookingsTimeline searchQuery={search} genieActive={isFocused} onGenieQuery={setSearch} />
       <View style={styles.footer}>
         <Button

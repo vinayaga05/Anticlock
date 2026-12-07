@@ -2091,9 +2091,11 @@ async function migrate() {
 
   const knockReferrals = await readFile(new URL('../../src/db/migrations/knock-referrals.sql', import.meta.url), 'utf8');
   const bookingSettlements = await readFile(new URL('../../src/db/migrations/booking-settlements.sql', import.meta.url), 'utf8');
+  const razorpaySchema = await readFile(new URL('../../src/db/migrations/razorpay.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => {
     await transaction.unsafe(knockReferrals).simple();
     await transaction.unsafe(bookingSettlements).simple();
+    await transaction.unsafe(razorpaySchema).simple();
   });
 
   const messageReadSchema = await readFile(new URL('../../src/db/migrations/message-notification-reads.sql', import.meta.url), 'utf8');

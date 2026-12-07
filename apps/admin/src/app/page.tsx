@@ -38,6 +38,7 @@ const shortcuts: (NavItem & { icon: IconName })[] = [
   { href: '/bookings', label: 'Service bookings', icon: 'calendar', permission: 'catalog.read' },
   { href: '/reels', label: 'Manage Clips', icon: 'film', permission: 'cms.read' },
   { href: '/shop/orders', label: 'Shop orders', icon: 'shopping-bag', permission: 'orders.manage' },
+  { href: '/payments', label: 'Payments', icon: 'shopping-bag', permission: 'orders.manage' },
 ];
 
 const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });

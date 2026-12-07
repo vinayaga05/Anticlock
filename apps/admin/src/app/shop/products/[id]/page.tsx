@@ -37,6 +37,14 @@ function ReviewDetails() {
   const queryClient = useQueryClient();
   const queryKey = ['admin', 'shop', 'products', 'detail', id];
   const [notice, setNotice] = useState('');
+  const fulfillment = useMutation({
+    mutationFn: (fulfillmentType: NonNullable<Product['fulfillmentType']>) =>
+      apiFetch<{ fulfillmentType: NonNullable<Product['fulfillmentType']> }>(
+        `/admin/payments/products/${encodeURIComponent(id)}/fulfillment`,
+        { method: 'PUT', body: JSON.stringify({ fulfillmentType }) },
+      ),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
   const query = useQuery({
     queryKey,
     enabled: canRead,
@@ -154,6 +162,19 @@ function ReviewDetails() {
                 <div>
                   <dt>Category</dt>
                   <dd>{categoryName ?? 'Unavailable'}</dd>
+                  <dt>Payment eligibility</dt>
+                  <dd>
+                    {hasPermission('orders.manage') && hasPermission('catalog.write') ? (
+                      <select aria-label="Product fulfillment" value={product.fulfillmentType ?? 'unclassified'}
+                        disabled={fulfillment.isPending}
+                        onChange={event => fulfillment.mutate(event.target.value as NonNullable<Product['fulfillmentType']>)}>
+                        <option value="unclassified">Unclassified</option>
+                        <option value="physical">Physical delivery</option>
+                        <option value="digital">Digital</option>
+                      </select>
+                    ) : product.fulfillmentType ?? 'Unclassified'}
+                    {fulfillment.isError ? <p role="alert">{fulfillment.error.message}</p> : null}
+                  </dd>
                 </div>
                 <div>
                   <dt>Price</dt>

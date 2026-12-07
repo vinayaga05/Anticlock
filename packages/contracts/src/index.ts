@@ -11,6 +11,7 @@ export * from './publishing.js';
 export * from './profile-follows.js';
 export * from './follow-suggestions.js';
 export * from './payment.js';
+export * from './razorpay.js';
 export * from './moderation.js';
 export * from './notifications.js';
 export * from './stream-chat.js';

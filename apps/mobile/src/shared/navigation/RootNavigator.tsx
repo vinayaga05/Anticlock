@@ -92,6 +92,7 @@ import { CourseDetailScreen } from '@/features/services/screens/CourseDetailScre
 import { EventDetailScreen } from '@/features/services/screens/EventDetailScreen';
 import { ProductDetailScreen } from '@/features/services/screens/ProductDetailScreen';
 import { CheckoutScreen } from '@/features/services/screens/CheckoutScreen';
+import { PaymentCheckoutScreen } from '@/features/payments/PaymentCheckoutScreen';
 import { MyLearningScreen } from '@/features/services/screens/MyLearningScreen';
 import { MyTripsScreen } from '@/features/services/screens/MyTripsScreen';
 import { MyServiceRequestsScreen } from '@/features/services/screens/MyServiceRequestsScreen';
@@ -442,6 +443,7 @@ export function RootNavigator() {
               component={CheckoutScreen}
               options={{ title: 'Checkout' }}
             />
+            <Stack.Screen name="PaymentCheckout" component={PaymentCheckoutScreen} options={{ title: 'Payment' }} />
             <Stack.Screen
               name="MyLearning"
               component={MyLearningScreen}

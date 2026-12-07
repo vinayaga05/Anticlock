@@ -1,0 +1,192 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Clipboard from '@react-native-clipboard/clipboard';
+import NetInfo from '@react-native-community/netinfo';
+import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ActivityIndicator, AppState, Text, View } from 'react-native';
+import { PaymentVerifySchema, type PaymentPurchase } from '@anticlock/contracts';
+import { apiClient, apiRequest, getApiToken } from '@/shared/api/client';
+import { Button } from '@/shared/components/Button';
+import { Card } from '@/shared/components/Card';
+import { ScreenContainer } from '@/shared/components/ScreenContainer';
+import { useAuth } from '@/shared/context/AuthProvider';
+import { useTheme } from '@/shared/hooks/useTheme';
+import type { RootStackParamList } from '@/shared/navigation/types';
+import { useCartStore } from '@/shared/store/cartStore';
+import { acknowledgeCheckout, cartPaymentSignature, formatPaise, paymentSummary, savedCartForCheckout } from './paymentApi';
+
+let nativeCheckoutOpen = false;
+
+export function PaymentCheckoutScreen() {
+  const { params } = useRoute<RouteProp<RootStackParamList, 'PaymentCheckout'>>();
+  const { checkoutId, reviewedPaise, cartSnapshot } = params;
+  const navigation = useNavigation<any>();
+  const focused = useIsFocused();
+  const { user } = useAuth();
+  const theme = useTheme();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [checked, setChecked] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const verifying = useRef(false);
+  const handledCart = useRef(false);
+  const ownerId = user?.id;
+  const path = `/v1/payments/checkouts/${checkoutId}`;
+  const { data: payment, isLoading, isError } = useQuery({
+    queryKey: ['payments', ownerId, checkoutId],
+    queryFn: ({ signal }) => apiRequest<PaymentPurchase>(path, { signal }),
+    enabled: Boolean(ownerId),
+    refetchInterval: query => focused && ['creating', 'pending'].includes(query.state.data?.status ?? '') ? 8_000 : false,
+  });
+  const store = useCallback((result: PaymentPurchase) => {
+    const queryKey = ['payments', ownerId, checkoutId];
+    void queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData(queryKey, result);
+    void queryClient.invalidateQueries({ queryKey: ['payments', ownerId, 'history'] });
+    if (result.fulfillment === 'fulfilled') {
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['referrals', 'rewards'] });
+    }
+  }, [checkoutId, ownerId, queryClient]);
+
+  const check = useCallback(async (interactive = true) => {
+    if (!ownerId || verifying.current) return;
+    const token = getApiToken();
+    if (!token) return;
+    verifying.current = true;
+    if (interactive) setBusy(true);
+    setError('');
+    try {
+      const result = await apiClient.post<PaymentPurchase>(`${path}/recheck`);
+      if (getApiToken() === token) store(result);
+    } catch {
+      if (getApiToken() === token) setError('Could not check your payment. Try again when your connection returns.');
+    } finally {
+      verifying.current = false;
+      setChecked(true);
+      if (interactive) setBusy(false);
+    }
+  }, [ownerId, path, store]);
+
+  const unresolved = payment?.status !== 'captured' && payment?.status !== 'free';
+  useEffect(() => {
+    if (!focused || !unresolved) return;
+    void check(false);
+    const appState = AppState.addEventListener('change', state => { if (state === 'active') void check(false); });
+    let wasOffline = false;
+    const network = NetInfo.addEventListener(state => {
+      if (state.isConnected && wasOffline) void check(false);
+      wasOffline = state.isConnected === false;
+    });
+    return () => { appState.remove(); network(); };
+  }, [check, focused, unresolved]);
+
+  useEffect(() => {
+    if (handledCart.current || !payment || !ownerId || payment.kind !== 'shop' || payment.fulfillment !== 'fulfilled') return;
+    handledCart.current = true;
+    const cart = useCartStore.getState();
+    const purchasedCart = cartSnapshot ?? savedCartForCheckout(ownerId, checkoutId);
+    if (purchasedCart === cartPaymentSignature(cart.items)) cart.clear();
+    acknowledgeCheckout(ownerId, checkoutId, 'shop');
+  }, [cartSnapshot, checkoutId, ownerId, payment]);
+
+  const pay = async () => {
+    if (nativeCheckoutOpen || verifying.current || busy || !payment?.orderId || !payment.publicKeyId) return;
+    const token = getApiToken();
+    if (!token) return;
+    nativeCheckoutOpen = true;
+    setBusy(true);
+    setError('');
+    try {
+      // Check authoritative state before opening again after any previous attempt.
+      const latest = await apiClient.post<PaymentPurchase>(`${path}/recheck`);
+      if (getApiToken() !== token) return;
+      store(latest);
+      if (!latest.orderId || !latest.publicKeyId || latest.amountPaise !== payment.amountPaise) return;
+      try {
+        const checkout = (await import('react-native-razorpay')).default;
+        // Returning from UPI can foreground Knock without settling the SDK
+        // promise. Keep authoritative status checks available during checkout.
+        const opening = checkout.open({
+          key: latest.publicKeyId, order_id: latest.orderId, currency: latest.currency,
+          amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking' : 'Shop order',
+          theme: { color: theme.colors.primary },
+        });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const response = await Promise.race([
+          opening,
+          new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 120_000); }),
+        ]).finally(() => clearTimeout(timer));
+        const callback = PaymentVerifySchema.safeParse(response);
+        if (callback.success && getApiToken() === token) {
+          const verified = await apiClient.post<PaymentPurchase>(`${path}/verify`, callback.data);
+          if (getApiToken() === token) store(verified);
+        }
+      } catch {
+        // SDK errors and missing callbacks are not authoritative payment outcomes.
+      }
+      if (getApiToken() === token) {
+        const verified = await apiClient.post<PaymentPurchase>(`${path}/recheck`);
+        if (getApiToken() === token) store(verified);
+      }
+    } catch {
+      if (getApiToken() === token) setError('Payment is still being verified. Check status before trying again.');
+    } finally {
+      nativeCheckoutOpen = false;
+      setChecked(true);
+      setBusy(false);
+    }
+  };
+
+  const history = payment?.kind === 'shop' ? 'MyOrders' : 'MyBookings';
+  const canPay = !error && checked && payment?.orderId && payment.publicKeyId && payment.status === 'pending';
+  const finished = payment?.fulfillment === 'fulfilled';
+  const line = (label: string, amount: number) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+      <Text style={{ color: theme.colors.textSecondary }}>{label}</Text>
+      <Text style={{ color: theme.colors.textPrimary }}>{formatPaise(amount)}</Text>
+    </View>
+  );
+
+  return (
+    <ScreenContainer scrollable tabAware={false} contentStyle={{ gap: 16 }}>
+      {payment && (
+        <Card style={{ gap: 10 }}>
+          <Text accessibilityRole="header" style={[theme.typography.section, { color: theme.colors.textPrimary }]}>{payment.title}</Text>
+          {payment.merchant ? <Text style={{ color: theme.colors.textSecondary }}>{payment.merchant}</Text> : null}
+          {payment.startsAt ? <Text style={{ color: theme.colors.textSecondary }}>
+            {new Date(payment.startsAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+          </Text> : null}
+          {line('Subtotal', payment.subtotalPaise)}
+          {payment.discountPaise > 0 ? line('Discount', -payment.discountPaise) : null}
+          {payment.feesPaise > 0 ? line('Fees', payment.feesPaise) : null}
+          {payment.taxPaise > 0 ? line('Tax', payment.taxPaise) : null}
+          {line('Total', payment.amountPaise)}
+          {canPay && reviewedPaise !== undefined && reviewedPaise !== payment.amountPaise ? (
+            <Text style={{ color: theme.colors.warning }}>The total changed. Review the new price before you pay.</Text>
+          ) : null}
+          {payment.paymentReference ? (
+            <Button title={copied ? 'Reference copied' : `Copy ${payment.paymentReference}`} variant="secondary" onPress={() => {
+              Clipboard.setString(payment.paymentReference!);
+              setCopied(true);
+            }} />
+          ) : null}
+          {finished && payment.kind === 'shop' ? <Text selectable style={{ color: theme.colors.textSecondary }}>{payment.reference}</Text> : null}
+        </Card>
+      )}
+      {busy || isLoading ? <ActivityIndicator color={theme.colors.primary} /> : null}
+      <Text accessibilityLiveRegion="polite" style={[theme.typography.body, { color: theme.colors.textPrimary }]}>
+        {(busy && unresolved) || isLoading || (!checked && !payment) ? 'Checking your payment…'
+          : error || (payment ? (canPay ? 'Review and pay' : paymentSummary(payment)) : 'Could not load your payment.')}
+      </Text>
+      {canPay ? <Button title={`Pay ${formatPaise(payment.amountPaise)}`} onPress={() => void pay()} disabled={busy} /> : null}
+      {(!finished || isError) && !busy ? <Button title="Check status" onPress={() => void check()} variant="secondary" /> : null}
+      {finished && payment.kind === 'booking' ? <Button title="View booking" onPress={() => navigation.replace('BookingDetail', { bookingId: payment.purchaseId })} /> : null}
+      <Button title={finished && payment.kind === 'shop' ? 'View order' : history === 'MyOrders' ? 'My Orders' : 'My Bookings'}
+        variant="secondary" onPress={() => navigation.navigate(history,
+          finished && payment?.kind === 'shop' ? { focusOrderId: payment.purchaseId } : undefined)} />
+    </ScreenContainer>
+  );
+}

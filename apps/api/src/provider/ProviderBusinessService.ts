@@ -360,7 +360,7 @@ export class ProviderBusinessService {
         upcoming: sql<number>`count(*) FILTER (WHERE ${bookings.startsAt} >= now() AND ${bookings.status} IN ('pending','confirmed','reschedule_requested'))::int`,
       })
       .from(bookings)
-      .where(inArray(bookings.providerId, providerIds))
+      .where(and(inArray(bookings.providerId, providerIds), ne(bookings.status, 'awaiting_payment')))
       .groupBy(bookings.providerId);
     return new Map(rows.map(r => [r.providerId!, { total: r.total, upcoming: r.upcoming }]));
   }

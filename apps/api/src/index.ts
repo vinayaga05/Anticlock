@@ -35,6 +35,8 @@ import { assertPayoutProviderConfiguration } from './influencer/payout-provider.
 import { tripsAdminRoutes, tripsMobileRoutes } from './routes/trips.js';
 import { bookingAdminRoutes, bookingMobileRoutes } from './routes/bookings.js';
 import { startBookingReminderJob } from './booking/BookingService.js';
+import { paymentAdminRoutes, paymentMobileRoutes, razorpayWebhookRoutes } from './routes/payments.js';
+import { startPaymentWorker } from './payments/paymentWorker.js';
 import { referralAdminRoutes, referralRoutes } from './routes/referrals.js';
 import { startReferralJob } from './referrals/ReferralService.js';
 import { assistantRoutes } from './routes/assistant.js';
@@ -218,6 +220,7 @@ app.route('/v1/influencers', influencerMobileRoutes);
 app.route('/v1/influencers', influencerCommerceMobileRoutes);
 app.route('/v1/trips', tripsMobileRoutes);
 app.route('/v1/bookings', bookingMobileRoutes);
+app.route('/v1/payments', paymentMobileRoutes);
 app.route('/v1/referrals', referralRoutes);
 app.route('/v1/assistant', assistantRoutes);
 app.route('/v1/interests', interestRoutes);
@@ -255,6 +258,7 @@ app.route('/admin/influencers', influencerAdminRoutes);
 app.route('/admin/influencers', influencerCommerceAdminRoutes);
 app.route('/admin/trips', tripsAdminRoutes);
 app.route('/admin/bookings', bookingAdminRoutes);
+app.route('/admin/payments', paymentAdminRoutes);
 app.route('/admin/referrals', referralAdminRoutes);
 app.route('/admin/media', mediaAdminRoutes);
 app.route('/admin/stubs', stubDomainRoutes);
@@ -268,6 +272,7 @@ app.route('/webhooks/cloudflare/stream', streamWebhookRoutes);
 app.route('/webhooks/stream/chat', streamChatNotificationRoutes);
 app.route('/webhooks/stream/video', liveWebhookRoutes);
 app.route('/webhooks/shop', influencerCommerceEventRoutes);
+app.route('/webhooks/razorpay', razorpayWebhookRoutes);
 
 app.onError((err, c) => {
   const { status, body } = httpError(err, 'unhandled');
@@ -280,6 +285,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   console.log(`Knock API listening on http://${hostname}:${info.port}`);
   startAssistantLifecycleJob();
   startBookingReminderJob();
+  startPaymentWorker();
   startReferralJob();
   startFitnessReminderJob();
   startFitnessMediaCleanupJob();

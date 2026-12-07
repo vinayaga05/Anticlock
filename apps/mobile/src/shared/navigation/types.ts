@@ -125,6 +125,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InfluencerCollaboration: { collaborationId: string; businessId?: string };
   InfluencerPromotionMetrics: { promotionId: string };
   Checkout: undefined;
+  PaymentCheckout: { checkoutId: string; reviewedPaise?: number; cartSnapshot?: string };
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
   FlashProfileSearch: undefined;
   LiveSetup: { scheduleId?: string; scheduleViewer?: GroupViewer } | undefined;
@@ -220,7 +221,7 @@ type SharedSettingsRoutes = {
   MyLearning: undefined;
   MyTrips: undefined;
   MyServiceRequests: undefined;
-  MyOrders: undefined;
+  MyOrders: { focusOrderId?: string } | undefined;
   ComingSoon: { title: string };
   SavedHub: undefined;
   ProviderApplicationStart: { applicationId?: string } | undefined;

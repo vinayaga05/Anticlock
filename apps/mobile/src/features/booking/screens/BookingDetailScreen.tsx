@@ -9,6 +9,7 @@ import { bookingAmount } from '../components/BookingCredits';
 import { DateField, TimeField } from '@/features/provider-onboarding/components/DateTimeFields';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useAuth } from '@/shared/context/AuthProvider';
+import { PaymentDetails } from '@/features/payments/PaymentHistory';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import {
   useBookingQuery,
@@ -191,6 +192,7 @@ export function BookingDetailScreen() {
           <Detail label="Location" value={booking.detail.address ?? booking.detail.locationLabel!} />
         ) : null}
         {booking.amount != null ? <Detail label="Price" value={`₹${booking.amount}`} /> : null}
+        {booking.viewerRole === 'customer' ? <PaymentDetails kind="booking" purchaseId={booking.id} /> : null}
         {booking.credits?.status === 'reserved' || booking.credits?.status === 'applied' ? (
           <>
             <Detail label="Knock Credits" value={bookingAmount(booking.credits.discountPaise)} />

@@ -10,6 +10,7 @@ import {
   restoreCheckoutCredits,
 } from '../referrals/ReferralService.js';
 import { bookingSettlements } from './bookingSettlementSchema.js';
+import { checkouts } from '../payments/paymentSchema.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type BookingRow = typeof bookings.$inferSelect;
@@ -114,6 +115,8 @@ export async function recordBookingSettlement(
   return db.transaction(async tx => {
     const [booking] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
     if (!booking) throw new ApiError(404, 'not_found', 'Booking not found.');
+    const [gateway] = await tx.select({ id: checkouts.id }).from(checkouts).where(eq(checkouts.purchaseId, booking.id));
+    if (gateway) throw new ApiError(409, 'gateway_managed', 'Use Payments to reconcile Razorpay bookings.');
     const occurredAt = new Date(request.occurredAt);
     const matches = (existing: Settlement) =>
       existing.bookingId === bookingId &&

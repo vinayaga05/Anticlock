@@ -4,6 +4,7 @@ import { BusinessAvailabilityQuerySchema, CreateBusinessReviewRequestSchema, Upd
 import { optionalAuth, type AppEnv } from '../middleware/auth.js';
 import { ApiError, httpError } from '../lib/httpError.js';
 import { businessProfileService } from '../provider/BusinessProfileService.js';
+import { transferBusinessOwnership } from '../provider/transferBusinessOwnership.js';
 import type { PublisherRef } from '../publishing/publisher.js';
 
 type BusinessEnv = AppEnv & { Variables: { businessViewer?: PublisherRef } };
@@ -70,4 +71,14 @@ businessProfileRoutes.get('/:id/analytics', async c => {
     if (!c.get('auth')) throw new ApiError(401, 'unauthorized', 'Sign in to continue.');
     return c.json({ analytics: await businessProfileService.analytics(c.req.param('id'), c.get('auth').sub) });
   } catch (error) { const mapped = httpError(error, 'business-analytics'); return c.json(mapped.body, mapped.status); }
+});
+
+businessProfileRoutes.post('/:id/ownership-transfer', async c => {
+  try {
+    const input = z.object({ newOwnerId: z.string().uuid() }).strict().parse(await body(c));
+    return c.json(await transferBusinessOwnership(z.string().uuid().parse(c.req.param('id')), c.get('auth').sub, input.newOwnerId));
+  } catch (error) {
+    const mapped = httpError(error, 'business-ownership-transfer');
+    return c.json(mapped.body, mapped.status);
+  }
 });

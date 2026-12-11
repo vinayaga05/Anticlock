@@ -84,6 +84,11 @@ describe('Influencer campaign HTTP workflow (PostgreSQL)', { skip: !testDatabase
       (${seller}, ${seller}, 'Seller account', ${`seller_${seller.slice(0, 8)}`}),
       (${influencer}, ${influencer}, 'Separate personal identity', ${`personal_${influencer.slice(0, 8)}`}),
       (${other}, ${other}, 'Other account', null), (${inviter}, ${inviter}, 'Invitee account', null)`;
+    for (const id of [influencer, inviter, other]) {
+      await sqlClient`INSERT INTO influencer_applications
+        (mobile_user_id, status, legal_name, email, phone, document_type, consent_version, identity_verified_at)
+        VALUES (${id}, 'approved', 'Identity review fixture', 'fixture@example.test', '+919999999999', 'passport', 'test', now())`;
+    }
     await sqlClient`INSERT INTO providers (id,mobile_user_id,name) VALUES (${business},${seller},'Fitness seller')`;
     await sqlClient`INSERT INTO provider_memberships (provider_id,mobile_user_id,role) VALUES (${business},${seller},'owner')`;
     await sqlClient`INSERT INTO product_categories (id,slug,name,status) VALUES (${category},${category},'Fitness','published')`;

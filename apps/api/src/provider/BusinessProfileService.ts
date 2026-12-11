@@ -102,7 +102,8 @@ export class BusinessProfileService {
     const [provider] = await db.select({ provider: providers }).from(providers)
       .innerJoin(mobileUsers, eq(providers.mobileUserId, mobileUsers.id))
       .innerJoin(providerApplications, eq(providers.sourceApplicationId, providerApplications.id))
-      .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true), eq(providerApplications.status, 'approved'), eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
+      .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true),
+        inArray(providerApplications.status, ['approved', 'pending_review']), eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
     if (!provider) throw notFound();
     if (viewerId) await this.assertViewerNotBlocked(provider.provider, viewerId, db, viewer);
     return provider.provider;
@@ -140,6 +141,7 @@ export class BusinessProfileService {
     const provider = await this.loadAvailable(providerId, userId);
     const role = await this.role(provider, userId);
     if (!role || !(analytics ? [...MANAGE, 'analyst'] : MANAGE).includes(role)) throw forbidden();
+    if (!analytics && provider.listingReviewStatus !== 'approved') throw new ApiError(409, 'listing_not_approved', 'The listing must be approved before the public profile can be edited.');
     return provider;
   }
 
@@ -189,11 +191,13 @@ export class BusinessProfileService {
     const match = (await this.services(provider)).find(row => row.service.categoryId === query.categoryId);
     if (!match) throw new ApiError(404, 'service_not_found', 'Service not found.');
     const { service, bookable } = match;
-    if (!bookable) return {
+    const pendingReview = provider.listingReviewStatus === 'pending_review';
+    if (!bookable || pendingReview) return {
       date: query.date, categoryId: service.categoryId, serviceMode: query.serviceMode,
       durationMinutes: service.durationMinutes ?? query.durationMinutes ?? 60,
       timeZone: 'Asia/Kolkata' as const, slots: [],
-      reason: service.available ? 'Contact this business for this service.' : 'This service is currently unavailable.',
+      reason: pendingReview ? 'Booking opens after admin approval.'
+        : service.available ? 'Contact this business for this service.' : 'This service is currently unavailable.',
     };
     if (service.durationMinutes && query.durationMinutes && service.durationMinutes !== query.durationMinutes) throw new ApiError(400, 'invalid_duration', 'Use the duration configured for this service.');
     const fields = businessPublicFields(provider);
@@ -229,7 +233,8 @@ export class BusinessProfileService {
     const scanStart = new Date(`${today}T00:00:00+05:30`), scanEnd = new Date(scanStart.getTime() + 14 * 86_400_000);
     const occupied = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), bookingOccupiesSlot, lt(bookings.startsAt, scanEnd), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${scanStart.toISOString()}::timestamptz`));
     const services = offerings.map(row => row.service);
-    const eligible = offerings.flatMap(({ service, bookable }) => bookable && service.available && service.modes.length ? [service] : []);
+    const approved = provider.listingReviewStatus === 'approved';
+    const eligible = offerings.flatMap(({ service, bookable }) => approved && bookable && service.available && service.modes.length ? [service] : []);
     const pilotOnly = offerings.length > 0 && offerings.every(row => row.typed);
     const canManage = role !== null && MANAGE.includes(role);
     const showAddress = canManage || !pilotOnly || services.some(service => service.available && service.modes.includes('center'));
@@ -248,7 +253,7 @@ export class BusinessProfileService {
       operatingStatus = eligible.length && !slots.some(result => result.slots.some(slot => slot.available)) ? 'fully_booked' : 'open';
     }
     return {
-      id: providerId, name: provider.name, providerKind: provider.providerKind, verified: true,
+      id: providerId, name: provider.name, providerKind: provider.providerKind, verified: approved, reviewStatus: provider.listingReviewStatus,
       description: fields.description, tagline: fields.tagline, brandAccentColor: fields.brandAccentColor, yearsInBusiness: fields.yearsInBusiness, certifications: fields.certifications, languages: fields.languages,
       avatarUrl: media.find(m => m.id === fields.logoId && m.kind === 'image')?.url ?? null,
       coverUrl: media.find(m => fields.coverIds.includes(m.id) && m.kind === 'image')?.url ?? null,
@@ -261,7 +266,7 @@ export class BusinessProfileService {
       events: eventRows.map(({ location, ...row }) => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), imageUrl: imageFor(eventMedia.filter(m => m.eventId === row.id).map(m => m.mediaAssetId)), locationLabel: location?.name ?? null })),
       stats: { followers: socialCounts.followers, following: socialCounts.following, clips: clipRows[0]?.count ?? 0, products: productRows.length, events: eventRows.length },
       ...(canManage ? { pilotCategoryIds: enabledPilotServiceCategoryIds() } : {}),
-      viewer: { role, isOwner: role === 'owner', canManage, canPublish: role !== null && PUBLISH.includes(role), canEditServices: canManage, canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
+      viewer: { role, isOwner: role === 'owner', canManage: approved && canManage, canPublish: approved && role !== null && PUBLISH.includes(role), canEditServices: approved && canManage, canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
     };
   }
 
@@ -283,7 +288,7 @@ export class BusinessProfileService {
       .innerJoin(providers, eq(businessProfileSaves.providerId, providers.id))
       .innerJoin(mobileUsers, eq(providers.mobileUserId, mobileUsers.id))
       .innerJoin(providerApplications, eq(providers.sourceApplicationId, providerApplications.id))
-      .where(and(eq(businessProfileSaves.mobileUserId, userId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true), eq(providerApplications.status, 'approved'), eq(providerApplications.mobileUserId, providers.mobileUserId),
+      .where(and(eq(businessProfileSaves.mobileUserId, userId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true), inArray(providerApplications.status, ['approved', 'pending_review']), eq(providerApplications.mobileUserId, providers.mobileUserId),
         unblockedBusiness(sql`${providers.id}`, sql`${providers.mobileUserId}`, userId, viewer ?? { id: userId, type: 'personal' }),
         position ? or(sql`${savedTime} < ${position.createdAt.toISOString()}::timestamptz`, and(sql`${savedTime} = ${position.createdAt.toISOString()}::timestamptz`, lt(businessProfileSaves.id, position.id))) : undefined,
       )).orderBy(desc(savedTime), desc(businessProfileSaves.id)).limit(limit + 1);
@@ -374,6 +379,8 @@ export class BusinessProfileService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
       const [currentProvider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
       if (!currentProvider) throw notFound();
+      const currentRole = await this.role(currentProvider, userId, tx);
+      if (!currentRole || !MANAGE.includes(currentRole)) throw forbidden();
       const existing = await tx.select().from(providerServiceOfferings).where(eq(providerServiceOfferings.providerId, providerId));
       const existingByCategory = new Map(existing.map(row => [row.categoryId, row]));
       const fields = businessPublicFields(currentProvider);

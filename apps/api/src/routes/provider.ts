@@ -25,6 +25,7 @@ import { providerBusinessService } from '../provider/ProviderBusinessService.js'
 import { bookingService } from '../booking/BookingService.js';
 import {
   requireAuth,
+  requireAdminSession,
   optionalAuth,
   requirePermission,
   type AppEnv,
@@ -482,6 +483,7 @@ providerAdminRoutes.get(
 
 providerAdminRoutes.post(
   '/applications/:id/review',
+  requireAdminSession,
   requirePermission('provider.verify'),
   async c => {
     try {

@@ -20,6 +20,9 @@ import { assertUsername } from '../usernames/UsernameService.js';
 import { contentRequiresReview } from '../publishing/publisher.js';
 import { canProfileViewContent } from '../social/ProfileFollowService.js';
 import { collaborationOutcome, profileScore } from './profileScore.js';
+import {
+  expireInfluencerApplicationEvidence, requireApprovedInfluencer, requireApprovedInfluencerApplication,
+} from './InfluencerApplicationService.js';
 
 type Profile = typeof profiles.$inferSelect;
 type Offer = typeof offers.$inferSelect;
@@ -167,8 +170,10 @@ async function requireCollaboration(executor: Database, id: string, userId: stri
   if (!row) throw notFound('Collaboration not found.');
   const isInfluencer = row.profile.mobileUserId === userId;
   if (role === 'influencer' && !isInfluencer) throw forbidden();
-  if (role === 'seller' || !isInfluencer) await requireSeller(userId, row.seller.id, executor);
-  return { row, role: (role ?? (isInfluencer ? 'influencer' : 'seller')) as Role };
+  const actorRole = role ?? (isInfluencer ? 'influencer' : 'seller');
+  if (actorRole === 'seller') await requireSeller(userId, row.seller.id, executor);
+  else await requireApprovedInfluencerApplication(userId, executor);
+  return { row, role: actorRole };
 }
 
 async function requireReadyMedia(ownerId: string, mediaId: string, kind: 'image' | 'video') {
@@ -203,6 +208,7 @@ export async function getMyInfluencerProfile(ownerId: string) {
 export async function saveProfile(ownerId: string, input: {
   username: string; displayName: string; photoMediaId?: string; bio: string; categories: string[]; portfolioMediaId?: string | null;
 }) {
+  await requireApprovedInfluencerApplication(ownerId);
   const username = assertUsername(input.username);
   if (input.photoMediaId) await requireReadyMedia(ownerId, input.photoMediaId, 'image');
   if (input.portfolioMediaId) await requireReadyMedia(ownerId, input.portfolioMediaId, 'video');
@@ -211,6 +217,7 @@ export async function saveProfile(ownerId: string, input: {
       const [active] = await tx.select({ id: mobileUsers.id }).from(mobileUsers)
         .where(and(eq(mobileUsers.id, ownerId), eq(mobileUsers.isActive, true))).for('update').limit(1);
       if (!active) throw new ApiError(403, 'forbidden', 'An active mobile account is required.');
+      await requireApprovedInfluencerApplication(ownerId, tx);
       const existing = await ownerProfile(ownerId, tx);
       const photoMediaId = input.photoMediaId ?? existing?.photoMediaId;
       if (!photoMediaId) throw new ApiError(400, 'photo_required', 'Add a profile photo.');
@@ -245,6 +252,8 @@ export async function listOffers(userId: string, role: Role, businessId?: string
   if (role === 'seller') {
     if (!businessId) throw new ApiError(400, 'validation_error', 'Choose a business.');
     await requireSeller(userId, businessId);
+  } else {
+    await requireApprovedInfluencer(userId);
   }
   const rows = await offerRows().where(role === 'seller' && businessId
     ? eq(offers.sellerProviderId, businessId)
@@ -313,8 +322,7 @@ export async function changeOfferState(
 }
 
 export async function listCollaborations(userId: string, role: Role, businessId?: string) {
-  const profile = role === 'influencer' ? await ownerProfile(userId) : null;
-  if (role === 'influencer' && !profile) return [];
+  const profile = role === 'influencer' ? await requireApprovedInfluencer(userId) : null;
   if (role === 'seller') {
     if (!businessId) throw new ApiError(400, 'validation_error', 'Choose a business.');
     await requireSeller(userId, businessId);
@@ -334,8 +342,9 @@ export async function startCollaboration(userId: string, offerId: string, invite
     if (!row || row.seller.status !== 'active' || !eligibleProduct(row.product)) throw notFound('Offer not found.');
     if (!['scheduled', 'active'].includes(offerStatus(row.offer))) throw conflict('This campaign is closed.');
     if (inviteUsername) await requireSeller(userId, row.seller.id, tx);
-    const profile = inviteUsername ? await findPublicProfile(inviteUsername, tx) : await ownerProfile(userId, tx);
-    if (!profile) throw notFound(inviteUsername ? 'Influencer not found.' : 'Create an Influencer profile first.');
+    const profile = inviteUsername ? await findPublicProfile(inviteUsername, tx) : await requireApprovedInfluencer(userId, tx);
+    if (!profile) throw notFound('Influencer not found.');
+    if (inviteUsername) await requireApprovedInfluencerApplication(profile.mobileUserId, tx);
     if (profile.mobileUserId === row.seller.mobileUserId || (inviteUsername && profile.mobileUserId === userId)) {
       throw new ApiError(403, 'self_collaboration', 'Choose a separate seller and influencer.');
     }
@@ -425,6 +434,7 @@ export async function changePromotion(
   const status = action === 'submit' ? 'submitted' : action === 'request_changes' ? 'changes_requested' : action === 'publish' ? 'published' : 'approved';
   const result = await db.transaction(async tx => {
     const [offer] = await tx.select().from(offers).where(eq(offers.id, initial.offer.id)).for('update').limit(1);
+    if (role === 'influencer') await requireApprovedInfluencerApplication(userId, tx);
     const [promotion] = await tx.select().from(promotions).where(eq(promotions.id, id)).for('update').limit(1);
     if (!promotion || promotion.mediaId !== mediaId || promotion.caption !== initial.promotion?.caption ||
       promotion.updatedAt.getTime() !== initial.promotion.updatedAt.getTime()) {
@@ -618,8 +628,11 @@ export async function listMessages(userId: string, id: string, role: Role, befor
 }
 
 export async function sendMessage(userId: string, id: string, role: Role, message: string) {
-  const { row } = await requireCollaboration(db, id, userId, role);
-  const [created] = await db.insert(messages).values({ collaborationId: id, senderRole: role, message }).returning();
+  const { row, created } = await db.transaction(async tx => {
+    const { row } = await requireCollaboration(tx, id, userId, role);
+    const [created] = await tx.insert(messages).values({ collaborationId: id, senderRole: role, message }).returning();
+    return { row, created };
+  });
   await notify(role === 'seller' ? row.profile.mobileUserId : row.seller.mobileUserId,
     'New collaboration message', row.product.name, id, `collaboration-message:${created.id}`,
     role === 'influencer' ? row.seller.id : undefined);
@@ -731,6 +744,7 @@ export async function notifyExpiredInfluencerOffers(now = new Date()) {
 export function startInfluencerCampaignJob() {
   const run = () => {
     void notifyExpiredInfluencerOffers().catch(error => console.error('[influencer-campaign-job]', error));
+    void expireInfluencerApplicationEvidence().catch(() => console.error('[influencer-application] Could not delete expired evidence.'));
   };
   run();
   const interval = setInterval(run, 15 * 60 * 1_000);

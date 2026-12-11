@@ -174,6 +174,7 @@ export async function loadPublishers(
             id: providers.id,
             name: providers.name,
             publicProfile: providers.publicProfile,
+            listingReviewStatus: providers.listingReviewStatus,
           })
           .from(providers)
           .where(
@@ -231,8 +232,7 @@ export async function loadPublishers(
           ? await mediaService.getPublicContentDeliveryUrl(fields.logoMediaId, "image")
           : null
         : fields.avatarUrl,
-      // Business profiles only exist after an approved provider application.
-      verified: true,
+      verified: business.listingReviewStatus === 'approved',
       businessCategory: categoryByProvider.get(business.id) ?? null,
     });
   }));
@@ -300,7 +300,8 @@ export async function resolveOwnedPublisher(
       and(
         eq(providerMemberships.mobileUserId, ownerUserId),
         eq(providerMemberships.providerId, id),
-        eq(providers.status, "active")
+        eq(providers.status, "active"),
+        eq(providers.listingReviewStatus, 'approved')
       )
     )
     .limit(1);
@@ -338,7 +339,8 @@ export async function listOwnedPublishers(
     .where(
       and(
         eq(providerMemberships.mobileUserId, ownerUserId),
-        eq(providers.status, "active")
+        eq(providers.status, "active"),
+        eq(providers.listingReviewStatus, 'approved')
       )
     )
     .orderBy(providers.createdAt);

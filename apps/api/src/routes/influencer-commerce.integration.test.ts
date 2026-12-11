@@ -164,6 +164,9 @@ describe('Knock Shop influencer commerce', { skip: !database }, () => {
       { profile: profileA, creator: creatorA, offer: offerA, collaboration: collaborationA, promotion: promotionA, clip: clipA, video: videoA },
       { profile: profileB, creator: creatorB, offer: offerB, collaboration: collaborationB, promotion: promotionB, clip: clipB, video: videoB },
     ]) {
+      await sql`INSERT INTO influencer_applications
+        (mobile_user_id, status, legal_name, email, phone, document_type, consent_version, identity_verified_at)
+        VALUES (${pair.creator}, 'approved', 'Identity review fixture', 'fixture@example.test', '+919999999999', 'passport', 'test', now())`;
       await sql`
         INSERT INTO influencer_profiles (id, mobile_user_id, username, display_name, bio, categories)
         VALUES (${pair.profile}, ${pair.creator}, ${`test_${pair.profile.slice(0, 8)}`}, 'Commerce creator', 'Test', '[]')

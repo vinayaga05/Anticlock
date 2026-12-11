@@ -15,7 +15,7 @@ export const checkouts = pgTable('razorpay_checkouts', {
   id: uuid('id').primaryKey(),
   customerId: uuid('customer_id').notNull(),
   environment: text('environment').$type<RazorpayEnvironment>().notNull(),
-  kind: text('kind').$type<'booking' | 'shop'>().notNull(),
+  kind: text('kind').$type<'booking' | 'shop' | 'business_publication'>().notNull(),
   purchaseId: uuid('purchase_id').notNull(),
   purchaseKey: text('purchase_key').notNull(),
   receipt: text('receipt').notNull(),

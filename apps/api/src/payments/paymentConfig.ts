@@ -6,8 +6,8 @@ export function checkoutEnvironment(): RazorpayEnvironment {
   return process.env.KNOCK_RAZORPAY_MODE === 'live' ? 'live' : 'test';
 }
 
-export function checkoutEnabled(kind: 'booking' | 'shop') {
-  const suffix = kind === 'booking' ? 'BOOKINGS' : 'SHOP';
+export function checkoutEnabled(kind: 'booking' | 'shop' | 'business_publication') {
+  const suffix = kind === 'booking' ? 'BOOKINGS' : kind === 'shop' ? 'SHOP' : 'BUSINESS_PUBLICATION';
   return process.env[`KNOCK_RAZORPAY_ENABLE_${suffix}`] === 'true';
 }
 
@@ -28,7 +28,7 @@ export function webhookSecret(environment: RazorpayEnvironment) {
   return process.env[`RAZORPAY_${environment.toUpperCase()}_WEBHOOK_SECRET`];
 }
 
-export function assertNewCheckoutAllowed(kind: 'booking' | 'shop') {
+export function assertNewCheckoutAllowed(kind: 'booking' | 'shop' | 'business_publication') {
   const environment = checkoutEnvironment();
   if (!checkoutEnabled(kind) || !credentials(environment) || !webhookSecret(environment) ||
       (environment === 'live' && process.env.KNOCK_RAZORPAY_LIVE_APPROVED !== 'true')) {

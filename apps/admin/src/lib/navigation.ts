@@ -20,6 +20,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'people', label: 'People & Providers', icon: 'users', items: [
       { href: '/providers', label: 'Providers', permission: 'provider.read' },
+      { href: '/business-review', label: 'Business Review', permission: 'provider.read' },
       { href: '/app-users', label: 'App users', permission: 'users.read' },
     ],
   },
@@ -51,7 +52,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/shop/products', label: 'Products', permission: 'catalog.read' },
       { href: '/shop/catalog', label: 'Shop catalog', permission: 'catalog.read' },
       { href: '/shop/orders', label: 'Orders', permission: 'orders.manage' },
-      { href: '/influencers', label: 'Influencers', anyOf: ['catalog.read', 'orders.manage'] },
+      { href: '/influencers', label: 'Influencers', anyOf: ['catalog.read', 'orders.manage', 'influencers.identity_review'] },
+      { href: '/business-referral-earnings', label: 'Business referral earnings', permission: 'orders.manage' },
     ],
   },
   {

@@ -289,7 +289,9 @@ export const PROVIDER_FORM_FIELD_ALIASES: Record<string, string> = {
   'profile.introVideo': 'profile.introVideoMediaId',
 };
 
-export const CreateProviderApplicationRequestSchema = z.object({});
+export const CreateProviderApplicationRequestSchema = z.object({
+  source: z.enum(['direct', 'influencer']).optional(),
+});
 export type CreateProviderApplicationRequest = z.infer<
   typeof CreateProviderApplicationRequestSchema
 >;
@@ -333,6 +335,11 @@ export const ProviderCategoryLabelSchema = z.object({
 export type ProviderCategoryLabel = z.infer<typeof ProviderCategoryLabelSchema>;
 
 export const ProviderApplicationSummarySchema = z.object({
+  source: z.enum(['direct', 'influencer']).optional(),
+  isReferralAuthor: z.boolean().optional(),
+  paymentStatus: z.enum(['not_required', 'required', 'verified']).optional(),
+  paymentAmountPaise: z.number().int().nonnegative().optional(),
+  visibility: z.enum(['private', 'public']).optional(),
   id: z.string().uuid(),
   businessName: z.string(),
   providerKind: ProviderKindSchema,
@@ -475,6 +482,7 @@ export const PROVIDER_APPLICANT_SUBMITTABLE_STATUSES: ProviderApplicationStatus[
 
 export const ProviderApplicationReviewRequestSchema = z.object({
   action: ProviderApplicationReviewActionSchema,
+  version: z.number().int().positive().safe().optional(),
   notes: z.string().max(2000).optional(),
   infoRequestMessage: z.string().max(2000).optional(),
 });
@@ -530,6 +538,7 @@ export type ProviderKycUploadRequest = z.infer<
 export const ServiceModeFlagsSchema = z.array(z.enum(['center', 'home', 'online']));
 
 export const MarketplaceProviderCardSchema = z.object({
+  reviewStatus: z.enum(['pending_review', 'approved']).optional(),
   id: z.string().uuid(),
   name: z.string(),
   providerKind: ProviderKindSchema,

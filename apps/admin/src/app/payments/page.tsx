@@ -28,30 +28,26 @@ const label = (value: string) => value.replaceAll('_', ' ');
 function BusinessFeeForm({ initial }: { initial: BusinessPublicationFee }) {
   const cache = useQueryClient();
   const [amount, setAmount] = useState(String(initial.amountPaise / 100));
-  const [apple, setApple] = useState(initial.appleProductId ?? '');
-  const [google, setGoogle] = useState(initial.googleProductId ?? '');
   const save = useMutation({
     mutationFn: (input: BusinessPublicationFee) => apiFetch('/admin/payments/business-publication-fee', {
       method: 'PUT', body: JSON.stringify(input),
     }),
     onSuccess: () => void cache.invalidateQueries({ queryKey: ['admin', 'business-publication-fee'] }),
   });
-  const amountPaise = /^\d+(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : 0;
+  const amountPaise = /^\d+(\.\d{1,2})?$/.test(amount.trim()) ? Math.round(Number(amount) * 100) : NaN;
+  const validFee = amountPaise === 0 || (amountPaise >= 100 && amountPaise <= 2147483647);
   return (
     <form className="card" onSubmit={event => {
       event.preventDefault();
-      if (amountPaise >= 100 && amountPaise <= 2147483647) save.mutate({
-        amountPaise, appleProductId: apple.trim() || null, googleProductId: google.trim() || null,
+      if (validFee) save.mutate({
+        amountPaise, appleProductId: initial.appleProductId, googleProductId: initial.googleProductId,
       });
     }}>
       <h2>Business publication fee</h2>
-      <p>One payment per business application, collected before submission.</p>
+      <p>New listings use the fee configured here. Enter ₹0 for free publication or set a fee of at least ₹1.</p>
       <label>Fee in INR <input required inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>{' '}
-      <label>App Store product ID <input maxLength={200} value={apple} onChange={e => setApple(e.target.value)} /></label>{' '}
-      <label>Google Play product ID <input maxLength={200} value={google} onChange={e => setGoogle(e.target.value)} /></label>{' '}
-      <p>Set matching prices in App Store Connect and Google Play Console. Storefront prices apply at purchase.</p>
-      <p>Business publication billing is pending store integration. Saving these settings configures the intended fee.</p>
-      <button className="btn secondary" disabled={save.isPending || amountPaise < 100 || amountPaise > 2147483647}>Save fee</button>
+      <p>Influencer listings use Razorpay checkout. The draft moves to the selected owner after Knock verifies payment. A zero fee assigns the owner immediately.</p>
+      <button className="btn secondary" disabled={save.isPending || !validFee}>Save fee</button>
       {save.isSuccess ? <p role="status">Fee settings saved.</p> : null}
       {save.isError ? <p role="alert">{save.error.message}</p> : null}
     </form>
@@ -182,6 +178,7 @@ function Payments() {
         </select></label>{' '}
         <label>Purchase <select value={kind} onChange={e => { setKind(e.target.value); setOffset(0); }}>
           <option value="">All</option><option value="booking">Booking</option><option value="shop">Shop</option>
+          <option value="business_publication">Business publication</option>
         </select></label>{' '}
         <label>Status <select value={status} onChange={e => { setStatus(e.target.value); setOffset(0); }}>
           <option value="">All</option>
@@ -202,8 +199,10 @@ function Payments() {
           <p>Razorpay {payment.orderId ?? 'order pending'} {payment.paymentReference ? `· ${payment.paymentReference}` : ''}</p>
           <p>Refund {label(payment.refundStatus)}{payment.issue ? ` · ${label(payment.issue)}` : ''}{payment.failures ? ` · ${payment.failures} failed checks` : ''}</p>
           {payment.fulfillment === 'fulfilled' ? (
-            <Link href={payment.kind === 'booking' ? `/bookings/${payment.purchaseId}/settlements` : '/shop/orders'}>
-              {payment.kind === 'booking' ? 'Related booking' : 'Shop orders'}
+            <Link href={payment.kind === 'booking' ? `/bookings/${payment.purchaseId}/settlements`
+              : payment.kind === 'business_publication' ? `/providers/${payment.purchaseId}` : '/shop/orders'}>
+              {payment.kind === 'booking' ? 'Related booking'
+                : payment.kind === 'business_publication' ? 'Business review' : 'Shop orders'}
             </Link>
           ) : null}{' '}
           <button className="btn secondary" aria-expanded={expanded === payment.checkoutId}

@@ -5,7 +5,7 @@ import { CreateOrderRequestSchema } from './shop.js';
 export const CheckoutIdSchema = z.string().uuid();
 export const PaiseSchema = z.number().int().min(0).max(2_147_483_647);
 export const BusinessPublicationFeeSchema = z.object({
-  amountPaise: PaiseSchema.min(100),
+  amountPaise: PaiseSchema.refine(amount => amount === 0 || amount >= 100, 'Set zero for free publication or enter at least ₹1.'),
   appleProductId: z.string().trim().min(1).max(200).nullable(),
   googleProductId: z.string().trim().min(1).max(200).nullable(),
 }).strict();
@@ -19,6 +19,7 @@ export const PaymentCheckoutRequestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('shop'), cart: CreateOrderRequestSchema.extend({
     items: CreateOrderRequestSchema.shape.items.max(50),
   }) }).strict(),
+  z.object({ kind: z.literal('business_publication'), applicationId: CheckoutIdSchema }).strict(),
 ]);
 export type PaymentCheckoutRequest = z.infer<typeof PaymentCheckoutRequestSchema>;
 
@@ -37,7 +38,7 @@ export const PaymentRefundRequestSchema = z.object({
 
 export const PaymentPurchaseSchema = z.object({
   checkoutId: CheckoutIdSchema,
-  kind: z.enum(['booking', 'shop']),
+  kind: z.enum(['booking', 'shop', 'business_publication']),
   purchaseId: CheckoutIdSchema,
   reference: z.string(),
   title: z.string(),

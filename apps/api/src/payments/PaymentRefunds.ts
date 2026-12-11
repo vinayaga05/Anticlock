@@ -97,7 +97,7 @@ export async function recordRefund(environment: RazorpayEnvironment, result: Gat
         }).onConflictDoNothing();
         await syncBookingSettlement(tx, booking);
       }
-    } else {
+    } else if (checkout.kind === 'shop') {
       const [order] = await tx.select().from(orders).where(eq(orders.id, checkout.purchaseId)).for('update');
       const processed = await tx.select().from(refunds).where(and(refundsForPayment(payment), eq(refunds.status, 'processed')));
       const refunded = refundBalance(processed);

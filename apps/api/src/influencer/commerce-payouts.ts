@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditLogs } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
+import { requireApprovedInfluencer } from '../influencers/InfluencerApplicationService.js';
 import { commercePolicy, DAY_MS, payoutCycleStart, type PayoutEvent } from './commerce-policy.js';
 import { lockInfluencerFinance, publishCommerceNotices } from './commerce-ledger.js';
 import type { CommerceTransaction } from './commerce-referrals.js';
@@ -40,13 +41,7 @@ const payoutFields = sql`
 `;
 
 export async function ownedInfluencer(userId: string) {
-  const [profile] = await db.execute<{ id: string }>(sql`
-    SELECT profile.id FROM influencer_profiles profile
-    JOIN mobile_users mobile ON mobile.id = profile.mobile_user_id AND mobile.is_active
-    WHERE profile.mobile_user_id = ${userId}
-  `);
-  if (!profile) throw new ApiError(404, 'influencer_not_found', 'Enable your Influencer profile first');
-  return profile.id;
+  return (await requireApprovedInfluencer(userId)).id;
 }
 
 export async function payoutSetup(influencerId: string) {

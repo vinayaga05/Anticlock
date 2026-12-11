@@ -2085,6 +2085,8 @@ async function migrate() {
 
   const influencerSchema = await readFile(new URL('../../src/db/migrations/influencer.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(influencerSchema); });
+  const influencerApplications = await readFile(new URL('../../src/db/migrations/influencer-applications.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(influencerApplications); });
   await applyInfluencerCommerceSchema();
   await applyLiveSchema();
   await applyLiveProgrammingSchema();
@@ -2092,10 +2094,16 @@ async function migrate() {
   const knockReferrals = await readFile(new URL('../../src/db/migrations/knock-referrals.sql', import.meta.url), 'utf8');
   const bookingSettlements = await readFile(new URL('../../src/db/migrations/booking-settlements.sql', import.meta.url), 'utf8');
   const razorpaySchema = await readFile(new URL('../../src/db/migrations/razorpay.sql', import.meta.url), 'utf8');
+  const businessReferralsSchema = await readFile(new URL('../../src/db/migrations/business-referrals.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => {
     await transaction.unsafe(knockReferrals).simple();
     await transaction.unsafe(bookingSettlements).simple();
     await transaction.unsafe(razorpaySchema).simple();
+    await transaction.unsafe(businessReferralsSchema).simple();
+    const ownershipTransferSchema = await readFile(new URL('../../src/db/migrations/business-ownership-transfer.sql', import.meta.url), 'utf8');
+    await transaction.unsafe(ownershipTransferSchema).simple();
+    const businessPublicationCheckout = await readFile(new URL('../../src/db/migrations/business-publication-checkout.sql', import.meta.url), 'utf8');
+    await transaction.unsafe(businessPublicationCheckout).simple();
   });
 
   const messageReadSchema = await readFile(new URL('../../src/db/migrations/message-notification-reads.sql', import.meta.url), 'utf8');
@@ -2117,6 +2125,9 @@ async function migrate() {
   await sql.begin(async transaction => { await transaction.unsafe(chatLocationSchema); });
   const followSuggestionsSchema = await readFile(new URL('../../src/db/migrations/follow-suggestions.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(followSuggestionsSchema); });
+
+  const newsSchema = await readFile(new URL("../../src/db/migrations/content-news.sql", import.meta.url), "utf8");
+  await sql.begin(async transaction => { await transaction.unsafe(newsSchema).simple(); });
 
   console.log("Migrations applied.");
   await sql.end({ timeout: 5 });

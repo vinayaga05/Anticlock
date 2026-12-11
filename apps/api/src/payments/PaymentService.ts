@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { PaymentCheckoutRequest, PaymentPurchase, PaymentVerification } from '@anticlock/contracts';
 import { db } from '../db/client.js';
-import { bookings, orders } from '../db/schema.js';
+import { auditLogs, bookings, orders, providerApplications } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
 import { bookingService } from '../booking/BookingService.js';
 import { orderService } from '../shop/OrderService.js';
 import { notificationService } from '../notifications/NotificationService.js';
+import { assignSelectedBusinessOwner } from '../provider/businessOwnerAssignment.js';
+import { listingDetails } from '../provider/businessPublication.js';
 import { assertNewCheckoutAllowed, checkoutEnvironment, credentials, gatewayCredentials, type RazorpayEnvironment } from './paymentConfig.js';
 import { attempts, checkoutKeys, checkouts, receiptOutbox, refunds, type Checkout } from './paymentSchema.js';
 import { razorpay, verifyRazorpaySignature, type GatewayOrder, type GatewayPayment } from './razorpayGateway.js';
@@ -23,6 +25,7 @@ function hash(value: unknown) {
 }
 
 function purchaseKey(request: PaymentCheckoutRequest) {
+  if (request.kind === 'business_publication') return request.applicationId.toLowerCase();
   if (request.kind === 'booking') {
     return hash([request.booking.providerId.toLowerCase(), new Date(request.booking.startsAt).toISOString()]);
   }
@@ -48,7 +51,7 @@ async function readCheckout(id: string, customerId?: string) {
 
 async function releaseHold(tx: PaymentTransaction, checkout: Checkout) {
   if (checkout.kind === 'booking') await bookingService.expireHeldBooking(tx, checkout.purchaseId);
-  else await orderService.expireHeldOrder(tx, checkout.purchaseId);
+  else if (checkout.kind === 'shop') await orderService.expireHeldOrder(tx, checkout.purchaseId);
 }
 
 async function expireIfDue(tx: PaymentTransaction, checkout: Checkout) {
@@ -67,7 +70,8 @@ async function createSession(customerId: string, idempotencyKey: string, request
   }
   const requestHash = request.kind === 'shop'
     ? hash({ kind: request.kind, cart: { ...request.cart, referralTokens: undefined } })
-    : hash({ kind: request.kind, booking: { ...request.booking, amount: undefined } });
+    : request.kind === 'booking' ? hash({ kind: request.kind, booking: { ...request.booking, amount: undefined } })
+      : hash(request);
   const key = purchaseKey(request);
   return db.transaction(async tx => {
     await lockCustomer(tx, customerId);
@@ -99,7 +103,28 @@ async function createSession(customerId: string, idempotencyKey: string, request
       Date.now() + HOLD_MS,
       request.kind === 'booking' ? new Date(request.booking.startsAt).getTime() : Infinity,
     ));
-    const [session] = request.kind === 'booking'
+    const [session] = request.kind === 'business_publication'
+      ? await (async () => {
+        const [application] = await tx.select().from(providerApplications)
+          .where(eq(providerApplications.id, request.applicationId)).for('update');
+        if (!application || application.referrerId !== customerId || application.mobileUserId !== customerId ||
+            application.status !== 'draft' || !application.intendedOwnerId || application.ownerInviteState === 'accepted' ||
+            application.publicationPaymentVerifiedAt || !application.publicationAmountPaise) {
+          throw new ApiError(409, 'publication_unavailable', 'This business draft is not awaiting influencer payment.');
+        }
+        const [created] = await tx.insert(checkouts).values({
+          id, customerId, environment, kind: request.kind, purchaseId: application.id, purchaseKey: key, receipt,
+          expiresAt, subtotalPaise: application.publicationAmountPaise, discountPaise: 0,
+          amountPaise: application.publicationAmountPaise, feesPaise: 0, taxPaise: 0, status: 'creating',
+        }).returning();
+        await tx.insert(auditLogs).values({
+          actorId: customerId, action: 'business_referral.payment_started',
+          entityType: 'provider_application', entityId: application.id,
+          metadata: { checkoutId: id, amountPaise: application.publicationAmountPaise },
+        });
+        return [created!];
+      })()
+      : request.kind === 'booking'
       ? await (async () => {
         const row = await bookingService.reserveBooking(tx, customerId, request.booking, expiresAt);
         const subtotalPaise = row.amount! * 100;
@@ -130,7 +155,7 @@ async function createSession(customerId: string, idempotencyKey: string, request
     if (session.status === 'free') {
       const fulfilled = session.kind === 'booking'
         ? await bookingService.finalizeHeldBooking(tx, session.purchaseId)
-        : await orderService.finalizeHeldOrder(tx, session.purchaseId, receipt);
+        : session.kind === 'shop' ? await orderService.finalizeHeldOrder(tx, session.purchaseId, receipt) : false;
       if (!fulfilled) throw new ApiError(409, 'purchase_unavailable', 'This purchase is no longer available.');
       await tx.insert(receiptOutbox).values({ checkoutId: id });
       await tx.update(checkouts).set({ fulfillment: 'fulfilled' }).where(eq(checkouts.id, id));
@@ -234,7 +259,20 @@ export async function recordPayment(checkout: Checkout, payment: GatewayPayment)
       else if (payment.amount_refunded) issue = 'already_refunded';
       else if (successor) issue = 'replacement_checkout_exists';
       else {
-        const fulfilled = session.kind === 'booking'
+        const fulfilled = session.kind === 'business_publication'
+          ? await (async () => {
+            const [application] = await tx.select().from(providerApplications)
+              .where(eq(providerApplications.id, session.purchaseId)).for('update');
+            if (!application || application.publicationAmountPaise !== payment.amount) return false;
+            try {
+              await assignSelectedBusinessOwner(tx, application, `razorpay:${session.environment}:${payment.id}`);
+              return true;
+            } catch (error) {
+              if (error instanceof ApiError && ['owner_assignment_unavailable', 'owner_unavailable'].includes(error.code)) return false;
+              throw error;
+            }
+          })()
+          : session.kind === 'booking'
           ? await bookingService.finalizeHeldBooking(tx, session.purchaseId, {
             reference: `razorpay:${session.environment}:${payment.id}`, amountPaise: payment.amount,
           })
@@ -269,6 +307,13 @@ export async function reconcileCheckout(id: string) {
 }
 
 async function purchaseRows(checkout: Checkout) {
+  if (checkout.kind === 'business_publication') {
+    const [application] = await db.select().from(providerApplications).where(eq(providerApplications.id, checkout.purchaseId));
+    return {
+      reference: checkout.purchaseId, title: application ? `${listingDetails(application).name} publication` : 'Business publication',
+      merchant: 'Knock', startsAt: null, purchaseStatus: application?.status ?? null,
+    };
+  }
   if (checkout.kind === 'booking') {
     const [booking] = await db.select().from(bookings).where(eq(bookings.id, checkout.purchaseId));
     const title = booking?.detail.serviceTitle;
@@ -356,6 +401,7 @@ export async function listCustomerPayments(customerId: string, kind: Checkout['k
 export async function deliverPaymentReceipt(id: string) {
   const checkout = await readCheckout(id);
   const booking = checkout.kind === 'booking';
+  const publication = checkout.kind === 'business_publication';
   const summary = await purchaseRows(checkout);
   if (booking) {
     const [row] = await db.select().from(bookings).where(eq(bookings.id, checkout.purchaseId));
@@ -365,8 +411,18 @@ export async function deliverPaymentReceipt(id: string) {
     idempotencyKey: `razorpay:${id}:customer`,
     type: 'status_update',
     title: checkout.status === 'free' ? 'Checkout complete' : 'Payment received',
-    body: booking ? 'Your booking is awaiting provider confirmation.' : `Your Shop order ${summary.reference} is confirmed.`,
+    body: booking ? 'Your booking is awaiting provider confirmation.' : publication
+      ? 'Your selected Knock account can now complete the business profile.' : `Your Shop order ${summary.reference} is confirmed.`,
     data: booking ? { kind: 'booking', bookingId: checkout.purchaseId, screen: 'BookingDetail' }
-      : { kind: 'shop_order', orderId: checkout.purchaseId, screen: 'MyOrders' },
+      : publication ? { kind: 'business_referral', applicationId: checkout.purchaseId }
+        : { kind: 'shop_order', orderId: checkout.purchaseId, screen: 'MyOrders' },
   });
+  if (publication && checkout.fulfillment === 'fulfilled') {
+    const [application] = await db.select().from(providerApplications).where(eq(providerApplications.id, checkout.purchaseId));
+    if (application?.intendedOwnerId) await notificationService.notifyUser(application.intendedOwnerId, {
+      idempotencyKey: `business-publication:${id}:owner`, type: 'status_update',
+      title: 'Business profile ready', body: `Complete ${listingDetails(application).name} in My Businesses.`,
+      data: { kind: 'business_owner_update', applicationId: application.id },
+    });
+  }
 }

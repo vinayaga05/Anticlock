@@ -486,8 +486,9 @@ export const providers = pgTable("providers", {
   allowFollowRequests: boolean("allow_follow_requests").notNull().default(true),
   showFollowerLists: boolean("show_follower_lists").notNull().default(true),
   allowMessages: boolean("allow_messages").notNull().default(true),
-  /** The approved application that created this business profile. */
+  /** The application that created this business profile. */
   sourceApplicationId: uuid("source_application_id"),
+  listingReviewStatus: text("listing_review_status").$type<'pending_review' | 'approved'>().notNull().default('approved'),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -694,6 +695,7 @@ export const contentContainers = pgTable(
     ),
     format: text("format").notNull(),
     mediaType: text("media_type").notNull(),
+    headline: text("headline"),
     caption: text("caption").notNull().default(""),
     mediaIds: jsonb("media_ids").$type<string[]>().notNull().default([]),
     thumbnailMediaId: uuid("thumbnail_media_id").references(
@@ -784,6 +786,7 @@ export const contentPosts = pgTable(
     ),
     format: text("format").notNull(),
     mediaType: text("media_type").notNull(),
+    headline: text("headline"),
     caption: text("caption").notNull().default(""),
     mediaIds: jsonb("media_ids").$type<string[]>().notNull().default([]),
     thumbnailMediaId: uuid("thumbnail_media_id").references(
@@ -1168,6 +1171,16 @@ export const providerApplications = pgTable("provider_applications", {
     .references(() => mobileUsers.id, { onDelete: "cascade" }),
   providerKind: text("provider_kind").notNull().default("business"),
   status: text("status").notNull().default("draft"),
+  referrerId: uuid("referrer_id").references(() => mobileUsers.id, { onDelete: 'set null' }),
+  submissionSource: text("submission_source").$type<'direct' | 'influencer'>().notNull().default('direct'),
+  intendedOwnerId: uuid("intended_owner_id").references(() => mobileUsers.id, { onDelete: 'set null' }),
+  ownerInviteState: text("owner_invite_state").$type<'pending' | 'accepted' | 'declined' | 'revoked'>(),
+  ownerInviteExpiresAt: timestamp("owner_invite_expires_at", { withTimezone: true }),
+  referralVersion: integer("referral_version").notNull().default(1),
+  influencerConfirmedVersion: integer("influencer_confirmed_version"),
+  publicationAmountPaise: integer("publication_amount_paise"),
+  publicationPaymentVerifiedAt: timestamp("publication_payment_verified_at", { withTimezone: true }),
+  publicationVisibility: text("publication_visibility").$type<'private' | 'public'>().notNull().default('private'),
   commonPayload: jsonb("common_payload").$type<Record<string, unknown>>(),
   dynamicPayload: jsonb("dynamic_payload").$type<Record<string, unknown>>(),
   workflowSnapshot: jsonb("workflow_snapshot").$type<import("@anticlock/contracts").ProviderServiceWorkflowSnapshot>(),
@@ -1214,6 +1227,7 @@ export const providerApplicationDocuments = pgTable(
       .notNull()
       .references(() => mediaAssets.id, { onDelete: "cascade" }),
     aadhaarEncrypted: text("aadhaar_encrypted"),
+    applicantId: uuid("applicant_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

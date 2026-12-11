@@ -205,8 +205,8 @@ function toCard(
     workingDays: view.workingDays,
     openingTime: view.openingTime,
     closingTime: view.closingTime,
-    // Business profiles only exist after an approved application.
-    verified: true,
+    verified: row.listingReviewStatus === 'approved',
+    reviewStatus: row.listingReviewStatus,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -462,6 +462,12 @@ export class ProviderBusinessService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
       const [provider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
       if (!provider) throw appError('Business not found', 'not_found', 404);
+      const [membership] = await tx.select({ role: providerMemberships.role }).from(providerMemberships)
+        .where(and(eq(providerMemberships.providerId, providerId), eq(providerMemberships.mobileUserId, mobileUserId)));
+      if (!membership || !MANAGE_ROLES.has(membership.role)) throw appError('Business management access has changed.', 'forbidden', 403);
+      if (provider.status !== 'active' || provider.listingReviewStatus !== 'approved') {
+        throw appError('The listing must be approved before the public profile can be edited.', 'listing_not_approved', 409);
+      }
       const pp = obj(provider.publicProfile);
       const common = obj(pp.common);
       const basic = { ...obj(common.basic) };

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
+import { ApplicationsPanel } from './ApplicationsPanel';
 import { CampaignsPanel } from './CampaignsPanel';
 import { OrdersPanel, PayoutsPanel } from './CommercePanels';
 
@@ -31,13 +32,20 @@ function InfluencerOperations() {
       user?.roles.some((role) => role === 'finance' || role === 'super_admin')
     );
   const tabs = [
+    ...(hasPermission('influencers.identity_review')
+      ? [{ id: 'applications', label: 'Influencer Applications' }]
+      : []),
     ...(hasPermission('catalog.read')
       ? [{ id: 'campaigns', label: 'Campaigns and moderation' }]
       : []),
     ...(canManageOrders ? [{ id: 'orders', label: 'Order attribution' }] : []),
     ...(canReconcile ? [{ id: 'payouts', label: 'Payouts' }] : []),
   ];
-  const preferred = selected ?? (initialOrderNumber ? 'orders' : 'campaigns');
+  const preferred = selected ?? (initialOrderNumber
+    ? 'orders'
+    : hasPermission('influencers.identity_review')
+      ? 'applications'
+      : 'campaigns');
   const active = tabs.find((tab) => tab.id === preferred)?.id ?? tabs[0]?.id;
 
   return (
@@ -59,6 +67,7 @@ function InfluencerOperations() {
         ))}
       </nav>
       <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
+        {active === 'applications' && <ApplicationsPanel />}
         {active === 'campaigns' && (
           <CampaignsPanel
             canPause={hasPermission('catalog.write')}

@@ -165,7 +165,8 @@ function ReviewDecision({
   canReview: boolean;
 }) {
   const qc = useQueryClient();
-  const [decision, setDecision] = useState<ProviderApplicationReviewAction | null>(null);
+  const [selection, setSelection] = useState<{ action: ProviderApplicationReviewAction; version: number } | null>(null);
+  const decision = selection?.action;
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [confirmation, setConfirmation] = useState<ProviderApplicationReviewAction | null>(null);
@@ -182,7 +183,7 @@ function ReviewDecision({
       void qc.invalidateQueries({ queryKey: ['admin', 'provider', 'applications', 'list'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       setConfirmation(input.action);
-      setDecision(null);
+      setSelection(null);
       reviewHeading.current?.focus();
     },
     onError: error => {
@@ -197,7 +198,7 @@ function ReviewDecision({
   }, [decision]);
 
   function choose(action: ProviderApplicationReviewAction | null) {
-    setDecision(action);
+    setSelection(action ? { action, version: Date.parse(application.updatedAt) } : null);
     setMessage('');
     setFieldError('');
     review.reset();
@@ -206,7 +207,8 @@ function ReviewDecision({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!decision) return;
+    if (!selection) return;
+    const { action, version } = selection;
     const trimmed = message.trim();
     if (decision !== 'approve' && !trimmed) {
       setFieldError(decision === 'reject' ? 'Enter a reason for the applicant.' : 'Enter the changes the applicant needs to make.');
@@ -215,8 +217,8 @@ function ReviewDecision({
     }
     review.mutate(
       decision === 'request_changes'
-        ? { action: decision, infoRequestMessage: trimmed }
-        : { action: decision, notes: trimmed || undefined },
+        ? { action, version, infoRequestMessage: trimmed }
+        : { action, version, notes: trimmed || undefined },
     );
   }
 

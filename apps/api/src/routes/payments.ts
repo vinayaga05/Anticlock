@@ -17,7 +17,7 @@ import { checkoutEnabled, checkoutEnvironment, credentials, webhookSecret } from
 import { attempts, businessPublicationFee, checkouts, inbox, refunds } from '../payments/paymentSchema.js';
 import { verifyRazorpaySignature } from '../payments/razorpayGateway.js';
 
-const kind = z.enum(['booking', 'shop']);
+const kind = z.enum(['booking', 'shop', 'business_publication']);
 const environment = z.enum(['test', 'live']);
 const paymentEvents = new Set(['payment.authorized', 'payment.captured', 'payment.failed', 'order.paid',
   'refund.created', 'refund.processed', 'refund.failed', 'refund.speed_changed']);
@@ -50,6 +50,7 @@ paymentMobileRoutes.get('/availability', c => {
     shop: true,
     bookingEnabled: checkoutEnabled('booking') && Boolean(credentials(mode) && webhookSecret(mode)),
     shopEnabled: checkoutEnabled('shop') && Boolean(credentials(mode) && webhookSecret(mode)),
+    businessPublicationEnabled: checkoutEnabled('business_publication') && Boolean(credentials(mode) && webhookSecret(mode)),
   });
 });
 

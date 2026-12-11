@@ -1,5 +1,6 @@
 import { isBusinessRegistrationField } from '@anticlock/contracts/provider-registration';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { isDeepStrictEqual } from 'node:util';
 import {
   allowedReviewActions,
   matchesPilotServiceTerms,
@@ -52,6 +53,12 @@ import {
 } from './FormSchemaService.js';
 import { computeApplicationReadiness, pilotOfferingTerms } from './applicationReadiness.js';
 import { ensureProviderIntroClip } from '../content/ContentPublishingService.js';
+import { requireApprovedInfluencerApplication } from '../influencers/InfluencerApplicationService.js';
+import { businessReferralEarnings } from '../db/businessReferralSchema.js';
+import {
+  assertReferralDraftEditable, findBusinessDuplicates, hideBusinessListing, isPublicationOwnerActive, lockListingDecisions,
+  notifyBusinessReferral, publicationBlockers, publicationFee, summarizePublication,
+} from './businessPublication.js';
 
 type ApplicationRow = typeof providerApplications.$inferSelect;
 type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -94,8 +101,11 @@ function normalizeBusinessDetails(value: Record<string, unknown>, prefix = ''): 
     return [key, item && typeof item === 'object' && !Array.isArray(item) ? normalizeBusinessDetails(item as Record<string, unknown>, path) : item];
   }));
 }
-function withoutPrivateBusinessDetails(value: Record<string, unknown>, prefix = ''): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !isBusinessRegistrationField(prefix ? `${prefix}.${key}` : key) && key !== 'identity')
+export function withoutPrivateBusinessDetails(value: Record<string, unknown>, prefix = ''): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => {
+    const path = prefix ? `${prefix}.${key}` : key;
+    return !isBusinessRegistrationField(path) && path !== 'identity' && !path.startsWith('identity.');
+  })
     .map(([key, item]) => [key, item && typeof item === 'object' && !Array.isArray(item) ? withoutPrivateBusinessDetails(item as Record<string, unknown>, prefix ? `${prefix}.${key}` : key) : item]));
 }
 
@@ -126,6 +136,7 @@ function toSummary(
     providerId: row.providerId ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    ...summarizePublication(row),
   };
 }
 
@@ -150,7 +161,7 @@ async function getCategoryLabels(categoryIds: string[]): Promise<ProviderCategor
   });
 }
 
-async function getDocuments(applicationId: string, dbReader: ApplicationReader = db) {
+async function getDocuments(applicationId: string, applicantId: string, dbReader: ApplicationReader = db) {
   const rows = await dbReader
     .select({
       fieldKey: providerApplicationDocuments.fieldKey,
@@ -163,7 +174,7 @@ async function getDocuments(applicationId: string, dbReader: ApplicationReader =
       mediaAssets,
       eq(providerApplicationDocuments.mediaAssetId, mediaAssets.id),
     )
-    .where(eq(providerApplicationDocuments.applicationId, applicationId));
+    .where(and(eq(providerApplicationDocuments.applicationId, applicationId), or(isNull(providerApplicationDocuments.applicantId), eq(providerApplicationDocuments.applicantId, applicantId))));
 
   return rows.map(r => ({
     fieldKey: r.fieldKey,
@@ -173,7 +184,7 @@ async function getDocuments(applicationId: string, dbReader: ApplicationReader =
   }));
 }
 
-async function getAadhaarMasked(applicationId: string, dbReader: ApplicationReader = db) {
+async function getAadhaarMasked(applicationId: string, applicantId: string, dbReader: ApplicationReader = db) {
   const [row] = await dbReader
     .select()
     .from(providerApplicationDocuments)
@@ -181,6 +192,7 @@ async function getAadhaarMasked(applicationId: string, dbReader: ApplicationRead
       and(
         eq(providerApplicationDocuments.applicationId, applicationId),
         eq(providerApplicationDocuments.fieldKey, AADHAAR_KEY),
+        or(isNull(providerApplicationDocuments.applicantId), eq(providerApplicationDocuments.applicantId, applicantId)),
       ),
     )
     .limit(1);
@@ -206,8 +218,8 @@ function profileMediaIds(commonPayload: Record<string, unknown>) {
 }
 
 async function buildReadiness(row: ApplicationRow, categoryIds: string[], dbReader: ApplicationReader = db) {
-  const docs = await getDocuments(row.id, dbReader);
-  const hasAadhaar = Boolean(await getAadhaarMasked(row.id, dbReader));
+  const docs = await getDocuments(row.id, row.mobileUserId, dbReader);
+  const hasAadhaar = Boolean(await getAadhaarMasked(row.id, row.mobileUserId, dbReader));
   if (!categoryIds.length) {
     return computeApplicationReadiness({
       schema: { sections: [], fields: [], categoryIds: [] },
@@ -261,7 +273,7 @@ export class ProviderApplicationService {
     const rows = await db
       .select()
       .from(providerApplications)
-      .where(eq(providerApplications.mobileUserId, mobileUserId))
+      .where(and(eq(providerApplications.mobileUserId, mobileUserId), sql`(${providerApplications.ownerInviteState} = 'accepted' OR ${providerApplications.submissionSource} = 'direct')`))
       .orderBy(desc(providerApplications.updatedAt));
 
     const services = rows.length
@@ -286,6 +298,7 @@ export class ProviderApplicationService {
         and(
           eq(providerApplications.mobileUserId, mobileUserId),
           ne(providerApplications.status, 'rejected'),
+          sql`(${providerApplications.ownerInviteState} = 'accepted' OR ${providerApplications.submissionSource} = 'direct')`,
         ),
       )
       .orderBy(desc(providerApplications.updatedAt))
@@ -305,7 +318,7 @@ export class ProviderApplicationService {
 
   private async toDetail(row: ApplicationRow): Promise<ProviderApplicationDetail> {
     const categoryIds = row.workflowSnapshot ? [row.workflowSnapshot.categoryId] : await getCategoryIds(row.id);
-    const savedDocuments = await getDocuments(row.id);
+    const savedDocuments = await getDocuments(row.id, row.mobileUserId);
     const documents = row.workflowSnapshot ? savedDocuments.filter(doc =>
       doc.fieldKey === AADHAAR_KEY || row.workflowSnapshot?.schema.fields.some(field =>
         field.type === 'document' && field.key === doc.fieldKey,
@@ -324,7 +337,7 @@ export class ProviderApplicationService {
       dynamicPayload: (row.dynamicPayload ?? {}) as Record<string, unknown>,
       ...(row.workflowSnapshot ? { workflow: row.workflowSnapshot } : {}),
       documents,
-      aadhaarMasked: await getAadhaarMasked(row.id),
+      aadhaarMasked: await getAadhaarMasked(row.id, row.mobileUserId),
       readiness,
       mediaPreviews: await this.mediaPreviews(commonPayload, documents),
     };
@@ -361,35 +374,28 @@ export class ProviderApplicationService {
     mobileUserId: string,
     body: CreateProviderApplicationRequest,
   ) {
-    const [{ count }] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(providerApplications)
-      .where(
-        and(
-          eq(providerApplications.mobileUserId, mobileUserId),
-          eq(providerApplications.status, 'draft'),
-        ),
-      );
-    if (count >= MAX_OPEN_DRAFTS) {
-      throw appError(
-        `You already have ${count} unfinished businesses. Finish or delete one first.`,
-        'too_many_drafts',
-        409,
-      );
-    }
+    const row = await db.transaction(async tx => {
+      const referred = body.source === 'influencer';
+      if (referred) await requireApprovedInfluencerApplication(mobileUserId, tx);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${mobileUserId}, 0))`);
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(providerApplications)
+        .where(and(eq(providerApplications.mobileUserId, mobileUserId), eq(providerApplications.status, 'draft')));
+      if (count >= MAX_OPEN_DRAFTS) {
+        throw appError(`You already have ${count} unfinished businesses. Finish or delete one first.`, 'too_many_drafts', 409);
+      }
 
-    const [row] = await db
-      .insert(providerApplications)
-      .values({
-        mobileUserId,
-        providerKind: 'business',
-        status: 'draft',
-        commonPayload: {},
-        dynamicPayload: {},
-      })
-      .returning();
+      const [created] = await tx.insert(providerApplications).values({
+        mobileUserId, providerKind: 'business', status: 'draft', commonPayload: {}, dynamicPayload: {},
+        ...(referred ? { submissionSource: 'influencer' as const, referrerId: mobileUserId } : {}),
+      }).returning();
+      if (referred) await tx.insert(auditLogs).values({
+        actorId: mobileUserId, action: 'business_referral.created',
+        entityType: 'provider_application', entityId: created!.id,
+      });
+      return created!;
+    });
 
-    return toSummary(row!, [], []);
+    return toSummary(row, [], []);
   }
 
   async updateApplication(
@@ -415,14 +421,25 @@ export class ProviderApplicationService {
         throw appError('Application cannot be edited in current status', 'invalid_status', 409);
       }
       requireWorkflowRevision(locked, body.workflowRevision);
-      const commonPayload = { ...locked.commonPayload, ...body.commonPayload };
-      const dynamicPayload = { ...locked.dynamicPayload, ...body.dynamicPayload };
+      assertReferralDraftEditable(locked);
+      const commonPayload = normalizeBusinessDetails({ ...locked.commonPayload, ...body.commonPayload });
+      const dynamicPayload = normalizeBusinessDetails({ ...locked.dynamicPayload, ...body.dynamicPayload });
+      if (summarizePublication(locked).isReferralAuthor && (body.aadhaarNumber ||
+          !isDeepStrictEqual(withoutPrivateBusinessDetails(commonPayload), commonPayload) ||
+          !isDeepStrictEqual(withoutPrivateBusinessDetails(dynamicPayload), dynamicPayload))) {
+        throw appError('The business owner completes identity and registration details.', 'owner_identity_required', 403);
+      }
+      const detailsChanged = locked.submissionSource === 'influencer' && (
+        !isDeepStrictEqual(withoutPrivateBusinessDetails(commonPayload), withoutPrivateBusinessDetails(locked.commonPayload ?? {})) ||
+        !isDeepStrictEqual(withoutPrivateBusinessDetails(dynamicPayload), withoutPrivateBusinessDetails(locked.dynamicPayload ?? {}))
+      );
       await tx
         .update(providerApplications)
         .set({
           providerKind: 'business',
-          commonPayload: normalizeBusinessDetails(commonPayload),
-          dynamicPayload: normalizeBusinessDetails(dynamicPayload),
+          commonPayload,
+          dynamicPayload,
+          ...(detailsChanged ? { referralVersion: locked.referralVersion + 1 } : {}),
           updatedAt: new Date(),
         })
         .where(eq(providerApplications.id, applicationId));
@@ -436,13 +453,14 @@ export class ProviderApplicationService {
             fieldKey: AADHAAR_KEY,
             mediaAssetId: await this.ensurePlaceholderMedia(tx, applicationId),
             aadhaarEncrypted: encrypted,
+            applicantId: mobileUserId,
           })
           .onConflictDoUpdate({
             target: [
               providerApplicationDocuments.applicationId,
               providerApplicationDocuments.fieldKey,
             ],
-            set: { aadhaarEncrypted: encrypted },
+            set: { aadhaarEncrypted: encrypted, applicantId: mobileUserId },
           });
       }
     });
@@ -513,6 +531,7 @@ export class ProviderApplicationService {
         throw appError('Application cannot be edited in current status', 'invalid_status', 409);
       }
       requireWorkflowRevision(locked, body.workflowRevision);
+      assertReferralDraftEditable(locked);
       const current = await getCategoryIds(applicationId, tx);
       if (current.length === 1 && current[0] === categoryId) return;
 
@@ -536,6 +555,7 @@ export class ProviderApplicationService {
           workflowSnapshot: nextWorkflow,
           ...(replacingWorkflow ? { commonPayload: common, dynamicPayload: {} } : {}),
           updatedAt: new Date(),
+          ...(locked.submissionSource === 'influencer' ? { referralVersion: locked.referralVersion + 1 } : {}),
         })
         .where(eq(providerApplications.id, applicationId));
     });
@@ -544,11 +564,14 @@ export class ProviderApplicationService {
   }
 
   async deleteApplication(mobileUserId: string, applicationId: string) {
-    const row = await this.requireOwnedApplication(mobileUserId, applicationId);
-    if (row.status === 'approved' || row.providerId) {
-      throw appError('An approved business cannot be deleted from the app', 'invalid_status', 409);
-    }
-    await db.delete(providerApplications).where(eq(providerApplications.id, applicationId));
+    await db.transaction(async tx => {
+      const row = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      assertReferralDraftEditable(row);
+      if (row.status === 'approved' || row.providerId || row.ownerInviteState === 'accepted') {
+        throw appError('An accepted or published business cannot be deleted from the app', 'invalid_status', 409);
+      }
+      await tx.delete(providerApplications).where(eq(providerApplications.id, applicationId));
+    });
   }
 
   async deleteDocument(mobileUserId: string, applicationId: string, fieldKey: string) {
@@ -565,6 +588,7 @@ export class ProviderApplicationService {
         and(
           eq(providerApplicationDocuments.applicationId, applicationId),
           eq(providerApplicationDocuments.fieldKey, fieldKey),
+          or(isNull(providerApplicationDocuments.applicantId), eq(providerApplicationDocuments.applicantId, mobileUserId)),
         ),
       );
     return this.getApplication(mobileUserId, applicationId);
@@ -574,6 +598,9 @@ export class ProviderApplicationService {
   async submitApplication(mobileUserId: string, applicationId: string, workflowRevision?: string) {
     const row = await db.transaction(async tx => {
       const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (locked.submissionSource === 'influencer' && locked.ownerInviteState !== 'accepted') {
+        throw appError('The selected owner receives this draft after the influencer publication payment is verified.', 'owner_assignment_pending', 409);
+      }
       if (!submittableStatuses.has(locked.status)) {
         throw appError(
           `An application that is ${locked.status.replace(/_/g, ' ')} cannot be submitted`,
@@ -592,7 +619,8 @@ export class ProviderApplicationService {
           readiness.missing,
         );
       }
-      await tx.update(providerApplications)
+      const fee = await publicationFee(tx, locked);
+      const [submitted] = await tx.update(providerApplications)
         // The previous review cycle's feedback is answered by resubmission;
         // the audit log retains it for reviewers.
         .set({
@@ -602,12 +630,16 @@ export class ProviderApplicationService {
           updatedAt: new Date(),
           infoRequestMessage: null,
           reviewNotes: null,
+          publicationAmountPaise: fee,
         })
-        .where(eq(providerApplications.id, applicationId));
-      return locked;
+        .where(eq(providerApplications.id, applicationId)).returning();
+      return this.publishPending(tx, submitted!, categoryIds);
     });
 
     await this.notifyApplicationSubmitted(row);
+    if (row.referrerId && row.influencerConfirmedVersion !== row.referralVersion) {
+      await notifyBusinessReferral(row.referrerId, row, 'confirm_revision', 'Business details need your confirmation', `Review the updated details for ${businessNameOf(row)}.`);
+    }
 
     return this.getApplication(mobileUserId, applicationId);
   }
@@ -637,6 +669,10 @@ export class ProviderApplicationService {
     body: ProviderKycUploadRequest & { durationMs?: number; width?: number; height?: number },
   ) {
     const row = await this.requireOwnedApplication(mobileUserId, applicationId);
+    assertReferralDraftEditable(row);
+    if (summarizePublication(row).isReferralAuthor && body.purpose !== 'profile') {
+      throw appError('The business owner completes identity and registration details.', 'owner_identity_required', 403);
+    }
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
@@ -668,6 +704,10 @@ export class ProviderApplicationService {
     purpose: 'document' | 'profile' = 'document',
   ) {
     const row = await this.requireOwnedApplication(mobileUserId, applicationId);
+    assertReferralDraftEditable(row);
+    if (summarizePublication(row).isReferralAuthor && purpose !== 'profile') {
+      throw appError('The business owner completes identity and registration details.', 'owner_identity_required', 403);
+    }
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
@@ -701,13 +741,13 @@ export class ProviderApplicationService {
 
     await db
       .insert(providerApplicationDocuments)
-      .values({ applicationId, fieldKey, mediaAssetId: asset.id })
+      .values({ applicationId, fieldKey, mediaAssetId: asset.id, applicantId: mobileUserId })
       .onConflictDoUpdate({
         target: [
           providerApplicationDocuments.applicationId,
           providerApplicationDocuments.fieldKey,
         ],
-        set: { mediaAssetId: asset.id, createdAt: new Date() },
+        set: { mediaAssetId: asset.id, applicantId: mobileUserId, aadhaarEncrypted: null, createdAt: new Date() },
       });
 
     await db
@@ -869,9 +909,10 @@ export class ProviderApplicationService {
   async reviewApplication(
     auth: AuthClaims,
     applicationId: string,
-    body: ProviderApplicationReviewRequest,
+    body: Omit<ProviderApplicationReviewRequest, 'action'> & { action: ProviderApplicationReviewRequest['action'] | 'unpublish'; version?: number; allowDuplicate?: boolean },
   ) {
     const now = new Date();
+    let earned = false;
     const updatedRow = await db.transaction(async tx => {
       const [row] = await tx
         .select()
@@ -880,8 +921,12 @@ export class ProviderApplicationService {
         .for('update');
       if (!row) throw appError('Application not found', 'not_found', 404);
       const previousStatus = normalizeProviderApplicationStatus(row.status);
+      if (body.version !== undefined && row.updatedAt.getTime() !== body.version) {
+        throw appError('This listing changed. Refresh it before reviewing.', 'stale_listing', 409);
+      }
 
-      if (!allowedReviewActions(row.status).includes(body.action)) {
+      const mayRequestChanges = body.action === 'request_changes' && row.status === 'inactive' && row.providerId;
+      if (body.action === 'unpublish' ? row.publicationVisibility !== 'public' : !mayRequestChanges && !allowedReviewActions(row.status).includes(body.action)) {
         throw appError(
           `Cannot ${body.action.replace(/_/g, ' ')} an application that is ${row.status.replace(/_/g, ' ')}`,
           'invalid_transition',
@@ -890,7 +935,11 @@ export class ProviderApplicationService {
       }
 
       let update: Partial<typeof providerApplications.$inferInsert>;
-      if (body.action === 'request_changes') {
+      if (body.action === 'unpublish') {
+        const notes = body.notes?.trim();
+        if (!notes) throw appError('Add a reason for unpublishing this business.', 'validation_error', 400);
+        update = { status: 'inactive', reviewNotes: notes };
+      } else if (body.action === 'request_changes') {
         const message = (body.infoRequestMessage ?? body.notes ?? '').trim();
         if (!message) {
           throw appError('Tell the applicant what information is needed', 'validation_error', 400);
@@ -903,6 +952,17 @@ export class ProviderApplicationService {
         }
         update = { status: 'rejected', reviewNotes: notes };
       } else {
+        await lockListingDecisions(tx);
+        const blockers = publicationBlockers(row);
+        if (!await isPublicationOwnerActive(row, tx)) blockers.push('The business owner account is inactive.');
+        if (blockers.length) throw appError(blockers.join(' '), 'publication_blocked', 409);
+        const duplicates = await findBusinessDuplicates(row, tx);
+        if (duplicates.some(match => match.exact)) {
+          throw appError('An existing listing matches this business. Review the duplicate before approving.', 'duplicate_business', 409);
+        }
+        if (duplicates.length && (!body.allowDuplicate || !body.notes?.trim())) {
+          throw appError('Confirm that the possible matches are different businesses and explain the decision.', 'duplicate_review_required', 409);
+        }
         const categoryIds = await getCategoryIds(row.id, tx);
         const readiness = await buildReadiness(row, categoryIds, tx);
         if (!readiness.complete) {
@@ -916,10 +976,11 @@ export class ProviderApplicationService {
         update = {
           status: 'approved',
           providerKind: 'business',
-          providerId: await this.createBusinessProfile(tx, row, categoryIds, auth),
+          providerId: await this.createBusinessProfile(tx, row, categoryIds, auth.sub),
           reviewNotes: body.notes?.trim() || null,
         };
       }
+      if (body.action !== 'approve') await hideBusinessListing(tx, row);
       const [updated] = await tx
         .update(providerApplications)
         .set({
@@ -927,10 +988,11 @@ export class ProviderApplicationService {
           reviewedAt: now,
           reviewedBy: auth.sub,
           updatedAt: now,
+          publicationVisibility: body.action === 'approve' ? 'public' : 'private',
         })
         .where(eq(providerApplications.id, applicationId))
         .returning();
-      await tx.insert(auditLogs).values({
+      const [approval] = await tx.insert(auditLogs).values({
         actorId: auth.sub,
         actorEmail: auth.email,
         action: `provider_application.${body.action}`,
@@ -941,9 +1003,17 @@ export class ProviderApplicationService {
           infoRequestMessage: update.infoRequestMessage,
           previousStatus,
           newStatus: normalizeProviderApplicationStatus(updated!.status),
+          ...(body.allowDuplicate ? { duplicateFlagResolved: true } : {}),
         },
         createdAt: now,
-      });
+      }).returning({ id: auditLogs.id });
+      if (body.action === 'approve' && row.referrerId && updated!.providerId) {
+        const [entry] = await tx.insert(businessReferralEarnings).values({
+          businessId: updated!.providerId, businessName: businessNameOf(row), influencerId: row.referrerId,
+          approvalId: approval!.id, amountPaise: 25000,
+        }).onConflictDoNothing({ target: businessReferralEarnings.businessId }).returning({ id: businessReferralEarnings.id });
+        earned = Boolean(entry);
+      }
       return updated!;
     });
 
@@ -962,7 +1032,23 @@ export class ProviderApplicationService {
     }
 
     await this.notifyStatusChange(updatedRow);
+    if (body.action === 'unpublish') await notifyBusinessReferral(updatedRow.mobileUserId, updatedRow, 'unpublished', 'Business unpublished', `${businessNameOf(updatedRow)} is no longer public.`);
+    if (updatedRow.referrerId) {
+      await notifyBusinessReferral(updatedRow.referrerId, updatedRow, body.action, 'Business review updated', `The review status for ${businessNameOf(updatedRow)} has changed.`);
+      if (earned) await notifyBusinessReferral(updatedRow.referrerId, updatedRow, 'earning', '₹250 earned', `You earned ₹250 for referring ${businessNameOf(updatedRow)}.`);
+    }
     return this.getApplicationAdmin(applicationId);
+  }
+
+  async publishPending(tx: ApplicationTransaction, row: ApplicationRow, categoryIds?: string[]) {
+    if (row.status !== 'pending_review' || publicationBlockers(row).length) return row;
+    await lockListingDecisions(tx);
+    if (!await isPublicationOwnerActive(row, tx)) return row;
+    if ((await findBusinessDuplicates(row, tx)).length) return row;
+    const providerId = await this.createBusinessProfile(tx, row, categoryIds ?? await getCategoryIds(row.id, tx));
+    const [published] = await tx.update(providerApplications).set({ providerId, publicationVisibility: 'public' })
+      .where(eq(providerApplications.id, row.id)).returning();
+    return published!;
   }
 
   /** In-app notification (+ push when Firebase is configured). Never throws. */
@@ -1014,7 +1100,7 @@ export class ProviderApplicationService {
   }
 
   /**
-   * Creates the NEW business profile for one approved application and links
+   * Materializes the public listing and links
    * it to the owner (owner membership => it appears in publisher identities).
    * Idempotent per application via providers.source_application_id.
    */
@@ -1022,7 +1108,7 @@ export class ProviderApplicationService {
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
     row: ApplicationRow,
     categoryIds: string[],
-    auth: AuthClaims,
+    approvedBy?: string,
   ) {
     const common = (row.commonPayload ?? {}) as Record<string, unknown>;
     const basic = (common.basic ?? {}) as Record<string, unknown>;
@@ -1065,23 +1151,26 @@ export class ProviderApplicationService {
       }
     }
 
+    const values = {
+      mobileUserId: row.mobileUserId,
+      providerKind: 'business',
+      name: providerName,
+      status: 'active',
+      listingReviewStatus: approvedBy ? 'approved' as const : 'pending_review' as const,
+      sourceApplicationId: row.id,
+      updatedAt: new Date(),
+      publicProfile: {
+        common: publishedCommon,
+        ...(workflow ? {} : { dynamic: withoutPrivateBusinessDetails(row.dynamicPayload ?? {}) }),
+        ...(avatarUrl ? { avatarUrl } : {}),
+        ...(coverUrls.length ? { coverUrls } : {}),
+      },
+    };
     let providerId = row.providerId;
     if (!providerId) {
       const [created] = await tx
         .insert(providers)
-        .values({
-          mobileUserId: row.mobileUserId,
-          providerKind: 'business',
-          name: providerName,
-          status: 'active',
-          sourceApplicationId: row.id,
-          publicProfile: {
-            common: publishedCommon,
-            ...(workflow ? {} : { dynamic: withoutPrivateBusinessDetails(row.dynamicPayload ?? {}) }),
-            ...(avatarUrl ? { avatarUrl } : {}),
-            ...(coverUrls.length ? { coverUrls } : {}),
-          },
-        })
+        .values(values)
         .onConflictDoNothing({
           target: providers.sourceApplicationId,
           where: sql`${providers.sourceApplicationId} IS NOT NULL`,
@@ -1096,7 +1185,7 @@ export class ProviderApplicationService {
           .where(eq(providers.sourceApplicationId, row.id));
         providerId = existing!.id;
       }
-    }
+    } else await tx.update(providers).set(values).where(eq(providers.id, providerId));
 
     await tx
       .insert(providerMemberships)
@@ -1105,25 +1194,27 @@ export class ProviderApplicationService {
 
     const pricing = pilot ? pilot.price :
       typeof services.pricingStartsAt === 'number' ? Math.round(services.pricingStartsAt) : null;
+    await tx.delete(providerServiceOfferings).where(and(
+      eq(providerServiceOfferings.providerId, providerId),
+      notInArray(providerServiceOfferings.categoryId, categoryIds),
+    ));
     for (const categoryId of categoryIds) {
+      const metadata = {
+        ...(approvedBy ? { approvedBy } : {}), applicationId: row.id,
+        ...(pilot ? { serviceDetails: pilot.details, modes: pilot.modes, durationMinutes: pilot.durationMinutes, available: true } : {}),
+      };
       await tx
         .insert(providerServiceOfferings)
         .values({
           providerId: providerId!,
           categoryId,
           pricingStartsAt: pricing,
-          metadata: {
-            approvedBy: auth.sub,
-            applicationId: row.id,
-            ...(pilot ? {
-              serviceDetails: pilot.details,
-              modes: pilot.modes,
-              durationMinutes: pilot.durationMinutes,
-              available: true,
-            } : {}),
-          },
+          metadata,
         })
-        .onConflictDoNothing();
+        .onConflictDoUpdate({ target: [providerServiceOfferings.providerId, providerServiceOfferings.categoryId], set: {
+          pricingStartsAt: pricing,
+          metadata,
+        } });
     }
 
     await tx
@@ -1145,6 +1236,7 @@ export class ProviderApplicationService {
     if (!row || row.mobileUserId !== mobileUserId) {
       throw appError('Application not found', 'not_found', 404);
     }
+    if (summarizePublication(row).isReferralAuthor) await requireApprovedInfluencerApplication(mobileUserId);
     return row;
   }
 
@@ -1156,6 +1248,7 @@ export class ProviderApplicationService {
       .where(and(eq(providerApplications.id, applicationId), eq(providerApplications.mobileUserId, mobileUserId)))
       .for('update');
     if (!row) throw appError('Application not found', 'not_found', 404);
+    if (summarizePublication(row).isReferralAuthor) await requireApprovedInfluencerApplication(mobileUserId, tx);
     return row;
   }
 }

@@ -222,12 +222,12 @@ function request<T>(path: string, method = 'GET', data?: unknown) {
   });
 }
 
-export function useInfluencerAccount() {
+export function useInfluencerAccount(enabled = true) {
   const { user } = useAuth();
   return useQuery({
     queryKey: [...key, user?.id, 'me'],
     queryFn: () => request<{ profile: InfluencerProfile | null; score: ProfileScore | null }>('/me'),
-    enabled: Boolean(user) && user?.id !== 'temporary-guest',
+    enabled: enabled && Boolean(user) && user?.id !== 'temporary-guest',
   });
 }
 

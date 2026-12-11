@@ -7,7 +7,7 @@ import { NativeModules, Platform } from 'react-native';
  * (`https://api.anticlock.online`). Set to `false` only when you deliberately
  * need a local Docker/Metro API on the same Wi‑Fi.
  */
-export const USE_PRODUCTION_ENVIRONMENT = true; // TEMP-LOCAL: device testing against production API
+export const USE_PRODUCTION_ENVIRONMENT = false; // Local Docker API for simulator testing
 
 export const isProductionEnvironment = USE_PRODUCTION_ENVIRONMENT;
 export const isDevEnvironment = !USE_PRODUCTION_ENVIRONMENT;

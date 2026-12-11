@@ -60,6 +60,15 @@ export function routeForNotification(
         : { screen: 'Profile', params: { profileId: profile.id, profileType: profile.type } };
     }
   }
+  if (data.feature === 'influencer-application') return { screen: 'InfluencerWorkspace' };
+  if (data.kind === 'business_ownership_transferred' && isUuid(data.providerId)) {
+    return { screen: 'BusinessManage', params: { providerId: data.providerId } };
+  }
+  if (data.kind === 'business_owner_invitation') return { screen: 'BusinessInvitations' };
+  if (data.kind === 'business_owner_update' && isUuid(data.applicationId)) {
+    return { screen: 'ProviderApplicationStatus', params: { applicationId: data.applicationId } };
+  }
+  if (data.kind === 'business_referral') return { screen: 'InfluencerWorkspace', params: { initialTab: data.event === 'earning' ? 'Earnings' : 'Businesses' } };
   if (data.feature === 'influencer') {
     const collaborationId = typeof data.collaborationId === 'string' ? data.collaborationId : undefined;
     const businessId = typeof data.businessId === 'string' ? data.businessId : undefined;

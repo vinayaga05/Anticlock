@@ -7,6 +7,7 @@ export const contentQueryKeys = {
   clipsFeed: ['reels'] as const,
   flashFeed: ['content', 'posts', 'flash'] as const,
   storyTray: ['content', 'posts', 'story'] as const,
+  newsFeed: ['content', 'posts', 'news'] as const,
   profile: (type: PublisherProfileType, id: string) =>
     ['content', 'profile', type, id] as const,
   profilePosts: (type: PublisherProfileType, id: string, format: PublishFormat) =>
@@ -42,7 +43,7 @@ export async function invalidateAfterPublish(
       ? contentQueryKeys.clipsFeed
       : input.format === 'flash'
         ? contentQueryKeys.flashFeed
-        : contentQueryKeys.storyTray;
+        : input.format === 'news' ? contentQueryKeys.newsFeed : contentQueryKeys.storyTray;
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: feedKey }),
     ...(input.format === 'flash' && (input.mediaType === 'video' || input.mediaType === 'hybrid')

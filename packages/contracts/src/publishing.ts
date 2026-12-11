@@ -16,7 +16,7 @@ export type ProviderMembershipRole = z.infer<
 export const PublishingActorTypeSchema = z.enum(["user", "provider"]);
 export type PublishingActorType = z.infer<typeof PublishingActorTypeSchema>;
 
-export const ContentFormatSchema = z.enum(["flash", "story", "clip"]);
+export const ContentFormatSchema = z.enum(["flash", "story", "clip", "news"]);
 export type ContentFormat = z.infer<typeof ContentFormatSchema>;
 
 export const ContentMediaTypeSchema = z.enum([
@@ -272,6 +272,7 @@ type ContentShape = {
   format: ContentFormat;
   mediaType: ContentMediaType;
   caption: string;
+  headline?: string | null;
   mediaIds: string[];
   edit?: ClipEditMetadata | null;
   clipSettings?: ClipSettings | null;
@@ -292,6 +293,9 @@ export function refineContentShape(value: ContentShape, ctx: z.RefinementCtx) {
       path: ["edit"],
       message: "Edit metadata is only supported for Clips",
     });
+  }
+  if (value.format === "news" && (!value.headline?.trim() || !value.caption.trim())) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [!value.headline?.trim() ? "headline" : "caption"], message: "News requires a headline and content" });
   }
   if (value.mediaType === "text" && value.caption.length === 0) {
     ctx.addIssue({
@@ -320,6 +324,7 @@ export const CreateContentContainerRequestSchema = z
   .object({
     format: ContentFormatSchema,
     mediaType: ContentMediaTypeSchema,
+    headline: z.string().trim().max(200).nullable().optional(),
     caption: z.string().trim().max(2_200).default(""),
     mediaIds: z.array(z.string().uuid()).max(10).default([]),
     /** A custom cover is optional; the processor may provide a default poster. */
@@ -414,6 +419,7 @@ export const ContentPostSchema = z.object({
   id: z.string().uuid(),
   format: ContentFormatSchema,
   mediaType: ContentMediaTypeSchema,
+  headline: z.string().nullable().optional(),
   caption: z.string(),
   clipSettings: ClipSettingsSchema.nullable().optional(),
   storyStyle: StoryStyleSchema.nullable().optional(),
@@ -529,12 +535,13 @@ export type ContentFeedItem = z.infer<typeof ContentFeedItemSchema>;
 
 /** `reel` is the product name for a Clip; both map to the `clip` format. */
 export const DraftContentTypeSchema = z
-  .enum(["clip", "reel", "flash", "story"])
+  .enum(["clip", "reel", "flash", "story", "news"])
   .transform((value): ContentFormat => (value === "reel" ? "clip" : value));
 
 export const ContentDraftMetadataSchema = z
   .object({
     mediaType: ContentMediaTypeSchema.optional(),
+    headline: z.string().trim().max(200).nullable().optional(),
     caption: z.string().trim().max(2_200).optional(),
     hashtags: z.array(ContentHashtagSchema).max(30).optional(),
     taggedUserIds: z.array(z.string().uuid()).max(20).optional(),
@@ -625,6 +632,7 @@ export const ContentPostViewSchema = z.object({
   format: ContentFormatSchema,
   mediaType: ContentMediaTypeSchema,
   contentStatus: ContentLifecycleStatusSchema,
+  headline: z.string().nullable().optional(),
   caption: z.string(),
   clipSettings: ClipSettingsSchema.nullable().optional(),
   storyStyle: StoryStyleSchema.nullable().optional(),

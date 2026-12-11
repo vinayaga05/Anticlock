@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import type { BusinessProfile } from '@anticlock/contracts';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, {
   Circle,
@@ -23,7 +24,7 @@ type Props = {
   coverUrl: string | null;
   logoUrl: string | null;
   brand: BusinessBrand;
-  approved: boolean;
+  reviewStatus: BusinessProfile['reviewStatus'];
   location: string;
   distance: string | null;
   rating: number | null;
@@ -233,15 +234,15 @@ export function BusinessProfileHeader(props: Props) {
               </View>
             )}
           </LogoFrame>
-          {props.approved ? (
+          {props.reviewStatus ? (
             <View
               style={[styles.approved, { backgroundColor: props.brand.soft }]}
             >
-              <AppIcon name="verified" size={14} color={props.brand.accent} />
+              <AppIcon name={props.reviewStatus === 'approved' ? 'verified' : 'clock'} size={14} color={props.brand.accent} />
               <Text
                 style={[styles.approvedText, { color: props.brand.accent }]}
               >
-                Approved business
+                {props.reviewStatus === 'approved' ? 'Admin Approved' : 'Pending admin review'}
               </Text>
             </View>
           ) : null}

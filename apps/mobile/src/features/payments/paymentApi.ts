@@ -10,7 +10,7 @@ export function usePaymentAvailability(userId?: string) {
     queryKey: ['payments', userId, 'availability'],
     enabled: isApiEnabled && Boolean(userId && userId !== 'temporary-guest'),
     staleTime: 15_000,
-    queryFn: () => apiRequest<{ booking: boolean; shop: boolean }>('/v1/payments/availability'),
+    queryFn: () => apiRequest<{ booking: boolean; shop: boolean; businessPublicationEnabled: boolean }>('/v1/payments/availability'),
   });
 }
 
@@ -20,7 +20,8 @@ export function useStartPayment(userId?: string) {
     const token = getApiToken();
     if (!token || !userId) throw new Error('Sign in to continue to payment.');
     const storageKey = paymentDraftKey(userId, request.kind);
-    const intent = request.kind === 'booking'
+    const intent = request.kind === 'business_publication' ? request.applicationId
+      : request.kind === 'booking'
       ? JSON.stringify([request.booking.providerId, request.booking.startsAt])
       : cartPaymentSignature(request.cart.items);
     let previous: { intent: string; key: string; checkoutId?: string } | undefined;

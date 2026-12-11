@@ -677,6 +677,7 @@ contentMobileRoutes.post("/containers", async (c) => {
         ...authorColumnsFor(owned.ref),
         format: body.format,
         mediaType: body.mediaType,
+        headline: body.headline ?? null,
         caption: body.caption,
         mediaIds,
         thumbnailMediaId: body.thumbnailMediaId ?? null,

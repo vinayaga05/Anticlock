@@ -1,5 +1,5 @@
 import { applyPilotServiceVisibility, type ServiceMode } from '@anticlock/contracts';
-import { effectiveLocationFields } from '@anticlock/contracts/provider-registration';
+import { effectiveLocationFields, isBusinessRegistrationField } from '@anticlock/contracts/provider-registration';
 import type {
   FormFieldDefinition,
   ProviderApplicationDetail,
@@ -106,6 +106,14 @@ export function requiredProviderFields(fields: FormFieldDefinition[], pilot: boo
 /** Field types that are stored as documents, never in the payload. */
 const DOCUMENT_TYPES = new Set(['document', 'aadhaar']);
 const NUMERIC_TYPES = new Set(['number', 'currency']);
+
+/** The intended owner completes private verification after accepting the draft. */
+export function influencerBusinessForm(schema: ResolvedProviderFormSchema): ResolvedProviderFormSchema {
+  const fields = schema.fields.filter(field => !DOCUMENT_TYPES.has(field.type) &&
+    field.sectionId !== 'identity' && !field.key.startsWith('identity.') && !isBusinessRegistrationField(field.key));
+  const sectionsInUse = new Set(fields.map(field => field.sectionId));
+  return { ...schema, sections: schema.sections.filter(section => sectionsInUse.has(section.id)), fields };
+}
 
 export type LocationValue = { latitude: number; longitude: number };
 

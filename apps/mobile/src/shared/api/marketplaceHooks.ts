@@ -15,7 +15,7 @@ import { isApiEnabled } from './config';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Approved businesses from the API have UUID ids; demo fixtures do not. */
+/** API business profiles use UUIDs. */
 export function isMarketplaceProviderId(id: string | undefined): id is string {
   return Boolean(id && UUID_RE.test(id));
 }
@@ -85,6 +85,7 @@ export function mapMarketplaceCard(
     },
     priceFrom: card.priceFrom ?? undefined,
     verified: card.verified,
+    reviewStatus: card.reviewStatus,
     subtitle: [categoryNames.slice(0, 2).join(', '), card.city]
       .filter(Boolean)
       .join(' · '),

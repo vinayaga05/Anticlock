@@ -174,6 +174,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
 
       // Explore
       ExploreCreate: 'explore/create',
+      CreateNews: 'explore/news/create',
       CreateExploreEvent: 'explore/event/create',
       CreateExploreProduct: 'explore/product/create',
       ExploreSubmissionDetail: 'explore/:itemId',

@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { ProviderApplicationStartScreen } from './ProviderApplicationStartScreen';
 const mockCreate = jest.fn(), mockReplace = jest.fn();
 const mockNavigation = { replace: mockReplace };
-let mockParams: { applicationId?: string } | undefined;
+let mockParams: { applicationId?: string; source?: 'influencer' } | undefined;
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNavigation, useRoute: () => ({ params: mockParams }) }));
 jest.mock('@/shared/api/providerHooks', () => ({ useCreateProviderApplicationMutation: () => ({ mutateAsync: mockCreate }) }));
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
@@ -27,5 +27,14 @@ test('an old entry link resumes the same draft without creating another applicat
   await Renderer.act(async () => { tree = Renderer.create(<ProviderApplicationStartScreen />); });
   expect(mockCreate).not.toHaveBeenCalled();
   expect(mockReplace).toHaveBeenCalledWith('ProviderApplicationServices', { applicationId: 'old-individual-draft' });
+  Renderer.act(() => tree.unmount());
+});
+
+test('Influencer mode creates a referred draft through the same service flow', async () => {
+  mockParams = { source: 'influencer' };
+  let tree!: Renderer.ReactTestRenderer;
+  await Renderer.act(async () => { tree = Renderer.create(<ProviderApplicationStartScreen />); });
+  expect(mockCreate).toHaveBeenCalledWith({ source: 'influencer' });
+  expect(mockReplace).toHaveBeenCalledWith('ProviderApplicationServices', { applicationId: 'new-business' });
   Renderer.act(() => tree.unmount());
 });

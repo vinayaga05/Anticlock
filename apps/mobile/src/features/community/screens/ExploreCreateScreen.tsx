@@ -5,10 +5,12 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
 import { Card } from '@/shared/components/Card';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { useTheme } from '@/shared/hooks/useTheme';
 
 export function ExploreCreateScreen() {
   const theme = useTheme();
+  const { active } = useActiveProfile();
   const navigation = useNavigation<any>();
 
   return (
@@ -22,8 +24,19 @@ export function ExploreCreateScreen() {
           theme.typography.caption,
           { color: theme.colors.textTertiary, marginTop: -4 },
         ]}>
-        Submissions stay visible to followers while Admin reviews them for public Explore.
+        Events and products can reach followers during review. News follows Knock’s content approval rules.
       </Text>
+
+      {active && active.role !== 'analyst' ? <Card onPress={() => navigation.navigate('CreateNews')} style={styles.option}>
+        <View style={[styles.iconWrap, { backgroundColor: theme.colors.primarySoft, borderRadius: theme.radius.md }]}>
+          <AppIcon name="file-text" size={24} color={theme.colors.primary} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>Add News</Text>
+          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Share a headline, update, and optional media</Text>
+        </View>
+        <AppIcon name="chevron-right" size={18} color={theme.colors.textTertiary} />
+      </Card> : null}
 
       <Card
         onPress={() => navigation.navigate('CreateExploreEvent')}

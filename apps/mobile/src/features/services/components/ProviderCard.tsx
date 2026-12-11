@@ -88,6 +88,7 @@ export function ProviderCard({
             {provider.verified ? (
               <AppIcon
                 name="check-circle"
+                accessibilityLabel={provider.reviewStatus === 'approved' ? 'Admin Approved' : undefined}
                 size={16}
                 color={health ? healthTheme.sky : theme.colors.primary}
               />
@@ -105,6 +106,11 @@ export function ProviderCard({
           >
             {provider.subtitle ?? provider.type}
           </Text>
+          {provider.reviewStatus === 'pending_review' ? (
+            <Text style={[theme.typography.caption, { color: health ? healthTheme.textMuted : theme.colors.textSecondary }]}>
+              Pending admin review
+            </Text>
+          ) : null}
           <View style={styles.meta}>
             <AppIcon name="star" size={13} color={theme.colors.warning} />
             <Text

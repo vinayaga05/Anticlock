@@ -14,6 +14,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { ApiError } from '@/shared/api/client';
+import { BusinessOwnerPicker } from '@/features/influencers/BusinessReferrals';
 import {
   useProviderApplicationQuery,
   useResolvedFormSchemaQuery,
@@ -21,6 +22,7 @@ import {
 } from '@/shared/api/providerHooks';
 import {
   hydrateFormValues,
+  influencerBusinessForm,
   statusLabel,
   visibleProviderForm,
 } from '@/features/provider-onboarding/utils/formValues';
@@ -46,7 +48,10 @@ export function ProviderApplicationReviewScreen() {
     workflow ? undefined : app?.providerKind,
     app?.categoryIds ?? [],
   );
-  const schema = workflow?.schema ?? schemaQuery.data;
+  const baseSchema = workflow?.schema ?? schemaQuery.data;
+  const isReferralAuthor = app?.isReferralAuthor === true;
+  const schema = useMemo(() => baseSchema && isReferralAuthor ? influencerBusinessForm(baseSchema) : baseSchema,
+    [baseSchema, isReferralAuthor]);
   const submit = useSubmitProviderApplicationMutation(
     route.params.applicationId,
   );
@@ -143,9 +148,9 @@ export function ProviderApplicationReviewScreen() {
 
   return (
     <ScreenContainer tabAware={false}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.textPrimary }]}>
-          Review & submit
+          {isReferralAuthor ? 'Review business details' : 'Review & submit'}
         </Text>
         {app.status === 'changes_requested' && app.infoRequestMessage ? (
           <View style={card}>
@@ -206,7 +211,7 @@ export function ProviderApplicationReviewScreen() {
           {workflow ? <Button title="Customer preview" variant="secondary" onPress={() => setShowPreview(true)} /> : null}
         </View>
 
-        <View style={card}>
+        {!isReferralAuthor ? <View style={card}>
           <Text
             style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
           >
@@ -247,9 +252,9 @@ export function ProviderApplicationReviewScreen() {
               All required details and documents are in place.
             </Text>
           ) : null}
-        </View>
+        </View> : null}
 
-        {checklist.documents.length ? <View style={card}>
+        {!isReferralAuthor && checklist.documents.length ? <View style={card}>
           <Text
             style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
           >
@@ -340,7 +345,9 @@ export function ProviderApplicationReviewScreen() {
           </View>
         ))}
 
-        {SUBMITTABLE.has(app.status) ? (
+        {isReferralAuthor && SUBMITTABLE.has(app.status) ? (
+          <BusinessOwnerPicker businessId={app.id} />
+        ) : SUBMITTABLE.has(app.status) ? (
           <>
             <Button
               title="Edit form"

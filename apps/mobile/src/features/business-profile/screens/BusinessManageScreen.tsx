@@ -24,7 +24,9 @@ import {
 } from '@anticlock/contracts';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useAuth } from '@/shared/context/AuthProvider';
-import { getApiToken } from '@/shared/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { KnockBusinessOwnerPicker } from '@/features/influencers/BusinessReferrals';
+import { apiRequest, getApiToken } from '@/shared/api/client';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -82,6 +84,8 @@ export function BusinessManageScreen() {
   const theme = useTheme();
   const { user, logout } = useAuth();
   const { identities } = useActiveProfile();
+  const queryClient = useQueryClient();
+  const [showTransfer, setShowTransfer] = useState(false);
   const signedIn = Boolean(user && user.id !== 'temporary-guest');
   const profile = useBusinessProfileQuery(providerId);
   const business = profile.data;
@@ -580,6 +584,37 @@ export function BusinessManageScreen() {
           </View>
           {section === 'profile' && business.viewer.canManage && draft ? (
             <>
+              {business.viewer.isOwner && business.verified ? (
+                <WorkspaceCard title="Ownership">
+                  {showTransfer ? (
+                    <KnockBusinessOwnerPicker actionLabel="Transfer to this account"
+                      instructions="The selected account becomes the owner immediately and can manage this business. Your owner access ends."
+                      onConfirm={async newOwner => {
+                        const confirmed = await new Promise<boolean>(resolve => Alert.alert(
+                          'Transfer ownership?',
+                          `${newOwner.displayName} will become the owner of ${business.name} immediately.`,
+                          [
+                            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                            { text: 'Transfer ownership', style: 'destructive', onPress: () => resolve(true) },
+                          ],
+                          { cancelable: true, onDismiss: () => resolve(false) },
+                        ));
+                        if (!confirmed) return;
+                        await apiRequest(`/v1/business-profiles/${providerId}/ownership-transfer`, {
+                          method: 'POST', body: JSON.stringify({ newOwnerId: newOwner.id }),
+                        });
+                        await Promise.all([
+                          queryClient.invalidateQueries({ queryKey: ['publishing', 'identities'] }),
+                          queryClient.invalidateQueries({ queryKey: ['business-profile', providerId] }),
+                          queryClient.invalidateQueries({ queryKey: ['provider'] }),
+                        ]);
+                        navigation.replace('BusinessProfile', { providerId });
+                      }}
+                    />
+                  ) : <Button title="Transfer ownership" variant="secondary" disabled={busy || dirty}
+                    onPress={() => setShowTransfer(true)} />}
+                </WorkspaceCard>
+              ) : null}
               <WorkspaceCard title="Business identity">
                 {profileField('Business name', 'name', 160)}
                 {profileField('Tagline', 'tagline', 160)}

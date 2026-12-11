@@ -1,11 +1,10 @@
 import { useNavigation } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
-import type { InfluencerTabParamList, RootStackParamList } from '@/shared/navigation/types';
+import type { RootStackParamList } from '@/shared/navigation/types';
 import {
   type Dashboard,
   type DashboardFilters,
@@ -107,7 +106,6 @@ export function LeadHistory({ leads }: { leads: Dashboard['leadCheckouts'] }) {
 
 export function InfluencerDashboardTab() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const tabs = useNavigation<BottomTabNavigationProp<InfluencerTabParamList>>();
   const baseQuery = useInfluencerDashboard();
   const [filters, setFilters] = useState<DashboardFilters>({});
   const filteredQuery = useInfluencerDashboard(filters);
@@ -127,7 +125,7 @@ export function InfluencerDashboardTab() {
       <QueryState loading={query.isLoading} error={query.error} reload={() => query.refetch()} />
       {data && <Balances balances={data.balances} />}
       <Button title="Find products to promote" icon="shopping-bag"
-        onPress={() => tabs.navigate('Knock')} />
+        onPress={() => navigation.navigate('InfluencerCommerce', { section: 'campaigns' })} />
       <DashboardFilterPanel filters={filters} products={products}
         promotions={baseQuery.data?.promotions ?? []} names={promotionNames} onChange={setFilters} />
       {data ? (
@@ -144,7 +142,7 @@ export function InfluencerDashboardTab() {
             ))}
           </Section>
           <PayoutHistory data={data} refreshing={query.isFetching} onRefresh={() => query.refetch()}
-            onOpenSettings={() => tabs.navigate('InfluencerSettings')} />
+            onOpenSettings={() => navigation.navigate('InfluencerWorkspace', { initialTab: 'Settings' }, { pop: true })} />
           <CommissionHistory commissions={data.commissions} />
           <LeadHistory leads={data.leadCheckouts ?? []} />
         </>

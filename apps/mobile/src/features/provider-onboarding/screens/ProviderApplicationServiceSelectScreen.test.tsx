@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { Button } from '@/shared/components/Button';
 import { SearchBar } from '@/shared/components/SearchBar';
@@ -30,7 +30,6 @@ jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').them
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: any) => children }));
-jest.mock('@/shared/components/ScrollToTop', () => ({ ScrollView: ({ children }: any) => children }));
 jest.mock('@/shared/components/Button', () => ({
   Button: (props: any) => require('react').createElement(require('react-native').Pressable, props),
 }));
@@ -45,7 +44,21 @@ beforeEach(() => {
 });
 afterEach(() => Renderer.act(() => tree.unmount()));
 
-it('excludes Entertainment from group chips, API search results, and the offline fallback', () => {
+it('shows services from every group in one list before searching', async () => {
+  Renderer.act(() => { tree = Renderer.create(<ProviderApplicationServiceSelectScreen />); });
+  const list = tree.root.findAllByType(ScrollView).find(node => node.props.testID === 'primary-service-list')!;
+  expect(list.findAllByType(Text).map(node => node.props.children)).toEqual(expect.arrayContaining(['Doctors', 'Food delivery']));
+  const foodDelivery = list.findAllByType(PressableScale).find(node =>
+    node.props.accessibilityRole === 'radio' && node.findAllByType(Text).some(text => text.props.children === 'Food delivery'),
+  );
+  Renderer.act(() => foodDelivery!.props.onPress());
+  expect(foodDelivery!.props.accessibilityState.checked).toBe(true);
+  await Renderer.act(async () => { tree.root.findByType(Button).props.onPress(); });
+  expect(mockSave).toHaveBeenCalledWith({ categoryIds: ['home.food_delivery'], useServiceWorkflow: true });
+  expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationForm', { applicationId: 'application' });
+});
+
+it('excludes Entertainment from the service list, API search results, and the offline fallback', () => {
   Renderer.act(() => { tree = Renderer.create(<ProviderApplicationServiceSelectScreen />); });
   expect(texts()).not.toContain('Entertainment');
   expect(mockCategoriesQuery.mock.calls[0][1].some((category: any) => category.treeId === 'entertainment')).toBe(false);

@@ -19,7 +19,7 @@ export const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'Please try again.';
 
 export function Page({ children }: PropsWithChildren) {
-  return <ScreenContainer scrollable tabAware={false}>{children}</ScreenContainer>;
+  return <ScreenContainer scrollable tabAware={false} contentStyle={styles.page}>{children}</ScreenContainer>;
 }
 
 export function Section({ title, children }: PropsWithChildren<{ title?: string }>) {
@@ -96,6 +96,7 @@ export const influencerStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   section: { gap: 12 },
   strong: { fontWeight: '700' },
   field: { gap: 5 },

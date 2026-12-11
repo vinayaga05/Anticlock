@@ -47,6 +47,11 @@ export type ProviderApplicationDetail = {
   id: string;
   businessName: string;
   providerKind: ProviderKind;
+  source?: 'direct' | 'influencer';
+  isReferralAuthor?: boolean;
+  paymentStatus?: 'not_required' | 'required' | 'verified';
+  paymentAmountPaise?: number;
+  visibility?: 'private' | 'public';
   status: ProviderApplicationStatus;
   categoryIds: string[];
   categories?: ProviderCategoryLabel[];
@@ -157,7 +162,7 @@ export type UpdateProviderBusinessRequest = {
   closingTime?: string;
 };
 
-export type CreateProviderApplicationRequest = Record<string, never>;
+export type { CreateProviderApplicationRequest } from '@anticlock/contracts';
 
 export type UpdateProviderApplicationRequest = {
   commonPayload?: Record<string, unknown>;

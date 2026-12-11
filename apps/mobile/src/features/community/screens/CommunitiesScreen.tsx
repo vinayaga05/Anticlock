@@ -10,7 +10,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
-import { useNavigation } from '@react-navigation/native';
+import { NewsPanel } from '../components/NewsPanel';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
@@ -133,6 +134,10 @@ export function CommunitiesScreen() {
     'recent' | 'price' | 'highPrice'
   >('recent');
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  useEffect(() => {
+    if (route.params?.exploreFilter === 'news') { setMode('feed'); setFilter('news'); }
+  }, [route.params?.submissionId, route.params?.exploreFilter]);
   const [mode, setMode] = useState<ModeTab>('feed');
   const [teamTab, setTeamTab] = useState<TeamTab>('mine');
   const [joining, setJoining] = useState(false);
@@ -915,6 +920,7 @@ export function CommunitiesScreen() {
         {mode === 'feed' ? (
           <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
             <View style={[styles.padded, { gap: 12 }]}>
+              <Button title="Create" variant="secondary" onPress={() => navigation.navigate('ExploreCreate')} />
               {filter !== 'complaints' ? (
                 <View style={styles.eventsHeading}>
                   <Text
@@ -925,6 +931,13 @@ export function CommunitiesScreen() {
                   >
                     {exploreHeading}
                   </Text>
+                  {filter === 'news' && active && active.role !== 'analyst' ? (
+                    <PressableScale accessibilityLabel="Add News" testID="nexus-add-news"
+                      onPress={() => navigation.navigate('CreateNews')}
+                      style={[styles.createEvent, { minWidth: 48, minHeight: 48, backgroundColor: theme.colors.primary }]}>
+                      <AppIcon name="plus" size={24} color="#fff" />
+                    </PressableScale>
+                  ) : null}
                   {showEvents ? (
                     <PressableScale
                       accessibilityLabel="Create event"
@@ -1039,19 +1052,11 @@ export function CommunitiesScreen() {
             {filter === 'complaints' ? (
               <ComplaintsPanel />
             ) : filter === 'news' ? (
-              <View
-                style={[styles.padded, { gap: 8 }]}
-                testID="nexus-news-empty-state"
-              >
-                <SectionHeader title="No news yet" />
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  There are no news updates to show yet.
-                </Text>
+              <View style={[styles.padded, { gap: 12 }]}>
+                {route.params?.newsSubmissionStatus ? <Text accessibilityRole="alert" style={{ color: theme.colors.textPrimary }}>
+                  {route.params.newsSubmissionStatus === 'published' ? 'Your news post was published.' : 'Your news post was submitted for review and will appear after approval.'}
+                </Text> : null}
+                <NewsPanel />
               </View>
             ) : feedLoading ? (
               <View style={[styles.padded, { gap: 12 }]}>

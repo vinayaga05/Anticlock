@@ -18,6 +18,20 @@ test('opens an influencer approval or invitation for the correct campaign identi
   expect(routeForNotification({ feature: 'influencer', payoutId: 'payout-1' })).toEqual({ screen: 'InfluencerWorkspace' });
 });
 
+test('routes the intended owner to invitations and the referrer to Businesses', () => {
+  expect(routeForNotification({ type: 'status_update', kind: 'business_owner_invitation' })).toEqual({ screen: 'BusinessInvitations' });
+  expect(routeForNotification({ type: 'status_update', kind: 'business_referral' })).toEqual({
+    screen: 'InfluencerWorkspace', params: { initialTab: 'Businesses' },
+  });
+  expect(routeForNotification({ type: 'status_update', kind: 'business_referral', event: 'earning' })).toEqual({
+    screen: 'InfluencerWorkspace', params: { initialTab: 'Earnings' },
+  });
+  const applicationId = '11111111-1111-4111-8111-111111111111';
+  expect(routeForNotification({ type: 'status_update', kind: 'business_owner_update', applicationId })).toEqual({
+    screen: 'ProviderApplicationStatus', params: { applicationId },
+  });
+});
+
 describe('Explore notification routing', () => {
   it('opens the creator event submission from a review notification', () => {
     expect(routeForNotification({ entityType: 'event', entityId: 'event-1' })).toEqual({

@@ -3,6 +3,7 @@ import {
   buildApplicationPayload,
   computeCompletion,
   hydrateFormValues,
+  influencerBusinessForm,
   parseNumberInput,
   selectedPilotServiceModes,
   validateField,
@@ -85,6 +86,16 @@ const schema: ResolvedProviderFormSchema = {
     },
   ],
 } as ResolvedProviderFormSchema;
+
+test('referred drafts retain listing fields while leaving identity fields for the owner', () => {
+  const referredSchema = influencerBusinessForm(schema);
+  expect(referredSchema.sections.map(section => section.id)).not.toContain('identity');
+  expect(referredSchema.fields.map(field => field.key)).toEqual(
+    expect.arrayContaining(['basic.providerName', 'location.map', 'profile.logo', 'gym.capacity']),
+  );
+  expect(referredSchema.fields.some(field => field.type === 'document' || field.type === 'aadhaar')).toBe(false);
+  expect(schema.fields.some(field => field.type === 'aadhaar')).toBe(true);
+});
 
 describe('parseNumberInput', () => {
   it('parses typed numbers and rejects junk', () => {

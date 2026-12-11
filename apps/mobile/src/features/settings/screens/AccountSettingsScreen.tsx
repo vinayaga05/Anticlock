@@ -3,7 +3,7 @@ import { checkNotificationPermission, openNotificationSettings, requestNotificat
 import { closeFitnessAccount } from '@/features/fitness/api/fitnessAccount';
 import { useQueryClient } from '@tanstack/react-query';
 import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import {
   Alert,
@@ -18,7 +18,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { chooseKnockShare } from '@/features/messages/shareToKnock';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -50,6 +50,7 @@ import { AssistantPrivacySection } from '@/features/assistant/components/Assista
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { isApiEnabled } from '@/shared/api/config';
 import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
+import { useInfluencerApplication } from '@/features/influencers/applicationApi';
 import { ActiveProfileCard, type ActiveProfileCardData } from '../components/ActiveProfileCard';
 import { BecomeProviderCard } from '../components/BecomeProviderCard';
 import {
@@ -98,6 +99,15 @@ export function AccountSettingsScreen() {
   const client = useQueryClient();
 
   const isGuest = !user || user.id === 'temporary-guest';
+  const influencerApplicationQuery = useInfluencerApplication();
+  const { isEnabled: influencerApplicationEnabled, refetch: refetchInfluencerApplication } = influencerApplicationQuery;
+  useFocusEffect(useCallback(() => {
+    if (influencerApplicationEnabled) void refetchInfluencerApplication();
+  }, [influencerApplicationEnabled, refetchInfluencerApplication]));
+  const influencerApplication = influencerApplicationQuery.data?.application;
+  const influencerApproved = influencerApplication?.status === 'approved';
+  const canSwitchInfluencer = influencerApproved;
+  const influencerLabel = canSwitchInfluencer ? 'Influencer' : influencerApplication ? 'Influencer application' : 'Become an Influencer';
   const openLegalPage = (url: string) => {
     void Linking.openURL(url).catch(() => Alert.alert('Could not open page', 'Please try again or contact anticlocksathish@gmail.com.'));
   };
@@ -291,7 +301,7 @@ export function AccountSettingsScreen() {
             />
           ) : null}
           {!isGuest && isApiEnabled ? (
-            <SettingsRow label="Influencer" icon="clapperboard"
+            <SettingsRow label={influencerLabel} icon="clapperboard"
               onPress={() => navigation.navigate('InfluencerWorkspace')} />
           ) : null}
         </SettingsSection>
@@ -501,7 +511,7 @@ export function AccountSettingsScreen() {
         }
         onAddBusiness={isGuest ? undefined : addBusiness}
         onAddPersonal={isGuest ? undefined : () => navigation.navigate('EditProfile')}
-        onOpenInfluencer={isGuest || !isApiEnabled ? undefined : () => navigation.navigate('InfluencerWorkspace')}
+        onOpenInfluencer={!isGuest && isApiEnabled && canSwitchInfluencer ? () => navigation.navigate('InfluencerWorkspace') : undefined}
       />
 
       <Modal

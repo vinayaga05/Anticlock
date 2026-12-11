@@ -23,7 +23,7 @@ export type MainTabParamList = {
       }
     | undefined;
   Needs: undefined;
-  Community: undefined;
+  Community: { exploreFilter?: 'news'; newsSubmissionStatus?: 'published' | 'pending_review'; submissionId?: string } | undefined;
   Knock: undefined;
   Shop: { q?: string; categoryId?: string } | undefined;
   Settings: NavigatorScreenParams<SettingsStackParamList> | undefined;
@@ -154,6 +154,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ExploreCreate: undefined;
+  CreateNews: undefined;
   CreateComplaint: undefined;
   CreateExploreEvent: { challengeId?: string; itemId?: string; publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   CreateExploreProduct:
@@ -177,9 +178,8 @@ export type RootStackParamList = SharedSettingsRoutes & {
 };
 
 export type InfluencerTabParamList = {
-  Dashboard: undefined;
-  Knock: undefined;
-  'Public profile': undefined;
+  Businesses: undefined;
+  Earnings: undefined;
   InfluencerSettings: undefined;
 };
 
@@ -217,14 +217,16 @@ type SharedSettingsRoutes = {
   MyBookings: undefined;
   BookingDetail: { bookingId: string };
   Notifications: undefined;
-  InfluencerWorkspace: { initialTab?: 'Dashboard' | 'Knock' | 'Profile' | 'Settings' } | undefined;
+  InfluencerWorkspace: { initialTab?: 'Businesses' | 'Earnings' | 'Settings' } | undefined;
+  InfluencerCommerce: { section: 'profile' | 'campaigns' | 'earnings' };
+  BusinessInvitations: undefined;
   MyLearning: undefined;
   MyTrips: undefined;
   MyServiceRequests: undefined;
   MyOrders: { focusOrderId?: string } | undefined;
   ComingSoon: { title: string };
   SavedHub: undefined;
-  ProviderApplicationStart: { applicationId?: string } | undefined;
+  ProviderApplicationStart: { applicationId?: string; source?: 'influencer' } | undefined;
   ProviderApplicationServices: { applicationId: string };
   ProviderApplicationForm: { applicationId: string; focusField?: string };
   ProviderApplicationReview: { applicationId: string };

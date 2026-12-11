@@ -100,6 +100,7 @@ const ContentShapeSchema = z
   .object({
     format: ContentFormatSchema,
     mediaType: ContentMediaTypeSchema,
+    headline: z.string().trim().max(200).nullable().optional(),
     caption: z.string().max(2_200),
     mediaIds: z.array(z.string().uuid()).max(10),
     edit: ClipEditMetadataSchema.nullable().optional(),
@@ -184,6 +185,7 @@ export function serializeDraft(
     publisherProfileType: ref.type,
     publisher,
     mediaType: container.mediaType,
+    headline: container.headline,
     caption: container.caption,
     clipSettings: container.clipSettings,
     mediaIds: container.mediaIds,
@@ -290,6 +292,7 @@ export async function createDraft(
       ...authorColumnsFor(owned.ref),
       format,
       mediaType: meta.mediaType ?? (format === "clip" ? "video" : "text"),
+      headline: meta.headline ?? null,
       caption: meta.caption ?? "",
       mediaIds: [],
       hashtags: [...new Set(meta.hashtags ?? [])],
@@ -333,6 +336,7 @@ export async function updateDraft(
       if (container.format === "story") next.edit = meta.storyStyle ? { storyStyle: meta.storyStyle } : null;
     }
     if (meta.mediaType !== undefined) next.mediaType = meta.mediaType;
+    if (meta.headline !== undefined) next.headline = meta.headline;
     if (meta.caption !== undefined) next.caption = meta.caption;
     if (meta.hashtags !== undefined) next.hashtags = [...new Set(meta.hashtags)];
     if (meta.taggedUserIds !== undefined)
@@ -478,6 +482,7 @@ export async function publishContainer(
   ContentShapeSchema.parse({
     format: container.format,
     mediaType: container.mediaType,
+    headline: container.headline,
     caption: container.caption,
     mediaIds: container.mediaIds,
     edit: container.edit && "music" in container.edit ? container.edit : null,
@@ -561,6 +566,7 @@ export async function publishContainer(
         ...clipProvider,
         format: container.format,
         mediaType: container.mediaType,
+        headline: container.headline,
         caption: container.caption,
         mediaIds: container.mediaIds,
         thumbnailMediaId: container.thumbnailMediaId,
@@ -868,6 +874,7 @@ export async function serializePosts(
         mediaType: row.mediaType,
         contentStatus: contentStatusOf(null, row),
         status: row.status,
+        headline: row.headline,
         caption: row.caption,
         clipSettings: row.clipSettings,
         storyStyle: row.format === "story" && row.edit && "storyStyle" in row.edit ? row.edit.storyStyle : null,
@@ -1261,6 +1268,7 @@ export async function listMine(
         publisherProfileType: ref.type,
         publisher,
         mediaType: row.mediaType,
+        headline: row.headline,
         caption: row.caption,
         clipSettings: row.clipSettings,
         storyStyle: row.format === "story" && row.edit && "storyStyle" in row.edit ? row.edit.storyStyle : null,
@@ -1640,6 +1648,7 @@ export async function listPendingReview(limit = 50) {
       id: row.id,
       format: row.format,
       mediaType: row.mediaType,
+      headline: row.headline,
       caption: row.caption,
       mediaIds: row.mediaIds,
       visibility: row.visibility,

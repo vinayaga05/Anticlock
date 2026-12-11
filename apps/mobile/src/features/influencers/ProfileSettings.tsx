@@ -1,5 +1,4 @@
-import { StackActions, useIsFocused, useNavigation } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useRef, useState } from 'react';
 import { Alert, Image } from 'react-native';
@@ -9,14 +8,14 @@ import { createVideoUploadFile, pickClipVideo, type PickedClipVideo } from '@/fe
 import { uploadContentMedia, type PublishingIdentity } from '@/shared/api/publishingHooks';
 import { Button } from '@/shared/components/Button';
 import { useAuth } from '@/shared/context/AuthProvider';
-import type { InfluencerTabParamList, RootStackParamList } from '@/shared/navigation/types';
+import type { RootStackParamList } from '@/shared/navigation/types';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import {
   useInfluencerAccount, useInfluencerAction, usePayoutSetup, usePublicInfluencer,
   type InfluencerProfile, type PayoutSetup,
 } from './api';
-import { Copy, Field, Notice, Page, QueryState, Section, errorMessage, influencerStyles, readableStatus } from './ui';
+import { Copy, Field, Notice, Page, QueryState, Section, errorMessage, influencerStyles } from './ui';
 
 export function useInfluencerMediaOwner(): PublishingIdentity | null {
   const { user } = useAuth();
@@ -125,7 +124,6 @@ export function InfluencerProfileForm({ profile, onSaved }: { profile?: Influenc
 
 export function InfluencerProfileTab() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const tabs = useNavigation<BottomTabNavigationProp<InfluencerTabParamList>>();
   const { data: account } = useInfluencerAccount();
   const profile = account?.profile;
   const { data: publicInfo } = usePublicInfluencer(profile?.username ?? '');
@@ -139,7 +137,7 @@ export function InfluencerProfileTab() {
         <Copy>{publicInfo?.reviewCount ?? 0} verified seller reviews</Copy>
         <Button title="View public profile" variant="secondary" onPress={() => navigation.navigate('InfluencerPublic', { username: profile.username })} />
       </Section>
-      <Button title="Manage promotion videos" onPress={() => tabs.navigate('Knock')} />
+      <Button title="Manage promotion videos" onPress={() => navigation.navigate('InfluencerCommerce', { section: 'campaigns' })} />
     </Page>
   );
 }
@@ -152,15 +150,12 @@ const payoutSetupLabels: Record<PayoutSetup['status'], string> = {
 
 export function InfluencerSettingsTab() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const openAccountSettings = () => {
-    const parent = navigation.getParent();
-    if (parent?.getState().routeNames.includes('AccountSettings')) {
-      parent.dispatch(StackActions.popToTop());
-    } else {
-      navigation.navigate('Main', { screen: 'Settings', params: { screen: 'AccountSettings', pop: true } });
-    }
-  };
+  const openAccountSettings = () => navigation.navigate('Main', {
+    screen: 'Settings', params: { screen: 'AccountSettings', pop: true },
+  }, { pop: true });
   const { identities, setActive } = useActiveProfile();
+  const personalProfile = identities.find(identity => identityProfileType(identity) === 'personal');
+  const { data: account } = useInfluencerAccount();
   const setup = usePayoutSetup();
   const action = useInfluencerAction();
   const [reference, setReference] = useState('');
@@ -180,7 +175,16 @@ export function InfluencerSettingsTab() {
 
   return (
     <Page>
-      <Section title="Payout details">
+      <Section title={account?.profile?.displayName ?? 'Influencer profile'}>
+        <Copy strong>Identity verified</Copy>
+        <Button title="Edit public profile" variant="secondary" icon="profile"
+          onPress={() => navigation.navigate('InfluencerCommerce', { section: 'profile' })} />
+        <Button title="Switch to personal profile" variant="ghost" onPress={() => {
+          if (personalProfile) setActive(personalProfile);
+          openAccountSettings();
+        }} />
+      </Section>
+      <Section title="Shop payout details">
         <QueryState loading={setup.isLoading} error={setup.error} reload={() => setup.refetch()} />
         {setup.data ? (
           <>
@@ -202,20 +206,6 @@ export function InfluencerSettingsTab() {
               loading={action.isPending} onPress={() => savePayout()} />
           </>
         ) : null}
-      </Section>
-      <Section title="Switch profile">
-        <Copy strong>Influencer · Active</Copy>
-        {identities.map(identity => (
-          <Button
-            key={identity.id}
-            title={`${identity.name} · ${readableStatus(identityProfileType(identity))}`}
-            variant="secondary"
-            onPress={() => {
-              setActive(identity);
-              openAccountSettings();
-            }}
-          />
-        ))}
       </Section>
       <Section title="Notifications and privacy">
         <Copy>Your Influencer profile and published promotions are public.</Copy>

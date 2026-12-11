@@ -108,7 +108,8 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
   async function publish(
     who: string,
     input: {
-      contentType: "clip" | "reel" | "flash" | "story";
+      contentType: "clip" | "reel" | "flash" | "story" | "news";
+      headline?: string;
       publisherProfileId: string;
       publisherProfileType?: "personal" | "business";
       visibility?: string;
@@ -127,6 +128,7 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
       visibility: input.visibility ?? "public",
       metadata: {
         mediaType: input.mediaType ?? (input.media?.length ? input.media[0] : "text"),
+        ...(input.headline ? { headline: input.headline } : {}),
         caption: input.caption ?? `post ${randomUUID().slice(0, 6)}`,
         ...(input.storyStyle ? { storyStyle: input.storyStyle } : {}),
       },
@@ -1703,4 +1705,68 @@ describe("content publisher profiles (integration)", { skip: !TEST_DATABASE_URL 
     assert.equal((await call("B", "PUT", likePath(story.postId), { liked: true })).status, 200);
     assert.equal((await readNotices(story.postId)).length, 0);
   });
+  it("News publishes headline and content once, including concurrent retries", async () => {
+    const post = await publish("D", { contentType: "news", headline: "Park opens", caption: "The park is open.", publisherProfileId: D });
+    assert.equal(post.response.post.contentStatus, "published");
+    const retry = await call("D", "POST", `/v1/content/drafts/${post.draftId}/publish`, {});
+    assert.equal(retry.json.post.id, post.postId);
+    const feed = await call("B", "GET", "/v1/content/posts?format=news");
+    const item = feed.json.items.find((item: Json) => item.id === post.postId);
+    assert.equal(item.headline, "Park opens");
+    assert.equal(item.caption, "The park is open.");
+    assert.equal(feed.json.items.filter((item: Json) => item.id === post.postId).length, 1);
+    const created = await call("D", "POST", "/v1/content/drafts", { contentType: "news", publisherProfileId: D,
+      metadata: { headline: "Concurrent news", caption: "Only one post" } });
+    const id = created.json.draft.id;
+    const replies = await Promise.all([call("D", "POST", `/v1/content/drafts/${id}/publish`, {}), call("D", "POST", `/v1/content/drafts/${id}/publish`, {})]);
+    assert.ok(replies.some(reply => reply.status === 201));
+    const { eq } = await import("drizzle-orm");
+    const rows = await db.select().from(schema.contentPosts).where(eq(schema.contentPosts.containerId, id));
+    assert.equal(rows.length, 1);
+  });
+
+  it("News requires headline and content, keeps failed drafts and supports an image", async () => {
+    const created = await call("A", "POST", "/v1/content/drafts", { contentType: "news", publisherProfileId: A, metadata: { caption: "Body survives" } });
+    const id = created.json.draft.id;
+    assert.equal((await call("A", "POST", `/v1/content/drafts/${id}/publish`, {})).status, 400);
+    const saved = await call("A", "GET", `/v1/content/drafts/${id}`);
+    assert.equal(saved.json.draft.caption, "Body survives");
+    const image = await readyAsset(A, "image");
+    assert.equal((await call("A", "PATCH", `/v1/content/drafts/${id}`, { mediaIds: [image], metadata: { headline: "Headline", mediaType: "image", caption: " " } })).status, 200);
+    assert.equal((await call("A", "POST", `/v1/content/drafts/${id}/publish`, {})).status, 400);
+    await call("A", "PATCH", `/v1/content/drafts/${id}`, { metadata: { caption: "Body survives" } });
+    assert.equal((await call("A", "POST", `/v1/content/drafts/${id}/publish`, {})).status, 201);
+  });
+
+  it("News respects review mode and appears to viewers only after approval", async () => {
+    process.env.CONTENT_REQUIRE_REVIEW = "true";
+    let pending: Awaited<ReturnType<typeof publish>>;
+    try { pending = await publish("D", { contentType: "news", publisherProfileId: D, headline: "Review me" }); }
+    finally { delete process.env.CONTENT_REQUIRE_REVIEW; }
+    assert.equal(pending.response.post.contentStatus, "pending_review");
+    assert.ok(!(await call("B", "GET", "/v1/content/posts?format=news")).json.items.some((item: Json) => item.id === pending.postId));
+    assert.equal((await call("admin", "POST", `/admin/moderation/content/${pending.postId}/review`, { decision: "approve" })).status, 200);
+    assert.ok((await call("B", "GET", "/v1/content/posts?format=news")).json.items.some((item: Json) => item.id === pending.postId));
+  });
+
+  it("News rejects impersonation, foreign drafts, inactive accounts and revoked business publishing", async () => {
+    const payload = { contentType: "news", publisherProfileId: A, metadata: { headline: "Headline", caption: "Content" } };
+    assert.equal((await app.request("/v1/content/drafts", { method: "POST", body: JSON.stringify(payload) })).status, 401);
+    assert.equal((await call("B", "POST", "/v1/content/drafts", payload)).status, 403);
+    assert.equal((await call("B", "POST", "/v1/content/drafts", { ...payload, publisherProfileId: BIZ1, publisherProfileType: "business" })).status, 403);
+    const created = await call("A", "POST", "/v1/content/drafts", payload);
+    assert.equal((await call("B", "PATCH", `/v1/content/drafts/${created.json.draft.id}`, { metadata: { caption: "Hijack" } })).status, 404);
+    assert.equal((await call("B", "POST", `/v1/content/drafts/${created.json.draft.id}/publish`, {})).status, 404);
+    const { eq } = await import("drizzle-orm");
+    await db.update(schema.mobileUsers).set({ isActive: false }).where(eq(schema.mobileUsers.id, B));
+    try { assert.equal((await call("B", "POST", "/v1/content/drafts", { ...payload, publisherProfileId: B })).status, 403); }
+    finally { await db.update(schema.mobileUsers).set({ isActive: true }).where(eq(schema.mobileUsers.id, B)); }
+    const business = await call("A", "POST", "/v1/content/drafts", { ...payload, publisherProfileId: BIZ1, publisherProfileType: "business" });
+    await db.update(schema.providerMemberships).set({ role: "analyst" }).where(eq(schema.providerMemberships.providerId, BIZ1));
+    try {
+      assert.equal((await call("A", "POST", `/v1/content/drafts/${business.json.draft.id}/publish`, {})).status, 403);
+      assert.equal((await call("A", "POST", "/v1/content/drafts", { ...payload, publisherProfileId: BIZ1, publisherProfileType: "business" })).status, 403);
+    } finally { await db.update(schema.providerMemberships).set({ role: "owner" }).where(eq(schema.providerMemberships.providerId, BIZ1)); }
+  });
+
 });

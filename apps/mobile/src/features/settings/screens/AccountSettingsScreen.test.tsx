@@ -19,6 +19,10 @@ jest.mock('@/features/referrals/api', () => ({
 jest.mock('@/features/fitness/api/fitnessApi', () => ({
   useFitnessQuery: () => ({ data: undefined, isPending: false, isError: false, refetch: jest.fn() }),
 }));
+let mockInfluencerStatus: 'pending' | 'approved' | 'suspended' | undefined;
+jest.mock('@/features/influencers/applicationApi', () => ({
+  useInfluencerApplication: () => ({ data: { application: mockInfluencerStatus ? { status: mockInfluencerStatus } : null } }),
+}));
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
@@ -124,6 +128,7 @@ beforeEach(() => {
   mockProfilePrivacy.showInFollowSuggestions = true;
   mockActive = personal;
   mockReferralEnabled = false;
+  mockInfluencerStatus = undefined;
 });
 
 afterEach(() => {
@@ -225,6 +230,20 @@ describe('AccountSettingsScreen (profile hub)', () => {
     ReactTestRenderer.act(() => byTestId(renderer, 'active-profile-card').props.onPress());
     ReactTestRenderer.act(() => byTestId(renderer, 'switcher-add-business').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationStart');
+  });
+
+  it.each(['pending', 'suspended', 'approved'] as const)('only offers Influencer switching for approved access (%s)', status => {
+    mockInfluencerStatus = status;
+    const { renderer, texts } = render();
+    expect(texts()).toContain(status === 'approved' ? 'Influencer' : 'Influencer application');
+    ReactTestRenderer.act(() => byTestId(renderer, 'active-profile-card').props.onPress());
+    const switchAction = renderer.root.findAll(node => node.props.accessibilityLabel === 'Open Influencer profile' && !!node.props.onPress)[0];
+    if (status === 'approved') {
+      ReactTestRenderer.act(() => switchAction.props.onPress());
+      expect(mockNavigate).toHaveBeenCalledWith('InfluencerWorkspace');
+    } else {
+      expect(switchAction).toBeUndefined();
+    }
   });
 });
 

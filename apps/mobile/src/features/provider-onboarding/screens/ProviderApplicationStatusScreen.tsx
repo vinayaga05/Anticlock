@@ -13,6 +13,7 @@ import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { statusLabel } from '@/features/provider-onboarding/utils/formValues';
+import { money } from '@/features/influencers/ui';
 import {
   useDeleteProviderApplicationMutation,
   useProviderApplicationQuery,
@@ -113,6 +114,10 @@ export function ProviderApplicationStatusScreen() {
         ? app.reviewNotes
         : null
       : null;
+  const reviewLabel = app.status === 'pending_review' ? 'Pending admin review'
+    : app.status === 'approved' ? 'Admin Approved' : statusLabel(app.status);
+  const publicationWaiting = app.paymentStatus === 'required';
+  const publicListing = app.visibility === 'public' ? app.providerId : null;
 
   return (
     <ScreenContainer tabAware={false}>
@@ -136,11 +141,19 @@ export function ProviderApplicationStatusScreen() {
                     : theme.colors.primary,
             },
           ]}>
-          {statusLabel(app.status)}
+          {reviewLabel}
         </Text>
         <Text style={{ color: theme.colors.textSecondary }}>
-          {STATUS_COPY[app.status] ?? ''}
+          {publicationWaiting
+            ? `Publication is waiting on payment${app.paymentAmountPaise ? ` of ${money(app.paymentAmountPaise)}` : ''}.`
+            : publicListing && app.status === 'pending_review'
+              ? 'Your listing is public and awaiting admin review.'
+              : STATUS_COPY[app.status] ?? ''}
         </Text>
+        {publicListing ? (
+          <Button title="View public listing" variant="secondary" onPress={() =>
+            navigation.navigate('BusinessProfile', { providerId: publicListing })} />
+        ) : null}
         {reviewerMessage || reviewerNotes ? (
           <View
             style={[

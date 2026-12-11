@@ -36,7 +36,8 @@ export type PublishingIdentity = {
 };
 
 type ContentContainerInput = {
-  format: 'flash' | 'story' | 'clip';
+  format: 'flash' | 'story' | 'clip' | 'news';
+  headline?: string;
   mediaType: 'text' | 'image' | 'video' | 'hybrid';
   caption: string;
   mediaIds?: string[];
@@ -417,7 +418,7 @@ const OPEN_DRAFT_STATUSES = new Set([
 
 type DraftSeed = Pick<
   ContentContainerInput,
-  'format' | 'mediaType' | 'caption' | 'visibility' | 'identity' | 'storyStyle' | 'clipSettings'
+  'format' | 'mediaType' | 'caption' | 'headline' | 'visibility' | 'identity' | 'storyStyle' | 'clipSettings'
 >;
 
 /**
@@ -461,6 +462,7 @@ export async function ensureContentDraft(seed: DraftSeed): Promise<string> {
       metadata: {
         mediaType: seed.mediaType,
         caption: seed.caption,
+        ...(seed.headline !== undefined ? { headline: seed.headline } : {}),
         ...(seed.storyStyle ? { storyStyle: seed.storyStyle } : {}),
         ...(seed.clipSettings ? { clipSettings: seed.clipSettings } : {}),
       },
@@ -517,6 +519,7 @@ async function publishViaDraft(
           metadata: {
             mediaType: body.mediaType,
             caption: body.caption,
+            ...(body.headline !== undefined ? { headline: body.headline } : {}),
             hashtags: body.hashtags ?? [],
             taggedUserIds: body.taggedUserIds ?? [],
             location: body.location ?? null,

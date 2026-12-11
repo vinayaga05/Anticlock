@@ -29,7 +29,6 @@ import { ProviderApplicationFormScreen } from '@/features/provider-onboarding/sc
 import { ProviderApplicationReviewScreen } from '@/features/provider-onboarding/screens/ProviderApplicationReviewScreen';
 import { ProviderApplicationStatusScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStatusScreen';
 import { ProviderBusinessesScreen } from '@/features/provider-onboarding/screens/ProviderBusinessesScreen';
-import { InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace';
 
 const Stack = createNativeStackNavigator<SettingsStackParamList>();
 
@@ -92,7 +91,7 @@ export function SettingsNavigator() {
         <Stack.Screen
           name="ProviderApplicationServices"
           component={ProviderApplicationServiceSelectScreen}
-          options={{ title: 'Select services' }}
+          options={{ title: 'Your service' }}
         />
         <Stack.Screen
           name="ProviderApplicationForm"
@@ -162,7 +161,6 @@ export function SettingsNavigator() {
           component={ComingSoonScreen}
           options={{ title: 'Coming soon' }}
         />
-        <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
       </Stack.Navigator>
     </View>
   );

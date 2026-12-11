@@ -49,10 +49,14 @@ services:
     env_file:
       - apps/api/.env
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       API_PORT: '4000'
       # Local stack uses the same whitelist OTP as the API's DevWhitelist provider.
       OTP_DEV_WHITELIST: 'true'
+      # Explicit local-only accounts (+919876543210 through +919876543219) use OTP 123456.
+      # These flags are rejected by the production configuration.
+      OTP_TEST_LOGIN_ENABLED: 'true'
+      TEST_LOGIN_DISABLED: 'false'
       # Override host-oriented URLs from apps/api/.env for Docker DNS.
       DATABASE_URL: postgres://anticlock:anticlock@postgres:5432/anticlock
       REDIS_URL: redis://redis:6379
@@ -66,6 +70,7 @@ services:
       KNOCK_RAZORPAY_MODE: ${KNOCK_RAZORPAY_MODE:-test}
       KNOCK_RAZORPAY_ENABLE_BOOKINGS: ${KNOCK_RAZORPAY_ENABLE_BOOKINGS:-false}
       KNOCK_RAZORPAY_ENABLE_SHOP: ${KNOCK_RAZORPAY_ENABLE_SHOP:-false}
+      KNOCK_RAZORPAY_ENABLE_BUSINESS_PUBLICATION: ${KNOCK_RAZORPAY_ENABLE_BUSINESS_PUBLICATION:-false}
       KNOCK_RAZORPAY_LIVE_APPROVED: ${KNOCK_RAZORPAY_LIVE_APPROVED:-false}
       RAZORPAY_TEST_KEY_ID: ${RAZORPAY_TEST_KEY_ID:-}
       RAZORPAY_TEST_KEY_SECRET: ${RAZORPAY_TEST_KEY_SECRET:-}
@@ -74,6 +79,7 @@ services:
       RAZORPAY_LIVE_KEY_SECRET: ${RAZORPAY_LIVE_KEY_SECRET:-}
       RAZORPAY_LIVE_WEBHOOK_SECRET: ${RAZORPAY_LIVE_WEBHOOK_SECRET:-}
       REFERRALS_PUBLIC_WEB_ORIGIN: ${REFERRALS_PUBLIC_WEB_ORIGIN:-https://site.anticlock.online}
+      INFLUENCER_IDENTITY_ENCRYPTION_KEY: ${INFLUENCER_IDENTITY_ENCRYPTION_KEY:-}
       SHOP_EVENT_WEBHOOK_SECRET: ${SHOP_EVENT_WEBHOOK_SECRET:-}
       SHOP_SETTLEMENT_WEBHOOK_SECRET: ${SHOP_SETTLEMENT_WEBHOOK_SECRET:-}
       SHOP_PAYOUT_WEBHOOK_SECRET: ${SHOP_PAYOUT_WEBHOOK_SECRET:-}

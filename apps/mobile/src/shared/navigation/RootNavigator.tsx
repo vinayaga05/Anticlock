@@ -62,6 +62,7 @@ import { BookingConfirmScreen } from '@/features/booking/screens/BookingConfirmS
 import { MyBookingsScreen } from '@/features/booking/screens/MyBookingsScreen';
 import { BookingDetailScreen } from '@/features/booking/screens/BookingDetailScreen';
 import { CommunitiesScreen } from '@/features/community/screens/CommunitiesScreen';
+import { CreateNewsScreen } from '@/features/community/screens/CreateNewsScreen';
 import { ExploreCreateScreen } from '@/features/community/screens/ExploreCreateScreen';
 import { CreateComplaintScreen } from '@/features/community/screens/CreateComplaintScreen';
 import {
@@ -119,7 +120,8 @@ import { ProviderApplicationReviewScreen } from '@/features/provider-onboarding/
 import { ProviderApplicationStatusScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStatusScreen';
 import { ProviderBusinessesScreen } from '@/features/provider-onboarding/screens/ProviderBusinessesScreen';
 import { ProviderDashboardScreen } from '@/features/provider-onboarding/screens/ProviderDashboardScreen';
-import { InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace';
+import { InfluencerCommerceScreen, InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace';
+import { BusinessInvitationsScreen } from '@/features/influencers/BusinessReferrals';
 import { PublicInfluencerScreen, PublicPromotionScreen } from '@/features/influencers/PublicInfluencerScreens';
 import { InfluencerCollaborationScreen, InfluencerOfferScreen, InfluencerSellerScreen } from '@/features/influencers/CampaignScreens';
 import { InfluencerPromotionMetricsScreen } from '@/features/influencers/InfluencerDashboard';
@@ -431,6 +433,10 @@ export function RootNavigator() {
               options={{ headerShown: false }}
             />
             <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
+            <Stack.Screen name="InfluencerCommerce" component={InfluencerCommerceScreen} options={({ route }) => ({
+              title: route.params.section === 'profile' ? 'Influencer profile' : route.params.section === 'campaigns' ? 'Shop campaigns' : 'Shop earnings',
+            })} />
+            <Stack.Screen name="BusinessInvitations" component={BusinessInvitationsScreen} options={{ title: 'Business invitations' }} />
             <Stack.Screen name="InfluencerPublic" component={PublicInfluencerScreen} options={{ title: 'Influencer profile' }} />
             <Stack.Screen name="InfluencerPromotion" component={PublicPromotionScreen}
               getId={({ params }) => params.visitId} options={{ title: 'Promotion video' }} />
@@ -556,6 +562,11 @@ export function RootNavigator() {
               options={{ title: 'Add complaint' }}
             />
             <Stack.Screen
+              name="CreateNews"
+              component={CreateNewsScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
               name="ExploreCreate"
               component={ExploreCreateScreen}
               options={{ title: 'Create', headerShown: false }}
@@ -623,7 +634,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="ProviderApplicationServices"
               component={ProviderApplicationServiceSelectScreen}
-              options={{ title: 'Select services' }}
+              options={{ title: 'Your service' }}
             />
             <Stack.Screen
               name="ProviderApplicationForm"

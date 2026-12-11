@@ -48,6 +48,10 @@ export function PaymentCheckoutScreen() {
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
       void queryClient.invalidateQueries({ queryKey: ['referrals', 'rewards'] });
+      if (result.kind === 'business_publication') {
+        void queryClient.invalidateQueries({ queryKey: ['influencers'] });
+        void queryClient.invalidateQueries({ queryKey: ['provider'] });
+      }
     }
   }, [checkoutId, ownerId, queryClient]);
 
@@ -111,7 +115,8 @@ export function PaymentCheckoutScreen() {
         // promise. Keep authoritative status checks available during checkout.
         const opening = checkout.open({
           key: latest.publicKeyId, order_id: latest.orderId, currency: latest.currency,
-          amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking' : 'Shop order',
+          amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking'
+            : latest.kind === 'business_publication' ? 'Business publication' : 'Shop order',
           theme: { color: theme.colors.primary },
         });
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -140,7 +145,8 @@ export function PaymentCheckoutScreen() {
     }
   };
 
-  const history = payment?.kind === 'shop' ? 'MyOrders' : 'MyBookings';
+  const history = payment?.kind === 'business_publication' ? 'InfluencerWorkspace'
+    : payment?.kind === 'shop' ? 'MyOrders' : 'MyBookings';
   const canPay = !error && checked && payment?.orderId && payment.publicKeyId && payment.status === 'pending';
   const finished = payment?.fulfillment === 'fulfilled';
   const line = (label: string, amount: number) => (
@@ -184,9 +190,11 @@ export function PaymentCheckoutScreen() {
       {canPay ? <Button title={`Pay ${formatPaise(payment.amountPaise)}`} onPress={() => void pay()} disabled={busy} /> : null}
       {(!finished || isError) && !busy ? <Button title="Check status" onPress={() => void check()} variant="secondary" /> : null}
       {finished && payment.kind === 'booking' ? <Button title="View booking" onPress={() => navigation.replace('BookingDetail', { bookingId: payment.purchaseId })} /> : null}
-      <Button title={finished && payment.kind === 'shop' ? 'View order' : history === 'MyOrders' ? 'My Orders' : 'My Bookings'}
+      <Button title={history === 'InfluencerWorkspace' ? 'View business history'
+        : finished && payment.kind === 'shop' ? 'View order' : history === 'MyOrders' ? 'My Orders' : 'My Bookings'}
         variant="secondary" onPress={() => navigation.navigate(history,
-          finished && payment?.kind === 'shop' ? { focusOrderId: payment.purchaseId } : undefined)} />
+          history === 'InfluencerWorkspace' ? { initialTab: 'Businesses' }
+            : finished && payment?.kind === 'shop' ? { focusOrderId: payment.purchaseId } : undefined)} />
     </ScreenContainer>
   );
 }

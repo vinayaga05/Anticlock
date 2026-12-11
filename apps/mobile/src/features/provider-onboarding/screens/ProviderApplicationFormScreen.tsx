@@ -16,6 +16,7 @@ import {
   buildApplicationPayload,
   computeCompletion,
   hydrateFormValues,
+  influencerBusinessForm,
   isEmptyValue,
   statusLabel,
   validateFormValues,
@@ -55,7 +56,10 @@ export function ProviderApplicationFormScreen() {
     workflow ? undefined : app?.providerKind,
     app?.categoryIds ?? [],
   );
-  const schema = workflow?.schema ?? schemaQuery.data;
+  const baseSchema = workflow?.schema ?? schemaQuery.data;
+  const isReferralAuthor = app?.isReferralAuthor === true;
+  const schema = useMemo(() => baseSchema && isReferralAuthor ? influencerBusinessForm(baseSchema) : baseSchema,
+    [baseSchema, isReferralAuthor]);
   const autosave = useAutosaveProviderApplicationMutation(applicationId);
   const saveDraft = autosave.mutateAsync;
   const editable = app ? EDITABLE_STATUSES.has(app.status) : false;
@@ -239,7 +243,7 @@ export function ProviderApplicationFormScreen() {
           (field.type === 'number' || field.type === 'currency' || field.type === 'aadhaar') &&
           !isEmptyValue(currentValues[field.key]) && errors[field.key])
         : null;
-      if (invalidInput || (!workflow && Object.keys(errors).length > 0)) {
+      if (invalidInput || (!workflow && !isReferralAuthor && Object.keys(errors).length > 0)) {
         Alert.alert('Check the application details', invalidInput ? errors[invalidInput.key] : Object.values(errors)[0]);
         return;
       }
@@ -510,7 +514,7 @@ export function ProviderApplicationFormScreen() {
           ) : null}
           <Button
             style={workflow ? styles.footerAction : undefined}
-            title="Review application"
+          title={isReferralAuthor ? 'Review business details' : 'Review application'}
             onPress={onContinue}
             loading={saveState === 'saving'}
           />

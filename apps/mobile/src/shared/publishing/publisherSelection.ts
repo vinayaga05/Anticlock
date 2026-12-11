@@ -12,7 +12,7 @@
  * `publisherSelectionStorage.ts` binds it to MMKV.
  */
 
-export type PublishFormat = 'clip' | 'flash' | 'story';
+export type PublishFormat = 'clip' | 'flash' | 'story' | 'news';
 export type PublisherProfileType = 'personal' | 'business';
 
 export type PublisherIdentityLike = {

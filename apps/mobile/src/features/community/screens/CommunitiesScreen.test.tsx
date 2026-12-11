@@ -1,3 +1,4 @@
+jest.mock('../components/NewsPanel', () => ({ NewsPanel: () => { const { Text } = require('react-native'); return <Text>No news yet</Text>; } }));
 jest.mock('@/features/assistant/search/useGenieScreen', () => ({ useGenieScreen: () => undefined }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
@@ -23,7 +24,7 @@ jest.mock('@/features/shop/components/ShopProductCard', () => ({ ShopProductCard
 jest.mock('@/features/community/components/ClubChallengeCards', () => ({ ChallengeCard: () => null, DiscoverTeamCard: () => null, TeamCard: () => null }));
 jest.mock('@/features/community/components/ComplaintsPanel', () => ({ ComplaintsPanel: () => { const { Text } = require('react-native'); return <Text>Shared complaints panel</Text>; } }));
 const mockNavigate = jest.fn();
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }), useRoute: () => ({ params: undefined }) }));
 jest.mock('@/shared/publishing/useActiveProfile', () => ({ useActiveProfile: () => ({ active: { id: 'user-1', type: 'user', name: 'Person' } }) }));
 jest.mock('@/shared/data/community', () => ({
   useCommunityStore: (selector: any) => selector({ getMyTeams: () => [], getDiscoverTeams: () => [], joinTeam: jest.fn(), isMember: jest.fn(), joinRequests: [], challenges: [], getEligibleTeamsForChallenge: () => [] }),
@@ -101,6 +102,8 @@ test.each(['loading', 'error', 'search'])('News has its own empty state during %
   ReactTestRenderer.act(() => action(renderer, 'News').props.onPress());
   const labels = renderer.root.findAllByType(Text).map(node => node.props.children);
   expect(labels).toContain('No news yet');
+  ReactTestRenderer.act(() => action(renderer, 'Add News').props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('CreateNews');
   expect(labels).not.toContain('Loading Explore…');
   expect(labels).not.toContain('Could not load Explore.');
   expect(labels).not.toContain('Your submissions');

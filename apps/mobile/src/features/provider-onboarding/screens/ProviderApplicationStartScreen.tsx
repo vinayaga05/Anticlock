@@ -11,6 +11,7 @@ import { useCreateProviderApplicationMutation } from '@/shared/api/providerHooks
 export function ProviderApplicationStartScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ProviderApplicationStart'>>();
+  const { applicationId, source } = route.params ?? {};
   const { colors } = useTheme();
   const { mutateAsync } = useCreateProviderApplicationMutation();
   const request = useRef<Promise<{ id: string }> | null>(null);
@@ -18,15 +19,15 @@ export function ProviderApplicationStartScreen() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    if (!request.current) request.current = route.params?.applicationId
-      ? Promise.resolve({ id: route.params.applicationId }) : mutateAsync({});
+    if (!request.current) request.current = applicationId
+      ? Promise.resolve({ id: applicationId }) : mutateAsync(source ? { source } : {});
     request.current.then(application => {
       if (active) navigation.replace('ProviderApplicationServices', { applicationId: application.id });
     }).catch(problem => {
       if (active) { request.current = null; setError(problem instanceof Error ? problem.message : 'Please try again.'); }
     });
     return () => { active = false; };
-  }, [mutateAsync, navigation, route.params?.applicationId, retry]);
+  }, [applicationId, mutateAsync, navigation, retry, source]);
   return <ScreenContainer tabAware={false}><View style={{ padding: 24, gap: 16 }}>
     <Text style={{ color: colors.textPrimary }}>{error ?? 'Opening service registration…'}</Text>
     {error ? <Button title="Retry" onPress={() => { setError(null); setRetry(value => value + 1); }} /> : null}

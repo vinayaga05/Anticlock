@@ -108,6 +108,7 @@ export type MarketplaceProvider = {
   location: MarketplaceLocation;
   priceFrom?: number;
   verified: boolean;
+  reviewStatus?: 'pending_review' | 'approved';
   subtitle?: string;
   tags?: string[];
   about?: string;

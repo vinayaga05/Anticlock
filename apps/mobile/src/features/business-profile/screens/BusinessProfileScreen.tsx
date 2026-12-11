@@ -711,7 +711,7 @@ export function BusinessProfileScreen() {
     : undefined;
   const activeService = selectedService ?? defaultService;
   const serviceActionsEnabled =
-    !business.availability.temporarilyUnavailable && !isMember;
+    business.reviewStatus !== 'pending_review' && !business.availability.temporarilyUnavailable && !isMember;
   const activeDetails = activeService?.serviceDetails;
   const serviceActionLabel = activeService
     ? activeDetails
@@ -834,7 +834,7 @@ export function BusinessProfileScreen() {
           coverUrl={business.coverUrl}
           logoUrl={business.avatarUrl}
           brand={brand}
-          approved
+          reviewStatus={business.reviewStatus ?? (business.verified ? 'approved' : undefined)}
           location={locationLabel}
           distance={distance}
           rating={business.rating.average}
@@ -1800,7 +1800,7 @@ export function BusinessProfileScreen() {
               ))}
             </Section>
           ) : null}
-          <View style={styles.closing}>
+          {business.reviewStatus !== 'pending_review' && business.verified ? <View style={styles.closing}>
             <AppIcon name="verified" size={19} color={brand.accent} />
             <Text style={[styles.closingText, { color: colors.muted }]}>
               An approved business. A real connection.
@@ -1808,7 +1808,7 @@ export function BusinessProfileScreen() {
             <Text style={[styles.closingBrand, { color: colors.ink }]}>
               Knock.
             </Text>
-          </View>
+          </View> : null}
         </View>
       </ScrollView>
       {compactHeader ? (

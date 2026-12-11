@@ -210,14 +210,17 @@ export function FlashFeedScreen() {
   );
 
   const feed = useMemo(() => {
-    const authoritative = isApiEnabled && (recent || tab === 'following');
+    if (isApiEnabled && error) return [];
+    // Every API feed tab must use the current viewer's server result. The
+    // engagement store also contains demo posts and other cached feed scopes.
+    const authoritative = isApiEnabled;
     const allowed = new Map((apiPosts ?? []).map(post=>[post.id,post]));
     const visible = posts.filter(p => !p.hidden && !hiddenIds.includes(p.id) &&
       (authoritative ? allowed.has(p.id) : true) && p.feedTabs.includes(tab) &&
       (tab !== 'following' || !isApiEnabled || allowed.get(p.id)?.author?.followed === true));
     if (recent) visible.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
     return visible;
-  }, [posts, hiddenIds, tab, recent, apiPosts]);
+  }, [posts, hiddenIds, tab, recent, apiPosts, error]);
   useGenieScreen({
     domain:'flash',
     filters:{following:tab === 'following' || undefined,sort:recent ? 'recent' : undefined},
@@ -532,12 +535,17 @@ export function FlashFeedScreen() {
                       onClear={() => setRecent(false)}
                     />
                   ) : null}
-                  {tab !== 'forYou' || recent ? (
-                    error ? (
+                  {error ? (
+                    <View accessibilityRole="alert">
                       <Text style={{ color: theme.colors.textSecondary }}>
-                        Could not load posts. Pull to retry.
+                        Could not load Flash posts. Please try again.
                       </Text>
-                    ) : !isLoading && !feed.length ? (
+                      <PressableScale accessibilityRole="button" accessibilityLabel="Retry loading Flash posts" onPress={() => void refetch()}>
+                        <Text style={{ color: theme.colors.primary, paddingVertical: 12 }}>Try again</Text>
+                      </PressableScale>
+                    </View>
+                  ) : tab !== 'forYou' || recent ? (
+                    !isLoading && !feed.length ? (
                       <Text style={{ color: theme.colors.textSecondary }}>
                         No matching posts.
                       </Text>

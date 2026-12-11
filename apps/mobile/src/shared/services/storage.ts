@@ -1,10 +1,11 @@
+import { API_ORIGIN, scopedStorageId } from '@/shared/config/runtimeEnvironment';
 import { createMMKV } from 'react-native-mmkv';
 import { STORAGE_KEYS } from '@/shared/constants';
 import { ThemeMode } from '@/shared/types';
 import type { AuthSession } from '@/shared/services/auth/types';
 
 export const storage = createMMKV({
-  id: 'anticlock-storage',
+  id: scopedStorageId('anticlock-storage'),
 });
 
 export function getStoredThemeMode(): ThemeMode {
@@ -75,14 +76,18 @@ export function getStoredSession(): AuthSession | null {
   const raw = storage.getString(STORAGE_KEYS.AUTH_SESSION);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as AuthSession;
+    const session = JSON.parse(raw) as AuthSession & { apiOrigin?: string };
+    // Legacy production sessions are revalidated by AuthProvider. Newly saved
+    // sessions also record their origin, so an accidental copy is never reused.
+    if (session.apiOrigin && session.apiOrigin !== API_ORIGIN) return null;
+    return session;
   } catch {
     return null;
   }
 }
 
 export function setStoredSession(session: AuthSession): void {
-  storage.set(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
+  storage.set(STORAGE_KEYS.AUTH_SESSION, JSON.stringify({ ...session, apiOrigin: API_ORIGIN }));
 }
 
 export function clearStoredSession(): void {

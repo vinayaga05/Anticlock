@@ -41,7 +41,8 @@ if (!hasDevice) {
   process.exit(0);
 }
 
-const result = spawnSync(adb, ['reverse', 'tcp:8081', 'tcp:8081'], {
+const port = process.env.RCT_METRO_PORT || '8081';
+const result = spawnSync(adb, ['reverse', `tcp:${port}`, `tcp:${port}`], {
   encoding: 'utf8',
 });
 if (result.status !== 0) {
@@ -51,4 +52,4 @@ if (result.status !== 0) {
   );
   process.exit(0);
 }
-console.log('[adb-reverse] tcp:8081 → host Metro');
+console.log(`[adb-reverse] tcp:${port} → host Metro`);

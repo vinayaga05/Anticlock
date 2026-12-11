@@ -159,6 +159,23 @@ test('Used products back returns to the selected Explore filter and clears produ
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
+test('Nexus keeps Events and Used products searches separate when switching tabs', () => {
+  const renderer = render();
+  ReactTestRenderer.act(() => action(renderer, 'Events').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Free').props.onPress());
+  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('meetup'));
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('');
+  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
+  ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
+  expect(action(renderer, 'Events').props.accessibilityState.selected).toBe(true);
+  expect(action(renderer, 'Free').props.accessibilityState.selected).toBe(true);
+  expect(renderer.root.findByType(TextInput).props.value).toBe('meetup');
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('bike');
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
 
 test('hides events at 30 days from posting even when the feed is still open', () => {
   jest.useFakeTimers();

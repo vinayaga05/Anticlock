@@ -10,7 +10,13 @@
     "lint": "eslint .",
     "start": "node ./scripts/adb-reverse.js && react-native start --reset-cache",
     "adb:reverse": "node ./scripts/adb-reverse.js",
-    "test": "jest"
+    "test": "jest",
+    "start:production": "node scripts/start-environment.js production",
+    "start:development": "node scripts/start-environment.js development",
+    "ios:production": "react-native run-ios --port 8081 --no-packager",
+    "ios:development": "react-native run-ios --port 8082 --no-packager",
+    "android:production": "RCT_METRO_PORT=8081 node scripts/adb-reverse.js && react-native run-android --port 8081 --no-packager",
+    "android:development": "RCT_METRO_PORT=8082 node scripts/adb-reverse.js && react-native run-android --port 8082 --no-packager"
   },
   "dependencies": {
     "@anticlock/contracts": "workspace:*",

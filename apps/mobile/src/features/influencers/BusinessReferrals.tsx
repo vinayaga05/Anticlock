@@ -4,6 +4,8 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useProfileSearch, type ProfileSearchItem } from '@/shared/api/profileSearch';
 import { Button } from '@/shared/components/Button';
+import { AppIcon } from '@/shared/components/AppIcon';
+import { PressableScale } from '@/shared/components/PressableScale';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useStartPayment } from '@/features/payments/paymentApi';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -59,14 +61,17 @@ function BusinessDetails({ business }: { business: BusinessReferral }) {
 }
 
 function BusinessReferralCard({ business }: { business: BusinessReferral }) {
+  const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user } = useAuth();
   const startPayment = useStartPayment(user?.id);
   const action = useBusinessReferralAction();
   const [notice, setNotice] = useState<string>();
   const [paying, setPaying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const { id, canEdit, canConfirm, categoryIds } = business;
   const awaitingPayment = business.ownerStatus === 'selected' && business.paymentStatus === 'required';
+  const statusLabel = awaitingPayment ? 'Payment needed' : canConfirm ? 'Confirm details' : reviewStatus[business.reviewStatus];
   const edit = () => categoryIds.length
     ? navigation.navigate('ProviderApplicationForm', { applicationId: id })
     : navigation.navigate('ProviderApplicationServices', { applicationId: id });
@@ -79,16 +84,14 @@ function BusinessReferralCard({ business }: { business: BusinessReferral }) {
   };
   return (
     <Section title={business.name}>
-      <Copy strong>{reviewStatus[business.reviewStatus]} · {business.visibility === 'public' ? 'Public' : 'Private'}</Copy>
-      <Copy>{ownerStatus[business.ownerStatus]}</Copy>
-      {business.ownerName ? <Copy>Selected owner · {business.ownerName}</Copy> : null}
-      <Copy>{business.influencerStatus === 'confirmed' ? 'Details confirmed' : 'Details need your confirmation'}</Copy>
-      {business.paymentStatus === 'required' ? <Copy>Publication fee · {money(business.paymentAmountPaise)}. The draft stays here until your payment is verified.</Copy> : null}
-      {business.paymentStatus === 'verified' ? <Copy>Publication payment verified</Copy> : null}
+      <View style={[styles.statusLabel, { backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radius.md }]}>
+        <Copy strong>{statusLabel}</Copy>
+      </View>
+      <Copy>{business.visibility === 'public' ? 'Public' : 'Private'} · Updated {dateLabel(business.updatedAt)}</Copy>
+      {awaitingPayment ? <Copy>The draft stays here until your payment is verified.</Copy> : null}
       {business.reason ? <Copy>{business.reason}</Copy> : null}
       {canConfirm ? <BusinessDetails business={business} /> : null}
       {notice ? <Notice message={notice} /> : null}
-      {canEdit ? <Button title="Continue draft" variant="secondary" onPress={edit} /> : null}
       {awaitingPayment ? <Button title={`Pay ${money(business.paymentAmountPaise)} and assign owner`}
         loading={paying} onPress={() => { void (async () => {
           setPaying(true);
@@ -99,20 +102,42 @@ function BusinessReferralCard({ business }: { business: BusinessReferral }) {
           } catch (error) { setNotice(errorMessage(error)); }
           finally { setPaying(false); }
         })(); }} /> : null}
-      {awaitingPayment ? <Button title="Change selected owner" variant="secondary" disabled={paying}
-        onPress={() => navigation.navigate('ProviderApplicationReview', { applicationId: id })} /> : null}
-      {canConfirm ? <Button title="Confirm updated details" loading={action.isPending} onPress={() => void update()} /> : null}
+      {canConfirm ? <Button title="Confirm updated details" variant={awaitingPayment ? 'secondary' : 'primary'}
+        loading={action.isPending} onPress={() => void update()} /> : null}
+      {canEdit ? <Button title="Resume draft" variant={awaitingPayment || canConfirm ? 'secondary' : 'primary'}
+        disabled={paying} onPress={edit} /> : null}
       {business.visibility === 'public' && business.providerId ? (
-        <Button title="View listing" variant="secondary" onPress={() => {
+        <Button title="View listing" variant={awaitingPayment || canConfirm || canEdit ? 'secondary' : 'primary'} onPress={() => {
           if (business.providerId) navigation.navigate('BusinessProfile', { providerId: business.providerId });
         }} />
       ) : null}
-      <Copy strong>History</Copy>
-      <Copy>{dateLabel(business.updatedAt)} · {reviewStatus[business.reviewStatus]}</Copy>
-      {business.history.map((event, index) => <View key={`${event.createdAt}:${index}`} style={styles.earningEvent}>
-        <Copy>{readableStatus(event.action.replace(/^[^.]+\./, ''))} · {dateLabel(event.createdAt)}</Copy>
-        {event.reason ? <Copy>{event.reason}</Copy> : null}
-      </View>)}
+      <PressableScale
+        accessibilityLabel={`Details and history for ${business.name}`}
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded(value => !value)}
+        style={[styles.detailsToggle, { borderTopColor: theme.colors.border }]}
+      >
+        <View style={styles.ownerName}><Copy strong>Details and history</Copy></View>
+        <AppIcon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} color={theme.colors.textSecondary} />
+      </PressableScale>
+      {expanded ? (
+        <>
+          <Copy>{ownerStatus[business.ownerStatus]}</Copy>
+          {business.ownerName ? <Copy>Selected owner · {business.ownerName}</Copy> : null}
+          <Copy>{business.influencerStatus === 'confirmed' ? 'Details confirmed' : 'Details need your confirmation'}</Copy>
+          {business.paymentStatus === 'required' ? <Copy>Publication fee · {money(business.paymentAmountPaise)}</Copy> : null}
+          {business.paymentStatus === 'verified' ? <Copy>Publication payment verified</Copy> : null}
+          {awaitingPayment ? <Button title="Change selected owner" variant="secondary" disabled={paying}
+            onPress={() => navigation.navigate('ProviderApplicationReview', { applicationId: id })} /> : null}
+          {!canConfirm ? <BusinessDetails business={business} /> : null}
+          <Copy strong>History</Copy>
+          <Copy>{dateLabel(business.updatedAt)} · {reviewStatus[business.reviewStatus]}</Copy>
+          {business.history.map((event, index) => <View key={`${event.createdAt}:${index}`} style={styles.earningEvent}>
+            <Copy>{readableStatus(event.action.replace(/^[^.]+\./, ''))} · {dateLabel(event.createdAt)}</Copy>
+            {event.reason ? <Copy>{event.reason}</Copy> : null}
+          </View>)}
+        </>
+      ) : null}
     </Section>
   );
 }
@@ -259,6 +284,8 @@ export function KnockBusinessOwnerPicker({ actionLabel, instructions, onConfirm 
 }
 
 const styles = StyleSheet.create({
+  statusLabel: { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 6 },
+  detailsToggle: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
   totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   total: { minWidth: 88, gap: 4, flexGrow: 1 },
   earningEvent: { gap: 4, paddingTop: 4 },

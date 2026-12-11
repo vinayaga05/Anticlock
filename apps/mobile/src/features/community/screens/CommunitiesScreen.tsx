@@ -15,7 +15,6 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { AppHeader } from '@/shared/components/AppHeader';
-import { FilterPills } from '@/shared/components/FilterPills';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { Button } from '@/shared/components/Button';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -54,10 +53,51 @@ type TeamTab = 'mine' | 'discover';
 
 const MODE_TABS: { id: ModeTab; label: string }[] = [
   { id: 'feed', label: 'Explore' },
+  { id: 'products', label: 'Used products' },
   { id: 'teams', label: 'Teams' },
   { id: 'challenges', label: 'Challenges' },
-  { id: 'products', label: 'Used products' },
 ];
+
+const EXPLORE_TABS: { id: HubFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'events', label: 'Events' },
+  { id: 'news', label: 'News' },
+  { id: 'complaints', label: 'Complaints' },
+];
+
+function NexusTabs<T extends string>({ tabs, selected, onSelect }: {
+  tabs: { id: T; label: string }[];
+  selected: T;
+  onSelect: (id: T) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.modeRow}>
+      {tabs.map(({ id, label }) => {
+        const active = id === selected;
+        return (
+          <PressableScale
+            key={id}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: active }}
+            onPress={() => onSelect(id)}
+            style={[styles.modeTab, {
+              backgroundColor: active ? theme.colors.primarySoft : theme.colors.surface,
+              borderColor: active ? theme.colors.primary : theme.colors.border,
+              borderRadius: theme.radius.md,
+            }]}
+          >
+            <Text style={[styles.categoryLabel, {
+              color: active ? theme.colors.primary : theme.colors.textSecondary,
+              fontWeight: active ? '800' : '600',
+            }]}>{label}</Text>
+          </PressableScale>
+        );
+      })}
+    </View>
+  );
+}
 
 const QUICK_FILTERS = [
   { id: 'following', label: 'Following', appliesTo: 'all' },
@@ -152,25 +192,27 @@ export function CommunitiesScreen() {
       : filter === 'products'
       ? 'Used products'
       : 'Events';
-  const [quick, setQuick] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [eventQuick, setEventQuick] = useState<string | null>(null);
+  const [productQuick, setProductQuick] = useState<string | null>(null);
+  const [eventSearch, setEventSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
   const { active } = useActiveProfile();
   const viewer = active
     ? { id: active.id, type: identityProfileType(active) }
     : undefined;
-  const followingOnly = quick === 'following';
+  const followingOnly = (showProducts ? productQuick : eventQuick) === 'following';
   const eventQuery = useExploreEventsQuery({
-    search: query.trim() || undefined,
-    following: followingOnly,
-    freeOnly: quick === 'free',
+    search: eventSearch.trim() || undefined,
+    following: eventQuick === 'following',
+    freeOnly: exploreFilter === 'events' && eventQuick === 'free',
     viewer,
   });
   const categoryQuery = useProductCategoriesQuery({ enabled: showProducts });
   const productQuery = useExploreProductsQuery({
     categoryId: productCategory,
-    search: query.trim() || undefined,
-    following: followingOnly,
-    maxPrice: quick === 'under500' ? 50_000 : undefined,
+    search: productSearch.trim() || undefined,
+    following: productQuick === 'following',
+    maxPrice: productQuick === 'under500' ? 50_000 : undefined,
     viewer,
   });
   const myEventsQuery = useMyExploreEventsQuery();
@@ -356,57 +398,11 @@ export function CommunitiesScreen() {
         >
           <AppHeader title="Nexus" onBack={showProducts ? () => {
             setMode('feed');
-            setQuick(null);
-            setQuery('');
+            setProductQuick(null);
+            setProductSearch('');
           } : undefined} />
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.modeRow}
-          >
-            {MODE_TABS.map(t => {
-              const active = t.id === mode;
-              return (
-                <PressableScale
-                  key={t.id}
-                  onPress={() => {
-                    setMode(t.id);
-                    setQuick(null);
-                    setQuery('');
-                  }}
-                  accessibilityLabel={t.label}
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    styles.modeTab,
-                    {
-                      backgroundColor: active
-                        ? theme.colors.primarySoft
-                        : theme.colors.surface,
-                      borderColor: active
-                        ? theme.colors.primary
-                        : theme.colors.border,
-                      borderRadius: theme.radius.md,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryLabel,
-                      {
-                        color: active
-                          ? theme.colors.primary
-                          : theme.colors.textSecondary,
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    {t.label}
-                  </Text>
-                </PressableScale>
-              );
-            })}
-          </ScrollView>
+          <NexusTabs tabs={MODE_TABS} selected={mode} onSelect={setMode} />
         </View>
 
         {mode === 'teams' ? (
@@ -659,8 +655,8 @@ export function CommunitiesScreen() {
               />
               <TextInput
                 accessibilityLabel="Search used products"
-                value={query}
-                onChangeText={setQuery}
+                value={productSearch}
+                onChangeText={setProductSearch}
                 placeholder="Search used products"
                 placeholderTextColor={theme.colors.textTertiary}
                 style={[
@@ -669,10 +665,10 @@ export function CommunitiesScreen() {
                 ]}
                 returnKeyType="search"
               />
-              {query ? (
+              {productSearch ? (
                 <PressableScale
                   accessibilityLabel="Clear product search"
-                  onPress={() => setQuery('')}
+                  onPress={() => setProductSearch('')}
                 >
                   <AppIcon
                     name="close"
@@ -784,13 +780,13 @@ export function CommunitiesScreen() {
                 <PressableScale
                   key={item.id}
                   accessibilityLabel={item.label}
-                  accessibilityState={{ selected: quick === item.id }}
-                  onPress={() => setQuick(quick === item.id ? null : item.id)}
+                  accessibilityState={{ selected: productQuick === item.id }}
+                  onPress={() => setProductQuick(productQuick === item.id ? null : item.id)}
                   style={[
                     styles.categoryChip,
                     {
                       backgroundColor:
-                        quick === item.id
+                        productQuick === item.id
                           ? theme.colors.primarySoft
                           : theme.colors.surface,
                       borderColor: theme.colors.borderSoft,
@@ -802,7 +798,7 @@ export function CommunitiesScreen() {
                       styles.categoryLabel,
                       {
                         color:
-                          quick === item.id
+                          productQuick === item.id
                             ? theme.colors.primary
                             : theme.colors.textSecondary,
                       },
@@ -920,6 +916,7 @@ export function CommunitiesScreen() {
         {mode === 'feed' ? (
           <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
             <View style={[styles.padded, { gap: 12 }]}>
+              <NexusTabs tabs={EXPLORE_TABS} selected={exploreFilter} onSelect={setFilter} />
               <Button title="Create" variant="secondary" onPress={() => navigation.navigate('ExploreCreate')} />
               {filter !== 'complaints' ? (
                 <View style={styles.eventsHeading}>
@@ -970,13 +967,10 @@ export function CommunitiesScreen() {
                     color={theme.colors.textTertiary}
                   />
                   <TextInput
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder={
-                      showProducts
-                        ? 'Search used products...'
-                        : 'Search events...'
-                    }
+                    accessibilityLabel="Search events"
+                    value={eventSearch}
+                    onChangeText={setEventSearch}
+                    placeholder="Search events"
                     placeholderTextColor={theme.colors.textTertiary}
                     style={[
                       styles.searchInput,
@@ -986,31 +980,6 @@ export function CommunitiesScreen() {
                 </View>
               ) : null}
 
-              {mode === 'feed' ? (
-                <FilterPills
-                  activeId={filter}
-                  onChange={id => {
-                    setFilter(id as HubFilter);
-                    setQuick(null);
-                  }}
-                  pills={[
-                    { id: 'all', label: 'All' },
-                    { id: 'events', label: 'Events' },
-                    { id: 'complaints', label: 'Complaints' },
-                    { id: 'news', label: 'News' },
-                  ]}
-                />
-              ) : null}
-
-              {showProducts ? (
-                <Button
-                  title="Create used product"
-                  icon="plus"
-                  variant="ghost"
-                  onPress={() => navigation.navigate('CreateExploreProduct')}
-                />
-              ) : null}
-
               {quickPills.length > 0 ? (
                 <ScrollView
                   horizontal
@@ -1018,11 +987,13 @@ export function CommunitiesScreen() {
                   contentContainerStyle={{ gap: 8 }}
                 >
                   {quickPills.map(q => {
-                    const active = quick === q.id;
+                    const active = eventQuick === q.id;
                     return (
                       <PressableScale
                         key={q.id}
-                        onPress={() => setQuick(active ? null : q.id)}
+                        accessibilityLabel={q.label}
+                        accessibilityState={{ selected: active }}
+                        onPress={() => setEventQuick(active ? null : q.id)}
                         style={[
                           styles.quickChip,
                           {
@@ -1088,7 +1059,7 @@ export function CommunitiesScreen() {
                   }}
                 />
               </View>
-            ) : query.trim() ? (
+            ) : eventSearch.trim() ? (
               <View style={[styles.padded, { gap: 12 }]}>
                 <SectionHeader title="Search results" />
                 {searchResults.length === 0 ? (
@@ -1246,11 +1217,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   padded: { paddingHorizontal: 16 },
-  modeRow: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   modeTab: {
-    flexShrink: 0,
-    minHeight: 44,
-    paddingHorizontal: 16,
+    maxWidth: '100%',
+    minHeight: 48,
+    paddingHorizontal: 12,
     justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 10,
@@ -1278,7 +1249,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   searchInput: { flex: 1, fontSize: 15, padding: 0 },
-  quickChip: { paddingHorizontal: 12, paddingVertical: 8 },
+  quickChip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8 },
   hRow: { paddingHorizontal: 16, gap: 12 },
   eventsHeading: {
     flexDirection: 'row',

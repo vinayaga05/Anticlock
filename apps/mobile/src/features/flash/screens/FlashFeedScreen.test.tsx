@@ -1,7 +1,7 @@
 jest.mock('@/features/assistant/search/SearchFilterChips', () => ({ SearchFilterChips: () => null }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { AppState, FlatList, Image, View } from 'react-native';
+import { AppState, FlatList, Image, Text, View } from 'react-native';
 import { FlashFeedScreen } from './FlashFeedScreen';
 import { StoryTray } from '@/features/flash/components/StoryTray';
 import { FlashComposerBar } from '@/features/flash/components/FlashComposerBar';
@@ -31,6 +31,7 @@ jest.mock('@/features/reels/screens/useClipPreload', () => ({
   useClipPreload: (enabled: boolean) => enabled && mockPreloadAllowed,
 }));
 let mockPosts: any[];
+let mockApiResult: { data: any[] | undefined; error?: Error } | null = null;
 const mockHidden: string[] = [];
 const mockUpsert = jest.fn();
 const mockRefetch = jest.fn();
@@ -58,7 +59,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/shared/api/storyHooks', () => ({
   useFlashPostsQuery: () => ({
-    data: undefined,
+    ...(mockApiResult ?? { data: mockPosts }),
     refetch: mockRefetch,
     isRefetching: mockRefetching,
   }),
@@ -181,6 +182,7 @@ beforeEach(() => {
   mockAssistant = false;
   mockActiveProfile = null;
   mockPosts = [post('one'), post('two')];
+  mockApiResult = null;
   Object.defineProperty(AppState, 'currentState', {
     configurable: true,
     value: 'active',
@@ -198,6 +200,32 @@ beforeEach(() => {
 afterEach(() => {
   Renderer.act(() => tree.unmount());
   jest.restoreAllMocks();
+});
+
+test.each([undefined, []])('does not display seeded posts when the API has no posts (%p)', data => {
+  mockApiResult = { data, error: data === undefined ? new Error('Service unavailable') : undefined };
+  rerender();
+  expect(cards()).toHaveLength(0);
+});
+
+test('For You only displays posts returned for the current viewer', () => {
+  mockApiResult = { data: [mockPosts[1]] };
+  rerender();
+  expect(cards().map(node => node.props.post.id)).toEqual(['two']);
+});
+
+test('shows a failure and retry action instead of cached posts after an API failure', () => {
+  mockApiResult = { data: mockPosts, error: new Error('Internal database details') };
+  rerender();
+  expect(cards()).toHaveLength(0);
+  const content = tree.root.findAllByType(Text).map(node => node.props.children).join(' ');
+  expect(content).toContain('Could not load Flash posts. Please try again.');
+  expect(content).not.toContain('Internal database details');
+  pressHeader('Retry loading Flash posts');
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  mockApiResult = { data: [mockPosts[0]] };
+  rerender();
+  expect(cards().map(node => node.props.post.id)).toEqual(['one']);
 });
 
 test('only measured sufficiently visible media can own playback and scroll changes the owner', () => {

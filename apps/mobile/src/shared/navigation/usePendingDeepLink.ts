@@ -4,10 +4,11 @@ import { rootNavigationRef } from './rootNavigation';
 import { createMMKV } from 'react-native-mmkv';
 import { CommonActions } from '@react-navigation/native';
 import { isApiEnabled } from '@/shared/api/config';
+import { scopedStorageId } from '@/shared/config/runtimeEnvironment';
 import { recordPromotionClick } from '@/features/influencers/api';
 import { parsePromotionLink, promotionAppUrl } from '@/features/influencers/promotionLinks';
 
-const storage = createMMKV({ id: 'deep-link-storage' });
+const storage = createMMKV({ id: scopedStorageId('deep-link-storage') });
 const PENDING_LINK_KEY = 'pending_deep_link';
 let preparedReferral: {
   url: string;

@@ -51,3 +51,16 @@ export const ShopMerchantStockRequestSchema = z.object({
   expectedPrice: pricePaise,
 }).strict();
 export type ShopMerchantStockRequest = z.infer<typeof ShopMerchantStockRequestSchema>;
+
+export type ShopDirectoryEntry = {
+  id: string;
+  name: string;
+  tamilName: string | null;
+  category: string;
+  city: string;
+  address: string;
+  hours: Array<{ day: string; opensAt: string; closesAt: string; closed: boolean }>;
+  sourceUrl: string;
+  retrievedAt: string;
+  distanceKm: number | null;
+};

@@ -2138,6 +2138,9 @@ async function migrate() {
   const newsSchema = await readFile(new URL("../../src/db/migrations/content-news.sql", import.meta.url), "utf8");
   await sql.begin(async transaction => { await transaction.unsafe(newsSchema).simple(); });
 
+  const directorySchema = await readFile(new URL('../../src/db/migrations/shop-directory.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(directorySchema).simple(); });
+
   console.log("Migrations applied.");
   await sql.end({ timeout: 5 });
 }

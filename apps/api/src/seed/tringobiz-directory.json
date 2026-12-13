@@ -1,0 +1,120 @@
+{
+  "source": "TringoBiz",
+  "retrievedAt": "2026-12-13T00:00:00Z",
+  "shops": [
+    {
+      "sourceId": "37b982b0-37d8-478e-b043-f2133045f45d",
+      "name": "Ra Ra Food Court",
+      "tamilName": "ரே ரே போவ்ட் கோர்ட்",
+      "category": "restaurants",
+      "city": "Chennai",
+      "address": "MGR St, Bhakyalakshmi Nagar, Bakkiyalaxmi Nagar, Maduravoyal, Chennai, Tamil Nadu 600095",
+      "latitude": 13.0563628,
+      "longitude": 80.1614411,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "3:00 PM",
+          "closesAt": "10:00 PM",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/ra-ra-food-court"
+    },
+    {
+      "sourceId": "82ae9fc1-4054-403f-89bf-1bc395e554b3",
+      "name": "Hotel blue mint",
+      "tamilName": null,
+      "category": "hotels",
+      "city": "Chennai",
+      "address": "Spencer Plaza Mall, Anna Salai, Chennai, Tamil Nadu 600002",
+      "latitude": 13.0613,
+      "longitude": 80.2611,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "09:00 AM",
+          "closesAt": "08:00 PM",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/hotel-blue-mint"
+    },
+    {
+      "sourceId": "96d7536b-155c-4e83-969d-cefb77015b22",
+      "name": "RR Boutique Lounge - Fancy Stores",
+      "tamilName": null,
+      "category": "gift-shops",
+      "city": "Chennai",
+      "address": "No.27, Lingam Street, Madura, Mettu St, Palaiyam, Puzhal, Chennai, Tamil Nadu 600066",
+      "latitude": 13.1578161,
+      "longitude": 80.2110335,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "09:00 AM",
+          "closesAt": "08:00 PM",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/rr-boutique-lounge-fancy-stores"
+    },
+    {
+      "sourceId": "b16cc7c7-c123-49b3-8deb-7b371d60fc10",
+      "name": "Delta coffee",
+      "tamilName": "டெல்டா காபி",
+      "category": "tea-coffee-shop",
+      "city": "Chennai",
+      "address": "22, GKM Colony 25th St, General Kumaramangalam Colony, Kolathur, Chennai, Tamil Nadu 600082",
+      "latitude": 13.1135459,
+      "longitude": 80.2191592,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "07:00",
+          "closesAt": "22:00",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/delta-coffee-1"
+    },
+    {
+      "sourceId": "25333241-8cfd-410d-921a-0beb5d627751",
+      "name": "SI BOOK SHOP",
+      "tamilName": "சி புக் ஷாப்",
+      "category": "stationery",
+      "city": "Chennai",
+      "address": "4th St, Thendral Nagar, Selavayal, Raghavan Nagar, Kodungaiyur, Chennai, Tamil Nadu 600118, India",
+      "latitude": 13.1419624,
+      "longitude": 80.2568224,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "09:00",
+          "closesAt": "21:30",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/si-book-shop"
+    },
+    {
+      "sourceId": "6f794931-84aa-4f39-b05c-50a5a43374ae",
+      "name": "Suyambulingam Veg & Fruits Market.",
+      "tamilName": "சுயம்புலிங்கம் வெகு",
+      "category": "fruit-and-vegetable-shop",
+      "city": "Chennai",
+      "address": "2/43ecr road INJAMPAKKAM Ecr main road, SH 49, Karthik Nagar, Anna Enclave, Pallavan Nagar, Chennai, Tamil Nadu 600115",
+      "latitude": 12.9228261,
+      "longitude": 80.2509628,
+      "hours": [
+        {
+          "day": "all",
+          "opensAt": "5:30 AM",
+          "closesAt": "10:30 PM",
+          "closed": false
+        }
+      ],
+      "sourceUrl": "https://tringobiz.com/chennai/shop/suyambulingam-veg-fruits-market"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ShopDiscoveryService } from '@anticlock/contracts';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
+import { ShopDirectory } from '../components/ShopDirectory';
 import { ShopOfferFeed } from '@/features/shop/local/ShopOffers';
 import { isApiEnabled } from '@/shared/api';
 import { useProductCategoriesQuery } from '@/shared/api/shopHooks';
@@ -668,6 +669,7 @@ export function ShopScreen() {
                 })}
           </ShopSection>
         ) : null}
+        {home || tab === 'Shops' || suggestions ? <ShopDirectory {...area} search={search || undefined} /> : null}
         {home ? (
           <ShopSection
             title="Local offers"

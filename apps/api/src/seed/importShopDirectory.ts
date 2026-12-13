@@ -25,7 +25,7 @@ try {
         await tx`INSERT INTO shop_directory_entries
           (source_id, name, tamil_name, category, city, address, latitude, longitude, hours, source_url, retrieved_at)
           VALUES (${shop.sourceId}, ${shop.name}, ${shop.tamilName}, ${shop.category}, ${shop.city},
-            ${shop.address}, ${shop.latitude}, ${shop.longitude}, ${tx.json(shop.hours)}, ${shop.sourceUrl}, ${data.retrievedAt})
+            ${shop.address}, ${shop.latitude}, ${shop.longitude}, ${JSON.stringify(shop.hours)}::jsonb, ${shop.sourceUrl}, ${data.retrievedAt})
           ON CONFLICT (source_id) DO UPDATE SET name = excluded.name, tamil_name = excluded.tamil_name,
             category = excluded.category, city = excluded.city, address = excluded.address,
             latitude = excluded.latitude, longitude = excluded.longitude, hours = excluded.hours,

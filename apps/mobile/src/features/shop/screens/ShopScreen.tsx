@@ -114,8 +114,8 @@ const shopCategoryImages: Record<string, ImageSourcePropType> = {
   },
 };
 
-const tabs = ['For you', 'Shops', 'Products', 'Offers', 'Services'] as const;
-type ShopTab = (typeof tabs)[number];
+const tabs = ['For you', 'Businesses', 'Offers'] as const;
+type ShopTab = (typeof tabs)[number] | 'Products' | 'Services';
 
 export function ShopScreen() {
   const theme = useTheme();
@@ -139,7 +139,7 @@ export function ShopScreen() {
   const bottomInset = useTabBarBottomInset();
   const scrollRef = useRef<ScrollView>(null);
   const [tab, setTab] = useState<ShopTab>(
-    route.params?.categoryId ? 'Products' : 'For you',
+    'For you',
   );
   const [categoryId, setCategoryId] = useState<string | null>(
     route.params?.categoryId ?? null,
@@ -162,11 +162,11 @@ export function ShopScreen() {
   useEffect(() => {
     if (route.params?.q !== undefined) {
       setQuery(route.params.q);
-      setTab(route.params.categoryId ? 'Products' : 'For you');
+      setTab('Businesses');
     }
     if (route.params?.categoryId !== undefined) {
       setCategoryId(route.params.categoryId);
-      if (route.params.categoryId) setTab('Products');
+      if (route.params.categoryId) setTab('Businesses');
     }
   }, [route.params?.q, route.params?.categoryId]);
 
@@ -552,7 +552,7 @@ export function ShopScreen() {
       </GlassSurface>
       <View style={styles.searchBand}>
         <SearchBar
-          placeholder="Search shops, products and services"
+          placeholder="Search businesses or what you need"
           emphasized={false}
           value={query}
           onChangeText={setSearchQuery}
@@ -563,9 +563,7 @@ export function ShopScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabs}
         >
-          {tabs
-            .filter(name => name !== 'Services' || searching)
-            .map(name => (
+          {tabs.map(name => (
               <ShopTabButton
                 key={name}
                 label={name}
@@ -595,7 +593,7 @@ export function ShopScreen() {
           ) : undefined
         }
       >
-        {home || (tab === 'Products' && !searching) ? (
+        {tab === 'Products' && !searching ? (
           <ShopCategoryGrid
             categories={categories}
             loading={categoriesQuery.isLoading}
@@ -607,7 +605,7 @@ export function ShopScreen() {
               setCategoryId(
                 id === (category.categoryId ?? categoryId) ? null : id,
               );
-              setTab('Products');
+              setTab('Businesses');
             }}
           />
         ) : null}
@@ -643,15 +641,15 @@ export function ShopScreen() {
           </View>
         ) : null}
         {home ||
-        tab === 'Shops' ||
+        tab === 'Businesses' ||
         (suggestions && !searchPending && shops.length > 0) ? (
           <ShopSection
-            title={home ? (globe ? 'Local shops' : 'Nearby shops') : 'Shops'}
-            action={shops.length && tab !== 'Shops' ? 'See all' : undefined}
-            onAction={() => selectTab('Shops')}
+            title={home ? (globe ? 'Browse local businesses' : 'Nearby businesses') : 'Businesses'}
+            action={shops.length && tab !== 'Businesses' ? 'See all' : undefined}
+            onAction={() => selectTab('Businesses')}
           >
             {!searchPending && shops.length
-              ? (tab === 'Shops' ? shops : shops.slice(0, 3)).map(shop => (
+              ? (tab === 'Businesses' ? shops : shops.slice(0, 3)).map(shop => (
                   <ShopCard
                     key={shop.id}
                     shop={shop}
@@ -669,7 +667,7 @@ export function ShopScreen() {
                 })}
           </ShopSection>
         ) : null}
-        {home || tab === 'Shops' || suggestions ? <ShopDirectory {...area} search={search || undefined} /> : null}
+        {home || tab === 'Businesses' || suggestions ? <ShopDirectory {...area} search={search || undefined} /> : null}
         {home ? (
           <ShopSection
             title="Local offers"
@@ -739,9 +737,7 @@ export function ShopScreen() {
             ) : null}
           </View>
         ) : null}
-        {home ||
-        tab === 'Products' ||
-        (suggestions && !searchPending && products.length > 0) ? (
+        {tab === 'Products' ? (
           <ShopSection
             title={
               home
@@ -810,8 +806,7 @@ export function ShopScreen() {
             ) : null}
           </ShopSection>
         ) : null}
-        {tab === 'Services' ||
-        (suggestions && !searchPending && services.length > 0) ? (
+        {tab === 'Services' ? (
           <ShopSection
             title="Services"
             action={suggestions ? 'See all' : undefined}
@@ -845,7 +840,7 @@ export function ShopScreen() {
           discovery.isError ||
           (!shops.length && !products.length && !services.length))
           ? sectionState({
-              emptyTitle: 'No matching shops, products or services',
+          emptyTitle: 'No matching businesses',
               loading: searchPending || (isApiEnabled && discovery.isLoading),
               error: discovery.error,
               onRetry: () => void discovery.refetch(),

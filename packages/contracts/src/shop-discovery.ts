@@ -59,6 +59,8 @@ export type ShopDirectoryEntry = {
   category: string;
   city: string;
   address: string;
+  latitude: number;
+  longitude: number;
   hours: Array<{ day: string; opensAt: string; closesAt: string; closed: boolean }>;
   sourceUrl: string;
   retrievedAt: string;

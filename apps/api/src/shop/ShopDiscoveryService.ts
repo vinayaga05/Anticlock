@@ -80,6 +80,25 @@ function scopedShops(query: DiscoveryQuery, viewer: Viewer, distance: SQL<number
   );
 }
 
+function shopOrCatalogMatch(term?: string) {
+  if (!term) return undefined;
+  const businessMatch = matchesSearch(shopSearch, sql`${providers.name}`, term);
+  const catalogMatch = matchesSearch(productSearch, sql`${products.name}`, term);
+  // Shop discovery is intentionally business-first. A product term broadens the
+  // businesses that are returned, but never turns the discovery response into a
+  // product catalogue. The buyer sees the product catalogue after opening a shop.
+  return sql`(${businessMatch}) OR EXISTS (
+    SELECT 1 FROM ${products}
+    INNER JOIN ${productCategories} ON ${productCategories.id} = ${products.categoryId}
+    WHERE ${products.authorProviderId} = ${providers.id}
+      AND ${products.status} = 'published'
+      AND ${products.reviewStatus} = 'approved'
+      AND ${products.requestedVisibility} = 'public'
+      AND ${productCategories.status} = 'published'
+      AND (${catalogMatch})
+  )`;
+}
+
 function readLocality(value: unknown) {
   return typeof value === 'string' ? value.trim() || null : null;
 }
@@ -87,7 +106,7 @@ function readLocality(value: unknown) {
 async function listShops(query: DiscoveryQuery, scope: SQL | undefined, distance: SQL<number | null>): Promise<ShopDiscoveryShop[]> {
   const rows = await db.select({ id: providers.id, name: providers.name, publicProfile: providers.publicProfile, distance })
     .from(providers)
-    .where(and(scope, matchesSearch(shopSearch, sql`${providers.name}`, query.search)))
+    .where(and(scope, shopOrCatalogMatch(query.search)))
     .orderBy(sql`${distance} ASC NULLS LAST`, desc(providers.createdAt), asc(providers.id)).limit(query.limit);
   if (!rows.length) return [];
 

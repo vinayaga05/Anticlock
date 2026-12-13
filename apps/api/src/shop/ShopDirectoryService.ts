@@ -9,7 +9,7 @@ export async function listShopDirectory(query: { city?: string; area?: string; s
     cos(radians(${latitude}::double precision)) * cos(radians(latitude)) *
     power(sin(radians(longitude - ${longitude}) / 2), 2))))` : undefined;
   return Array.from(await db.execute<ShopDirectoryEntry>(sql`
-    SELECT source_id AS id, name, tamil_name AS "tamilName", category, city, address, hours,
+    SELECT source_id AS id, name, tamil_name AS "tamilName", category, city, address, latitude, longitude, hours,
       source_url AS "sourceUrl", retrieved_at AS "retrievedAt",
       ${distance ?? sql`NULL::double precision`} AS "distanceKm"
     FROM shop_directory_entries WHERE visible

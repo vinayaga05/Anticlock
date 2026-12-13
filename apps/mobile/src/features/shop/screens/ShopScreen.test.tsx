@@ -6,6 +6,7 @@ jest.mock('@/features/assistant/search/useGenieScreen', () => ({
   useGenieScreen: () => undefined,
 }));
 import React from 'react';
+jest.mock('../components/ShopDirectory', () => ({ ShopDirectory: () => null }));
 import ReactTestRenderer from 'react-test-renderer';
 import { Image, ScrollView } from 'react-native';
 import { ShopScreen } from './ShopScreen';

@@ -2106,7 +2106,16 @@ async function migrate() {
     await transaction.unsafe(businessPublicationCheckout).simple();
   });
 
+  const shopQuotesSchema = await readFile(new URL('../../src/db/migrations/shop-quotes.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(shopQuotesSchema).simple(); });
+
   const messageReadSchema = await readFile(new URL('../../src/db/migrations/message-notification-reads.sql', import.meta.url), 'utf8');
+  const shopDiscoverySchema = await readFile(new URL('../../src/db/migrations/shop-discovery.sql', import.meta.url), 'utf8');
+  const shopOffersSchema = await readFile(new URL('../../src/db/migrations/shop-offers.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => {
+    await transaction.unsafe(shopDiscoverySchema).simple();
+    await transaction.unsafe(shopOffersSchema).simple();
+  });
   await sql.begin(async transaction => { await transaction.unsafe(messageReadSchema); });
 
   const groupChatSchema = await readFile(new URL('../../src/db/migrations/group-chat.sql', import.meta.url), 'utf8');

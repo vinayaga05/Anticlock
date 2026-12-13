@@ -7,25 +7,29 @@ import { Card } from '@/shared/components/Card';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useCartStore } from '@/shared/store/cartStore';
-import { useCreateOrderMutation, isApiEnabled } from '@/shared/api';
+import { isApiEnabled } from '@/shared/api';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
 import { checkoutReferralTokens } from '@/features/influencers/referrals';
 import { cartPaymentSignature, usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
+import type { RootStackParamList } from '@/shared/navigation/types';
 
-const FLAT_SHIPPING_RATE = 5;
-const FREE_SHIPPING_THRESHOLD = 500;
+const FLAT_SHIPPING_PAISE = 500;
+const FREE_SHIPPING_THRESHOLD_PAISE = 50_000;
 const TAX_RATE = 0.18;
 
-export function CheckoutScreen() {
+export function CheckoutScreen({ route }: { route?: { params?: RootStackParamList['Checkout'] } } = {}) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const { count, items, clear, getTotal, removeTestItems } = useCartStore();
-  const createOrderMutation = useCreateOrderMutation();
   const { user } = useAuth();
   const paymentAvailability = usePaymentAvailability(user?.id);
   const startPayment = useStartPayment(user?.id);
-  const payOnline = paymentAvailability.data?.shop ?? true;
+  const quote = route?.params?.quote;
+  const paymentUnavailable = (paymentAvailability.data?.shopEnabled ?? paymentAvailability.data?.shop) === false;
+  const orderItems = quote ? [{
+    productId: quote.productId, quantity: 1, name: quote.name, price: quote.pricePaise / 100, isTestProduct: false,
+  }] : items;
   const [preparingPayment, setPreparingPayment] = useState(false);
   const checkoutInProgress = useRef(false);
   const attemptedCheckout = useRef<{ request: string; key: string; tokens: string[] } | undefined>(undefined);
@@ -38,7 +42,7 @@ export function CheckoutScreen() {
   const [state, setState] = useState('');
   const [postalCode, setPostalCode] = useState('');
 
-  if (count === 0) {
+  if (count === 0 && !quote) {
     return (
       <ScreenContainer tabAware={false}>
         <EmptyState
@@ -52,16 +56,17 @@ export function CheckoutScreen() {
     );
   }
 
-  const subtotal = isApiEnabled ? Math.round(getTotal() * 100) / 100 : count * 499;
-  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
-  const tax = Math.round(subtotal * 100 * TAX_RATE) / 100;
-  const total = Math.round((subtotal + shipping + tax) * 100) / 100;
-  const hasTestItems = items.some(item => item.isTestProduct);
-  const hasRegularItems = hasTestItems && items.some(item => !item.isTestProduct);
+  const subtotalPaise = quote?.pricePaise ?? (isApiEnabled ? Math.round(getTotal() * 100) : count * 49_900);
+  const shippingPaise = subtotalPaise >= FREE_SHIPPING_THRESHOLD_PAISE ? 0 : FLAT_SHIPPING_PAISE;
+  const taxPaise = Math.round(subtotalPaise * TAX_RATE);
+  const totalPaise = subtotalPaise + shippingPaise + taxPaise;
+  const hasTestItems = orderItems.some(item => item.isTestProduct);
+  const hasRegularItems = hasTestItems && orderItems.some(item => !item.isTestProduct);
 
   const handlePlaceOrder = async () => {
-    if (checkoutInProgress.current || hasTestItems) return;
+    if (checkoutInProgress.current || hasTestItems || paymentUnavailable) return;
     if (!isApiEnabled) {
+      if (quote) return;
       clear();
       Alert.alert('Order placed', 'Track it under My Orders.', [
         { text: 'My orders', onPress: () => navigation.replace('MyOrders') },
@@ -84,7 +89,7 @@ export function CheckoutScreen() {
     checkoutInProgress.current = true;
     try {
       const request = {
-        items: items.map(item => ({
+        items: orderItems.map(item => ({
           productId: item.productId,
           quantity: item.quantity,
         })),
@@ -98,41 +103,26 @@ export function CheckoutScreen() {
           postalCode,
           country: 'India',
         },
+        ...(quote ? { quoteRecipientId: quote.recipientId, quotePricePaise: quote.pricePaise } : {}),
       };
       const requestKey = JSON.stringify({ userId: user?.id, request });
       if (attemptedCheckout.current?.request !== requestKey) {
         attemptedCheckout.current = {
           request: requestKey,
           key: createAnalyticsEventId(),
-          tokens: checkoutReferralTokens(user?.id, items.map(item => item.productId)),
+          tokens: quote ? [] : checkoutReferralTokens(user?.id, items.map(item => item.productId)),
         };
       }
       const checkout = attemptedCheckout.current;
-      if (payOnline) {
-        setPreparingPayment(true);
-        const payment = await startPayment({
-          kind: 'shop', cart: { ...request, referralTokens: checkout.tokens },
-        }, checkout.key);
-        if (payment.status === 'expired') attemptedCheckout.current = undefined;
-        navigation.navigate('PaymentCheckout', {
-          checkoutId: payment.checkoutId, reviewedPaise: Math.round(total * 100),
-          cartSnapshot: cartPaymentSignature(items),
-        });
-        return;
-      }
-      const order = await createOrderMutation.mutateAsync({
-        ...request,
-        idempotencyKey: checkout.key,
-        ...(checkout.tokens.length ? { referralTokens: checkout.tokens } : {}),
+      setPreparingPayment(true);
+      const payment = await startPayment({
+        kind: 'shop', cart: { ...request, referralTokens: checkout.tokens },
+      }, checkout.key);
+      if (payment.status === 'expired') attemptedCheckout.current = undefined;
+      navigation.navigate('PaymentCheckout', {
+        checkoutId: payment.checkoutId, reviewedPaise: totalPaise,
+        ...(quote ? {} : { cartSnapshot: cartPaymentSignature(items) }),
       });
-
-      clear();
-      const message = order.paymentStatus === 'pending'
-        ? `Order ${order.orderNumber} is awaiting payment confirmation. You can track it in My Orders.`
-        : `Track order ${order.orderNumber} under My Orders.`;
-      Alert.alert('Order created', message, [
-        { text: 'My orders', onPress: () => navigation.replace('MyOrders') },
-      ]);
     } catch (error) {
       Alert.alert('Could not create order', (error as Error).message);
     } finally {
@@ -158,10 +148,10 @@ export function CheckoutScreen() {
       ) : null}
       <Card style={{ gap: 8 }}>
         <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
-          Order Summary
+          {quote ? 'Quote purchase' : 'Order Summary'}
         </Text>
         {isApiEnabled ? (
-          items.map(item => (
+          orderItems.map(item => (
             <View key={item.productId} style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
                 <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary }]}>
@@ -194,7 +184,7 @@ export function CheckoutScreen() {
               Subtotal
             </Text>
             <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary }]}>
-              ₹{subtotal}
+              ₹{subtotalPaise / 100}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -202,7 +192,7 @@ export function CheckoutScreen() {
               Shipping
             </Text>
             <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary }]}>
-              {shipping === 0 ? 'FREE' : `₹${shipping}`}
+              {shippingPaise === 0 ? 'FREE' : `₹${shippingPaise / 100}`}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -210,7 +200,7 @@ export function CheckoutScreen() {
               Tax (18%)
             </Text>
             <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary }]}>
-              ₹{tax}
+              ₹{taxPaise / 100}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
@@ -218,7 +208,7 @@ export function CheckoutScreen() {
               Total
             </Text>
             <Text style={[theme.typography.title, { color: theme.colors.primary }]}>
-              ₹{total}
+              ₹{totalPaise / 100}
             </Text>
           </View>
         </View>
@@ -351,18 +341,18 @@ export function CheckoutScreen() {
       )}
 
       <View style={{ gap: 10, marginTop: 8 }}>
-        {isApiEnabled && !hasTestItems && !payOnline ? (
+        {isApiEnabled && !hasTestItems && paymentUnavailable ? (
           <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>
-            Knock Shop saves an unpaid order. Track payment confirmation in My Orders.
+            Shop payments are currently unavailable. Try again later.
           </Text>
         ) : null}
         <Button
-          title={payOnline ? 'Review payment' : createOrderMutation.isPending ? 'Creating order…' : 'Create order'}
+          title="Review payment"
           icon="shopping-bag"
-          disabled={hasTestItems || createOrderMutation.isPending || preparingPayment}
+          disabled={hasTestItems || paymentUnavailable || preparingPayment || Boolean(quote && !isApiEnabled)}
           onPress={handlePlaceOrder}
         />
-        {(createOrderMutation.isPending || preparingPayment) && (
+        {preparingPayment && (
           <ActivityIndicator size="small" color={theme.colors.primary} />
         )}
         <Button

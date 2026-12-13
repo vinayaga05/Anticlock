@@ -1,7 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback } from 'react';
+import React, { useCallback, useLayoutEffect } from 'react';
 import { Button } from '@/shared/components/Button';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { useAuth } from '@/shared/context/AuthProvider';
@@ -28,12 +28,15 @@ const tabIcons = {
   InfluencerSettings: tabIcon('settings'),
 };
 
-export function InfluencerWorkspace({ route }: NativeStackScreenProps<RootStackParamList, 'InfluencerWorkspace'>) {
+export function InfluencerWorkspace({ route, navigation }: NativeStackScreenProps<RootStackParamList, 'InfluencerWorkspace'>) {
   const theme = useTheme();
   const { user, logout } = useAuth();
   const applicationQuery = useInfluencerApplication();
   const application = applicationQuery.data?.application;
   const approved = application?.status === 'approved';
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: applicationQuery.data && !application ? 'Become an influencer' : 'Influencer' });
+  }, [navigation, applicationQuery.data, application]);
   const { isEnabled, refetch } = applicationQuery;
   useFocusEffect(useCallback(() => { if (isEnabled) void refetch(); }, [isEnabled, refetch]));
 

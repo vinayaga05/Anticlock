@@ -10,7 +10,9 @@ export function usePaymentAvailability(userId?: string) {
     queryKey: ['payments', userId, 'availability'],
     enabled: isApiEnabled && Boolean(userId && userId !== 'temporary-guest'),
     staleTime: 15_000,
-    queryFn: () => apiRequest<{ booking: boolean; shop: boolean; businessPublicationEnabled: boolean }>('/v1/payments/availability'),
+    queryFn: () => apiRequest<{
+      booking: boolean; shop: boolean; shopEnabled?: boolean; businessPublicationEnabled: boolean;
+    }>('/v1/payments/availability'),
   });
 }
 
@@ -19,10 +21,12 @@ export function useStartPayment(userId?: string) {
   return async (request: PaymentCheckoutRequest, key?: string) => {
     const token = getApiToken();
     if (!token || !userId) throw new Error('Sign in to continue to payment.');
-    const storageKey = paymentDraftKey(userId, request.kind);
+    const quoteId = request.kind === 'shop' ? request.cart.quoteRecipientId : undefined;
+    const storageKey = paymentDraftKey(userId, quoteId ? 'shop_quote' : request.kind);
     const intent = request.kind === 'business_publication' ? request.applicationId
       : request.kind === 'booking'
       ? JSON.stringify([request.booking.providerId, request.booking.startsAt])
+      : quoteId ? JSON.stringify([quoteId, request.cart.quotePricePaise])
       : cartPaymentSignature(request.cart.items);
     let previous: { intent: string; key: string; checkoutId?: string } | undefined;
     try { previous = JSON.parse(storage.getString(storageKey) ?? 'null') ?? undefined; } catch { /* a new intent can replace damaged data */ }
@@ -42,7 +46,7 @@ export function useStartPayment(userId?: string) {
   };
 }
 
-function paymentDraftKey(userId: string, kind: PaymentPurchase['kind']) {
+function paymentDraftKey(userId: string, kind: PaymentPurchase['kind'] | 'shop_quote') {
   return `razorpay-checkout:${userId}:${kind}`;
 }
 
@@ -51,10 +55,13 @@ export function cartPaymentSignature(items: { productId: string; quantity: numbe
 }
 
 export function acknowledgeCheckout(userId: string, checkoutId: string, kind: PaymentPurchase['kind']) {
-  const key = paymentDraftKey(userId, kind);
-  try {
-    if (JSON.parse(storage.getString(key) ?? 'null')?.checkoutId === checkoutId) storage.remove(key);
-  } catch { /* ignore unrecognized legacy values */ }
+  const kinds = kind === 'shop' ? [kind, 'shop_quote'] as const : [kind];
+  for (const draftKind of kinds) {
+    const key = paymentDraftKey(userId, draftKind);
+    try {
+      if (JSON.parse(storage.getString(key) ?? 'null')?.checkoutId === checkoutId) storage.remove(key);
+    } catch { /* ignore unrecognized legacy values */ }
+  }
 }
 
 export function savedCartForCheckout(userId: string, checkoutId: string): string | undefined {

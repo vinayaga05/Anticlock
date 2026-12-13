@@ -584,6 +584,10 @@ export function BusinessManageScreen() {
           </View>
           {section === 'profile' && business.viewer.canManage && draft ? (
             <>
+              {business.verified ? (
+                <Button title="Manage Shop" variant="secondary" disabled={busy}
+                  onPress={() => navigation.navigate('ShopManage', { providerId })} />
+              ) : null}
               {business.viewer.isOwner && business.verified ? (
                 <WorkspaceCard title="Ownership">
                   {showTransfer ? (

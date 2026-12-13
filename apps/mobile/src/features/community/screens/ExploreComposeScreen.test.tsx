@@ -149,4 +149,28 @@ describe('business product composer', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Check your submission', expect.stringContaining('unavailable'));
     ReactTestRenderer.act(() => renderer.unmount());
   });
+
+  it('submits a new public storefront product under the locked shop profile', async () => {
+    mockRouteParams = { shopProviderId: business.id, publisherProfileId: personal.id, publisherProfileType: 'personal' };
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<CreateExploreProductScreen />); });
+    expect(renderer.root.findAll(node => node.props.testID === 'product-posting-as')[0].props).toMatchObject({
+      identities: [business], identity: business, disabled: true,
+    });
+    ReactTestRenderer.act(() => {
+      renderer.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Product name')!.props.onChangeText('New bands');
+      renderer.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Description')!.props.onChangeText('Packaged resistance bands');
+      renderer.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Price in rupees')!.props.onChangeText('500');
+    });
+    await ReactTestRenderer.act(async () => { await button(renderer, 'Add image').props.onPress(); });
+    await ReactTestRenderer.act(async () => { await button(renderer, 'Submit for Review').props.onPress(); });
+    expect(mockCreateProduct).toHaveBeenCalledWith(expect.objectContaining({
+      publisherProfileId: business.id, publisherProfileType: 'business', condition: 'new', requestedVisibility: 'public',
+    }));
+    expect(mockSubmitProduct).toHaveBeenCalledWith('product-1');
+    const [, , actions] = (Alert.alert as jest.Mock).mock.calls.at(-1)!;
+    actions[0].onPress();
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+    ReactTestRenderer.act(() => renderer.unmount());
+  });
 });

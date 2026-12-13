@@ -23,6 +23,9 @@ import {
   marketplaceRoutes,
 } from './routes/provider.js';
 import { shopAdminRoutes, shopMobileRoutes } from './routes/shop.js';
+import { shopQuoteAdminRoutes, shopQuoteRoutes } from './routes/shop-quotes.js';
+import { shopDiscoveryRoutes } from './routes/shop-discovery.js';
+import { shopOfferAdminRoutes, shopOfferRoutes } from './routes/shop-offers.js';
 import { influencerAdminRoutes, influencerMobileRoutes, influencerPublicRoutes } from './routes/influencers.js';
 import { startInfluencerCampaignJob } from './influencers/InfluencerService.js';
 import {
@@ -216,6 +219,9 @@ app.route('/v1/reels', reelsPublicRoutes);
 app.route('/v1/provider', providerMobileRoutes);
 app.route('/v1/provider/business-invitations', businessOwnerInvitationRoutes);
 app.route('/v1/marketplace', marketplaceRoutes);
+app.route('/v1/shop/quotes', shopQuoteRoutes);
+app.route('/v1/shop/offers', shopOfferRoutes);
+app.route('/v1/shop', shopDiscoveryRoutes);
 app.route('/v1/shop', shopMobileRoutes);
 app.route('/v1/influencers', influencerPublicRoutes);
 app.route('/v1/influencers', influencerMobileRoutes);
@@ -259,6 +265,8 @@ app.route('/admin/provider', providerAdminRoutes);
 app.route('/admin/business-review', businessReviewAdminRoutes);
 app.route('/admin/business-referral-earnings', businessEarningAdminRoutes);
 app.route('/admin/shop', shopAdminRoutes);
+app.route('/admin/shop/offers', shopOfferAdminRoutes);
+app.route('/admin/shop/quotes', shopQuoteAdminRoutes);
 app.route('/admin/influencers', influencerAdminRoutes);
 app.route('/admin/influencers', influencerCommerceAdminRoutes);
 app.route('/admin/trips', tripsAdminRoutes);

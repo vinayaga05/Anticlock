@@ -22,12 +22,14 @@ type Props = {
   likePending?: boolean;
   commentCount: number;
   shareCount: number;
-  onLikePress: () => void;
+  onLikePress?: () => void;
   onLikesPress?: () => void;
-  onLikeLongPress: () => void;
-  onComment: () => void;
+  onLikeLongPress?: () => void;
+  onComment?: () => void;
   onShare: () => void;
-  onSave: () => void;
+  onSave?: () => void;
+  savePending?: boolean;
+  saveLabel?: string;
 };
 
 export function FlashActionRow({
@@ -45,6 +47,8 @@ export function FlashActionRow({
   onComment,
   onShare,
   onSave,
+  savePending,
+  saveLabel,
 }: Props) {
   const theme = useTheme();
   const liked = Boolean(viewerReaction);
@@ -78,7 +82,7 @@ export function FlashActionRow({
   return (
     <View style={[styles.wrap, inFeed && styles.feedWrap]}>
       <View style={styles.row}>
-        <View style={styles.likeGroup}>
+        {onLikePress ? <View style={styles.likeGroup}>
           <IconButton
             name={
               viewerReaction && viewerReaction !== 'like'
@@ -127,8 +131,8 @@ export function FlashActionRow({
               </Text>
             </PressableScale>
           ) : null}
-        </View>
-        <IconButton
+        </View> : null}
+        {onComment ? <IconButton
           name="comment"
           variant="plain"
           size={ICON_SIZE}
@@ -141,7 +145,7 @@ export function FlashActionRow({
           accessibilityLabel={`Comment, ${commentCount} ${
             commentCount === 1 ? 'comment' : 'comments'
           }`}
-        />
+        /> : null}
         <IconButton
           name={inFeed ? 'send' : 'share'}
           glass={!inFeed}
@@ -157,7 +161,7 @@ export function FlashActionRow({
             shareCount === 1 ? 'share' : 'shares'
           }`}
         />
-        <View style={styles.saveAction}>
+        {onSave ? <View style={styles.saveAction}>
           <IconButton
             name="bookmark"
             variant="plain"
@@ -166,12 +170,13 @@ export function FlashActionRow({
             active={Boolean(saved)}
             filled={saved}
             animateSelection
+            loading={savePending}
             onPress={onSave}
-            accessibilityLabel={saved ? 'Remove from saved posts' : 'Save post'}
+            accessibilityLabel={saveLabel ?? (saved ? 'Remove from saved posts' : 'Save post')}
           />
-        </View>
+        </View> : null}
       </View>
-      {inFeed && !onLikesPress && likeCount > 0 ? (
+      {inFeed && onLikePress && !onLikesPress && likeCount > 0 ? (
         <Text style={[likesTextStyle, styles.feedLikesCopy]}>{likesCopy}</Text>
       ) : null}
       <ActionFeedback

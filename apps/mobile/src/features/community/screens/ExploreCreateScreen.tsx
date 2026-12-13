@@ -60,6 +60,19 @@ export function ExploreCreateScreen() {
       </Card>
 
       <Card
+        onPress={() => navigation.navigate('CreateComplaint')}
+        style={styles.option}>
+        <View style={[styles.iconWrap, { backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radius.md }]}>
+          <AppIcon name="flag" size={24} color={theme.colors.error} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>Add complaint</Text>
+          <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Share an issue with your community</Text>
+        </View>
+        <AppIcon name="chevron-right" size={18} color={theme.colors.textTertiary} />
+      </Card>
+
+      <Card
         onPress={() => navigation.navigate('CreateExploreProduct')}
         style={styles.option}>
         <View

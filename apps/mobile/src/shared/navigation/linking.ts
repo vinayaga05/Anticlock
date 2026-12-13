@@ -31,18 +31,18 @@ export const linking: LinkingOptions<RootStackParamList> = {
   getStateFromPath: (path, options) => {
     const state = normalizeBusinessNavigationState(getStateFromPath(path, options));
     const viewer = state?.routes.at(-1);
-    if (!state || (viewer?.name !== 'SharedClip' && viewer?.name !== 'SharedFlashPost')) return state;
+    if (!state || (viewer?.name !== 'SharedClip' && viewer?.name !== 'SharedFlashPost' && viewer?.name !== 'ShopStorefront')) return state;
     // Cold links need a real screen below the viewer for native back gestures.
     // Warm links still dispatch only the final viewer action, preserving the
     // existing stack, selected tab and all state owned by the origin screen.
     return { ...state, index: 1, routes: [
-      { name: 'Main', state: { routes: [{ name: viewer.name === 'SharedClip' ? 'PlayFeed' : 'Flash' }] } },
+      { name: 'Main', state: { routes: [{ name: viewer.name === 'ShopStorefront' ? 'Shop' : viewer.name === 'SharedClip' ? 'PlayFeed' : 'Flash' }] } },
       viewer,
     ] };
   },
   getActionFromState: (state, options) => {
     const route = state.routes.at(-1);
-    if (route?.name === 'SharedClip' || route?.name === 'SharedFlashPost') {
+    if (route?.name === 'SharedClip' || route?.name === 'SharedFlashPost' || route?.name === 'ShopStorefront') {
       return CommonActions.navigate(route.name, route.params);
     }
     // Each warm shared link is its own visit, including a second tap on the same video.
@@ -157,6 +157,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       CourseDetail: 'course/:courseId',
       EventDetail: 'event/:eventId',
       ProductDetail: 'product/:productId',
+      ShopStorefront: 'shop/store/:providerId',
       
       Checkout: 'checkout',
       MyLearning: 'learning',

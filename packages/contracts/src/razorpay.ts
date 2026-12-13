@@ -18,6 +18,8 @@ export const PaymentCheckoutRequestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('booking'), booking: CreateBookingRequestSchema }).strict(),
   z.object({ kind: z.literal('shop'), cart: CreateOrderRequestSchema.extend({
     items: CreateOrderRequestSchema.shape.items.max(50),
+    quoteRecipientId: CheckoutIdSchema.optional(),
+    quotePricePaise: PaiseSchema.min(100).optional(),
   }) }).strict(),
   z.object({ kind: z.literal('business_publication'), applicationId: CheckoutIdSchema }).strict(),
 ]);

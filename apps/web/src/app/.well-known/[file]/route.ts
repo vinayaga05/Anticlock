@@ -35,7 +35,7 @@ export async function GET(
           applinks: {
             apps: [],
             details: [
-              { appID: `${teamId}.${knockAppId}`, paths: ['/promotions/*', '/r/*'] },
+              { appID: `${teamId}.${knockAppId}`, paths: ['/promotions/*', '/r/*', '/shop/store/*'] },
             ],
           },
         },

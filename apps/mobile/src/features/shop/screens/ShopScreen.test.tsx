@@ -1,9 +1,18 @@
-jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
-jest.mock('@/features/assistant/search/useGenieScreen', () => ({ useGenieScreen: () => undefined }));
+jest.mock(
+  'react-native-reanimated',
+  () => require('@/test/componentMocks').reanimatedModule,
+);
+jest.mock('@/features/assistant/search/useGenieScreen', () => ({
+  useGenieScreen: () => undefined,
+}));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Image, ScrollView } from 'react-native';
 import { ShopScreen } from './ShopScreen';
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 24, bottom: 0, left: 0, right: 0 }),
+}));
 import {
   getPublishedShopCategories,
   getShopCategoryArtworkKey,
@@ -33,13 +42,26 @@ jest.mock('@/shared/components/ScreenContainer', () => ({
     );
   },
 }));
-jest.mock('@/shared/components/AppHeader', () => ({
-  AppHeader: () => {
+jest.mock('@/shared/components/GlassSurface', () => ({
+  GlassSurface: ({ children, testID }: any) => {
     const { View } = require('react-native');
-    return <View testID="shop-app-header" />;
+    return <View testID={testID}>{children}</View>;
   },
 }));
-jest.mock('@/shared/components/SearchBar', () => ({ SearchBar: () => null }));
+jest.mock('@/features/shop/local/ShopOffers', () => ({
+  ShopOfferFeed: () => null,
+}));
+jest.mock('@/features/shop/components/ShopLocationPicker', () => ({
+  ShopLocationPicker: (props: any) =>
+    require('react').createElement('location-picker', props),
+}));
+jest.mock('@/shared/services/storage', () => ({
+  storage: { getString: () => undefined, set: jest.fn(), remove: jest.fn() },
+}));
+jest.mock('@/shared/components/SearchBar', () => ({
+  SearchBar: (props: any) =>
+    require('react').createElement('shop-search', props),
+}));
 jest.mock('@/shared/components/Card', () => ({
   Card: ({ children, ...props }: any) => {
     const { View } = require('react-native');
@@ -75,16 +97,43 @@ jest.mock('@/shared/navigation/tabBarInset', () => ({
 }));
 let mockCartCount = 0;
 jest.mock('@/shared/store/cartStore', () => ({
-  useCartStore: () => ({ count: mockCartCount }),
+  useCartStore: (select: (store: { count: number }) => number) =>
+    select({ count: mockCartCount }),
 }));
 const categoryId = '11111111-1111-4111-8111-111111111111';
 const customId = '22222222-2222-4222-8222-222222222222';
 const mockRefetchProducts = jest.fn();
-const mockUseProductsQuery = jest.fn((..._args: any[]) => ({
-  data: { products: [] },
-  refetch: mockRefetchProducts,
-  isLoading: false,
+const mockDiscovery = jest.fn((..._args: any[]) => discoveryResult());
+function discoveryResult(products: any[] = [], extra = {}) {
+  return {
+    data: {
+      pages: [
+        {
+          products,
+          shops: [],
+          services: [],
+          hasExactProductMatch: false,
+          ...extra,
+        },
+      ],
+    },
+    refetch: mockRefetchProducts,
+    isLoading: false,
+  };
+}
+jest.mock('../shopDiscovery', () => ({
+  ...jest.requireActual('../shopDiscovery'),
+  useShopDiscovery: (filters: any, viewer: any, enabled: boolean) =>
+    mockDiscovery(filters, viewer, mockApiEnabled && enabled),
+  useShopSearch: (query: string) => query.trim(),
 }));
+function expectDiscovery(categoryId: string | undefined, enabled: boolean) {
+  expect(mockDiscovery).toHaveBeenLastCalledWith(
+    expect.objectContaining({ categoryId }),
+    expect.anything(),
+    enabled,
+  );
+}
 let mockApiEnabled = true;
 let mockCategoryQuery: any;
 let mockRouteParams: any = {};
@@ -92,7 +141,6 @@ jest.mock('@/shared/api', () => ({
   get isApiEnabled() {
     return mockApiEnabled;
   },
-  useProductsQuery: (...args: any[]) => mockUseProductsQuery(...args),
 }));
 jest.mock('@/shared/api/shopHooks', () => ({
   useProductCategoriesQuery: () => mockCategoryQuery,
@@ -133,11 +181,7 @@ function render() {
 beforeEach(() => {
   mockNavigate.mockClear();
   mockRefetchProducts.mockClear();
-  mockUseProductsQuery.mockReset().mockReturnValue({
-    data: { products: [] },
-    refetch: mockRefetchProducts,
-    isLoading: false,
-  });
+  mockDiscovery.mockReset().mockReturnValue(discoveryResult());
   mockApiEnabled = true;
   mockRouteParams = {};
   mockCategoryQuery = {
@@ -215,6 +259,7 @@ describe('Shop layout and business entry', () => {
     expect(label.props.numberOfLines).toBe(3);
     expect(getShopCategoryColumns(280)).toBe(2);
     expect(getShopCategoryColumns(335)).toBe(3);
+    expect(getShopCategoryColumns(360)).toBe(4);
     expect(getShopCategoryColumns(335, 1.3)).toBe(2);
   });
 
@@ -275,12 +320,10 @@ describe('Shop layout and business entry', () => {
         node.props.onPress,
     )[0];
     ReactTestRenderer.act(() => tile.props.onPress());
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(categoryId, {
-      enabled: true,
-    });
+    expectDiscovery(categoryId, true);
     expect(
-      mockUseProductsQuery.mock.calls.every(
-        ([id]) => !String(id).startsWith('ecom.'),
+      mockDiscovery.mock.calls.every(
+        ([filters]) => !String(filters.categoryId).startsWith('ecom.'),
       ),
     ).toBe(true);
   });
@@ -288,22 +331,16 @@ describe('Shop layout and business entry', () => {
   it('supports direct UUID routes and uniquely resolves legacy category codes', () => {
     mockRouteParams = { categoryId };
     render();
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(categoryId, {
-      enabled: true,
-    });
+    expectDiscovery(categoryId, true);
     mockRouteParams = { categoryId: 'ecom.electronics' };
     render();
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(categoryId, {
-      enabled: true,
-    });
+    expectDiscovery(categoryId, true);
   });
 
   it('does not fetch all or send a legacy code for unavailable or ambiguous filters', () => {
     mockRouteParams = { categoryId: 'ecom.health' };
     const renderer = render();
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(undefined, {
-      enabled: false,
-    });
+    expectDiscovery(undefined, false);
     expect(
       renderer.root.findAll(node => node.props.title === 'Category unavailable')
         .length,
@@ -318,9 +355,7 @@ describe('Shop layout and business entry', () => {
       { id: customId, name: 'Wellness', slug: 'wellness', status: 'published' },
     ];
     render();
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(undefined, {
-      enabled: false,
-    });
+    expectDiscovery(undefined, false);
   });
 
   it('shows distinct category loading and error states without requesting an unresolved filter', () => {
@@ -337,9 +372,7 @@ describe('Shop layout and business entry', () => {
         node => node.props.children === 'Loading product categories…',
       ).length,
     ).toBeGreaterThan(0);
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(undefined, {
-      enabled: false,
-    });
+    expectDiscovery(undefined, false);
     mockCategoryQuery = {
       data: undefined,
       isLoading: false,
@@ -352,9 +385,7 @@ describe('Shop layout and business entry', () => {
         node => node.props.title === 'Could not load categories',
       ).length,
     ).toBeGreaterThan(0);
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(undefined, {
-      enabled: false,
-    });
+    expectDiscovery(undefined, false);
   });
 
   it('renders custom categories with their own image or a generic icon and fetches their UUID', () => {
@@ -393,9 +424,7 @@ describe('Shop layout and business entry', () => {
         node.props.accessibilityLabel === 'Collectibles' && node.props.onPress,
     )[0];
     ReactTestRenderer.act(() => tile.props.onPress());
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(customId, {
-      enabled: true,
-    });
+    expectDiscovery(customId, true);
   });
 
   it('retains local categories without any product API request in offline mode', () => {
@@ -407,9 +436,7 @@ describe('Shop layout and business entry', () => {
         node.props.onPress,
     )[0];
     ReactTestRenderer.act(() => tile.props.onPress());
-    expect(mockUseProductsQuery).toHaveBeenLastCalledWith(undefined, {
-      enabled: false,
-    });
+    expectDiscovery(undefined, false);
   });
 });
 
@@ -461,21 +488,17 @@ describe('Shop category resolution', () => {
 });
 
 it('refreshes Shop on focus and renders newly published admin products with rupee pricing and detail navigation', () => {
-  mockUseProductsQuery.mockReturnValueOnce({
-    data: {
-      products: [
-        {
-          id: 'product-admin',
-          name: 'Resistance Band Set',
-          price: 99900,
-          inventory: 3,
-          images: [{ url: 'https://cdn.example/band.png' }],
-        },
-      ],
-    },
-    refetch: mockRefetchProducts,
-    isLoading: false,
-  } as any);
+  mockDiscovery.mockReturnValue(
+    discoveryResult([
+      {
+        id: 'product-admin',
+        name: 'Resistance Band Set',
+        price: 99900,
+        inventory: 3,
+        images: [{ url: 'https://cdn.example/band.png' }],
+      },
+    ]),
+  );
   const renderer = render();
   expect(mockCategoryQuery.refetch).toHaveBeenCalled();
   expect(mockRefetchProducts).toHaveBeenCalled();
@@ -496,11 +519,16 @@ it('filters by budget and sorts real product prices without changing the catalog
     { id: 'low', name: 'Bottle', price: 29900, inventory: 3, images: [] },
     { id: 'mid', name: 'Band', price: 79900, inventory: 2, images: [] },
   ];
-  mockUseProductsQuery.mockReturnValue({
-    data: { products: rows },
-    refetch: mockRefetchProducts,
-    isLoading: false,
-  } as any);
+  mockDiscovery.mockImplementation(({ maxPrice, productSort }) => {
+    const products = rows.filter(
+      product => maxPrice == null || product.price <= maxPrice,
+    );
+    if (productSort)
+      products.sort((a, b) =>
+        productSort === 'low' ? a.price - b.price : b.price - a.price,
+      );
+    return discoveryResult(products);
+  });
   const renderer = render();
   const cards = () =>
     renderer.root
@@ -516,11 +544,82 @@ it('filters by budget and sorts real product prices without changing the catalog
         )[0]
         .props.onPress(),
     );
+  press('Products');
   press('Sort products');
   expect(cards().map(p => p.id)).toEqual(['low', 'mid', 'high']);
   press('Products under ₹999');
+  expect(mockDiscovery).toHaveBeenLastCalledWith(
+    expect.objectContaining({ maxPrice: 99900, productSort: 'low' }),
+    expect.anything(),
+    true,
+  );
   expect(cards().map(p => p.id)).toEqual(['low', 'mid']);
   press('Sort products');
   expect(cards().map(p => p.id)).toEqual(['mid', 'low']);
   expect(rows.map(p => p.id)).toEqual(['high', 'low', 'mid']);
+});
+
+it('scopes by a manually selected locality and keeps the search while opening a typed result', () => {
+  const storefront = {
+    id: 'shop-id',
+    name: 'Chennai Sports',
+    city: 'Chennai',
+    area: 'Adyar',
+    rating: { count: 0, average: null },
+    distanceKm: null,
+  };
+  const service = {
+    id: 'service-id',
+    name: 'Racket restringing',
+    providerId: 'shop-id',
+    providerName: 'Chennai Sports',
+    categoryId: 'racket-service',
+  };
+  mockDiscovery.mockReturnValue(
+    discoveryResult([], { shops: [storefront], services: [service] }),
+  );
+  const renderer = render();
+  const press = (label: string) =>
+    ReactTestRenderer.act(() =>
+      renderer.root
+        .findAll(
+          node => node.props.accessibilityLabel === label && node.props.onPress,
+        )[0]
+        .props.onPress(),
+    );
+  press('Shop location, All areas');
+  ReactTestRenderer.act(() =>
+    renderer.root
+      .findByType('location-picker' as any)
+      .props.onSelect({ city: 'Chennai', area: 'Adyar' }),
+  );
+  const search = () => renderer.root.findByType('shop-search' as any);
+  ReactTestRenderer.act(() => search().props.onChangeText('racket'));
+  expect(mockDiscovery).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      city: 'Chennai',
+      area: 'Adyar',
+      search: 'racket',
+    }),
+    expect.anything(),
+    true,
+  );
+  const serviceButton = renderer.root.findAll(
+    node =>
+      node.props.onPress &&
+      node.findAll(child => child.props.children === 'Racket restringing')
+        .length,
+  )[0];
+  ReactTestRenderer.act(() => serviceButton.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('BusinessProfile', {
+    providerId: 'shop-id',
+    categoryId: 'racket-service',
+  });
+  expect(search().props.value).toBe('racket');
+  press('Get local quotes');
+  expect(mockNavigate).toHaveBeenCalledWith('ShopQuoteRequest', {
+    area: 'Adyar',
+    search: 'racket',
+    categoryId: undefined,
+  });
 });

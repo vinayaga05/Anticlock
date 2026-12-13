@@ -21,6 +21,7 @@ import { getStreamClient, isStreamConfigured } from '../lib/stream.js';
 import { publishContentEvent } from '../realtime/contentEvents.js';
 import { StreamChatService } from '../messages/StreamChatService.js';
 import { canFollowSuggestedProfile } from '../profiles/FollowSuggestionEligibility.js';
+import { hasSelectedQuoteConversation } from '../shop/shopQuoteAccess.js';
 
 type GraphTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export async function lockProfiles(tx: GraphTransaction, ...profiles: PublisherRef[]) {
@@ -189,7 +190,10 @@ export async function canProfilesMessage(a: PublisherRef, b: PublisherRef) {
   const [aPrivacy, bPrivacy] = await Promise.all([getProfilePrivacy(a), getProfilePrivacy(b)]);
   if (aPrivacy.ownerUserId === bPrivacy.ownerUserId) return false;
   if (!aPrivacy.allowMessages || !bPrivacy.allowMessages) return false;
-  return hasAcceptedFollowEitherDirection(a, b);
+  if (await hasAcceptedFollowEitherDirection(a, b)) return true;
+  if (a.type === 'personal' && b.type === 'business') return hasSelectedQuoteConversation(a.id, b.id);
+  if (b.type === 'personal' && a.type === 'business') return hasSelectedQuoteConversation(b.id, a.id);
+  return false;
 }
 
 async function syncProfileConversation(a: PublisherRef, b: PublisherRef) {

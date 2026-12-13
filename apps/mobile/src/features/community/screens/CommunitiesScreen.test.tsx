@@ -1,4 +1,7 @@
-jest.mock('../components/NewsPanel', () => ({ NewsPanel: () => { const { Text } = require('react-native'); return <Text>No news yet</Text>; } }));
+jest.mock('../components/NexusFeed', () => ({ NexusFeed: ({ filter, events, search, header }: any) => {
+  const { View, Text } = require('react-native');
+  return <>{header}<View testID="nexus-feed" filter={filter} search={search}>{events.map((event: any) => <Text key={event.id} testID={`event-${event.id}`}>{event.title}</Text>)}</View></>;
+} }));
 jest.mock('@/features/assistant/search/useGenieScreen', () => ({ useGenieScreen: () => undefined }));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
@@ -6,11 +9,13 @@ import { StyleSheet, Text, TextInput } from 'react-native';
 import { CommunitiesScreen } from './CommunitiesScreen';
 
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
+jest.mock('@/shared/navigation/CommentsBottomSheetHost', () => ({ CommentsBottomSheetHost: () => null }));
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: any) => children }));
-jest.mock('@/shared/components/AppHeader', () => ({ AppHeader: ({ onBack }: any) => {
+jest.mock('@/shared/components/AppHeader', () => ({ NotificationBell: () => null, AppHeader: ({ onBack, trailingAction }: any) => {
   const { Pressable } = require('react-native');
-  return onBack ? <Pressable accessibilityLabel="Back to Explore" onPress={onBack} /> : null;
+  return <>{onBack ? <Pressable accessibilityLabel="Back to Explore" onPress={onBack} /> : null}{trailingAction}</>;
 } }));
+jest.mock('@/shared/components/IconButton', () => ({ IconButton: (props: any) => { const { Pressable } = require('react-native'); return <Pressable {...props} />; } }));
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => ({ PressableScale: ({ children, ...props }: any) => { const { Pressable } = require('react-native'); return <Pressable {...props}>{children}</Pressable>; } }));
 jest.mock('@/shared/components/Button', () => ({ Button: (props: any) => { const { Pressable } = require('react-native'); return <Pressable {...props} />; } }));
@@ -40,47 +45,33 @@ beforeEach(() => {
   mockMyProducts = [];
 });
 
-test.each(['empty', 'loading', 'error', 'search'])('Events heading create action remains available in %s state without a bottom FAB', state => {
-  mockEventQuery.isLoading = state === 'loading'; mockEventQuery.error = state === 'error' ? new Error('offline') : null;
-  const renderer = render();
-  if (state === 'search') ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('no results'));
-  const create = action(renderer, 'Create event');
-  expect(StyleSheet.flatten(create.props.style)).toEqual(expect.objectContaining({ width: 44, height: 44 }));
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Events')).toBe(true);
-  expect(action(renderer, 'Create event or product')).toBeUndefined();
-  ReactTestRenderer.act(() => create.props.onPress()); expect(mockNavigate).toHaveBeenCalledWith('CreateExploreEvent');
-  expect(renderer.root.findAll(node => node.props.title === 'Create used product' && node.props.onPress)).toHaveLength(0);
-  ReactTestRenderer.act(() => renderer.unmount());
-});
 
-test('Complaints opens inside Explore and remains selected when returning from Used products', () => {
+test('Nexus exposes icon tabs and a single create entry', () => {
   const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
-  expect(action(renderer, 'Create event')).toBeUndefined();
+  expect(action(renderer, 'Explore').props.accessibilityRole).toBe('tab');
   expect(action(renderer, 'Explore').props.accessibilityState.selected).toBe(true);
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(action(renderer, 'Complaints')).toBeUndefined();
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(false);
-  ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
+  ReactTestRenderer.act(() => action(renderer, 'News').props.onPress());
+  expect(renderer.root.findByProps({ testID: 'nexus-feed' }).props.filter).toBe('news');
+  ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
+  expect(renderer.root.findByProps({ testID: 'nexus-feed' }).props.filter).toBe('complaints');
+  ReactTestRenderer.act(() => action(renderer, 'Create Nexus post').props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('ExploreCreate');
+  expect(action(renderer, 'Create event')).toBeUndefined();
+  expect(action(renderer, 'Add News')).toBeUndefined();
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
-test('Used products is a top tab with its own catalog, creation and product detail navigation', () => {
-  mockEventQuery.data.events = [{ id: 'event-1', title: 'Community meetup', createdAt: new Date().toISOString(), startsAt: '2026-12-01T10:00:00Z', media: [], publisher: { displayName: 'Organiser' }, price: 0, reviewStatus: 'approved' }];
-  mockProductQuery.data.products = [{ id: 'product-1', name: 'Exercise bike', images: [], price: 12_000, reviewStatus: 'approved' }];
+test('Nexus search survives switching to Used products', () => {
   const renderer = render();
+  ReactTestRenderer.act(() => action(renderer, 'Search Nexus').props.onPress());
+  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('park'));
   ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(action(renderer, 'Used products').props.accessibilityState.selected).toBe(true);
-  expect(action(renderer, 'All')).toBeUndefined();
-  const create = action(renderer, 'Create used product');
-  ReactTestRenderer.act(() => create.props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
-  expect(renderer.root.findAll(node => node.props.testID === 'event-event-1')).toHaveLength(0);
-  const product = renderer.root.findAll(node => node.props.testID === 'product-product-1' && node.props.onPress)[0];
-  ReactTestRenderer.act(() => product.props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('ProductDetail', { productId: 'product-1' });
+  expect(renderer.root.findByType(TextInput).props.value).toBe('');
+  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
+  ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('park');
+  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('bike');
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
@@ -91,40 +82,6 @@ test('opens the listing management screen for an approved product under Your lis
   const listing = renderer.root.findAll(node => node.props.testID === 'product-my-product' && node.props.onPress)[0];
   ReactTestRenderer.act(() => listing.props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('ExploreSubmissionDetail', { kind: 'product', itemId: 'my-product' });
-  ReactTestRenderer.act(() => renderer.unmount());
-});
-
-test.each(['loading', 'error', 'search'])('News has its own empty state during %s and does not show listing actions or content', state => {
-  mockEventQuery.isLoading = mockProductQuery.isLoading = state === 'loading';
-  mockEventQuery.error = mockProductQuery.error = state === 'error' ? new Error('offline') : null;
-  const renderer = render();
-  if (state === 'search') ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
-  ReactTestRenderer.act(() => action(renderer, 'News').props.onPress());
-  const labels = renderer.root.findAllByType(Text).map(node => node.props.children);
-  expect(labels).toContain('No news yet');
-  ReactTestRenderer.act(() => action(renderer, 'Add News').props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('CreateNews');
-  expect(labels).not.toContain('Loading Explore…');
-  expect(labels).not.toContain('Could not load Explore.');
-  expect(labels).not.toContain('Your submissions');
-  expect(action(renderer, 'Create event')).toBeUndefined();
-  expect(action(renderer, 'Following')).toBeUndefined();
-  expect(renderer.root.findAll(node => node.props.title === 'Create used product')).toHaveLength(0);
-  expect(renderer.root.findAllByType(TextInput)).toHaveLength(0);
-  ReactTestRenderer.act(() => action(renderer, 'All').props.onPress());
-  expect(renderer.root.findByType(TextInput).props.value).toBe(state === 'search' ? 'bike' : '');
-  expect(action(renderer, 'Create event')).toBeDefined();
-  ReactTestRenderer.act(() => renderer.unmount());
-});
-
-test.each(['loading', 'error'])('Used products is not blocked by an inactive Events %s state', state => {
-  mockEventQuery.isLoading = state === 'loading';
-  mockEventQuery.error = state === 'error' ? new Error('offline') : null;
-  mockProductQuery.data.products = [{ id: 'product-1', name: 'Exercise bike', images: [], price: 12_000, reviewStatus: 'approved' }];
-  const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Exercise bike')).toBe(true);
-  expect(action(renderer, 'Create event')).toBeUndefined();
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
@@ -140,39 +97,7 @@ test('Used products uses the Shop grid and sorts paise prices without losing dec
   const cards = renderer.root.findAll(node => typeof node.type === 'function' && node.props.product);
   expect(cards.map(node => node.props.product.id)).toEqual(['affordable', 'expensive']);
   expect(cards[0].props.product.price).toBe(499.5);
-  expect(action(renderer, 'Create used product')).toBeDefined();
-  ReactTestRenderer.act(() => renderer.unmount());
-});
-
-
-test('Used products back returns to the selected Explore filter and clears product search', () => {
-  const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
-  ReactTestRenderer.act(() => action(renderer, 'Back to Explore').props.onPress());
-  expect(action(renderer, 'Explore').props.accessibilityState.selected).toBe(true);
-  expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'Shared complaints panel')).toBe(true);
-  expect(action(renderer, 'Back to Explore')).toBeUndefined();
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(renderer.root.findByType(TextInput).props.value).toBe('');
-  ReactTestRenderer.act(() => renderer.unmount());
-});
-
-test('Nexus keeps Events and Used products searches separate when switching tabs', () => {
-  const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Events').props.onPress());
-  ReactTestRenderer.act(() => action(renderer, 'Free').props.onPress());
-  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('meetup'));
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(renderer.root.findByType(TextInput).props.value).toBe('');
-  ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
-  ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
-  expect(action(renderer, 'Events').props.accessibilityState.selected).toBe(true);
-  expect(action(renderer, 'Free').props.accessibilityState.selected).toBe(true);
-  expect(renderer.root.findByType(TextInput).props.value).toBe('meetup');
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
-  expect(renderer.root.findByType(TextInput).props.value).toBe('bike');
+  expect(action(renderer, 'Create Nexus post')).toBeDefined();
   ReactTestRenderer.act(() => renderer.unmount());
 });
 

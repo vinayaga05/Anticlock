@@ -24,6 +24,17 @@ test('keeps booking and owner management links on their dedicated guarded screen
   expect(parse(`business/${providerId}/manage/services`)).toMatchObject({ name: 'BusinessManage', params: { providerId, section: 'services' } });
 });
 
+test('places Shop behind a cold storefront link and keeps the existing stack on a warm link', () => {
+  const state = linking.getStateFromPath!(`shop/store/${providerId}`, linking.config)!;
+  expect(state.routes).toMatchObject([
+    { name: 'Main', state: { routes: [{ name: 'Shop' }] } },
+    { name: 'ShopStorefront', params: { providerId } },
+  ]);
+  expect(linking.getActionFromState!(state, linking.config)).toMatchObject({
+    type: 'NAVIGATE', payload: { name: 'ShopStorefront', params: { providerId } },
+  });
+});
+
 test('opens a universal or custom-scheme promotion path and retains its referral token', () => {
   expect(linking.prefixes).toEqual(expect.arrayContaining(['anticlock://', 'https://site.anticlock.online']));
   expect(parse(`promotions/${providerId}?referralToken=browser-token`)).toMatchObject({

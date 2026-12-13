@@ -61,6 +61,17 @@ export function routeForNotification(
     }
   }
   if (data.feature === 'influencer-application') return { screen: 'InfluencerWorkspace' };
+  if (data.kind === 'shop_quote' && isUuid(data.enquiryId)) {
+    return {
+      screen: 'ShopQuoteDetail',
+      params: { enquiryId: data.enquiryId, ...(isUuid(data.businessId) ? { providerId: data.businessId } : {}) },
+    };
+  }
+  if (data.kind === 'shop_order' && isUuid(data.orderId)) {
+    return isUuid(data.businessId)
+      ? { screen: 'ShopManage', params: { providerId: data.businessId } }
+      : { screen: 'MyOrders' };
+  }
   if (data.kind === 'business_ownership_transferred' && isUuid(data.providerId)) {
     return { screen: 'BusinessManage', params: { providerId: data.providerId } };
   }

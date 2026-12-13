@@ -10,14 +10,17 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
-import { NewsPanel } from '../components/NewsPanel';
+import { NexusFeed } from '../components/NexusFeed';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
-import { AppHeader } from '@/shared/components/AppHeader';
+import { NotificationBell } from '@/shared/components/AppHeader';
+import { IconButton } from '@/shared/components/IconButton';
+import { CommentsBottomSheetHost } from '@/shared/navigation/CommentsBottomSheetHost';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { Button } from '@/shared/components/Button';
-import { AppIcon } from '@/shared/components/AppIcon';
+import { AppIcon, type IconName } from '@/shared/components/AppIcon';
+import { flashFeedAccent } from '@/features/flash/flashFeedColors';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ShopProductCard } from '@/features/shop/components/ShopProductCard';
@@ -34,7 +37,6 @@ import {
   TeamCard,
 } from '@/features/community/components/ClubChallengeCards';
 import { SPORT_TAGS, CURRENT_USER_ID } from '@/shared/data/community';
-import { ComplaintsPanel } from '@/features/community/components/ComplaintsPanel';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import {
@@ -51,47 +53,51 @@ type HubFilter = 'all' | 'events' | 'complaints' | 'news';
 type ModeTab = 'feed' | 'teams' | 'challenges' | 'products';
 type TeamTab = 'mine' | 'discover';
 
-const MODE_TABS: { id: ModeTab; label: string }[] = [
+const MODE_TABS: { id: ModeTab; label: string; accessibilityLabel?: string }[] = [
   { id: 'feed', label: 'Explore' },
-  { id: 'products', label: 'Used products' },
+  { id: 'products', label: 'Used', accessibilityLabel: 'Used products' },
   { id: 'teams', label: 'Teams' },
   { id: 'challenges', label: 'Challenges' },
 ];
 
 const EXPLORE_TABS: { id: HubFilter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'events', label: 'Events' },
   { id: 'news', label: 'News' },
+  { id: 'events', label: 'Events' },
   { id: 'complaints', label: 'Complaints' },
 ];
 
-function NexusTabs<T extends string>({ tabs, selected, onSelect }: {
-  tabs: { id: T; label: string }[];
+const TAB_ICONS: Record<ModeTab | HubFilter, IconName> = {
+  feed: 'globe', products: 'package', teams: 'users', challenges: 'trophy',
+  all: 'grid', news: 'file-text', events: 'calendar', complaints: 'flag',
+};
+
+function NexusTabs<T extends ModeTab | HubFilter>({ tabs, selected, onSelect, filters = false }: {
+  tabs: { id: T; label: string; accessibilityLabel?: string }[];
   selected: T;
   onSelect: (id: T) => void;
+  filters?: boolean;
 }) {
   const theme = useTheme();
+  const accent = flashFeedAccent(theme.mode);
   return (
-    <View style={styles.modeRow}>
-      {tabs.map(({ id, label }) => {
+    <View accessibilityRole="tablist" style={[styles.modeRow, { borderBottomColor: theme.colors.borderSoft }]}>
+      {tabs.map(({ id, label, accessibilityLabel }) => {
         const active = id === selected;
         return (
           <PressableScale
             key={id}
             accessibilityRole="tab"
-            accessibilityLabel={label}
+            accessibilityLabel={accessibilityLabel ?? label}
             accessibilityState={{ selected: active }}
             onPress={() => onSelect(id)}
-            style={[styles.modeTab, {
-              backgroundColor: active ? theme.colors.primarySoft : theme.colors.surface,
-              borderColor: active ? theme.colors.primary : theme.colors.border,
-              borderRadius: theme.radius.md,
-            }]}
+            style={styles.modeTab}
           >
-            <Text style={[styles.categoryLabel, {
-              color: active ? theme.colors.primary : theme.colors.textSecondary,
-              fontWeight: active ? '800' : '600',
-            }]}>{label}</Text>
+            <View style={styles.tabContent}>
+              {!filters ? <AppIcon name={TAB_ICONS[id]} size={20} color={active ? accent : theme.colors.textSecondary} /> : null}
+              <Text style={[theme.typography.bodySmall, styles.nexusTabLabel, { color: active ? accent : theme.colors.textSecondary }]}>{label}</Text>
+            </View>
+            {active ? <View style={[styles.tabUnderline, { backgroundColor: accent }]} /> : null}
           </PressableScale>
         );
       })}
@@ -186,25 +192,16 @@ export function CommunitiesScreen() {
   const filter = mode === 'products' ? 'products' : exploreFilter;
   const showEvents = filter === 'all' || filter === 'events';
   const showProducts = mode === 'products';
-  const exploreHeading =
-    filter === 'news'
-      ? 'News'
-      : filter === 'products'
-      ? 'Used products'
-      : 'Events';
-  const [eventQuick, setEventQuick] = useState<string | null>(null);
   const [productQuick, setProductQuick] = useState<string | null>(null);
   const [eventSearch, setEventSearch] = useState('');
+  const [searchVisible, setSearchVisible] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const { active } = useActiveProfile();
   const viewer = active
     ? { id: active.id, type: identityProfileType(active) }
     : undefined;
-  const followingOnly = (showProducts ? productQuick : eventQuick) === 'following';
   const eventQuery = useExploreEventsQuery({
     search: eventSearch.trim() || undefined,
-    following: eventQuick === 'following',
-    freeOnly: exploreFilter === 'events' && eventQuick === 'free',
     viewer,
   });
   const categoryQuery = useProductCategoriesQuery({ enabled: showProducts });
@@ -282,16 +279,6 @@ export function CommunitiesScreen() {
     },
   );
 
-  const quickPills = useMemo(
-    () =>
-      filter === 'news' || filter === 'complaints'
-        ? []
-        : QUICK_FILTERS.filter(
-            q => q.appliesTo === 'all' || q.appliesTo === filter,
-          ),
-    [filter],
-  );
-
   const openItem = (item: ExploreItem) => {
     const isCatalog =
       !item.id.startsWith('sub-') && item.meta.reviewStatus === 'approved';
@@ -351,16 +338,6 @@ export function CommunitiesScreen() {
     };
   }, [loadedEvents, feedClock]);
 
-  const now = Math.max(feedClock, Date.now());
-  const events = (loadedEvents ?? [])
-    .filter(event => exploreEventFeedExpiresAt(event) > now)
-    .map(eventItem);
-  const products = useMemo(
-    () =>
-      showProducts ? (productQuery.data?.products ?? []).map(productItem) : [],
-    [productQuery.data?.products, showProducts],
-  );
-  const searchResults = [...events, ...products];
   const mine = useMemo(
     () => [
       ...(showEvents ? (myEventsQuery.data?.events ?? []).map(eventItem) : []),
@@ -384,26 +361,77 @@ export function CommunitiesScreen() {
   const productCategories = (categoryQuery.data ?? []).filter(
     category => category.status === 'published',
   );
-  const feedLoading =
-    (showEvents && eventQuery.isLoading) ||
-    (showProducts && productQuery.isLoading);
-  const feedError =
-    (showEvents && eventQuery.error) || (showProducts && productQuery.error);
+
+  const feedSurface = theme.mode === 'light' ? theme.colors.surface : theme.colors.background;
+  const header = (
+    <View style={[styles.chrome, { backgroundColor: feedSurface }]}>
+      <View style={styles.nexusHeader}>
+        {showProducts ? <IconButton name="back" variant="plain" accessibilityLabel="Back to Explore" onPress={() => {
+          setMode('feed');
+          setProductQuick(null);
+          setProductSearch('');
+        }} /> : null}
+        <View style={styles.nexusTitleGroup}>
+          <Text accessibilityRole="header" style={[styles.nexusTitle, { color: theme.colors.textPrimary }]}>Nexus</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <IconButton name="search" size={23} variant="plain" color={theme.colors.textPrimary} accessibilityLabel="Search Nexus" onPress={() => {
+            if (mode !== 'feed') {
+              setMode('feed');
+              setSearchVisible(true);
+            } else {
+              if (searchVisible) setEventSearch('');
+              setSearchVisible(!searchVisible);
+            }
+          }} />
+          <IconButton name="plus" size={24} variant="plain" color={theme.colors.textPrimary} accessibilityLabel="Create Nexus post" onPress={() => navigation.navigate('ExploreCreate')} />
+          <NotificationBell variant="plain" />
+        </View>
+      </View>
+      <NexusTabs tabs={MODE_TABS} selected={mode} onSelect={setMode} />
+    </View>
+  );
+
+  if (mode === 'feed') {
+    const feedHeader = (
+      <>
+        {header}
+        <View style={styles.chrome}>
+          <NexusTabs tabs={EXPLORE_TABS} selected={exploreFilter} onSelect={setFilter} filters />
+        </View>
+        {searchVisible || route.params?.newsSubmissionStatus ? <View style={[styles.padded, { gap: 8, paddingVertical: 8 }]}>
+          {searchVisible ? <View style={[styles.search, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderRadius: theme.radius.md }]}>
+            <AppIcon name="search" size={18} color={theme.colors.textSecondary} />
+            <TextInput accessibilityLabel="Search Nexus posts" value={eventSearch} onChangeText={setEventSearch}
+              placeholder="Search news, events and complaints" placeholderTextColor={theme.colors.textTertiary}
+              style={[styles.searchInput, { color: theme.colors.textPrimary }]} />
+          </View> : null}
+          {route.params?.newsSubmissionStatus ? <Text accessibilityRole="alert" style={{ color: theme.colors.textPrimary }}>
+            {route.params.newsSubmissionStatus === 'published' ? 'Your news post was published.' : 'Your news post was submitted for review and will appear after approval.'}
+          </Text> : null}
+        </View> : null}
+        {mine.length ? <View style={[styles.padded, { gap: 8 }]}>
+          <SectionHeader title="Your submissions" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>{mine.map(renderOwnItem)}</ScrollView>
+        </View> : null}
+      </>
+    );
+    return (
+      <View style={[styles.root, { backgroundColor: feedSurface }]}>
+        <ScreenContainer padded={false} contentStyle={styles.feedViewport}>
+          <NexusFeed filter={exploreFilter} events={(loadedEvents ?? []).filter(event => exploreEventFeedExpiresAt(event) > Math.max(feedClock, Date.now()))}
+            search={eventSearch} eventsLoading={eventQuery.isLoading} eventsError={eventQuery.error}
+            retryEvents={() => void eventQuery.refetch()} header={feedHeader} />
+        </ScreenContainer>
+        <CommentsBottomSheetHost hostKey={route.key} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <ScreenContainer scrollable padded={false} contentStyle={{ gap: 0 }}>
-        <View
-          style={[styles.padded, { paddingTop: theme.spacing.sm, gap: 12 }]}
-        >
-          <AppHeader title="Nexus" onBack={showProducts ? () => {
-            setMode('feed');
-            setProductQuick(null);
-            setProductSearch('');
-          } : undefined} />
-
-          <NexusTabs tabs={MODE_TABS} selected={mode} onSelect={setMode} />
-        </View>
+      <ScreenContainer scrollable padded={false} contentStyle={styles.nexusContent}>
+        {header}
 
         {mode === 'teams' ? (
           <View
@@ -626,17 +654,6 @@ export function CommunitiesScreen() {
                   Find your next pre-loved purchase.
                 </Text>
               </View>
-              <PressableScale
-                accessibilityLabel="Create used product"
-                onPress={() => navigation.navigate('CreateExploreProduct')}
-                style={[
-                  styles.sellButton,
-                  { backgroundColor: theme.colors.primary },
-                ]}
-              >
-                <AppIcon name="plus" size={18} color="#fff" />
-                <Text style={styles.sellLabel}>Sell</Text>
-              </PressableScale>
             </View>
             <View
               style={[
@@ -913,247 +930,6 @@ export function CommunitiesScreen() {
           </View>
         ) : null}
 
-        {mode === 'feed' ? (
-          <View style={{ gap: 20, marginTop: 12, paddingBottom: 24 }}>
-            <View style={[styles.padded, { gap: 12 }]}>
-              <NexusTabs tabs={EXPLORE_TABS} selected={exploreFilter} onSelect={setFilter} />
-              <Button title="Create" variant="secondary" onPress={() => navigation.navigate('ExploreCreate')} />
-              {filter !== 'complaints' ? (
-                <View style={styles.eventsHeading}>
-                  <Text
-                    style={[
-                      theme.typography.section,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  >
-                    {exploreHeading}
-                  </Text>
-                  {filter === 'news' && active && active.role !== 'analyst' ? (
-                    <PressableScale accessibilityLabel="Add News" testID="nexus-add-news"
-                      onPress={() => navigation.navigate('CreateNews')}
-                      style={[styles.createEvent, { minWidth: 48, minHeight: 48, backgroundColor: theme.colors.primary }]}>
-                      <AppIcon name="plus" size={24} color="#fff" />
-                    </PressableScale>
-                  ) : null}
-                  {showEvents ? (
-                    <PressableScale
-                      accessibilityLabel="Create event"
-                      testID="nexus-create-event"
-                      onPress={() => navigation.navigate('CreateExploreEvent')}
-                      style={[
-                        styles.createEvent,
-                        { backgroundColor: theme.colors.primary },
-                      ]}
-                    >
-                      <AppIcon name="plus" size={24} color="#fff" />
-                    </PressableScale>
-                  ) : null}
-                </View>
-              ) : null}
-              {filter !== 'news' && filter !== 'complaints' ? (
-                <View
-                  style={[
-                    styles.search,
-                    {
-                      backgroundColor: theme.colors.surface,
-                      borderColor: theme.colors.border,
-                      borderRadius: theme.radius.lg,
-                    },
-                  ]}
-                >
-                  <AppIcon
-                    name="search"
-                    size={18}
-                    color={theme.colors.textTertiary}
-                  />
-                  <TextInput
-                    accessibilityLabel="Search events"
-                    value={eventSearch}
-                    onChangeText={setEventSearch}
-                    placeholder="Search events"
-                    placeholderTextColor={theme.colors.textTertiary}
-                    style={[
-                      styles.searchInput,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  />
-                </View>
-              ) : null}
-
-              {quickPills.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
-                  {quickPills.map(q => {
-                    const active = eventQuick === q.id;
-                    return (
-                      <PressableScale
-                        key={q.id}
-                        accessibilityLabel={q.label}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setEventQuick(active ? null : q.id)}
-                        style={[
-                          styles.quickChip,
-                          {
-                            backgroundColor: active
-                              ? theme.colors.primary
-                              : theme.colors.surfaceMuted,
-                            borderRadius: theme.radius.pill,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: active ? '#fff' : theme.colors.textSecondary,
-                            fontSize: 12,
-                            fontWeight: '700',
-                          }}
-                        >
-                          {q.label}
-                        </Text>
-                      </PressableScale>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-            </View>
-
-            {filter === 'complaints' ? (
-              <ComplaintsPanel />
-            ) : filter === 'news' ? (
-              <View style={[styles.padded, { gap: 12 }]}>
-                {route.params?.newsSubmissionStatus ? <Text accessibilityRole="alert" style={{ color: theme.colors.textPrimary }}>
-                  {route.params.newsSubmissionStatus === 'published' ? 'Your news post was published.' : 'Your news post was submitted for review and will appear after approval.'}
-                </Text> : null}
-                <NewsPanel />
-              </View>
-            ) : feedLoading ? (
-              <View style={[styles.padded, { gap: 12 }]}>
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  Loading Explore…
-                </Text>
-              </View>
-            ) : feedError ? (
-              <View style={[styles.padded, { gap: 12 }]}>
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.error },
-                  ]}
-                >
-                  Could not load Explore.
-                </Text>
-                <Button
-                  title="Retry"
-                  variant="secondary"
-                  onPress={() => {
-                    if (showEvents) void eventQuery.refetch();
-                    if (showProducts) void productQuery.refetch();
-                  }}
-                />
-              </View>
-            ) : eventSearch.trim() ? (
-              <View style={[styles.padded, { gap: 12 }]}>
-                <SectionHeader title="Search results" />
-                {searchResults.length === 0 ? (
-                  <Text
-                    style={[
-                      theme.typography.bodySmall,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  >
-                    No matches. Try another keyword.
-                  </Text>
-                ) : (
-                  searchResults.map(item => renderItem(item))
-                )}
-              </View>
-            ) : (
-              <>
-                {mine.length > 0 ? (
-                  <View style={{ gap: 12 }}>
-                    <View style={styles.padded}>
-                      <SectionHeader
-                        title="Your submissions"
-                        subtitle="Review status is separate from who can see your post"
-                      />
-                    </View>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.hRow}
-                    >
-                      {mine.map(renderOwnItem)}
-                    </ScrollView>
-                  </View>
-                ) : null}
-
-                {events.length > 0 ? (
-                  <View style={{ gap: 12 }}>
-                    <View style={styles.padded}>
-                      <SectionHeader
-                        title={
-                          followingOnly
-                            ? 'Events from people you follow'
-                            : 'Upcoming Events'
-                        }
-                      />
-                    </View>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.hRow}
-                    >
-                      {events.map(item => renderItem(item, true))}
-                    </ScrollView>
-                  </View>
-                ) : null}
-
-                {products.length > 0 ? (
-                  <View style={{ gap: 12 }}>
-                    <View style={styles.padded}>
-                      <SectionHeader
-                        title={
-                          followingOnly
-                            ? 'Used products from people you follow'
-                            : 'Used products'
-                        }
-                      />
-                    </View>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.hRow}
-                    >
-                      {products.map(item => renderItem(item, true))}
-                    </ScrollView>
-                  </View>
-                ) : null}
-
-                {events.length === 0 && products.length === 0 ? (
-                  <View style={[styles.padded, { gap: 8 }]}>
-                    <SectionHeader title="Nothing here yet" />
-                    <Text
-                      style={[
-                        theme.typography.bodySmall,
-                        { color: theme.colors.textSecondary },
-                      ]}
-                    >
-                      Try another filter, or create the first listing.
-                    </Text>
-                  </View>
-                ) : null}
-              </>
-            )}
-          </View>
-        ) : null}
       </ScreenContainer>
     </View>
   );
@@ -1176,16 +952,6 @@ const styles = StyleSheet.create({
   },
   subsectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   supportingText: { fontSize: 13, lineHeight: 20 },
-  sellButton: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  sellLabel: { color: '#fff', fontSize: 14, fontWeight: '700' },
   categoryRow: { gap: 8 },
   categoryChip: {
     minHeight: 40,
@@ -1217,16 +983,25 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   padded: { paddingHorizontal: 16 },
-  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  nexusContent: { gap: 0 },
+  feedViewport: { flex: 1, paddingBottom: 0 },
+  chrome: { paddingHorizontal: 8 },
+  nexusHeader: { minHeight: 54, paddingStart: 7, paddingEnd: 6, flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
+  nexusTitleGroup: { flex: 1, minWidth: 103, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  nexusTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8, flexShrink: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: StyleSheet.hairlineWidth },
   modeTab: {
-    maxWidth: '100%',
+    flexGrow: 1,
+    flexBasis: '25%',
+    minWidth: 70,
     minHeight: 48,
-    paddingHorizontal: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderWidth: StyleSheet.hairlineWidth,
   },
+  tabContent: { minWidth: 53, maxWidth: '100%', paddingHorizontal: 2, paddingVertical: 6, gap: 3, alignItems: 'center', borderRadius: 12 },
+  nexusTabLabel: { fontWeight: '700', textAlign: 'center' },
+  tabUnderline: { position: 'absolute', bottom: 0, height: 3, width: '78%', borderRadius: 2 },
   teamTabRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1250,18 +1025,4 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 15, padding: 0 },
   quickChip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8 },
-  hRow: { paddingHorizontal: 16, gap: 12 },
-  eventsHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  createEvent: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

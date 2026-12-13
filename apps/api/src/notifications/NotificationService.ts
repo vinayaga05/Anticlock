@@ -138,6 +138,20 @@ class NotificationService {
       if (mayDeliver) pushData.kind = 'group_message';
       if (live) pushData.kind = live;
       if (payload.data?.kind === 'knock_rewards') pushData.kind = 'knock_rewards';
+      if (payload.data?.kind === 'shop_quote' && typeof payload.data.enquiryId === 'string' && uuidPattern.test(payload.data.enquiryId)) {
+        pushData.kind = 'shop_quote';
+        pushData.enquiryId = payload.data.enquiryId;
+        if (typeof payload.data.businessId === 'string' && uuidPattern.test(payload.data.businessId)) {
+          pushData.businessId = payload.data.businessId;
+        }
+      }
+      if (payload.data?.kind === 'shop_order' && typeof payload.data.orderId === 'string' && uuidPattern.test(payload.data.orderId)) {
+        pushData.kind = 'shop_order';
+        pushData.orderId = payload.data.orderId;
+        if (typeof payload.data.businessId === 'string' && uuidPattern.test(payload.data.businessId)) {
+          pushData.businessId = payload.data.businessId;
+        }
+      }
       if (typeof relatedId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(relatedId)) {
         pushData.entityId = relatedId;
       }

@@ -39,6 +39,12 @@ export type RootStackParamList = SharedSettingsRoutes & {
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
   BusinessBooking: { providerId: string; categoryId?: string };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };
+  ShopManage: { providerId: string };
+  ShopMerchantQuotes: { providerId: string };
+  ShopQuoteRequest: { area?: string; search?: string; categoryId?: string; providerId?: string };
+  ShopQuotes: undefined;
+  ShopQuoteDetail: { enquiryId: string; providerId?: string };
+  ShopOfferDetail: { offerId: string };
   Doctors: undefined;
   DoctorProfile: { doctorId: string };
   DiagnosticsHub: undefined;
@@ -111,7 +117,9 @@ export type RootStackParamList = SharedSettingsRoutes & {
   ServiceRequest: { categoryId: string; providerId?: string };
   CourseDetail: { courseId: string };
   EventDetail: { eventId: string };
-  ProductDetail: { productId: string; promotionId?: string };
+  ProductDetail: { productId: string; promotionId?: string; shopArea?: string };
+  ShopStorefront: { providerId: string; source?: 'search' };
+  ShopSaved: undefined;
   InfluencerPublic: { username: string };
   InfluencerPromotion: {
     promotionId: string;
@@ -124,7 +132,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InfluencerOffer: { offerId: string };
   InfluencerCollaboration: { collaborationId: string; businessId?: string };
   InfluencerPromotionMetrics: { promotionId: string };
-  Checkout: undefined;
+  Checkout: { quote: { recipientId: string; productId: string; pricePaise: number; name: string } } | undefined;
   PaymentCheckout: { checkoutId: string; reviewedPaise?: number; cartSnapshot?: string };
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
   FlashProfileSearch: undefined;
@@ -160,6 +168,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   CreateExploreProduct:
     | {
         itemId?: string;
+        shopProviderId?: string;
         /** Preserve the business shown at the Add Product entry point. */
         publisherProfileId?: string;
         publisherProfileType?: 'personal' | 'business';

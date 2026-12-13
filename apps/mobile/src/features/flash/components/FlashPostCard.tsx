@@ -33,6 +33,7 @@ import {
   useContentLikes,
 } from '@/shared/services/contentLikeCoordinator';
 import { FlashActionRow } from '@/features/flash/components/FlashActionRow';
+import { flashPostLayout } from './flashPostLayout';
 import { LikesAndViewsSheet } from '@/shared/components/engagement/LikesAndViewsSheet';
 import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import {
@@ -50,8 +51,6 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { formatEngagementCount } from '@/shared/utils/formatEngagementCount';
 import { useCommentsMediaPreview } from '@/shared/components/engagement/useCommentsMediaPreview';
-
-const CONTENT_PAD = 12;
 
 const VISIBILITY_LABEL: Record<PostVisibility, string> = {
   public: 'Public',
@@ -643,58 +642,11 @@ export function FlashPostCard({
 }
 
 const styles = StyleSheet.create({
+  ...flashPostLayout,
   post: {
     width: '100%',
     paddingTop: 10,
     gap: 8,
-  },
-  feedPost: { paddingTop: 0, paddingBottom: 28, gap: 0 },
-  feedHeader: { minHeight: 56 },
-  authorTarget: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    minWidth: 0,
-  },
-  feedFooter: { paddingHorizontal: CONTENT_PAD },
-  timestamp: { marginTop: 4 },
-  captionAuthor: { fontWeight: '800' },
-  commentsLink: {
-    minHeight: 48,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  contentPad: {
-    paddingHorizontal: CONTENT_PAD,
-    gap: 8,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 40,
-    gap: 10,
-  },
-  headerMeta: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minWidth: 0,
-  },
-  authorName: {
-    fontSize: 15,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  feedAuthorName: { fontWeight: '800', fontSize: 16 },
-  metaText: {
-    fontSize: 13,
   },
   follow: {
     borderWidth: 1,
@@ -703,9 +655,6 @@ const styles = StyleSheet.create({
   },
   followLabel: {
     fontSize: 12,
-    fontWeight: '600',
-  },
-  seeMore: {
     fontWeight: '600',
   },
   link: {

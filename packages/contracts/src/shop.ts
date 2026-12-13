@@ -105,6 +105,7 @@ const UserProductFieldsSchema = z
     price: z.number().int().positive(),
     compareAtPrice: z.number().int().positive().nullable().optional(),
     inventory: z.number().int().nonnegative(),
+    condition: z.enum(['new', 'used']).optional(),
     imageIds: z.array(z.string().uuid()).min(1).max(10),
     tags: z.array(z.string().trim().toLowerCase().min(1).max(50)).max(15).default([]),
     requestedVisibility: ExploreVisibilitySchema,

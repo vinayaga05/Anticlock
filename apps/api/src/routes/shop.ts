@@ -13,6 +13,7 @@ import {
   OrderAdminQuerySchema,
   UpdateOrderRequestSchema,
   CreateUserProductRequestSchema,
+  ShopMerchantStockRequestSchema,
   UpdateUserProductRequestSchema,
   ExploreReviewRequestSchema,
 } from '@anticlock/contracts';
@@ -76,6 +77,33 @@ shopMobileRoutes.get('/products/mine', async c => {
     return c.json(await productService.listMine(auth.sub));
   } catch (err) {
     const { status, body } = httpError(err, 'shop');
+    return c.json(body, status);
+  }
+});
+
+const shopId = z.string().uuid();
+
+shopMobileRoutes.get('/merchant/:providerId/products', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const providerId = shopId.parse(c.req.param('providerId'));
+    const cursor = z.string().min(1).max(512).optional().parse(c.req.query('cursor'));
+    return c.json(await productService.listMerchantCatalog(auth.sub, providerId, cursor));
+  } catch (err) {
+    const { status, body } = httpError(err, 'shop-merchant-catalog');
+    return c.json(body, status);
+  }
+});
+
+shopMobileRoutes.patch('/merchant/:providerId/products/:id/stock', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const providerId = shopId.parse(c.req.param('providerId'));
+    const productId = shopId.parse(c.req.param('id'));
+    const input = ShopMerchantStockRequestSchema.parse(await c.req.json());
+    return c.json({ product: await productService.updateMerchantStock(auth.sub, providerId, productId, input) });
+  } catch (err) {
+    const { status, body } = httpError(err, 'shop-merchant-stock');
     return c.json(body, status);
   }
 });

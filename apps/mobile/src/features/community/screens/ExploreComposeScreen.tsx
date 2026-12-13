@@ -53,6 +53,7 @@ type Props = {
   itemId?: string;
   publisherProfileId?: string;
   publisherProfileType?: 'personal' | 'business';
+  shopProviderId?: string;
 };
 type Visibility = 'followers_only' | 'public';
 
@@ -65,7 +66,7 @@ function tomorrowIso(hoursFromNow = 24) {
   return new Date(Date.now() + hoursFromNow * 60 * 60 * 1000).toISOString();
 }
 
-export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfileId, publisherProfileType }: Props) {
+export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfileId, publisherProfileType, shopProviderId }: Props) {
   const isEvent = kind === 'event';
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
@@ -73,9 +74,12 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
   const { user } = useAuth();
   const activeProfiles = useActiveProfile();
   const [selectedPublisher, setSelectedPublisher] = useState<ComposePublisherRef | null>(
-    publisherProfileId ? { id: publisherProfileId, type: publisherProfileType } : null,
+    shopProviderId ? { id: shopProviderId, type: 'business' } : publisherProfileId ? { id: publisherProfileId, type: publisherProfileType } : null,
   );
-  const identity = resolveComposePublisher(activeProfiles.identities, activeProfiles.active, selectedPublisher);
+  const eligibleIdentities = activeProfiles.identities.filter(item => shopProviderId
+    ? item.id === shopProviderId && identityProfileType(item) === 'business' && (item.role === 'owner' || item.role === 'admin')
+    : item.role !== 'analyst');
+  const identity = resolveComposePublisher(eligibleIdentities, activeProfiles.active, selectedPublisher);
   const eventCategories = useServiceCategoriesQuery('tours_events', []);
   const productCategories = useProductCategoriesQuery();
   const createEvent = useCreateExploreEventMutation();
@@ -96,7 +100,8 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
-  const [visibility, setVisibility] = useState<Visibility>('followers_only');
+  const [visibility, setVisibility] = useState<Visibility>(shopProviderId ? 'public' : 'followers_only');
+  const [condition, setCondition] = useState<'new' | 'used'>(shopProviderId ? 'new' : 'used');
   const [startAt, setStartAt] = useState(tomorrowIso());
   const [endAt, setEndAt] = useState(tomorrowIso(26));
   const [timezone, setTimezone] = useState(
@@ -163,7 +168,8 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
     }
     if (!isEvent && existingProduct.data) {
       const product = existingProduct.data;
-      if (product.publisherProfileId) {
+      if (shopProviderId && (product.publisherProfileId !== shopProviderId || product.publisherProfileType !== 'business')) return;
+      if (!shopProviderId && product.publisherProfileId) {
         setSelectedPublisher({ id: product.publisherProfileId, type: product.publisherProfileType ?? undefined });
       }
       const metadata = product.metadata ?? {};
@@ -177,7 +183,8 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
       setDescription(product.description ?? '');
       setCategoryId(product.categoryId);
       setTags(Array.isArray(metadata.tags) ? metadata.tags.join(', ') : '');
-      setVisibility(product.requestedVisibility);
+      setVisibility(shopProviderId ? 'public' : product.requestedVisibility);
+      setCondition(metadata.condition === 'new' ? 'new' : 'used');
       setPrice(String(product.price / 100));
       setCompareAtPrice(product.compareAtPrice ? String(product.compareAtPrice / 100) : '');
       setInventory(String(product.inventory));
@@ -190,9 +197,10 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
       setExistingMediaUrl(product.images[0]?.url ?? null);
       setHydratedId(itemId);
     }
-  }, [existingEvent.data, existingProduct.data, hydratedId, isEvent, itemId]);
+  }, [existingEvent.data, existingProduct.data, hydratedId, isEvent, itemId, shopProviderId]);
 
   const selectIdentity = (id: string) => {
+    if (shopProviderId) return;
     const selected = activeProfiles.identities.find(item => item.id === id);
     if (selected && selected.role !== 'analyst') {
       setSelectedPublisher({ id: selected.id, type: identityProfileType(selected) });
@@ -330,6 +338,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
           price: Math.round(Number(price) * 100),
           compareAtPrice: compareAtPrice.trim() ? Math.round(Number(compareAtPrice) * 100) : null,
           inventory: Number(inventory),
+          ...(shopProviderId ? { condition } : {}),
           imageIds: uploaded,
           tags: tagValues,
           requestedVisibility: visibility,
@@ -360,7 +369,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
         shouldSubmit
           ? `${title.trim()} is stored in Knock and waiting for Admin review.`
           : `Draft ${savedId} is stored in Knock.`,
-        shouldSubmit ? [{ text: 'Done', onPress: () => navigation.popToTop() }] : undefined,
+        shouldSubmit ? [{ text: 'Done', onPress: () => shopProviderId ? navigation.goBack() : navigation.popToTop() }] : undefined,
       );
     } catch (caught) {
       Alert.alert('Could not save', caught instanceof Error ? caught.message : 'Please try again.');
@@ -401,7 +410,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {!isEvent ? (
+        {!isEvent && !shopProviderId ? (
           <Text
             style={[
               theme.typography.body,
@@ -412,9 +421,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
           </Text>
         ) : null}
         <PostingAsCard
-          identities={activeProfiles.identities.filter(
-            item => item.role !== 'analyst',
-          )}
+          identities={eligibleIdentities}
           identity={identity}
           onSelect={selectIdentity}
           isLoading={activeProfiles.isLoading}
@@ -423,12 +430,11 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
               ? !identity && !activeProfiles.isLoading
               : activeProfiles.fallbackApplied
           }
-          disabled={busy || Boolean(recordId)}
+          disabled={busy || Boolean(recordId) || Boolean(shopProviderId)}
         />
         {selectedPublisher && !identity && !activeProfiles.isLoading ? (
           <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>
-            This publishing profile is unavailable. Go back or choose an
-            available profile before continuing.
+            {shopProviderId ? 'This shop is unavailable for editing.' : 'This publishing profile is unavailable. Go back or choose an available profile before continuing.'}
           </Text>
         ) : null}
         {isEvent ? (
@@ -757,6 +763,15 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
                   placeholderTextColor={theme.colors.textTertiary}
                 />
               </Field>
+              {shopProviderId ? (
+                <Field label="Condition">
+                  <FilterPills
+                    pills={[{ id: 'new', label: 'New' }, { id: 'used', label: 'Used' }]}
+                    activeId={condition}
+                    onChange={value => setCondition(value === 'used' ? 'used' : 'new')}
+                  />
+                </Field>
+              ) : null}
               <Field label="Category">
                 {categoryPills.length ? (
                   <FilterPills
@@ -908,11 +923,13 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
               </Field>
             </FormSection>
             <FormSection icon="globe" title="Listing visibility">
-              <FilterPills
-                pills={VISIBILITY}
-                activeId={visibility}
-                onChange={id => setVisibility(id as Visibility)}
-              />
+              {!shopProviderId ? (
+                <FilterPills
+                  pills={VISIBILITY}
+                  activeId={visibility}
+                  onChange={id => setVisibility(id as Visibility)}
+                />
+              ) : null}
               <View style={styles.inlineNote}>
                 <AppIcon
                   name={visibility === 'public' ? 'info' : 'users'}
@@ -1056,6 +1073,7 @@ export function CreateExploreProductScreen() {
       itemId={route.params?.itemId}
       publisherProfileId={route.params?.publisherProfileId}
       publisherProfileType={route.params?.publisherProfileType}
+      shopProviderId={route.params?.shopProviderId}
     />
   );
 }

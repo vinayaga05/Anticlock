@@ -5,7 +5,6 @@ import { Button } from '@/shared/components/Button';
 import type { CartItem } from '@/shared/store/cartStore';
 import { CheckoutScreen } from './CheckoutScreen';
 
-const mockCreateOrder = jest.fn();
 const mockClearCart = jest.fn();
 const mockReadReferralTokens = jest.fn();
 const mockCreateCheckoutKey = jest.fn();
@@ -18,10 +17,9 @@ const mockRemoveTestItems = jest.fn();
 
 jest.mock('@/shared/api', () => ({
   isApiEnabled: true,
-  useCreateOrderMutation: () => ({ mutateAsync: mockCreateOrder, isPending: false }),
 }));
 jest.mock('@/features/payments/paymentApi', () => ({
-  usePaymentAvailability: () => ({ data: { shop: mockPaymentEnabled } }),
+  usePaymentAvailability: () => ({ data: { shop: true, shopEnabled: mockPaymentEnabled } }),
   useStartPayment: () => mockStartPayment,
   cartPaymentSignature: () => 'fixture-cart',
 }));
@@ -61,12 +59,13 @@ const shippingFields = {
 beforeEach(() => {
   jest.resetAllMocks();
   mockCartItems = [regularItem];
-  mockPaymentEnabled = false;
+  mockPaymentEnabled = true;
   mockRemoveTestItems.mockImplementation(() => {
     mockCartItems = mockCartItems.filter(item => !item.isTestProduct);
   });
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   mockCreateCheckoutKey.mockReturnValue('checkout-1');
+  mockStartPayment.mockResolvedValue({ checkoutId: 'payment-1', status: 'pending' });
   mockReadReferralTokens.mockReturnValue(['referral-1']);
   Renderer.act(() => { tree = Renderer.create(<CheckoutScreen />); });
   Renderer.act(() => {
@@ -82,14 +81,15 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function createOrder() {
-  const button = tree.root.findAllByType(Button).find(node => node.props.title === 'Create order');
-  await Renderer.act(async () => {
-    await button?.props.onPress();
-  });
+function reviewButton() {
+  return tree.root.findAllByType(Button).find(node => node.props.title === 'Review payment');
 }
 
-test('previews demo checkout and enables ordering the remaining cart after removal', async () => {
+async function reviewPayment() {
+  await Renderer.act(async () => { await reviewButton()?.props.onPress(); });
+}
+
+test('previews demo items and enables paid checkout for the remaining cart after removal', async () => {
   const demoItem = { name: 'Demo bottle', price: 399, quantity: 1, productId: 'demo-1', isTestProduct: true };
   mockCartItems = [regularItem, demoItem];
   Renderer.act(() => tree.update(<CheckoutScreen />));
@@ -98,9 +98,9 @@ test('previews demo checkout and enables ordering the remaining cart after remov
   expect(copy).toContain('Checkout preview');
   expect(copy).toContain('Demo item');
   expect(copy).toContain('Shop product');
-  expect(tree.root.findAllByType(Button).find(node => node.props.title === 'Create order')?.props.disabled).toBe(true);
-  await createOrder();
-  expect(mockCreateOrder).not.toHaveBeenCalled();
+  expect(reviewButton()?.props.disabled).toBe(true);
+  await reviewPayment();
+  expect(mockStartPayment).not.toHaveBeenCalled();
 
   const remove = tree.root.findAllByType(Button).find(node => node.props.title === 'Remove demo items');
   Renderer.act(() => {
@@ -108,53 +108,53 @@ test('previews demo checkout and enables ordering the remaining cart after remov
     tree.update(<CheckoutScreen />);
   });
   expect(mockRemoveTestItems).toHaveBeenCalledTimes(1);
-  expect(tree.root.findAllByType(Button).find(node => node.props.title === 'Create order')?.props.disabled).toBe(false);
-  mockCreateOrder.mockResolvedValueOnce({ orderNumber: 'K-102', paymentStatus: 'pending' });
-  await createOrder();
-  expect(mockCreateOrder).toHaveBeenCalledWith(expect.objectContaining({
-    items: [{ productId: 'product-1', quantity: 1 }],
-  }));
+  expect(reviewButton()?.props.disabled).toBe(false);
+  await reviewPayment();
+  expect(mockStartPayment).toHaveBeenCalledWith(expect.objectContaining({
+    cart: expect.objectContaining({ items: [{ productId: 'product-1', quantity: 1 }] }),
+  }), 'checkout-1');
 });
 
-test('creates an unpaid attributed order and explains that payment confirmation is separate', async () => {
-  mockCreateOrder.mockResolvedValueOnce({ orderNumber: 'K-100', paymentStatus: 'pending' });
+test('blocks paid order creation while the gateway is disabled', async () => {
+  mockPaymentEnabled = false;
+  Renderer.act(() => tree.update(<CheckoutScreen />));
   const copy = tree.root.findAllByType(Text).map(node => [node.props.children].flat().join('')).join(' ');
-  expect(copy).toContain('Knock Shop saves an unpaid order.');
-
-  await createOrder();
-
-  expect(mockReadReferralTokens).toHaveBeenCalledWith('buyer-1', ['product-1']);
-  expect(mockCreateOrder).toHaveBeenCalledWith(expect.objectContaining({
-    items: [{ productId: 'product-1', quantity: 1 }],
-    idempotencyKey: 'checkout-1',
-    referralTokens: ['referral-1'],
-  }));
-  expect(Alert.alert).toHaveBeenCalledWith('Order created',
-    'Order K-100 is awaiting payment confirmation. You can track it in My Orders.', expect.any(Array));
+  expect(copy).toContain('Shop payments are currently unavailable');
+  expect(reviewButton()?.props.disabled).toBe(true);
+  await reviewPayment();
+  expect(mockStartPayment).not.toHaveBeenCalled();
+  expect(mockClearCart).not.toHaveBeenCalled();
 });
 
-test('keeps the same key and referral when retrying an order after a network error', async () => {
-  mockCreateOrder.mockRejectedValueOnce(new Error('Connection lost'));
-  mockCreateOrder.mockResolvedValueOnce({ orderNumber: 'K-101', paymentStatus: 'paid' });
-
-  await createOrder();
-  await createOrder();
+test('keeps the same key and referral when retrying payment after a network error', async () => {
+  mockStartPayment.mockRejectedValueOnce(new Error('Connection lost'));
+  await reviewPayment();
+  await reviewPayment();
 
   expect(mockCreateCheckoutKey).toHaveBeenCalledTimes(1);
-  expect(mockCreateOrder.mock.calls[0]).toEqual(mockCreateOrder.mock.calls[1]);
-  expect(mockClearCart).toHaveBeenCalledTimes(1);
-  expect(Alert.alert).toHaveBeenLastCalledWith('Order created', 'Track order K-101 under My Orders.', expect.any(Array));
+  expect(mockStartPayment.mock.calls[0]).toEqual(mockStartPayment.mock.calls[1]);
+  expect(mockReadReferralTokens).toHaveBeenCalledWith('buyer-1', ['product-1']);
+  expect(mockStartPayment.mock.calls[1]?.[0].cart.referralTokens).toEqual(['referral-1']);
+  expect(mockClearCart).not.toHaveBeenCalled();
+  expect(mockNavigate).toHaveBeenCalledWith('PaymentCheckout', { checkoutId: 'payment-1', reviewedPaise: 12300, cartSnapshot: 'fixture-cart' });
 });
 
-test('reviews a Razorpay checkout without placing an unpaid order or clearing the cart', async () => {
-  mockPaymentEnabled = true;
-  mockStartPayment.mockResolvedValueOnce({ checkoutId: 'payment-1', status: 'pending' });
-  Renderer.act(() => tree.update(<CheckoutScreen />));
-  const button = tree.root.findAllByType(Button).find(node => node.props.title === 'Review payment');
-  expect(button).toBeDefined();
-  await Renderer.act(async () => { await button?.props.onPress(); });
-  expect(mockCreateOrder).not.toHaveBeenCalled();
+test('checks out a single quote at the agreed price and keeps the existing cart', async () => {
+  const quote = { recipientId: 'quote-1', productId: 'quote-product', pricePaise: 40_001, name: 'Local quote' };
+  Renderer.act(() => tree.update(<CheckoutScreen route={{ params: { quote } }} />));
+
+  await reviewPayment();
+
+  expect(mockStartPayment).toHaveBeenCalledWith({
+    kind: 'shop',
+    cart: expect.objectContaining({
+      items: [{ productId: 'quote-product', quantity: 1 }],
+      quoteRecipientId: 'quote-1',
+      quotePricePaise: 40_001,
+      referralTokens: [],
+    }),
+  }, 'checkout-1');
+  expect(mockNavigate).toHaveBeenCalledWith('PaymentCheckout', { checkoutId: 'payment-1', reviewedPaise: 47_701 });
   expect(mockClearCart).not.toHaveBeenCalled();
-  expect(mockStartPayment).toHaveBeenCalledWith(expect.objectContaining({ kind: 'shop' }), 'checkout-1');
-  expect(mockNavigate).toHaveBeenCalledWith('PaymentCheckout', { checkoutId: 'payment-1', reviewedPaise: 12300, cartSnapshot: 'fixture-cart' });
+  expect(mockReadReferralTokens).not.toHaveBeenCalled();
 });

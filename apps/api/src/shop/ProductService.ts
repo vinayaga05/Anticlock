@@ -6,22 +6,26 @@ import type {
   ExploreReviewRequest,
   Product,
   ProductImage,
+  ShopMerchantStockRequest,
   UpdateProductRequest,
   UpdateUserProductRequest,
 } from '@anticlock/contracts';
 import { CreateUserProductRequestSchema } from '@anticlock/contracts';
 import { db } from '../db/client.js';
 import { influencerOffers } from '../db/influencerSchema.js';
-import { auditLogs, exploreSaves, mediaAssets, productCategories, productImages, products } from '../db/schema.js';
+import { auditLogs, exploreSaves, mediaAssets, mobileUsers, productCategories, productImages, products, providerMemberships, providers } from '../db/schema.js';
 import { mediaService } from '../media/MediaService.js';
 import {
   authorColumnsFor,
   loadPublisher,
+  loadPublishers,
+  publisherKey,
   publisherRefFromAuthor,
   resolveOwnedPublisher,
   type PublisherRef,
 } from '../publishing/publisher.js';
 import { notificationService } from '../notifications/NotificationService.js';
+import { decodeReviewCursor, encodeReviewCursor } from '../provider/BusinessProfileService.js';
 import { hasAcceptedFollow, profilesAreBlocked } from '../social/ProfileFollowService.js';
 
 function appError(message: string, code: string, status: 400 | 403 | 404 | 409) {
@@ -32,6 +36,15 @@ function slugFor(name: string) {
   const base = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150) || 'product';
   return `${base}-${randomUUID().slice(0, 8)}`;
 }
+
+type ProductRow = typeof products.$inferSelect;
+type ProductTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export const productCondition = sql<'new' | 'used'>`CASE
+  WHEN ${products.metadata}->>'condition' IN ('new', 'used') THEN ${products.metadata}->>'condition'
+  WHEN ${products.ownerMobileUserId} IS NOT NULL THEN 'used'
+  ELSE 'new'
+END`;
 
 const USER_EDITABLE = new Set(['draft', 'changes_requested', 'rejected']);
 const REVIEW_STATUS = {
@@ -52,6 +65,57 @@ const REVIEW_ALLOWED: Record<ExploreReviewRequest['action'], string[]> = {
 };
 
 export class ProductService {
+  private async requireMerchantCatalogManager(userId: string, providerId: string, tx?: ProductTransaction) {
+    const query = (tx ?? db).select({ id: providers.id }).from(providers)
+      .innerJoin(providerMemberships, eq(providerMemberships.providerId, providers.id))
+      .innerJoin(mobileUsers, eq(mobileUsers.id, providerMemberships.mobileUserId))
+      .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(providers.listingReviewStatus, 'approved'),
+        eq(mobileUsers.id, userId), eq(mobileUsers.isActive, true), inArray(providerMemberships.role, ['owner', 'admin']))).limit(1);
+    const [merchant] = await (tx ? query.for('share') : query);
+    if (!merchant) throw appError('You cannot manage this catalog.', 'forbidden', 403);
+  }
+
+  async listMerchantCatalog(userId: string, providerId: string, cursor?: string) {
+    await this.requireMerchantCatalogManager(userId, providerId);
+    const position = cursor ? decodeReviewCursor(cursor, 'catalog') : null;
+    const createdAt = sql`date_trunc('milliseconds', ${products.createdAt})`;
+    const limit = 50;
+    const rows = await db.select({ id: products.id, createdAt: products.createdAt }).from(products)
+      .where(and(eq(products.authorProviderId, providerId), position
+        ? sql`(${createdAt}, ${products.id}) < (${position.createdAt.toISOString()}::timestamptz, ${position.id}::uuid)`
+        : undefined))
+      .orderBy(desc(createdAt), desc(products.id)).limit(limit + 1);
+    const page = rows.slice(0, limit);
+    return {
+      products: await Promise.all(page.map(row => this.getProductById(row.id))),
+      nextCursor: rows.length > limit ? encodeReviewCursor(page[limit - 1]!) : null,
+    };
+  }
+
+  async updateMerchantStock(userId: string, providerId: string, productId: string, request: ShopMerchantStockRequest) {
+    await db.transaction(async tx => {
+      await this.requireMerchantCatalogManager(userId, providerId, tx);
+      const [product] = await tx.select().from(products)
+        .where(and(eq(products.id, productId), eq(products.authorProviderId, providerId))).for('update');
+      if (!product) throw appError('Product not found.', 'not_found', 404);
+      if (product.status !== 'published' || product.reviewStatus !== 'approved') {
+        throw appError('Open the product draft to edit pricing and stock.', 'invalid_status', 409);
+      }
+      // Checkout reservations decrement this same available count. A stale form
+      // must not restore a unit that was sold or reserved in the meantime.
+      if (request.expectedInventory !== product.inventory || request.expectedPrice !== product.price) {
+        throw appError('Price or available stock changed. Refresh the catalog and try again.', 'stock_changed', 409);
+      }
+      await tx.update(products).set({
+        price: request.price,
+        inventory: request.inventory,
+        compareAtPrice: product.compareAtPrice !== null && product.compareAtPrice >= request.price ? product.compareAtPrice : null,
+        updatedAt: new Date(),
+      }).where(eq(products.id, product.id));
+    });
+    return this.getProductById(productId);
+  }
+
   async listCategories(includeUnpublished = false) {
     const rows = await db.select().from(productCategories)
       .where(includeUnpublished ? undefined : eq(productCategories.status, 'published'))
@@ -147,6 +211,7 @@ export class ProductService {
         reviewStatus: 'draft',
         requestedVisibility: request.requestedVisibility,
         metadata: {
+          condition: request.condition ?? 'used',
           tags: [...new Set(request.tags)],
           deliveryMethods: request.deliveryMethods,
           pickupDetails: request.pickupDetails ?? null,
@@ -237,6 +302,11 @@ export class ProductService {
       eq(exploreSaves.entityType, 'product'),
       eq(exploreSaves.entityId, productId),
     )).limit(1) : [];
+    return this.productView(row, images, publisher, saves.length > 0);
+  }
+
+  private productView(row: ProductRow, images: ProductImage[], publisher: Product['publisher'], viewerHasSaved: boolean): Product {
+    const publisherRef = publisherRefFromAuthor(row);
     return {
       id: row.id,
       categoryId: row.categoryId,
@@ -249,19 +319,80 @@ export class ProductService {
       images,
       status: row.status as Product['status'],
       ownerMobileUserId: row.ownerMobileUserId,
-      publisherProfileId,
-      publisherProfileType,
+      publisherProfileId: publisherRef?.id ?? null,
+      publisherProfileType: publisherRef?.type ?? null,
       publisher,
       reviewStatus: row.reviewStatus as Product['reviewStatus'],
       fulfillmentType: row.fulfillmentType,
       requestedVisibility: row.requestedVisibility as Product['requestedVisibility'],
       reviewReason: row.reviewReason,
       reviewVersion: row.reviewVersion,
-      viewerHasSaved: saves.length > 0,
+      viewerHasSaved,
       metadata: row.metadata as Record<string, unknown> | undefined,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  /** Format already-visible products in batches and omit private listing metadata. */
+  async discoveryProducts(rows: Array<{ product: ProductRow; condition: 'new' | 'used' }>, viewerUserId: string) {
+    if (!rows.length) return [];
+    const ids = rows.map(({ product }) => product.id);
+    const refs = rows.flatMap(({ product }) => {
+      const ref = publisherRefFromAuthor(product);
+      return ref ? [ref] : [];
+    });
+    const [imageRows, publishers, saves] = await Promise.all([
+      db.select({
+        productId: productImages.productId,
+        id: mediaAssets.id,
+        kind: mediaAssets.kind,
+        thumbnailUrl: mediaAssets.thumbnailUrl,
+        alt: productImages.alt,
+        sortOrder: productImages.sortOrder,
+      }).from(productImages)
+        .innerJoin(mediaAssets, eq(productImages.mediaAssetId, mediaAssets.id))
+        .where(and(inArray(productImages.productId, ids), inArray(mediaAssets.kind, ['image', 'video']),
+          eq(mediaAssets.processingStatus, 'ready'), inArray(mediaAssets.moderationStatus, ['approved', 'not_required']),
+          isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt)))
+        .orderBy(productImages.sortOrder, productImages.id),
+      loadPublishers(refs),
+      db.select({ id: exploreSaves.entityId }).from(exploreSaves).where(and(
+        eq(exploreSaves.mobileUserId, viewerUserId), eq(exploreSaves.entityType, 'product'), inArray(exploreSaves.entityId, ids),
+      )),
+    ]);
+    const imagesByProduct = new Map<string, ProductImage[]>();
+    const imageViews = await Promise.all(imageRows.map(async row => {
+      const kind = row.kind === 'video' ? 'video' : 'image';
+      // Older approved public products used private objects with signed delivery.
+      const url = await mediaService.getAuthorizedContentDeliveryUrl(row.id, kind).catch(() => null);
+      const image: ProductImage | null = url ? {
+        id: row.id,
+        url,
+        kind,
+        ...(row.alt ? { alt: row.alt } : {}),
+        sortOrder: row.sortOrder,
+        thumbnailUrl: row.thumbnailUrl,
+      } : null;
+      return { productId: row.productId, image };
+    }));
+    for (const { productId, image } of imageViews) {
+      if (!image) continue;
+      const existing = imagesByProduct.get(productId);
+      if (existing) existing.push(image);
+      else imagesByProduct.set(productId, [image]);
+    }
+    const savedIds = new Set(saves.map(save => save.id));
+    return rows.map(({ product, condition }) => {
+      const ref = publisherRefFromAuthor(product);
+      const publisher = ref ? publishers.get(publisherKey(ref)) ?? null : null;
+      const row = this.productView(product, imagesByProduct.get(product.id) ?? [], publisher, savedIds.has(product.id));
+      return {
+        ...row,
+        reviewReason: null,
+        metadata: { condition, isTestProduct: product.metadata?.isTestProduct === true },
+      };
+    });
   }
 
   async listProducts(options: {
@@ -345,6 +476,9 @@ export class ProductService {
     if (!USER_EDITABLE.has(existing.reviewStatus)) {
       throw appError('This product cannot be edited in its current state', 'invalid_status', 409);
     }
+    if (existing.authorProviderId) {
+      await resolveOwnedPublisher(ownerUserId, { id: existing.authorProviderId, type: 'business' });
+    }
     if (request.imageIds) await mediaService.requireMobileContentAssets(ownerUserId, request.imageIds);
     const existingImages = request.imageIds ?? (await db.select({ id: productImages.mediaAssetId })
       .from(productImages).where(eq(productImages.productId, productId))).map(item => item.id);
@@ -359,6 +493,7 @@ export class ProductService {
       price: request.price ?? existing.price,
       compareAtPrice: request.compareAtPrice !== undefined ? request.compareAtPrice : existing.compareAtPrice,
       inventory: request.inventory ?? existing.inventory,
+      condition: request.condition,
       imageIds: existingImages,
       tags: request.tags ?? previousMetadata.tags ?? [],
       requestedVisibility: request.requestedVisibility ?? existing.requestedVisibility,
@@ -376,9 +511,10 @@ export class ProductService {
     const previous = previousMetadata;
     if (request.categoryId !== undefined || request.name !== undefined || request.description !== undefined ||
         request.deliveryMethods !== undefined) values.fulfillmentType = 'unclassified';
-    if (request.tags !== undefined || request.deliveryMethods !== undefined || request.pickupDetails !== undefined || request.contact !== undefined) {
+    if (request.condition !== undefined || request.tags !== undefined || request.deliveryMethods !== undefined || request.pickupDetails !== undefined || request.contact !== undefined) {
       values.metadata = {
         ...previous,
+        ...(request.condition !== undefined ? { condition: request.condition } : {}),
         ...(request.tags !== undefined ? { tags: [...new Set(request.tags)] } : {}),
         ...(request.deliveryMethods !== undefined ? { deliveryMethods: request.deliveryMethods } : {}),
         ...(request.pickupDetails !== undefined ? { pickupDetails: request.pickupDetails } : {}),
@@ -386,7 +522,11 @@ export class ProductService {
       };
     }
     await db.transaction(async tx => {
-      await tx.update(products).set(values).where(eq(products.id, productId));
+      const [updated] = await tx.update(products).set(values).where(and(
+        eq(products.id, productId), eq(products.ownerMobileUserId, ownerUserId),
+        eq(products.reviewStatus, existing.reviewStatus), eq(products.reviewVersion, existing.reviewVersion),
+      )).returning({ id: products.id });
+      if (!updated) throw appError('The product changed. Reload before editing it.', 'invalid_status', 409);
       if (request.imageIds) {
         await tx.delete(productImages).where(eq(productImages.productId, productId));
         await tx.insert(productImages).values(request.imageIds.map((mediaAssetId, index) => ({
@@ -403,6 +543,9 @@ export class ProductService {
     ));
     if (!existing) throw appError('Product not found', 'not_found', 404);
     if (!USER_EDITABLE.has(existing.reviewStatus)) throw appError('Product is already submitted', 'invalid_status', 409);
+    if (existing.authorProviderId) {
+      await resolveOwnedPublisher(ownerUserId, { id: existing.authorProviderId, type: 'business' });
+    }
     const media = await db.select({ id: productImages.mediaAssetId }).from(productImages)
       .where(eq(productImages.productId, productId));
     if (!media.length) throw appError('Add at least one product image or video', 'media_required', 400);
@@ -413,14 +556,16 @@ export class ProductService {
       reviewVersion: existing.reviewVersion + (existing.submittedAt ? 1 : 0),
       submittedAt: new Date(),
       updatedAt: new Date(),
-    }).where(eq(products.id, productId)).returning();
+    }).where(and(eq(products.id, productId), eq(products.ownerMobileUserId, ownerUserId),
+      eq(products.reviewStatus, existing.reviewStatus), eq(products.reviewVersion, existing.reviewVersion))).returning();
+    if (!updated) throw appError('The product changed. Reload before submitting it.', 'invalid_status', 409);
     await notificationService.notifyUser(ownerUserId, {
       type: 'explore_submission_received',
       title: 'Product submitted',
       body: `${existing.name} is now in review.`,
       data: { entityType: 'product', entityId: productId, status: 'pending_review' },
     }).catch(() => undefined);
-    return this.getProductById(updated!.id);
+    return this.getProductById(updated.id);
   }
 
   async archiveUserProduct(ownerUserId: string, productId: string) {

@@ -4,6 +4,20 @@ jest.mock('@react-navigation/native', () => ({
 
 import { routeForNotification } from './rootNavigation';
 
+test('opens each Shop notification in the recipient’s workspace', () => {
+  const enquiryId = '11111111-1111-4111-8111-111111111111';
+  const orderId = '22222222-2222-4222-8222-222222222222';
+  const businessId = '33333333-3333-4333-8333-333333333333';
+  expect(routeForNotification({ kind: 'shop_quote', enquiryId })).toEqual({ screen: 'ShopQuoteDetail', params: { enquiryId } });
+  expect(routeForNotification({ kind: 'shop_quote', enquiryId, businessId })).toEqual({
+    screen: 'ShopQuoteDetail', params: { enquiryId, providerId: businessId },
+  });
+  expect(routeForNotification({ kind: 'shop_order', orderId })).toEqual({ screen: 'MyOrders' });
+  expect(routeForNotification({ kind: 'shop_order', orderId, businessId })).toEqual({
+    screen: 'ShopManage', params: { providerId: businessId },
+  });
+});
+
 test('opens My Rewards from a credit notification', () => {
   expect(routeForNotification({ type: 'status_update', kind: 'knock_rewards' })).toEqual({ screen: 'Main', params: { screen: 'Settings', params: { screen: 'MyRewards', initial: false } } });
 });

@@ -29,6 +29,7 @@ function purchaseKey(request: PaymentCheckoutRequest) {
   if (request.kind === 'booking') {
     return hash([request.booking.providerId.toLowerCase(), new Date(request.booking.startsAt).toISOString()]);
   }
+  if (request.cart.quoteRecipientId) return hash(['shop-quote', request.cart.quoteRecipientId.toLowerCase()]);
   const quantities = new Map<string, number>();
   for (const item of request.cart.items) {
     const id = item.productId.toLowerCase();
@@ -417,6 +418,26 @@ export async function deliverPaymentReceipt(id: string) {
       : publication ? { kind: 'business_referral', applicationId: checkout.purchaseId }
         : { kind: 'shop_order', orderId: checkout.purchaseId, screen: 'MyOrders' },
   });
+  if (checkout.kind === 'shop' && checkout.fulfillment === 'fulfilled') {
+    const merchants = await db.execute<{ provider_id: string; owner_id: string }>(sql`
+      SELECT DISTINCT p.id AS provider_id, owner.id AS owner_id
+      FROM orders o
+      CROSS JOIN LATERAL jsonb_array_elements(o.items) AS line(item)
+      JOIN products item ON item.id::text = line.item->>'productId'
+      JOIN providers p ON p.id = item.author_provider_id
+      JOIN mobile_users owner ON owner.id = p.mobile_user_id AND owner.is_active
+      WHERE o.id = ${checkout.purchaseId} AND o.payment_status = 'paid'
+    `);
+    for (const merchant of merchants) {
+      await notificationService.notifyUser(merchant.owner_id, {
+        idempotencyKey: `razorpay:${id}:shop:${merchant.provider_id}`,
+        type: 'status_update',
+        title: 'Paid Shop order',
+        body: `Your shop received order ${summary.reference}.`,
+        data: { kind: 'shop_order', orderId: checkout.purchaseId, businessId: merchant.provider_id },
+      });
+    }
+  }
   if (publication && checkout.fulfillment === 'fulfilled') {
     const [application] = await db.select().from(providerApplications).where(eq(providerApplications.id, checkout.purchaseId));
     if (application?.intendedOwnerId) await notificationService.notifyUser(application.intendedOwnerId, {

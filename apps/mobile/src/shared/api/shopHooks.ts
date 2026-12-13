@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   Product,
   ProductListResponse,
@@ -14,6 +14,14 @@ import { apiRequest } from './client';
 import type { PublisherProfileType } from '@/shared/publishing/publisherSelection';
 
 type Viewer = { id: string; type: PublisherProfileType } | undefined;
+
+function invalidateProductListings(client: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ['products'] }),
+    client.invalidateQueries({ queryKey: ['shop-merchant-catalog'] }),
+    client.invalidateQueries({ queryKey: ['shop-discovery'] }),
+  ]);
+}
 
 export function useProductsQuery(categoryId?: string, options: { enabled?: boolean } = {}) {
   return useQuery({
@@ -109,6 +117,20 @@ export function useMyProductsQuery() {
   });
 }
 
+export function useShopMerchantCatalogQuery(providerId: string | undefined, userId: string | undefined, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: ['shop-merchant-catalog', userId, providerId],
+    enabled: Boolean(enabled && providerId && userId && userId !== 'temporary-guest'),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const base = `/v1/shop/merchant/${encodeURIComponent(providerId ?? '')}/products`;
+      return apiRequest<ProductListResponse>(pageParam ? `${base}?cursor=${encodeURIComponent(pageParam)}` : base, { signal });
+    },
+    getNextPageParam: (page, _pages, _param, params) =>
+      page.nextCursor && !params.includes(page.nextCursor) ? page.nextCursor : undefined,
+  });
+}
+
 export function useSavedProductsQuery(viewer?: Viewer) {
   return useQuery({
     queryKey: ['products', 'saved', viewer],
@@ -135,7 +157,7 @@ export function useCreateUserProductMutation() {
       });
       return response.product;
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ['products'] }),
+    onSuccess: () => invalidateProductListings(client),
   });
 }
 
@@ -151,7 +173,7 @@ export function useUpdateUserProductMutation() {
     },
     onSuccess: product => {
       client.setQueryData(['products', product.id], product);
-      client.invalidateQueries({ queryKey: ['products'] });
+      return invalidateProductListings(client);
     },
   });
 }
@@ -165,7 +187,7 @@ export function useSubmitUserProductMutation() {
       });
       return response.product;
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ['products'] }),
+    onSuccess: () => invalidateProductListings(client),
   });
 }
 
@@ -198,7 +220,7 @@ export function useManageUserProductMutation() {
       await apiRequest<{ success: true }>(`/v1/shop/products/${id}`, { method: 'DELETE' });
       return null;
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ['products'] }),
+    onSuccess: () => invalidateProductListings(client),
   });
 }
 

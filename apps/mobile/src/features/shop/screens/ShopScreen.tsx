@@ -1,6 +1,3 @@
-import { ScrollView } from '@/shared/components/ScrollToTop';
-import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
-import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import React, {
   useCallback,
   useEffect,
@@ -11,67 +8,121 @@ import React, {
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
+  Platform,
   RefreshControl,
+  StatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  RouteProp,
   useFocusEffect,
   useNavigation,
   useRoute,
+  type RouteProp,
 } from '@react-navigation/native';
-import { ScreenContainer } from '@/shared/components/ScreenContainer';
-import { AppHeader } from '@/shared/components/AppHeader';
-import { SearchBar } from '@/shared/components/SearchBar';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { ShopDiscoveryService } from '@anticlock/contracts';
+import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
+import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
+import { ShopOfferFeed } from '@/features/shop/local/ShopOffers';
+import { isApiEnabled } from '@/shared/api';
+import { useProductCategoriesQuery } from '@/shared/api/shopHooks';
+import { AppIcon } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
-import { Card } from '@/shared/components/Card';
 import { EmptyState } from '@/shared/components/EmptyState';
-import { PressableScale } from '@/shared/components/PressableScale';
+import { GlassSurface } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
-import { useTheme } from '@/shared/hooks/useTheme';
+import { PressableScale } from '@/shared/components/PressableScale';
+import { ScreenContainer } from '@/shared/components/ScreenContainer';
+import { ScrollView } from '@/shared/components/ScrollToTop';
+import { SearchBar } from '@/shared/components/SearchBar';
 import {
   getEcommerceCategories,
   getProductsForCategory,
   marketplaceProducts,
 } from '@/shared/data/services';
-import { ShopProductCard } from '@/features/shop/components/ShopProductCard';
-import { useCartStore } from '@/shared/store/cartStore';
-import { AppIcon } from '@/shared/components/AppIcon';
-import type { MainTabParamList } from '@/shared/navigation/types';
-import { useProductsQuery, isApiEnabled } from '@/shared/api';
-import { useProductCategoriesQuery } from '@/shared/api/shopHooks';
+import { useTheme } from '@/shared/hooks/useTheme';
 import { useTabBarBottomInset } from '@/shared/navigation/tabBarInset';
-import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
+import type {
+  MainTabParamList,
+  RootStackParamList,
+} from '@/shared/navigation/types';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { useCartStore } from '@/shared/store/cartStore';
+import {
+  ShopCard,
+  ShopDiscoveryRow,
+  ShopSection,
+} from '../components/ShopDiscoveryCards';
+import { ShopLocationPicker } from '../components/ShopLocationPicker';
+import {
+  ShopProductCard,
+  type ShopProductCardItem,
+} from '../components/ShopProductCard';
+import {
+  loadShopArea,
+  mapApiProductToCard,
+  saveShopArea,
+  shopAreaLabel,
+  useShopDiscovery,
+  useShopProfile,
+  useShopSearch,
+  type ShopArea,
+  type ShopCondition,
+} from '../shopDiscovery';
 import {
   getPublishedShopCategories,
   getShopCategoryArtworkKey,
+  getShopCategoryColumns,
   resolveShopCategoryFilter,
   type ShopCategory,
 } from './shopLayout';
 
 const shopCategoryImages: Record<string, ImageSourcePropType> = {
-  'ecom.sports': { uri: "https://api.anticlock.online/v1/catalog/images/shop-sports-3d-49d0bed580.webp" },
-  'ecom.health': { uri: "https://api.anticlock.online/v1/catalog/images/shop-health-3d-9fe520e8d0.webp" },
-  'ecom.fitness': { uri: "https://api.anticlock.online/v1/catalog/images/shop-fitness-3d-d86eef930f.webp" },
-  'ecom.beauty': { uri: "https://api.anticlock.online/v1/catalog/images/shop-beauty-3d-d6af1d3394.webp" },
-  'ecom.garments': { uri: "https://api.anticlock.online/v1/catalog/images/shop-garments-3d-d414bbddad.webp" },
-  'ecom.property': { uri: "https://api.anticlock.online/v1/catalog/images/shop-property-3d-8b46c935f6.webp" },
-  'ecom.kitchen': { uri: "https://api.anticlock.online/v1/catalog/images/shop-kitchen-3d-dceaf05962.webp" },
-  'ecom.games': { uri: "https://api.anticlock.online/v1/catalog/images/shop-games-3d-b28290b438.webp" },
-  'ecom.electronics': { uri: "https://api.anticlock.online/v1/catalog/images/shop-electronics-3d-a977c75bb4.webp" },
+  'ecom.sports': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-sports-3d-49d0bed580.webp',
+  },
+  'ecom.health': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-health-3d-9fe520e8d0.webp',
+  },
+  'ecom.fitness': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-fitness-3d-d86eef930f.webp',
+  },
+  'ecom.beauty': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-beauty-3d-d6af1d3394.webp',
+  },
+  'ecom.garments': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-garments-3d-d414bbddad.webp',
+  },
+  'ecom.property': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-property-3d-8b46c935f6.webp',
+  },
+  'ecom.kitchen': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-kitchen-3d-dceaf05962.webp',
+  },
+  'ecom.games': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-games-3d-b28290b438.webp',
+  },
+  'ecom.electronics': {
+    uri: 'https://api.anticlock.online/v1/catalog/images/shop-electronics-3d-a977c75bb4.webp',
+  },
 };
+
+const tabs = ['For you', 'Shops', 'Products', 'Offers', 'Services'] as const;
+type ShopTab = (typeof tabs)[number];
 
 export function ShopScreen() {
   const theme = useTheme();
-  const navigation = useNavigation<any>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<MainTabParamList, 'Shop'>>();
-  const { count } = useCartStore();
-  const { active } = useActiveProfile();
+  const count = useCartStore(store => store.count);
+  const { active, viewer } = useShopProfile();
   const businessProfile =
     active &&
     identityProfileType(active) === 'business' &&
@@ -79,165 +130,401 @@ export function ShopScreen() {
       ? active
       : null;
   const { width, fontScale } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView>(null);
-  const productSectionY = useRef(0);
-  const [sort, setSort] = useState<'featured' | 'low' | 'high'>('featured');
-  const [maxPrice, setMaxPrice] = useState<number>();
-  const budgetOnly = maxPrice === 999;
-  const setBudgetOnly = (enabled: boolean) => setMaxPrice(enabled ? 999 : undefined);
-  const [refreshing, setRefreshing] = useState(false);
+  const { top } = useSafeAreaInsets();
+  const topInset =
+    Platform.OS === 'android'
+      ? Math.max(top, StatusBar.currentHeight ?? 0)
+      : top;
   const bottomInset = useTabBarBottomInset();
-  const categoryTileWidth = 80 * Math.max(1, fontScale);
-  const collectionImageSize = Math.min(190, (width - 32) * 0.4);
-  const productColumns =
-    width < 350 || fontScale > 1.35 ? 1 : width >= 720 ? 3 : 2;
-  const categoryQuery = useProductCategoriesQuery({ enabled: isApiEnabled });
-  const categories = useMemo<ShopCategory[]>(
-    () =>
-      isApiEnabled
-        ? getPublishedShopCategories(categoryQuery.data ?? [])
-        : getEcommerceCategories().map(category => ({
-            id: category.id,
-            name: category.name,
-            artworkKey: getShopCategoryArtworkKey(category.id),
-          })),
-    [categoryQuery.data],
+  const scrollRef = useRef<ScrollView>(null);
+  const [tab, setTab] = useState<ShopTab>(
+    route.params?.categoryId ? 'Products' : 'For you',
   );
   const [categoryId, setCategoryId] = useState<string | null>(
     route.params?.categoryId ?? null,
   );
   const [query, setQuery] = useState(route.params?.q ?? '');
-  const categoryFilter = resolveShopCategoryFilter(
-    categoryId,
-    categories,
-    categoryQuery.isLoading,
-  );
-  const canLoadProducts =
-    isApiEnabled &&
-    categoryFilter.status !== 'loading' &&
-    categoryFilter.status !== 'unavailable';
+  const [condition, setCondition] = useState<ShopCondition>();
+  const [sort, setSort] = useState<'featured' | 'low' | 'high'>('featured');
+  const [maxPrice, setMaxPrice] = useState<number>();
+  const [area, setArea] = useState(loadShopArea);
+  const [pickingArea, setPickingArea] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const search = useShopSearch(query);
+  const searching = Boolean(query.trim());
+  const searchPending = query.trim() !== search;
+  const locationLabel = shopAreaLabel(area);
+  const globe = !locationLabel && area.latitude == null;
+  const home = !searching && tab === 'For you';
+  const suggestions = searching && tab === 'For you';
 
   useEffect(() => {
-    if (route.params?.q !== undefined) setQuery(route.params.q);
+    if (route.params?.q !== undefined) {
+      setQuery(route.params.q);
+      setTab(route.params.categoryId ? 'Products' : 'For you');
+    }
     if (route.params?.categoryId !== undefined) {
       setCategoryId(route.params.categoryId);
+      if (route.params.categoryId) setTab('Products');
     }
   }, [route.params?.q, route.params?.categoryId]);
 
-  const {
-    data: apiData,
-    refetch: refetchProducts,
-    isLoading,
-    isFetching,
-    error,
-  } = useProductsQuery(isApiEnabled ? categoryFilter.categoryId : undefined, {
-    enabled: canLoadProducts,
-  });
-
-  const refetchCategories = categoryQuery.refetch;
+  const categoriesQuery = useProductCategoriesQuery({ enabled: isApiEnabled });
+  const categories = useMemo<ShopCategory[]>(
+    () =>
+      isApiEnabled
+        ? getPublishedShopCategories(categoriesQuery.data ?? [])
+        : getEcommerceCategories().map(category => ({
+            id: category.id,
+            name: category.name,
+            artworkKey: getShopCategoryArtworkKey(category.id),
+          })),
+    [categoriesQuery.data],
+  );
+  const category = resolveShopCategoryFilter(
+    categoryId,
+    categories,
+    categoriesQuery.isLoading,
+  );
+  const categoryUnavailable =
+    category.status === 'loading' || category.status === 'unavailable';
+  const focusedProductCategory =
+    tab === 'Products' ? category.categoryId : undefined;
+  const discoveryEnabled =
+    tab !== 'Offers' &&
+    !searchPending &&
+    !(tab === 'Products' && categoryUnavailable);
+  const discovery = useShopDiscovery(
+    {
+      ...area,
+      ...(area.latitude != null ? { city: undefined, area: undefined } : {}),
+      search: search || undefined,
+      categoryId: focusedProductCategory,
+      condition: tab === 'Products' ? condition : undefined,
+      maxPrice:
+        tab === 'Products' && maxPrice != null
+          ? Math.round(maxPrice * 100)
+          : undefined,
+      productSort: tab === 'Products' && sort !== 'featured' ? sort : undefined,
+      limit: home ? 12 : 40,
+    },
+    viewer,
+    discoveryEnabled,
+  );
+  const { refetch: refetchCategories } = categoriesQuery;
+  const { refetch: refetchDiscovery } = discovery;
   useFocusEffect(
     useCallback(() => {
       if (!isApiEnabled) return;
       void refetchCategories();
-      if (canLoadProducts) void refetchProducts();
-    }, [refetchCategories, refetchProducts, canLoadProducts]),
+      if (discoveryEnabled) void refetchDiscovery();
+    }, [discoveryEnabled, refetchDiscovery, refetchCategories]),
   );
-
-  const products = useMemo(() => {
-    if (!isApiEnabled) {
-      const base = categoryId
-        ? getProductsForCategory(categoryId)
-        : marketplaceProducts.filter(product => !product.isProperty);
-      const q = query.trim().toLowerCase();
-      if (!q) return base;
-      return base.filter(
-        p =>
-          p.name.toLowerCase().includes(q) || p.name.toLowerCase().includes(q.replace(/s$/i,'')) ||
-          p.seller?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q),
-      );
-    }
-
-    const apiProducts = canLoadProducts ? apiData?.products ?? [] : [];
-    const q = query.trim().toLowerCase();
-    if (!q) return apiProducts.map(mapApiProductToCard);
-    return apiProducts
-      .filter(
-        p =>
-          p.name.toLowerCase().includes(q) || p.name.toLowerCase().includes(q.replace(/s$/i,'')) ||
-          p.description?.toLowerCase().includes(q),
-      )
-      .map(mapApiProductToCard);
-  }, [categoryId, query, apiData, canLoadProducts]);
-
-  const selectedName =
-    categories.find(
-      c => c.id === (isApiEnabled ? categoryFilter.categoryId : categoryId),
-    )?.name ?? (categoryId ? 'Selected category' : 'All products');
-
-  const displayedProducts = useMemo(() => {
-    const list = maxPrice != null
-      ? products.filter(product => product.price <= maxPrice)
-      : [...products];
-    if (sort === 'low') list.sort((a, b) => a.price - b.price);
-    if (sort === 'high') list.sort((a, b) => b.price - a.price);
-    return list;
-  }, [products, maxPrice, sort]);
-  useGenieScreen({
-    domain:'shop',
-    filters:{ q:query.trim() || undefined, categoryId:categoryId ?? undefined,maxPrice,
-      sort: sort === 'low' ? 'price' : sort === 'high' ? 'highPrice' : undefined },
-    status:isLoading || isFetching || categoryQuery.isFetching ? 'loading' : error || categoryQuery.error ? 'error' : categoryFilter.status === 'unavailable' ? 'unavailable' : 'ready',
-    rows:displayedProducts.map(p=>({id:p.id,name:p.name,detail:`₹${p.price}`,
-      open:()=>navigation.navigate('ProductDetail',{productId:p.id})})),
-  }, next=>{
-    setCategoryId(next.categoryId ?? null);
-    setQuery(next.q ?? '');
-    setMaxPrice(next.maxPrice);
-    setSort(next.sort === 'price' ? 'low' : next.sort === 'highPrice' ? 'high' : 'featured');
-    if (error) void refetchProducts();
-    if (categoryQuery.error) void refetchCategories();
-  });
-  const showCollection = !query.trim() && !categoryId;
   const refresh = async () => {
+    if (!isApiEnabled) return;
     setRefreshing(true);
     try {
       await Promise.all([
         refetchCategories(),
-        canLoadProducts ? refetchProducts() : Promise.resolve(),
+        discoveryEnabled ? refetchDiscovery() : Promise.resolve(),
       ]);
     } finally {
       setRefreshing(false);
     }
   };
-  const resetFilters = () => {
-    setCategoryId(null);
-    setMaxPrice(undefined);
-    setSort('featured');
-    setQuery('');
+
+  const firstPage = discovery.data?.pages[0];
+  const shops = firstPage?.shops ?? [];
+  const services = firstPage?.services ?? [];
+  const products = useMemo<ShopProductCardItem[]>(() => {
+    let items: ShopProductCardItem[];
+    if (!isApiEnabled) {
+      const fixtures =
+        categoryId && tab === 'Products'
+          ? getProductsForCategory(categoryId)
+          : marketplaceProducts.filter(product => !product.isProperty);
+      const term = query.trim().toLowerCase();
+      items = term
+        ? fixtures.filter(product =>
+            [product.name, product.description, product.seller].some(value =>
+              value?.toLowerCase().includes(term),
+            ),
+          )
+        : [...fixtures];
+    } else {
+      const rows = discovery.data?.pages.flatMap(page => page.products) ?? [];
+      items = [
+        ...new Map(rows.map(product => [product.id, product])).values(),
+      ].map(mapApiProductToCard);
+    }
+    if (!isApiEnabled && tab === 'Products') {
+      if (condition)
+        items = items.filter(product => product.condition === condition);
+      if (maxPrice != null)
+        items = items.filter(product => product.price <= maxPrice);
+      if (sort !== 'featured')
+        items.sort((a, b) =>
+          sort === 'low' ? a.price - b.price : b.price - a.price,
+        );
+    }
+    return items;
+  }, [categoryId, condition, discovery.data, maxPrice, query, sort, tab]);
+
+  const openProduct = (id: string) => {
+    Keyboard.dismiss();
+    const shopArea = area.area ?? area.city;
+    navigation.navigate('ProductDetail', {
+      productId: id,
+      ...(shopArea ? { shopArea } : {}),
+    });
   };
+  const openShop = (id: string) => {
+    Keyboard.dismiss();
+    navigation.navigate('ShopStorefront', {
+      providerId: id,
+      ...(searching ? { source: 'search' as const } : {}),
+    });
+  };
+  const openService = (service: ShopDiscoveryService) => {
+    Keyboard.dismiss();
+    navigation.navigate('BusinessProfile', {
+      providerId: service.providerId,
+      categoryId: service.categoryId,
+    });
+  };
+  const openQuote = () => {
+    Keyboard.dismiss();
+    navigation.navigate('ShopQuoteRequest', {
+      area: area.area ?? area.city,
+      search: query.trim() || undefined,
+      categoryId: category.categoryId,
+    });
+  };
+  const selectArea = (selected: ShopArea) => {
+    saveShopArea(selected);
+    setArea(selected);
+    setPickingArea(false);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const selectTab = (next: ShopTab) => {
+    setTab(next);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const setSearchQuery = (value: string) => {
+    setQuery(value.slice(0, 100));
+    if (!value.trim() && tab === 'Services') setTab('For you');
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const busy = isApiEnabled && (searchPending || discovery.isLoading);
+  useGenieScreen(
+    {
+      domain: 'shop',
+      filters: {
+        q: query.trim() || undefined,
+        categoryId: categoryId ?? undefined,
+        maxPrice,
+        sort:
+          sort === 'low' ? 'price' : sort === 'high' ? 'highPrice' : undefined,
+      },
+      status:
+        busy || categoriesQuery.isFetching
+          ? 'loading'
+          : discovery.error
+          ? 'error'
+          : category.status === 'unavailable'
+          ? 'unavailable'
+          : 'ready',
+      partial: discovery.hasNextPage,
+      rows: products.map(product => ({
+        id: product.id,
+        name: product.name,
+        detail: `₹${product.price}`,
+        open: () => openProduct(product.id),
+      })),
+    },
+    next => {
+      setCategoryId(next.categoryId ?? null);
+      setSearchQuery(next.q ?? '');
+      setMaxPrice(next.maxPrice);
+      setSort(
+        next.sort === 'price'
+          ? 'low'
+          : next.sort === 'highPrice'
+          ? 'high'
+          : 'featured',
+      );
+      setTab('Products');
+      if (discovery.error || categoriesQuery.error) void refresh();
+    },
+    true,
+    route.key,
+  );
+
+  const sectionState = ({
+    emptyTitle,
+    error,
+    onRetry,
+    loading,
+  }: {
+    emptyTitle: string;
+    error?: unknown;
+    onRetry?: () => void;
+    loading?: boolean;
+  }) =>
+    loading ? (
+      <View style={styles.progress} accessibilityLabel="Loading Shop">
+        <ActivityIndicator color={theme.colors.primary} />
+      </View>
+    ) : (
+      <View style={styles.resultState}>
+        <AppIcon
+          name={error ? 'alert' : 'search'}
+          size={18}
+          color={theme.colors.textSecondary}
+        />
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[
+            theme.typography.bodySmall,
+            styles.flex,
+            { color: theme.colors.textSecondary },
+          ]}
+        >
+          {error ? 'Could not load results' : emptyTitle}
+        </Text>
+        {error && onRetry ? (
+          <Button title="Retry" variant="secondary" onPress={onRetry} />
+        ) : null}
+      </View>
+    );
+  const quoteAction = (showSearch: boolean) => (
+    <View
+      style={[
+        styles.quote,
+        {
+          backgroundColor: theme.colors.primarySoft,
+          borderColor: theme.colors.borderSoft,
+        },
+      ]}
+    >
+      <PressableScale
+        accessibilityLabel="Get local quotes"
+        onPress={openQuote}
+        style={styles.quoteAction}
+      >
+        <AppIcon name="message-circle" size={22} color={theme.colors.primary} />
+        <View style={styles.flex}>
+          <Text
+            style={[
+              theme.typography.body,
+              styles.emphasis,
+              { color: theme.colors.primary },
+            ]}
+          >
+            Get local quotes
+          </Text>
+          {showSearch ? (
+            <Text
+              style={[
+                theme.typography.bodySmall,
+                { color: theme.colors.textPrimary },
+              ]}
+            >
+              Ask nearby shops about {query.trim()}.
+            </Text>
+          ) : null}
+        </View>
+        <AppIcon name="chevron-right" size={18} color={theme.colors.primary} />
+      </PressableScale>
+    </View>
+  );
+  const productColumns =
+    width < 350 || fontScale > 1.35 ? 1 : width >= 720 ? 3 : 2;
+  const productGrid = (rows: ShopProductCardItem[]) => (
+    <View style={styles.grid}>
+      {rows.map(product => (
+        <View
+          key={product.id}
+          style={{ flexBasis: `${100 / productColumns}%`, padding: 4 }}
+        >
+          <ShopProductCard
+            product={product}
+            onPress={() => openProduct(product.id)}
+          />
+        </View>
+      ))}
+    </View>
+  );
 
   return (
-    <ScreenContainer padded={false} contentStyle={styles.screenContent}>
-      <View style={[styles.header, { backgroundColor: theme.colors.surface }]}>
-        <View style={styles.headerBrand}>
-          <AppHeader title="Shop" showActions={false} />
-        </View>
+    <ScreenContainer
+      padded={false}
+      edges={['left', 'right']}
+      contentStyle={{ ...styles.screenContent, paddingTop: topInset }}
+    >
+      <GlassSurface
+        variant="floating"
+        radius={18}
+        style={styles.header}
+        testID="shop-app-header"
+      >
+        <PressableScale
+          accessibilityLabel={`Shop location, ${
+            locationLabel || (globe ? 'All areas' : 'Current location')
+          }`}
+          onPress={() => setPickingArea(true)}
+          style={styles.locationButton}
+        >
+          <AppIcon name="map-pin" size={21} color={theme.colors.primary} />
+          <View style={styles.flex}>
+            <Text
+              style={[
+                theme.typography.caption,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              Shop location
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={[
+                theme.typography.bodySmall,
+                styles.emphasis,
+                { color: theme.colors.textPrimary },
+              ]}
+            >
+              {locationLabel || (globe ? 'All areas' : 'Current location')}
+            </Text>
+          </View>
+          <AppIcon
+            name="chevron-down"
+            size={16}
+            color={theme.colors.textSecondary}
+          />
+        </PressableScale>
+        <IconButton
+          name="bookmark"
+          variant="plain"
+          adaptiveGlyph
+          accessibilityLabel="Saved shops and products"
+          onPress={() => navigation.navigate('ShopSaved')}
+        />
         <IconButton
           name="shopping-bag"
+          variant="plain"
+          adaptiveGlyph
           accessibilityLabel="My orders"
           onPress={() => navigation.navigate('MyOrders')}
-          variant="plain"
         />
         <View>
           <IconButton
             name="cart"
+            variant="plain"
+            adaptiveGlyph
             accessibilityLabel={`Cart, ${count} ${
               count === 1 ? 'item' : 'items'
             }`}
             onPress={() => navigation.navigate('Checkout')}
-            color={theme.colors.primary}
-            style={{ backgroundColor: theme.colors.primarySoft }}
           />
           {count > 0 ? (
             <View
@@ -250,650 +537,555 @@ export function ShopScreen() {
                 { backgroundColor: theme.colors.primary },
               ]}
             >
-              <Text style={styles.cartBadgeText}>
+              <Text
+                style={[
+                  styles.cartBadgeText,
+                  { color: theme.colors.textInverse },
+                ]}
+              >
                 {count > 99 ? '99+' : count}
               </Text>
             </View>
           ) : null}
         </View>
-      </View>
-      <View
-        style={[styles.searchBand, { backgroundColor: theme.colors.primary }]}
-      >
+      </GlassSurface>
+      <View style={styles.searchBand}>
         <SearchBar
-          placeholder="Search products"
+          placeholder="Search shops, products and services"
           emphasized={false}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={setSearchQuery}
         />
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabs}
+        >
+          {tabs
+            .filter(name => name !== 'Services' || searching)
+            .map(name => (
+              <ShopTabButton
+                key={name}
+                label={name}
+                selected={tab === name}
+                onPress={() => selectTab(name)}
+              />
+            ))}
+        </ScrollView>
       </View>
       <ScrollView
         ref={scrollRef}
-        style={[
-          styles.scroll,
-          {
-            backgroundColor:
-              theme.mode === 'dark' ? theme.colors.background : '#F2F5FA',
-          },
-        ]}
-        contentContainerStyle={{ paddingBottom: bottomInset, gap: 16 }}
+        style={styles.flex}
+        contentContainerStyle={{
+          ...styles.content,
+          paddingBottom: bottomInset,
+        }}
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={theme.colors.primary}
-          />
+          isApiEnabled && tab !== 'Offers' ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refresh()}
+              tintColor={theme.colors.primary}
+            />
+          ) : undefined
         }
       >
-        <View
-          style={[
-            styles.categorySection,
-            { backgroundColor: theme.colors.surface },
-          ]}
-        >
-          {isApiEnabled && categoryQuery.isLoading ? (
-            <View style={styles.categoryState}>
-              <ActivityIndicator color={theme.colors.primary} />
-              <Text style={{ color: theme.colors.textSecondary }}>
-                Loading product categories…
-              </Text>
-            </View>
-          ) : isApiEnabled && categoryQuery.error ? (
-            <EmptyState
-              icon="alert"
-              title="Could not load categories"
-              description="Please retry to browse product categories."
-              actionLabel="Retry categories"
-              onAction={() => categoryQuery.refetch()}
-            />
-          ) : categories.length === 0 ? (
-            <EmptyState
-              icon="shopping-bag"
-              title="No categories available"
-              description="Published categories will appear here. You can still browse all products below."
-            />
-          ) : (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryRow}
-              accessibilityLabel="Product categories"
+        {home || (tab === 'Products' && !searching) ? (
+          <ShopCategoryGrid
+            categories={categories}
+            loading={categoriesQuery.isLoading}
+            failed={Boolean(categoriesQuery.error)}
+            selectedId={category.categoryId ?? categoryId}
+            columns={getShopCategoryColumns(width - 32, fontScale)}
+            onRetry={refetchCategories}
+            onSelect={id => {
+              setCategoryId(
+                id === (category.categoryId ?? categoryId) ? null : id,
+              );
+              setTab('Products');
+            }}
+          />
+        ) : null}
+        {home ? quoteAction(false) : null}
+        {businessProfile && home ? (
+          <View
+            style={[
+              styles.sellerPanel,
+              { borderColor: theme.colors.borderSoft },
+            ]}
+          >
+            <Text
+              style={[
+                theme.typography.body,
+                styles.flex,
+                styles.emphasis,
+                { color: theme.colors.textPrimary },
+              ]}
             >
-              <PressableScale
-                accessibilityLabel="All categories"
-                accessibilityState={{ selected: !categoryId }}
-                onPress={() => setCategoryId(null)}
-                style={[styles.catCell, { width: categoryTileWidth }]}
+              {businessProfile.name}
+            </Text>
+            <Button
+              title="Add product"
+              icon="plus"
+              accessibilityLabel={`Add product for ${businessProfile.name}`}
+              onPress={() =>
+                navigation.navigate('CreateExploreProduct', {
+                  publisherProfileId: businessProfile.id,
+                  publisherProfileType: 'business',
+                })
+              }
+            />
+          </View>
+        ) : null}
+        {home ||
+        tab === 'Shops' ||
+        (suggestions && !searchPending && shops.length > 0) ? (
+          <ShopSection
+            title={home ? (globe ? 'Local shops' : 'Nearby shops') : 'Shops'}
+            action={shops.length && tab !== 'Shops' ? 'See all' : undefined}
+            onAction={() => selectTab('Shops')}
+          >
+            {!searchPending && shops.length
+              ? (tab === 'Shops' ? shops : shops.slice(0, 3)).map(shop => (
+                  <ShopCard
+                    key={shop.id}
+                    shop={shop}
+                    onPress={() => openShop(shop.id)}
+                  />
+                ))
+              : sectionState({
+                  emptyTitle: globe
+                    ? 'No shops available'
+                    : 'No shops in this area',
+                  error: discovery.error,
+                  loading:
+                    isApiEnabled && (discovery.isLoading || searchPending),
+                  onRetry: () => void discovery.refetch(),
+                })}
+          </ShopSection>
+        ) : null}
+        {home ? (
+          <ShopSection
+            title="Local offers"
+            action="See all"
+            onAction={() => selectTab('Offers')}
+          >
+            <ShopOfferFeed {...area} compact />
+          </ShopSection>
+        ) : null}
+        {tab === 'Offers' ? (
+          <ShopOfferFeed {...area} search={query.trim()} />
+        ) : null}
+        {tab === 'Products' ? (
+          <View style={styles.productControls}>
+            <View style={styles.controlsRow}>
+              <ShopTabButton
+                label="All conditions"
+                selected={!condition}
+                onPress={() => setCondition(undefined)}
+              />
+              <ShopTabButton
+                label="New"
+                selected={condition === 'new'}
+                onPress={() => setCondition('new')}
+              />
+              <ShopTabButton
+                label="Used"
+                selected={condition === 'used'}
+                onPress={() => setCondition('used')}
+              />
+            </View>
+            <View style={styles.controlsRow}>
+              <ShopTabButton
+                label="Under ₹999"
+                accessibilityLabel="Products under ₹999"
+                selected={maxPrice === 999}
+                onPress={() => setMaxPrice(maxPrice === 999 ? undefined : 999)}
+              />
+              <ShopTabButton
+                label={
+                  sort === 'low'
+                    ? 'Price · Low to high'
+                    : sort === 'high'
+                    ? 'Price · High to low'
+                    : 'Sort'
+                }
+                accessibilityLabel={`Sort products, ${
+                  sort === 'featured' ? 'featured' : sort
+                }`}
+                selected={sort !== 'featured'}
+                onPress={() =>
+                  setSort(
+                    sort === 'featured'
+                      ? 'low'
+                      : sort === 'low'
+                      ? 'high'
+                      : 'featured',
+                  )
+                }
+              />
+            </View>
+            {maxPrice != null && maxPrice !== 999 ? (
+              <SearchFilterChips
+                filters={{ maxPrice }}
+                onClear={() => setMaxPrice(undefined)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        {home ||
+        tab === 'Products' ||
+        (suggestions && !searchPending && products.length > 0) ? (
+          <ShopSection
+            title={
+              home
+                ? 'Recently added'
+                : tab === 'Products' && categoryId
+                ? categories.find(item => item.id === focusedProductCategory)
+                    ?.name ?? 'Products'
+                : 'Products'
+            }
+            action={
+              tab !== 'Products' && products.length ? 'See all' : undefined
+            }
+            onAction={() => selectTab('Products')}
+          >
+            {tab === 'Products' && isApiEnabled && categoryUnavailable ? (
+              category.status === 'loading' ? (
+                sectionState({ emptyTitle: '', loading: true })
+              ) : (
+                <EmptyState
+                  icon="shopping-bag"
+                  title="Category unavailable"
+                  actionLabel="Clear category"
+                  onAction={() => setCategoryId(null)}
+                />
+              )
+            ) : searchPending || !products.length ? (
+              sectionState({
+                emptyTitle:
+                  home && !globe
+                    ? 'No products in this area'
+                    : 'No products found',
+                error: discovery.error,
+                loading: busy,
+                onRetry: () => void refresh(),
+              })
+            ) : suggestions ? (
+              products
+                .slice(0, 5)
+                .map(product => (
+                  <ShopDiscoveryRow
+                    key={product.id}
+                    icon="shopping-bag"
+                    title={product.name}
+                    detail={`₹${product.price.toLocaleString('en-IN')}`}
+                    onPress={() => openProduct(product.id)}
+                  />
+                ))
+            ) : (
+              productGrid(home ? products.slice(0, 6) : products)
+            )}
+            {tab === 'Products' && discovery.hasNextPage ? (
+              <Button
+                title="Load more products"
+                variant="secondary"
+                loading={discovery.isFetchingNextPage}
+                onPress={() => void discovery.fetchNextPage()}
+              />
+            ) : null}
+            {tab === 'Products' && discovery.isFetchNextPageError ? (
+              <Text
+                style={{ color: theme.colors.error }}
+                accessibilityLiveRegion="polite"
               >
-                <View
-                  style={[
-                    styles.allCategory,
-                    {
-                      backgroundColor: theme.colors.primarySoft,
-                      borderColor: !categoryId
-                        ? theme.colors.primary
-                        : 'transparent',
-                    },
-                  ]}
-                >
+                Could not load more products. Try again.
+              </Text>
+            ) : null}
+          </ShopSection>
+        ) : null}
+        {tab === 'Services' ||
+        (suggestions && !searchPending && services.length > 0) ? (
+          <ShopSection
+            title="Services"
+            action={suggestions ? 'See all' : undefined}
+            onAction={() => selectTab('Services')}
+          >
+            {!searchPending && services.length
+              ? (suggestions ? services.slice(0, 5) : services).map(service => (
+                  <ShopDiscoveryRow
+                    key={service.id}
+                    icon="briefcase"
+                    title={service.name}
+                    detail={service.providerName || service.description}
+                    onPress={() => openService(service)}
+                  />
+                ))
+              : sectionState({
+                  emptyTitle: 'No services found',
+                  error: discovery.error,
+                  loading:
+                    isApiEnabled && (discovery.isLoading || searchPending),
+                  onRetry: () => void discovery.refetch(),
+                })}
+          </ShopSection>
+        ) : null}
+        {suggestions && !searchPending ? (
+          <ShopOfferFeed {...area} search={search} compact />
+        ) : null}
+        {suggestions &&
+        (searchPending ||
+          discovery.isLoading ||
+          discovery.isError ||
+          (!shops.length && !products.length && !services.length))
+          ? sectionState({
+              emptyTitle: 'No matching shops, products or services',
+              loading: searchPending || (isApiEnabled && discovery.isLoading),
+              error: discovery.error,
+              onRetry: () => void discovery.refetch(),
+            })
+          : null}
+        {searching &&
+        (suggestions || tab === 'Products') &&
+        !searchPending &&
+        (isApiEnabled
+          ? firstPage?.hasExactProductMatch === false
+          : products.length === 0)
+          ? quoteAction(true)
+          : null}
+      </ScrollView>
+      {pickingArea ? (
+        <ShopLocationPicker
+          current={area}
+          viewer={viewer}
+          onSelect={selectArea}
+          onClose={() => setPickingArea(false)}
+        />
+      ) : null}
+    </ScreenContainer>
+  );
+}
+
+function ShopTabButton({
+  label,
+  accessibilityLabel,
+  selected,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <PressableScale
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        styles.tab,
+        { borderBottomColor: selected ? theme.colors.primary : 'transparent' },
+      ]}
+    >
+      <Text
+        style={[
+          theme.typography.bodySmall,
+          styles.emphasis,
+          {
+            color: selected ? theme.colors.primary : theme.colors.textSecondary,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+function ShopCategoryGrid({
+  categories,
+  loading,
+  failed,
+  selectedId,
+  columns,
+  onSelect,
+  onRetry,
+}: {
+  categories: ShopCategory[];
+  loading: boolean;
+  failed: boolean;
+  selectedId?: string | null;
+  columns: number;
+  onSelect: (id: string) => void;
+  onRetry: () => void;
+}) {
+  const theme = useTheme();
+  return loading ? (
+    <View style={styles.progress}>
+      <ActivityIndicator color={theme.colors.primary} />
+      <Text style={{ color: theme.colors.textSecondary }}>
+        Loading product categories…
+      </Text>
+    </View>
+  ) : failed ? (
+    <EmptyState
+      icon="alert"
+      title="Could not load categories"
+      actionLabel="Retry categories"
+      onAction={onRetry}
+    />
+  ) : categories.length > 0 ? (
+    <ShopSection title="Categories">
+      <View style={styles.grid} accessibilityLabel="Product categories">
+        {categories.map(item => {
+          const selected = selectedId === item.id;
+          const source =
+            (item.artworkKey
+              ? shopCategoryImages[item.artworkKey]
+              : undefined) ??
+            (item.imageUrl ? { uri: item.imageUrl } : undefined);
+          return (
+            <PressableScale
+              key={item.id}
+              accessibilityLabel={item.name}
+              accessibilityState={{ selected }}
+              onPress={() => onSelect(item.id)}
+              style={[styles.category, { flexBasis: `${100 / columns}%` }]}
+            >
+              <View
+                style={[
+                  styles.categoryIcon,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: selected
+                      ? theme.colors.primary
+                      : theme.colors.borderSoft,
+                  },
+                ]}
+              >
+                {source ? (
+                  <Image
+                    source={source}
+                    accessibilityLabel={`${item.name} product category image`}
+                    style={styles.categoryImage}
+                    resizeMode="cover"
+                  />
+                ) : (
                   <AppIcon
                     name="shopping-bag"
-                    size={29}
+                    size={26}
                     color={theme.colors.primary}
                   />
-                </View>
-                <Text
-                  numberOfLines={3}
-                  style={[
-                    styles.categoryLabel,
-                    {
-                      color: !categoryId
-                        ? theme.colors.primary
-                        : theme.colors.textPrimary,
-                    },
-                  ]}
-                >
-                  For you
-                </Text>
-              </PressableScale>
-              {categories.map(c => {
-                const selected =
-                  (isApiEnabled ? categoryFilter.categoryId : categoryId) ===
-                  c.id;
-                const source =
-                  (c.artworkKey
-                    ? shopCategoryImages[c.artworkKey]
-                    : undefined) ??
-                  (c.imageUrl ? { uri: c.imageUrl } : undefined);
-                return (
-                  <View
-                    key={c.id}
-                    style={[styles.catCell, { width: categoryTileWidth }]}
-                  >
-                    <PressableScale
-                      accessibilityLabel={c.name}
-                      accessibilityState={{ selected }}
-                      onPress={() => setCategoryId(c.id)}
-                      style={styles.catTile}
-                    >
-                      <View
-                        style={[
-                          styles.categoryCircle,
-                          {
-                            borderColor: selected
-                              ? theme.colors.primary
-                              : 'transparent',
-                            backgroundColor: theme.colors.surfaceMuted,
-                          },
-                        ]}
-                      >
-                        {source ? (
-                          <Image
-                            source={source}
-                            style={styles.categoryImage}
-                            resizeMode="cover"
-                            resizeMethod="resize"
-                            accessible
-                            accessibilityLabel={`${c.name} product category image`}
-                          />
-                        ) : (
-                          <AppIcon
-                            name="shopping-bag"
-                            size={28}
-                            color={theme.colors.primary}
-                          />
-                        )}
-                      </View>
-                      <Text
-                        style={[
-                          styles.categoryLabel,
-                          {
-                            color: selected
-                              ? theme.colors.primary
-                              : theme.colors.textPrimary,
-                          },
-                        ]}
-                        numberOfLines={3}
-                      >
-                        {c.name}
-                      </Text>
-                    </PressableScale>
-                    {selected ? (
-                      <PressableScale
-                        accessibilityLabel={`Clear ${c.name} filter`}
-                        onPress={() => setCategoryId(null)}
-                        style={[
-                          styles.clearFilter,
-                          { backgroundColor: theme.colors.primary },
-                        ]}
-                      >
-                        <AppIcon name="x" size={11} color="#fff" />
-                      </PressableScale>
-                    ) : null}
-                  </View>
-                );
-              })}
-            </ScrollView>
-          )}
-        </View>
-
-        {showCollection ? (
-          <View style={styles.collection}>
-            <View style={styles.collectionOrb} />
-            <View style={styles.collectionCopy}>
-              <View style={styles.collectionEyebrow}>
-                <Text style={styles.collectionEyebrowText}>THE KNOCK EDIT</Text>
+                )}
               </View>
-              <Text style={styles.collectionTitle}>
-                Everyday finds.{'\n'}Extraordinary you.
-              </Text>
-              <Text style={styles.collectionSubtitle}>
-                Little upgrades for the way you live.
-              </Text>
-              <PressableScale
-                accessibilityLabel="Explore products"
-                onPress={() =>
-                  scrollRef.current?.scrollTo({
-                    y: productSectionY.current,
-                    animated: true,
-                  })
-                }
-                style={styles.collectionCta}
-              >
-                <Text style={styles.collectionCtaText}>Explore now</Text>
-                <AppIcon name="arrow-right" size={16} color="#fff" />
-              </PressableScale>
-            </View>
-            <Image
-              source={shopCategoryImages['ecom.electronics']}
-              style={[
-                styles.collectionImage,
-                {
-                  width: collectionImageSize,
-                  height: collectionImageSize,
-                  borderRadius: collectionImageSize / 2,
-                },
-              ]}
-              resizeMode="contain"
-              resizeMethod="resize"
-            />
-          </View>
-        ) : null}
-
-        {businessProfile ? (
-          <View style={styles.inset}>
-            <Card elevated={false} style={styles.sellerCard}>
-              <View style={styles.sellerInfo}>
-                <Text
-                  style={[
-                    theme.typography.caption,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  YOUR BUSINESS STOREFRONT
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    theme.typography.section,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  {businessProfile.name}
-                </Text>
-              </View>
-              <Button
-                title="Add product"
-                icon="plus"
-                accessibilityLabel={`Add product for ${businessProfile.name}`}
-                onPress={() =>
-                  navigation.navigate('CreateExploreProduct', {
-                    publisherProfileId: businessProfile.id,
-                    publisherProfileType: 'business',
-                  })
-                }
-                style={styles.checkoutBtn}
-              />
-            </Card>
-          </View>
-        ) : null}
-
-        <View
-          style={styles.inset}
-          onLayout={event => {
-            productSectionY.current = event.nativeEvent.layout.y;
-          }}
-        >
-          <View style={styles.productHeading}>
-            <View style={{ flex: 1 }}>
               <Text
+                numberOfLines={3}
                 style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                {categoryId
-                  ? selectedName
-                  : query.trim()
-                  ? 'Search results'
-                  : 'Discover your next favourite'}
-              </Text>
-              <Text
-                style={[
-                  styles.sectionSubtitle,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {displayedProducts.length}{' '}
-                {displayedProducts.length === 1 ? 'find' : 'finds'} to explore
-              </Text>
-            </View>
-          </View>
-          {maxPrice != null && !budgetOnly ? <SearchFilterChips filters={{maxPrice}} onClear={()=>setMaxPrice(undefined)} /> : null}
-          <View style={styles.filterRow}>
-            <PressableScale
-              accessibilityLabel="Products under ₹999"
-              accessibilityState={{ selected: budgetOnly }}
-              onPress={() => setBudgetOnly(!budgetOnly)}
-              style={[
-                styles.filterChip,
-                {
-                  borderColor: budgetOnly
-                    ? theme.colors.primary
-                    : theme.colors.borderSoft,
-                  backgroundColor: budgetOnly
-                    ? theme.colors.primarySoft
-                    : theme.colors.surface,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterText,
+                  theme.typography.bodySmall,
+                  styles.categoryLabel,
                   {
-                    color: budgetOnly
+                    color: selected
                       ? theme.colors.primary
                       : theme.colors.textPrimary,
                   },
                 ]}
               >
-                Under ₹999
+                {item.name}
               </Text>
             </PressableScale>
-            <PressableScale
-              accessibilityLabel={`Sort products: ${
-                sort === 'low'
-                  ? 'price low to high'
-                  : sort === 'high'
-                  ? 'price high to low'
-                  : 'featured'
-              }`}
-              onPress={() =>
-                setSort(value =>
-                  value === 'featured'
-                    ? 'low'
-                    : value === 'low'
-                    ? 'high'
-                    : 'featured',
-                )
-              }
-              style={[
-                styles.filterChip,
-                {
-                  borderColor: theme.colors.borderSoft,
-                  backgroundColor: theme.colors.surface,
-                },
-              ]}
-            >
-              <AppIcon name="arrow-up" size={14} color={theme.colors.primary} />
-              <Text
-                style={[styles.filterText, { color: theme.colors.textPrimary }]}
-              >
-                {sort === 'low'
-                  ? 'Price: low to high'
-                  : sort === 'high'
-                  ? 'Price: high to low'
-                  : 'Sort: featured'}
-              </Text>
-            </PressableScale>
-          </View>
-          {isApiEnabled && categoryFilter.status === 'loading' ? (
-            <View style={styles.categoryState}>
-              <Text style={{ color: theme.colors.textSecondary }}>
-                Finding the selected category…
-              </Text>
-            </View>
-          ) : isApiEnabled && categoryFilter.status === 'unavailable' ? (
-            <EmptyState
-              icon="shopping-bag"
-              title="Category unavailable"
-              description="This category is no longer available or cannot be matched uniquely. Choose a category above or browse all products."
-              actionLabel="Show all products"
-              onAction={resetFilters}
-            />
-          ) : isLoading && isApiEnabled ? (
-            <View style={styles.categoryState}>
-              <ActivityIndicator size="large" color={theme.colors.primary} />
-            </View>
-          ) : error && isApiEnabled ? (
-            <EmptyState
-              icon="alert"
-              title="Error loading products"
-              description={(error as Error).message}
-              actionLabel="Try again"
-              onAction={() => refetchProducts()}
-            />
-          ) : displayedProducts.length === 0 ? (
-            <EmptyState
-              icon="shopping-bag"
-              title="No products"
-              description={
-                query.trim() || budgetOnly
-                  ? 'Try a different search or clear your filters.'
-                  : 'New finds are on their way. Pull down to refresh.'
-              }
-              actionLabel="Clear filters"
-              onAction={resetFilters}
-            />
-          ) : (
-            <View style={styles.productGrid}>
-              {displayedProducts.map(product => (
-                <View
-                  key={product.id}
-                  style={[
-                    styles.productCell,
-                    { width: `${100 / productColumns}%` },
-                  ]}
-                >
-                  <ShopProductCard
-                    product={product}
-                    onPress={() =>
-                      navigation.navigate('ProductDetail', {
-                        productId: product.id,
-                      })
-                    }
-                  />
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-        <View style={styles.footer}>
-          <AppIcon
-            name="shopping-bag"
-            size={18}
-            color={theme.colors.textTertiary}
-          />
-          <Text
-            style={[styles.footerText, { color: theme.colors.textTertiary }]}
-          >
-            A little more for your everyday.
-          </Text>
-        </View>
-      </ScrollView>
-    </ScreenContainer>
-  );
-}
-
-function mapApiProductToCard(apiProduct: any): any {
-  return {
-    id: apiProduct.id,
-    name: apiProduct.name,
-    description: apiProduct.description || '',
-    price: apiProduct.price / 100,
-    compareAtPrice: apiProduct.compareAtPrice
-      ? apiProduct.compareAtPrice / 100
-      : undefined,
-    inventory: apiProduct.inventory,
-    seller: apiProduct.publisher?.displayName ?? 'Knock Shop',
-    imageUrl:
-      apiProduct.images?.find((image: any) => image.kind !== 'video')?.url ??
-      apiProduct.images?.[0]?.thumbnailUrl,
-    isTestProduct: apiProduct.metadata?.isTestProduct === true,
-    isProperty: false,
-  };
+          );
+        })}
+      </View>
+    </ShopSection>
+  ) : null;
 }
 
 const styles = StyleSheet.create({
   screenContent: { flex: 1, paddingBottom: 0 },
+  flex: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 14, gap: 18 },
   header: {
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 4,
+    minHeight: 54,
+    marginHorizontal: 12,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
   },
-  headerBrand: { flex: 1 },
+  locationButton: {
+    flex: 1,
+    gap: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 46,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+  },
+  emphasis: { fontWeight: '700' },
   cartBadge: {
     position: 'absolute',
-    top: -3,
-    right: -3,
-    minWidth: 20,
-    height: 20,
+    minWidth: 17,
+    minHeight: 17,
+    top: 2,
+    right: 1,
     borderRadius: 10,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cartBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
-  searchBand: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 },
-  scroll: { flex: 1 },
-  categorySection: { paddingTop: 10, paddingBottom: 4 },
-  categoryRow: { paddingHorizontal: 12, alignItems: 'flex-start' },
-  catCell: { padding: 4, position: 'relative', alignItems: 'center' },
-  catTile: { alignItems: 'center', gap: 7, width: '100%' },
-  allCategory: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 2,
-    alignItems: 'center',
+  cartBadgeText: { fontSize: 10, fontWeight: '800' },
+  searchBand: { gap: 4, paddingHorizontal: 12, paddingTop: 8 },
+  tabs: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tab: {
     justifyContent: 'center',
-    marginBottom: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    minHeight: 44,
+    borderBottomWidth: 2,
   },
-  categoryCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 2,
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
+  category: { alignItems: 'center', gap: 5, padding: 5 },
+  categoryIcon: {
     alignItems: 'center',
     justifyContent: 'center',
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
-  categoryImage: { width: 56, height: 56, borderRadius: 28 },
-  categoryState: { alignItems: 'center', paddingVertical: 24, gap: 10 },
-  categoryLabel: {
-    alignSelf: 'stretch',
-    minHeight: 34,
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  clearFilter: {
-    position: 'absolute',
-    top: 1,
-    right: 5,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  collection: {
-    marginHorizontal: 16,
-    minHeight: 206,
-    borderRadius: 22,
-    backgroundColor: '#DFEBFF',
-    overflow: 'hidden',
+  categoryImage: { width: '100%', height: '100%' },
+  categoryLabel: { fontWeight: '600', textAlign: 'center' },
+  progress: { alignItems: 'center', gap: 8, padding: 16 },
+  resultState: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
+    gap: 10,
   },
-  collectionOrb: {
-    position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: '#CADDFD',
-    right: -70,
-    top: -50,
-  },
-  collectionCopy: { width: '62%', padding: 18, zIndex: 1 },
-  collectionEyebrow: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#fff',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-    marginBottom: 10,
-  },
-  collectionEyebrowText: {
-    color: '#0047AB',
-    fontSize: 8,
-    letterSpacing: 1.5,
-    fontWeight: '800',
-  },
-  collectionTitle: {
-    color: '#102A56',
-    fontSize: 22,
-    lineHeight: 27,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  collectionSubtitle: {
-    color: '#48628D',
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 8,
-  },
-  collectionImage: {
-    position: 'absolute',
-    right: -3,
-    bottom: 22,
-    overflow: 'hidden',
-  },
-  collectionCta: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#0047AB',
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 9,
-    marginTop: 14,
-  },
-  collectionCtaText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  inset: { paddingHorizontal: 16 },
-  sellerCard: {
+  quote: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16 },
+  quoteAction: {
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
+    padding: 12,
   },
-  sellerInfo: { flex: 1, minWidth: 0 },
-  checkoutBtn: { minHeight: 44, paddingHorizontal: 14, flexShrink: 0 },
-  productHeading: {
+  sellerPanel: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    lineHeight: 25,
-    letterSpacing: -0.4,
-    fontWeight: '800',
-  },
-  sectionSubtitle: { fontSize: 11, marginTop: 4 },
-  filterRow: {
-    flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
   },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 40,
-  },
-  filterText: { fontSize: 11, fontWeight: '600' },
-  productGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -5,
-    alignItems: 'stretch',
-  },
-  productCell: { padding: 5 },
-  footer: { paddingVertical: 16, alignItems: 'center', gap: 7 },
-  footerText: { fontSize: 11 },
+  productControls: { gap: 2 },
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

@@ -17,6 +17,8 @@ import { snapshotOrderAttribution, type CommerceTransaction } from '../influence
 import { hasOrderAttribution, publishCommerceNotices, reverseCancelledOrder, recordVerifiedShopCapture } from '../influencer/commerce-ledger.js';
 import { checkouts } from '../payments/paymentSchema.js';
 import { hasAcceptedFollow, profilesAreBlocked } from '../social/ProfileFollowService.js';
+import { shopQuoteOrders } from '../db/shopQuoteSchema.js';
+import { canFulfillQuoteOrder, reserveQuotePrice } from './shopQuoteAccess.js';
 
 const FREE_SHIPPING_THRESHOLD = 50000;
 const FLAT_SHIPPING_RATE = 500;
@@ -69,14 +71,17 @@ export class OrderService {
     return this.mapOrderRow(row);
   }
 
-  async reserveOrder(tx: CommerceTransaction, mobileUserId: string, request: CreateOrderRequest, options: {
+  async reserveOrder(tx: CommerceTransaction, mobileUserId: string, request: CreateOrderRequest & {
+    quoteRecipientId?: string;
+    quotePricePaise?: number;
+  }, options: {
     holdUntil?: Date;
     images?: Map<string, string | undefined>;
     legacyKey?: string;
     requestHash?: string;
   }) {
     const { holdUntil, images, legacyKey: idempotencyKey, requestHash = '' } = options;
-    const { items, referralTokens = [] } = request;
+    const { items, referralTokens = [], quoteRecipientId, quotePricePaise } = request;
     const cart = items.map(item => ({ ...item, productId: item.productId.toLowerCase() }));
     const productIds = [...new Set(cart.map(item => item.productId))];
     if (!holdUntil) {
@@ -86,6 +91,14 @@ export class OrderService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shop-checkout:${mobileUserId}:${idempotencyKey}`}, 0))`);
       const existing = await existingCheckout(tx, mobileUserId, idempotencyKey, requestHash);
       if (existing) return existing;
+    }
+    let quotePrice: number | undefined;
+    if (quoteRecipientId || quotePricePaise !== undefined) {
+      const [quotedItem] = cart;
+      if (!quoteRecipientId || quotePricePaise === undefined || !quotedItem || cart.length !== 1 || quotedItem.quantity !== 1) {
+        throw new ApiError(400, 'invalid_quote_checkout', 'Checkout can contain only the selected quote item.');
+      }
+      quotePrice = await reserveQuotePrice(tx, mobileUserId, quoteRecipientId, quotedItem.productId, quotePricePaise);
     }
     // Lock the current catalog rows in a consistent order while preserving the cart line order.
     const catalog = await tx.select().from(products).where(inArray(products.id, productIds))
@@ -116,7 +129,8 @@ export class OrderService {
       await productService.decrementInventory(cartItem.productId, cartItem.quantity, tx);
       product.inventory -= cartItem.quantity;
 
-      const itemTotal = product.price * cartItem.quantity;
+      const unitPrice = quotePrice ?? product.price;
+      const itemTotal = unitPrice * cartItem.quantity;
       subtotal += itemTotal;
 
       orderItems.push({
@@ -124,7 +138,7 @@ export class OrderService {
         productName: product.name,
         productSlug: product.slug,
         quantity: cartItem.quantity,
-        price: product.price,
+        price: unitPrice,
         sellerName,
         imageUrl: images?.get(product.id),
       });
@@ -156,6 +170,7 @@ export class OrderService {
         updatedAt: createdAt,
       })
       .returning();
+    if (quoteRecipientId) await tx.insert(shopQuoteOrders).values({ orderId: row!.id, recipientId: quoteRecipientId });
     await snapshotOrderAttribution(tx, row!, orderItems, referralTokens);
     if (idempotencyKey) {
       await tx.execute(sql`
@@ -169,6 +184,7 @@ export class OrderService {
   async finalizeHeldOrder(tx: CommerceTransaction, orderId: string, paymentReference: string) {
     const [row] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
     if (!row || row.status !== 'awaiting_payment') return false;
+    if (!await canFulfillQuoteOrder(tx, orderId)) return false;
     const stock = await this.lockOrderProducts(tx, row);
     if (stock.some(item => !item.product || !isPhysicalProduct(item.product) || item.product.status !== 'published' ||
         (!row.paymentHoldUntil && item.product.inventory < item.quantity))) return false;

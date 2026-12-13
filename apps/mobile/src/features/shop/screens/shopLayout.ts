@@ -2,8 +2,9 @@
 export function getShopCategoryColumns(
   contentWidth: number,
   fontScale = 1,
-): 2 | 3 {
-  return contentWidth < 300 || fontScale > 1.2 ? 2 : 3;
+): 2 | 3 | 4 {
+  if (contentWidth < 300 || fontScale > 1.2) return 2;
+  return contentWidth < 352 || fontScale > 1.1 ? 3 : 4;
 }
 
 type ShopArtworkKey =

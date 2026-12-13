@@ -84,7 +84,7 @@ export function ProductDetailScreen() {
   const theme = useTheme();
   const navigation = useNavigation<Navigation>();
   const {
-    params: { productId, promotionId },
+    params: { productId, promotionId, shopArea },
   } = useRoute<RouteProp<RootStackParamList, 'ProductDetail'>>();
   const add = useCartStore(state => state.addProduct);
   const count = useCartStore(state => state.count);
@@ -285,13 +285,26 @@ export function ProductDetailScreen() {
                           publisherProfileId: id,
                           publisherProfileType: type,
                         } = product;
-                        if (id && type)
+                        if (id && type === 'business') {
+                          navigation.navigate('ShopStorefront', { providerId: id });
+                        } else if (id && type) {
                           navigateToProfile(navigation, { id, type });
+                        }
                       }
                     : undefined
                 }
                 accent={accent}
               />
+              {canPurchase && !isTestProduct ? (
+                <View style={[styles.section, { borderColor: theme.colors.borderStrong }]}>
+                  <DetailButton label="Get local quotes" icon="message-circle" accent={accent} link onPress={() => navigation.navigate('ShopQuoteRequest', {
+                    area: shopArea,
+                    search: product.name,
+                    categoryId: product.categoryId,
+                    providerId: product.publisherProfileType === 'business' ? product.publisherProfileId ?? undefined : undefined,
+                  })} />
+                </View>
+              ) : null}
             </React.Fragment>
           ) : (
             <EmptyState

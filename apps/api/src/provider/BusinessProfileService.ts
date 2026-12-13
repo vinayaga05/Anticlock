@@ -1,4 +1,5 @@
 import { requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
+import { unblockedBusiness } from './businessProfileAccess.js';
 import { matchesPilotServiceTerms, parsePilotServiceDetails, pilotTemplateIdForCategory } from '@anticlock/contracts';
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { BusinessAnalytics, BusinessAvailabilityQuery, BusinessProfile, BusinessReview, BusinessService, CreateBusinessReviewRequest, ServiceMode, UpdateBusinessProfileRequest, UpdateBusinessServicesRequest } from '@anticlock/contracts';
@@ -35,17 +36,7 @@ const notFound = () => new ApiError(404, 'not_found', 'Business not found');
 const forbidden = () => new ApiError(403, 'forbidden', 'You cannot manage this business.');
 const publicMediaConditions = [eq(mediaAssets.accessLevel, 'public'), eq(mediaAssets.processingStatus, 'ready'), inArray(mediaAssets.moderationStatus, ['approved', 'not_required']), isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt)];
 
-/** Account blocks apply globally; profile blocks use the chosen, owned social identity. */
-function unblockedBusiness(providerId: string | SQL, ownerId: string | SQL, userId: string, viewer: PublisherRef) {
-  return sql`NOT EXISTS (SELECT 1 FROM mobile_user_blocks b WHERE
-    (b.blocker_mobile_user_id = ${userId} AND (b.blocked_provider_id = ${providerId} OR b.blocked_mobile_user_id = ${ownerId}))
-    OR (b.blocker_mobile_user_id = ${ownerId} AND (b.blocked_mobile_user_id = ${userId} OR (${viewer.type} = 'business' AND b.blocked_provider_id = ${viewer.id}))))
-    AND NOT EXISTS (SELECT 1 FROM profile_blocks b WHERE
-      (((b.blocker_profile_id = ${providerId} AND b.blocker_profile_type = 'business') OR (b.blocker_profile_id = ${ownerId} AND b.blocker_profile_type = 'personal')) AND b.blocked_profile_id = ${viewer.id} AND b.blocked_profile_type = ${viewer.type})
-      OR (((b.blocked_profile_id = ${providerId} AND b.blocked_profile_type = 'business') OR (b.blocked_profile_id = ${ownerId} AND b.blocked_profile_type = 'personal')) AND b.blocker_profile_id = ${viewer.id} AND b.blocker_profile_type = ${viewer.type})
-      OR (b.blocker_profile_id = ${ownerId} AND b.blocker_profile_type = 'personal' AND b.blocked_profile_id = ${userId} AND b.blocked_profile_type = 'personal')
-      OR (b.blocked_profile_id = ${ownerId} AND b.blocked_profile_type = 'personal' AND b.blocker_profile_id = ${userId} AND b.blocker_profile_type = 'personal'))`;
-}
+export { unblockedBusiness };
 
 /** Only named public fields are ever extracted. Application documents/dynamic KYC are never read. */
 export function businessPublicFields(provider: Pick<Provider, 'publicProfile'>) {

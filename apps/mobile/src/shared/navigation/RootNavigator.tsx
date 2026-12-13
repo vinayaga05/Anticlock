@@ -48,6 +48,9 @@ import { ProfileRouteScreen, UniversalDetailRouteScreen } from '@/shared/navigat
 import { BusinessProfileScreen } from '@/features/business-profile/screens/BusinessProfileScreen';
 import { BusinessBookingScreen } from '@/features/business-profile/screens/BusinessBookingScreen';
 import { BusinessManageScreen } from '@/features/business-profile/screens/BusinessManageScreen';
+import { ShopManageScreen } from '@/features/shop/local/ShopManage';
+import { ShopOfferDetailScreen } from '@/features/shop/local/ShopOffers';
+import { ShopMerchantQuotesScreen, ShopQuoteDetailScreen, ShopQuoteRequestScreen, ShopQuotesScreen } from '@/features/shop/local/ShopQuotes';
 import { EditProfileScreen } from '@/features/profile/screens/EditProfileScreen';
 import { DoctorsScreen } from '@/features/booking/screens/DoctorsScreen';
 import { DoctorProfileScreen } from '@/features/booking/screens/DoctorProfileScreen';
@@ -92,6 +95,8 @@ import { ServiceRequestScreen } from '@/features/services/screens/ServiceRequest
 import { CourseDetailScreen } from '@/features/services/screens/CourseDetailScreen';
 import { EventDetailScreen } from '@/features/services/screens/EventDetailScreen';
 import { ProductDetailScreen } from '@/features/services/screens/ProductDetailScreen';
+import { ShopSavedScreen } from '@/features/shop/screens/ShopSavedScreen';
+import { ShopStorefrontScreen } from '@/features/shop/screens/ShopStorefrontScreen';
 import { CheckoutScreen } from '@/features/services/screens/CheckoutScreen';
 import { PaymentCheckoutScreen } from '@/features/payments/PaymentCheckoutScreen';
 import { MyLearningScreen } from '@/features/services/screens/MyLearningScreen';
@@ -287,6 +292,12 @@ export function RootNavigator() {
             <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsScreenTitle(route.params.surface) })} />
             <Stack.Screen name="BusinessBooking" component={BusinessBookingScreen} options={{ headerShown: false }} />
             <Stack.Screen name="BusinessManage" component={BusinessManageScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopManage" component={ShopManageScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopOfferDetail" component={ShopOfferDetailScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopQuoteRequest" component={ShopQuoteRequestScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopQuotes" component={ShopQuotesScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopQuoteDetail" component={ShopQuoteDetailScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="ShopMerchantQuotes" component={ShopMerchantQuotesScreen} options={{ headerShown: false }} />
             <Stack.Screen
               name="EditProfile"
               component={EditProfileScreen}
@@ -432,6 +443,8 @@ export function RootNavigator() {
               component={ProductDetailScreen}
               options={{ headerShown: false }}
             />
+            <Stack.Screen name="ShopStorefront" component={ShopStorefrontScreen} options={{ title: 'Storefront' }} />
+            <Stack.Screen name="ShopSaved" component={ShopSavedScreen} options={{ title: 'Saved' }} />
             <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
             <Stack.Screen name="InfluencerCommerce" component={InfluencerCommerceScreen} options={({ route }) => ({
               title: route.params.section === 'profile' ? 'Influencer profile' : route.params.section === 'campaigns' ? 'Shop campaigns' : 'Shop earnings',

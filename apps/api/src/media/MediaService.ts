@@ -901,8 +901,9 @@ export class MediaService {
     return row ? await this.mapAsset(row) : null;
   }
 
-  async getFileBuffer(bucket: string, key: string) {
+  async getFileBuffer(bucket: string, key: string, range?: {start:number; end:number}) {
     return this.storage.getObjectBuffer({
+      range,
       bucket: bucket as "public-media" | "private-documents",
       key,
     });

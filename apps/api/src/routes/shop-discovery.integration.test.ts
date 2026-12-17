@@ -15,10 +15,11 @@ describe('local Shop discovery (PostgreSQL)', { skip: !database }, () => {
   const buyerId = randomUUID();
   const ownerId = randomUUID();
   const publicShopId = randomUUID();
+  const serviceProviderId = randomUUID();
   const pendingShopId = randomUUID();
   const hiddenShopId = randomUUID();
   const productIds = Array.from({ length: 5 }, () => randomUUID());
-  const applicationIds = Array.from({ length: 3 }, () => randomUUID());
+  const applicationIds = Array.from({ length: 4 }, () => randomUUID());
   let app: import('hono').Hono;
   let client: typeof import('../db/client.js');
   let schema: typeof import('../db/schema.js');
@@ -50,9 +51,11 @@ describe('local Shop discovery (PostgreSQL)', { skip: !database }, () => {
     ]);
     await db.insert(schema.providerApplications).values(applicationIds.map((id, index) => ({
       id, mobileUserId: ownerId, status: index === 1 ? 'pending_review' : 'approved', publicationVisibility: 'public',
+      businessType: index === 3 ? 'SERVICE_PROVIDER' as const : 'ECOMMERCE_SELLER' as const,
     })));
     await db.insert(schema.providers).values([publicShopId, pendingShopId, hiddenShopId].map((id, index) => ({
       id, mobileUserId: ownerId, sourceApplicationId: applicationIds[index], name: `Camera shop ${index}`,
+      businessType: 'ECOMMERCE_SELLER' as const,
       listingReviewStatus: index === 1 ? 'pending_review' : 'approved', isPrivate: index === 2,
       publicProfile: { common: {
         location: { city, area, pinConfirmed: true, latitude: 13, longitude: '80.2' },
@@ -72,7 +75,11 @@ describe('local Shop discovery (PostgreSQL)', { skip: !database }, () => {
     ].map(row => ({ categoryId, slug: row.id, status: 'published', inventory: 2, createdAt, ...row })));
     await db.insert(schema.serviceTrees).values({ id: treeId, slug: treeId, name: 'Camera services' });
     await db.insert(schema.serviceCategories).values({ id: serviceId, treeId, name: 'Camera repair' });
-    await db.insert(schema.providerServiceOfferings).values({ providerId: publicShopId, categoryId: serviceId });
+    await db.insert(schema.providers).values({ id: serviceProviderId, mobileUserId: ownerId,
+      sourceApplicationId: applicationIds[3], name: 'Camera repair', businessType: 'SERVICE_PROVIDER',
+      publicProfile: { common: { location: { city, area } } },
+    });
+    await db.insert(schema.providerServiceOfferings).values({ providerId: serviceProviderId, categoryId: serviceId });
   });
 
   after(async () => {
@@ -87,13 +94,14 @@ describe('local Shop discovery (PostgreSQL)', { skip: !database }, () => {
     }
   });
 
-  it('returns typed prefix results for public local stores, products and Needs offerings', async () => {
+  it('returns local seller stores and catalogue results while excluding Needs providers and offerings', async () => {
     const { ShopDiscoveryResponseSchema } = await import('@anticlock/contracts');
     const result = ShopDiscoveryResponseSchema.parse(await request('discovery', { city: city.toUpperCase(), search: 'came' }));
     assert.deepEqual(result.shops.map(shop => shop.id), [publicShopId]);
     assert.equal(result.shops[0]?.distanceKm, null);
     assert.equal(result.shops[0]?.openingTime, '09:00');
-    assert.deepEqual(result.services.map(service => [service.providerId, service.categoryId]), [[publicShopId, serviceId]]);
+    assert.deepEqual(result.services, []);
+    assert.ok(!result.shops.some(shop => shop.id === serviceProviderId));
     assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(productIds.slice(0, 2)));
     assert.equal(result.hasExactProductMatch, false);
     assert.ok(!JSON.stringify(result).includes('PRIVATE-NUMBER'));

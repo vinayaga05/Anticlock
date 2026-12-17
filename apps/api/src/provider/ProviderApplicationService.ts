@@ -3,6 +3,8 @@ import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle
 import { isDeepStrictEqual } from 'node:util';
 import {
   allowedReviewActions,
+  SaveShopApplicationDraftRequestSchema,
+  ShopApplicationDraftSchema,
   matchesPilotServiceTerms,
   normalizeProviderApplicationStatus,
   pilotServiceAction,
@@ -125,6 +127,8 @@ function toSummary(
   return {
     id: row.id,
     businessName: businessNameOf(row),
+    businessType: row.businessType,
+    revision: row.revision,
     providerKind: 'business',
     status: normalizeProviderApplicationStatus(row.status),
     categoryIds,
@@ -327,12 +331,13 @@ export class ProviderApplicationService {
     const commonPayload = (row.commonPayload ?? {}) as Record<string, unknown>;
     let readiness: ProviderApplicationDetail['readiness'];
     try {
-      readiness = await buildReadiness(row, categoryIds);
+      readiness = row.businessType === 'ECOMMERCE_SELLER' ? undefined : await buildReadiness(row, categoryIds);
     } catch {
       readiness = undefined;
     }
     return {
       ...toSummary(row, categoryIds, await getCategoryLabels(categoryIds)),
+      shopDraft: row.shopDraft ?? null,
       commonPayload: commonPayload as ProviderApplicationDetail['commonPayload'],
       dynamicPayload: (row.dynamicPayload ?? {}) as Record<string, unknown>,
       ...(row.workflowSnapshot ? { workflow: row.workflowSnapshot } : {}),
@@ -378,6 +383,19 @@ export class ProviderApplicationService {
       const referred = body.source === 'influencer';
       if (referred) await requireApprovedInfluencerApplication(mobileUserId, tx);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${mobileUserId}, 0))`);
+      const businessType = body.businessType ?? 'SERVICE_PROVIDER';
+      if (referred && businessType === 'ECOMMERCE_SELLER') {
+        throw appError('Shop referrals are not available yet. Start a shop as its owner.', 'unsupported_business_type', 409);
+      }
+      if (body.resumeExisting) {
+        const [existing] = await tx.select().from(providerApplications).where(and(
+          eq(providerApplications.mobileUserId, mobileUserId),
+          eq(providerApplications.businessType, businessType),
+          eq(providerApplications.submissionSource, referred ? 'influencer' : 'direct'),
+          inArray(providerApplications.status, ['draft', 'changes_requested', 'pending_review']),
+        )).orderBy(desc(providerApplications.updatedAt)).limit(1);
+        if (existing) return existing;
+      }
       const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(providerApplications)
         .where(and(eq(providerApplications.mobileUserId, mobileUserId), eq(providerApplications.status, 'draft')));
       if (count >= MAX_OPEN_DRAFTS) {
@@ -385,6 +403,8 @@ export class ProviderApplicationService {
       }
 
       const [created] = await tx.insert(providerApplications).values({
+        businessType,
+        ...(businessType === 'ECOMMERCE_SELLER' ? { shopDraft: ShopApplicationDraftSchema.parse({}) } : {}),
         mobileUserId, providerKind: 'business', status: 'draft', commonPayload: {}, dynamicPayload: {},
         ...(referred ? { submissionSource: 'influencer' as const, referrerId: mobileUserId } : {}),
       }).returning();
@@ -395,7 +415,22 @@ export class ProviderApplicationService {
       return created!;
     });
 
-    return toSummary(row, [], []);
+    return toSummary(row, await getCategoryIds(row.id));
+  }
+
+  async saveShopDraft(mobileUserId: string, applicationId: string, input: unknown) {
+    const { draft, expectedRevision } = SaveShopApplicationDraftRequestSchema.parse(input);
+    await db.transaction(async tx => {
+      const row = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (row.businessType !== 'ECOMMERCE_SELLER') throw appError('This application is not a shop.', 'business_type_mismatch', 409);
+      if (!editableStatuses.has(row.status)) throw appError('This application is not editable.', 'invalid_status', 409);
+      if (row.revision !== expectedRevision) throw appError('This draft changed on another device. Reload before saving.', 'revision_conflict', 409);
+      await tx.update(providerApplications).set({ shopDraft: draft,
+        commonPayload: { ...row.commonPayload, basic: { providerName: draft.identity.name } },
+        revision: row.revision + 1, updatedAt: new Date(),
+      }).where(eq(providerApplications.id, applicationId));
+    });
+    return this.getApplication(mobileUserId, applicationId);
   }
 
   async updateApplication(
@@ -404,6 +439,7 @@ export class ProviderApplicationService {
     body: UpdateProviderApplicationRequest,
   ) {
     const row = await this.requireOwnedApplication(mobileUserId, applicationId);
+    if (row.businessType === 'ECOMMERCE_SELLER') throw appError('Use the shop draft editor.', 'business_type_mismatch', 409);
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
@@ -502,6 +538,7 @@ export class ProviderApplicationService {
     body: SetProviderApplicationServicesRequest,
   ) {
     const row = await this.requireOwnedApplication(mobileUserId, applicationId);
+    if (row.businessType === 'ECOMMERCE_SELLER') throw appError('Shops cannot select service offerings.', 'business_type_mismatch', 409);
     if (!editableStatuses.has(row.status)) {
       throw appError('Application cannot be edited in current status', 'invalid_status', 409);
     }
@@ -532,6 +569,8 @@ export class ProviderApplicationService {
       }
       requireWorkflowRevision(locked, body.workflowRevision);
       assertReferralDraftEditable(locked);
+      if (locked.businessType === 'ECOMMERCE_SELLER') throw appError('Shops cannot select service offerings.', 'business_type_mismatch', 409);
+      await tx.update(providerApplications).set({ businessType: 'SERVICE_PROVIDER' }).where(eq(providerApplications.id, applicationId));
       const current = await getCategoryIds(applicationId, tx);
       if (current.length === 1 && current[0] === categoryId) return;
 
@@ -598,6 +637,7 @@ export class ProviderApplicationService {
   async submitApplication(mobileUserId: string, applicationId: string, workflowRevision?: string) {
     const row = await db.transaction(async tx => {
       const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
+      if (locked.businessType === 'ECOMMERCE_SELLER') throw appError('Your shop draft is saved. Seller verification and payment must be completed before submission.', 'seller_submission_unavailable', 409);
       if (locked.submissionSource === 'influencer' && locked.ownerInviteState !== 'accepted') {
         throw appError('The selected owner receives this draft after the influencer publication payment is verified.', 'owner_assignment_pending', 409);
       }
@@ -1041,6 +1081,7 @@ export class ProviderApplicationService {
   }
 
   async publishPending(tx: ApplicationTransaction, row: ApplicationRow, categoryIds?: string[]) {
+    if (row.businessType === 'ECOMMERCE_SELLER') return row;
     if (row.status !== 'pending_review' || publicationBlockers(row).length) return row;
     await lockListingDecisions(tx);
     if (!await isPublicationOwnerActive(row, tx)) return row;
@@ -1153,6 +1194,7 @@ export class ProviderApplicationService {
 
     const values = {
       mobileUserId: row.mobileUserId,
+      businessType: row.businessType ?? 'SERVICE_PROVIDER' as const,
       providerKind: 'business',
       name: providerName,
       status: 'active',

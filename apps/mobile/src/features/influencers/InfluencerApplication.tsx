@@ -126,6 +126,13 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
           <Copy strong>{user?.displayName || application?.legalName || 'Update your name in your Knock profile'}</Copy>
         </View>
       </View>
+      <View style={[styles.profileField, { backgroundColor: colors.surfaceMuted }]}>
+        <AppIcon name="location" size={24} color={colors.textSecondary} />
+        <View style={styles.fieldCopy}>
+          <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>Location</Text>
+          <Copy strong>{user?.location || application?.location || 'Add your city in your Knock profile'}</Copy>
+        </View>
+      </View>
       <Copy>Your details are taken from your Knock profile.</Copy>
       <View style={[styles.verification, { borderTopColor: colors.border }]}>
         <View style={styles.heading}>

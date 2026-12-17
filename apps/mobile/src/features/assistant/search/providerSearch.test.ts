@@ -142,3 +142,9 @@ test('available today checks bookable slots for the requested category and mode'
   );
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+test('today cannot borrow a slot from a different service mode', () => {
+  useProvidersAvailableToday([row('match', { modes:['center','home'] })], 'home.plumber', true, 'center');
+  const options = jest.mocked(useQuery).mock.calls.at(-1)![0];
+  expect(options.queryKey).toContainEqual([{id:'match',categories:['home.plumber'],modes:['center']}]);
+});

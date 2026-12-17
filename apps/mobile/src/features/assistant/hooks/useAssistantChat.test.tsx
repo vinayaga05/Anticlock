@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { useAssistantChat } from './useAssistantChat';
 import { useAssistantStore } from '../store/assistantStore';
@@ -118,6 +119,18 @@ test('denied location carries the original category into the typed-area follow-u
     await task;
   });
   expect(last()?.content).toBe('No matches (White Town).');
+});
+
+test('declining server location sharing does not store a position or run a nearby query', async () => {
+  mockLocation.mockResolvedValueOnce({latitude:11.935,longitude:79.83});
+  const alert=jest.spyOn(Alert,'alert').mockImplementationOnce((_,__,buttons)=>buttons?.[0].onPress?.());
+  try {
+    await act(async()=>{await chat.sendMessage('Doctors within 5 km');});
+    expect(alert).toHaveBeenCalled();
+    expect(useGenieSearch.getState().position).toBeUndefined();
+    expect(useGenieSearch.getState().command).toBeNull();
+    expect(last()?.content).toContain('PIN');
+  } finally {alert.mockRestore();}
 });
 
 test('rapid requests supersede the old action and a query error does not report an empty result', async () => {

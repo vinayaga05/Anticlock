@@ -9,7 +9,7 @@ import type { MarketplaceProvider } from '@/shared/data/services';
 type Frame = { y: number; height: number };
 const PREVIEW_DURATION_MS = 6_000;
 
-export function visibleProviderPreviews(
+function visibleProviderRows(
   providers: MarketplaceProvider[],
   frames: Map<string, Frame>,
   groupY: number,
@@ -17,23 +17,31 @@ export function visibleProviderPreviews(
   height: number,
 ) {
   if (height <= 0) return [];
-  return providers
-    .filter(provider => {
-      const frame = frames.get(provider.id);
-      if (!provider.introVideoUrl || !frame || frame.height <= 0) return false;
-      const top = groupY + frame.y;
-      const visible = Math.max(
-        0,
-        Math.min(top + frame.height, offset + height) - Math.max(top, offset),
-      );
-      return visible / frame.height >= 0.7;
-    })
+  return providers.filter(provider => {
+    const frame = frames.get(provider.id);
+    if (!frame || frame.height <= 0) return false;
+    const top = groupY + frame.y;
+    const visible = Math.max(
+      0,
+      Math.min(top + frame.height, offset + height) - Math.max(top, offset),
+    );
+    return visible / frame.height >= 0.7;
+  });
+}
+
+export function visibleProviderPreviews(
+  ...args: Parameters<typeof visibleProviderRows>
+) {
+  return visibleProviderRows(...args)
+    .filter(provider => provider.introVideoUrl)
     .map(provider => provider.id);
 }
 
-/** ScrollView rows share one muted preview. Only changing the active row renders;
+/** ScrollView rows share one muted preview. Only visible or active row changes render;
  * geometry stays in refs and fast flings never create every row's player. */
 export function useProviderListPreview(providers: MarketplaceProvider[]) {
+  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const lastVisible = useRef<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const geometry = useRef({
     groupY: 0,
@@ -66,13 +74,24 @@ export function useProviderListPreview(providers: MarketplaceProvider[]) {
   const update = useCallback(
     function update(advance = false) {
       const { frames, groupY, offset, height } = geometry.current;
-      const visible = visibleProviderPreviews(
+      const rows = visibleProviderRows(
         currentProviders.current,
         frames,
         groupY,
         offset,
         height,
-      ).filter(id => !failures.current.has(id));
+      );
+      const ids = rows.map(row => row.id);
+      if (
+        ids.length !== lastVisible.current.length ||
+        ids.some((id, index) => id !== lastVisible.current[index])
+      ) {
+        lastVisible.current = ids;
+        setVisibleIds(ids);
+      }
+      const visible = rows
+        .filter(row => row.introVideoUrl && !failures.current.has(row.id))
+        .map(row => row.id);
       const current = candidate.current;
       const index = current == null ? -1 : visible.indexOf(current);
       const next =
@@ -120,6 +139,7 @@ export function useProviderListPreview(providers: MarketplaceProvider[]) {
   );
   return {
     activeId,
+    visibleIds,
     onPreviewReady: useCallback(
       (id: string) => {
         if (candidate.current !== id) return;
@@ -131,7 +151,6 @@ export function useProviderListPreview(providers: MarketplaceProvider[]) {
     onPreviewFailed: useCallback(
       (id: string, url: string) => {
         if (
-          candidate.current !== id ||
           !currentProviders.current.some(
             provider => provider.id === id && provider.introVideoUrl === url,
           )

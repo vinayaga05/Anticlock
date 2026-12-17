@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { MarketplaceProvider } from '@/shared/data/services';
@@ -15,6 +15,7 @@ export function ProviderCard({
   onPress,
   onPlayVideo,
   health = false,
+  visible = true,
   previewActive = false,
   onPreviewReady,
   onPreviewFailed,
@@ -23,11 +24,13 @@ export function ProviderCard({
   onPress?: () => void;
   onPlayVideo: (providerId: string) => void;
   health?: boolean;
+  visible?: boolean;
   previewActive?: boolean;
   onPreviewReady?: (id: string) => void;
   onPreviewFailed?: (id: string, url: string) => void;
 }) {
   const theme = useTheme();
+  const [failedPreview, setFailedPreview] = useState<string>();
   const price = provider.serviceDetails
     ? pilotServicePriceLabel(provider.serviceDetails, provider.priceFrom ?? null)
     : provider.priceFrom != null ? `From Rs ${provider.priceFrom}` : null;
@@ -36,16 +39,21 @@ export function ProviderCard({
     [onPreviewReady, provider.id],
   );
   const handlePreviewFailed = useCallback(
-    (url: string) => onPreviewFailed?.(provider.id, url),
+    (url: string) => {
+      setFailedPreview(url);
+      onPreviewFailed?.(provider.id, url);
+    },
     [onPreviewFailed, provider.id],
   );
 
   const media = (
     <ProviderCardMedia
+      providerId={provider.id}
       key={`${provider.id}:${provider.introVideoUrl}:${provider.imageUrl}:${provider.fallbackImageUrl}`}
       imageUrl={provider.imageUrl}
       fallbackImageUrl={provider.fallbackImageUrl}
       videoUrl={provider.introVideoUrl}
+      visible={visible}
       active={previewActive}
       name={provider.name}
       onPreviewReady={handlePreviewReady}
@@ -56,7 +64,7 @@ export function ProviderCard({
   const content = (
     <>
       <View style={styles.row}>
-        {provider.introVideoUrl ? (
+        {provider.introVideoUrl && provider.introVideoUrl !== failedPreview ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Play ${provider.name} video`}
@@ -127,6 +135,7 @@ export function ProviderCard({
               {provider.location.area || provider.location.city
                 ? ` · ${provider.location.area || provider.location.city}`
                 : ''}
+              {provider.location.distanceKm != null ? ` · ${provider.location.distanceKm.toFixed(1)} km` : ''}
             </Text>
           </View>
           {price ? (

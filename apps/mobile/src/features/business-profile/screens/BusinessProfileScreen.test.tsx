@@ -38,9 +38,12 @@ let mockMode: 'light' | 'dark' = 'light';
 let mockGuest = false;
 let mockClips: any[] = [];
 jest.mock('@tanstack/react-query', () => ({
+  useQuery:()=>({}),
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
+jest.mock('react-native-video',()=>({__esModule:true,default:'native-video',ViewType:{TEXTURE:1}}));
 jest.mock('@react-navigation/native', () => ({
+  useIsFocused:()=>true,
   useNavigation: () => ({
     navigate: mockNavigate,
     goBack: mockBack,

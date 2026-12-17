@@ -95,6 +95,8 @@ function shopOrCatalogMatch(term?: string) {
       AND ${products.reviewStatus} = 'approved'
       AND ${products.requestedVisibility} = 'public'
       AND ${productCategories.status} = 'published'
+      AND coalesce(${products.metadata}->>'isTestProduct', 'false') <> 'true'
+      AND NOT starts_with(${products.slug}, 'knock-test-')
       AND (${catalogMatch})
   )`;
 }
@@ -130,7 +132,7 @@ async function listShops(query: DiscoveryQuery, scope: SQL | undefined, distance
       if (imageUrl) break;
     }
     return {
-      id, name, imageUrl,
+      id, name, imageUrl, businessType: 'ECOMMERCE_SELLER' as const,
       city: readLocality(fields.location.city), area: readLocality(fields.location.area),
       openingTime: fields.openingTime, closingTime: fields.closingTime, workingDays: fields.workingDays,
       rating: ratings.get(id) ?? { average: null, count: 0 },
@@ -170,6 +172,8 @@ async function listProducts(query: DiscoveryQuery, shopScope: SQL | undefined, v
     : query.productSort === 'high' ? sql<number>`${products.price}` : sql<number>`0::integer`;
   const preciseCreatedAt = sql<string>`to_char(${products.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
   const allowed = and(
+    sql`coalesce(${products.metadata}->>'isTestProduct', 'false') <> 'true'`,
+    sql`NOT starts_with(${products.slug}, 'knock-test-')`,
     eq(products.status, 'published'), eq(products.reviewStatus, 'approved'), eq(products.requestedVisibility, 'public'),
     eq(productCategories.status, 'published'),
     needsStore ? shopScope : sql`((${shopScope}) OR (${publicPersonalOrOperator}))`,
@@ -237,7 +241,7 @@ export async function discoverShops(query: DiscoveryQuery, viewer: Viewer): Prom
   const [shops, catalog, services] = await Promise.all([
     query.productCursor ? [] : listShops(query, scope, distance),
     listProducts(query, scope, viewer),
-    query.productCursor ? [] : listServices(query, scope, distance),
+    [], // Service offerings belong to Needs, including legacy mixed records.
   ]);
   return { shops, ...catalog, services };
 }

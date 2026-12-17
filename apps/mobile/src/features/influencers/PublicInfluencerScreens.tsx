@@ -33,6 +33,7 @@ export function PublicInfluencerScreen({ route, navigation }: NativeStackScreenP
       <Section title={profile.displayName}>
         {profile.photoUrl ? <Image source={{ uri: profile.photoUrl }} style={influencerStyles.avatar} /> : null}
         <Copy strong>@{profile.username}</Copy>
+        {profile.location ? <Copy>{profile.location}</Copy> : null}
         <Copy>{profile.bio}</Copy>
         <Copy>{profile.categories.join(' · ')}</Copy>
       </Section>

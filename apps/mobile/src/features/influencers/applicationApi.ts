@@ -11,6 +11,7 @@ export type InfluencerApplication = {
   legalName: string;
   email: string | null;
   phone: string;
+  location: string | null;
   documentType: IdentityDocumentType;
   reason: string | null;
   submittedAt: string;

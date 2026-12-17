@@ -76,4 +76,15 @@ describe('ToolExecutionService allowlist', () => {
     assert.ok(APPROVED_TOOL_NAMES.includes('open_shop_search'));
     assert.ok(APPROVED_TOOL_NAMES.includes('request_user_location'));
   });
+
+  it('rejects fabricated coordinates and requires a location before distance filtering', async () => {
+    const tool = 'search_service_providers';
+    assert.ok(ASSISTANT_TOOLS_CHAT.some(t=>t.function.name===tool));
+    assert.throws(()=>parseToolArguments(tool,{service:'doctor',lat:1,lng:2}));
+    assert.throws(()=>parseToolArguments(tool,{service:'doctor',radiusKm:-10}));
+    const result=await toolExecutionService.execute(tool,{service:'doctor',radiusKm:5},
+      {sub:'user-1',email:'test',name:'Test',roles:[],permissions:[],kind:'mobile'},'conv-1','Main',[]);
+    assert.equal(result.result.ok,true);
+    if(result.result.ok) assert.deepEqual(result.result.data,{needsLocation:true});
+  });
 });

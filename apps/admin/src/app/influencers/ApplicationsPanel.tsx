@@ -35,6 +35,7 @@ type Application = {
   legalName: string;
   email: string | null;
   phone: string;
+  location: string | null;
   documentType: keyof typeof documentLabels;
   status: Status;
   reason: string | null;
@@ -150,6 +151,7 @@ function ReviewApplication({ application, onDecision }: { application: Applicati
   return (
     <section aria-label="Application details" style={{ display: 'grid', gap: 12 }}>
       <p>{application.email ? `${application.email} · ` : ''}{application.phone}</p>
+      <p>Location: {application.location || 'Not added'}</p>
       {application.reason && <p>{application.reason}</p>}
       {application.identityVerifiedAt && <p>Identity verified {date(application.identityVerifiedAt)}</p>}
       {pending && application.evidenceExpiresAt && <p>Evidence expires {date(application.evidenceExpiresAt)}</p>}

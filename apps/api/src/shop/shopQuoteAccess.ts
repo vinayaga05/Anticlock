@@ -12,6 +12,7 @@ export const quoteArea = sql<string | null>`${providers.publicProfile} #>> '{com
 export function quoteMerchantAvailable() {
   return and(
     eq(providers.status, 'active'),
+    eq(providers.businessType, 'ECOMMERCE_SELLER'),
     eq(providers.listingReviewStatus, 'approved'),
     eq(providers.providerKind, 'business'),
     eq(providers.isPrivate, false),

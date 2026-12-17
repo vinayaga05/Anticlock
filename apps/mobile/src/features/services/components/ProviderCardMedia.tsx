@@ -1,14 +1,10 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   Image,
+  Linking,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -17,17 +13,28 @@ import { useIsFocused } from '@react-navigation/native';
 import Video, { ViewType } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { useProviderImageResolver } from './useProviderImageResolver';
 
 /** Silent list preview; the parent card owns the media tap action. */
 export function ProviderCardMedia({
+  detail = false,
+  visible = true,
+  placeholder,
+  onImagePress,
+  providerId,
   imageUrl,
   fallbackImageUrl,
-  videoUrl,
+  videoUrl: requestedVideo,
   active,
   name,
   onPreviewReady,
   onPreviewFailed,
 }: {
+  detail?: boolean;
+  visible?: boolean;
+  placeholder?: React.ReactNode;
+  onImagePress?: (url: string) => void;
+  providerId?: string;
   imageUrl: string;
   fallbackImageUrl?: string;
   videoUrl?: string;
@@ -38,18 +45,36 @@ export function ProviderCardMedia({
 }) {
   const theme = useTheme();
   const focused = useIsFocused();
-  const [appActive, setAppActive] = useState(
-    AppState.currentState === 'active',
-  );
-  const [failedVideo, setFailedVideo] = useState(false);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
   const [readySession, setReadySession] = useState<number | null>(null);
-  const [failedImages, setFailedImages] = useState<string[]>([]);
-  const playing = Boolean(
-    videoUrl && active && focused && appActive && !failedVideo,
+  const {
+    video: videoUrl,
+    resolvedUrl: poster,
+    place,
+    onVideoError,
+    onImageError,
+  } = useProviderImageResolver(
+    providerId,
+    imageUrl,
+    fallbackImageUrl,
+    requestedVideo,
+    visible && focused && appActive,
   );
-  const sessionRef = useRef({ playing, version: 0 });
-  if (sessionRef.current.playing !== playing) {
-    sessionRef.current = { playing, version: sessionRef.current.version + 1 };
+  const playing = Boolean(videoUrl && visible && active && focused && appActive);
+  useEffect(() => {
+    if (requestedVideo && !videoUrl) onPreviewFailed?.(requestedVideo);
+  }, [requestedVideo, videoUrl, onPreviewFailed]);
+  const sessionRef = useRef({ playing, videoUrl, version: 0 });
+  if (
+    sessionRef.current.playing !== playing ||
+    sessionRef.current.videoUrl !== videoUrl
+  ) {
+    sessionRef.current = {
+      playing,
+      videoUrl,
+      version: sessionRef.current.version + 1,
+    };
   }
   const session = sessionRef.current.version;
   const ready = readySession === session;
@@ -59,9 +84,8 @@ export function ProviderCardMedia({
   );
   const failPreview = useCallback(() => {
     if (!videoUrl || !isCurrentSession()) return;
-    setFailedVideo(true);
-    onPreviewFailed?.(videoUrl);
-  }, [videoUrl, isCurrentSession, onPreviewFailed]);
+    onVideoError();
+  }, [videoUrl, isCurrentSession, onVideoError]);
   const source = useMemo(
     () => ({
       uri: videoUrl ?? '',
@@ -75,9 +99,6 @@ export function ProviderCardMedia({
     }),
     [videoUrl],
   );
-  const poster = [imageUrl, fallbackImageUrl].find(
-    url => url && !failedImages.includes(url),
-  );
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state =>
       setAppActive(state === 'active'),
@@ -89,24 +110,51 @@ export function ProviderCardMedia({
     const timeout = setTimeout(failPreview, 10_000);
     return () => clearTimeout(timeout);
   }, [playing, ready, failPreview]);
-  return (
-    <View
-      pointerEvents="none"
-      style={[styles.media, { backgroundColor: theme.colors.primarySoft }]}
-    >
-      <View style={styles.fallback}>
+  const attribution =
+    place && poster ? (
+      <View style={detail ? styles.detailCredit : styles.cardCredit}>
         <Text
-          style={{
-            color: theme.colors.primary,
-            fontSize: 24,
-            fontWeight: '700',
-          }}
+          style={[
+            styles.creditText,
+            !detail && { color: theme.colors.textSecondary },
+          ]}
         >
-          {name.charAt(0).toUpperCase()}
+          Place photo · {credit('Google Maps', place.googleMapsUri)}
+          {place.authorAttributions?.map((author, index) => (
+            <Text key={index}>
+              {' '}
+              · {credit(author.displayName || 'Contributor', author.uri)}
+            </Text>
+          ))}
         </Text>
       </View>
+    ) : null;
+  const media = (
+    <View
+      pointerEvents="box-none"
+      style={
+        detail
+          ? StyleSheet.absoluteFill
+          : [styles.media, { backgroundColor: theme.colors.primarySoft }]
+      }
+    >
+      {placeholder ?? (
+        <View pointerEvents="none" style={styles.fallback}>
+          <Text
+            style={{
+              color: theme.colors.primary,
+              fontSize: 24,
+              fontWeight: '700',
+            }}
+          >
+            {name.charAt(0).toUpperCase()}
+          </Text>
+        </View>
+      )}
       {playing ? (
         <Video
+          key={videoUrl}
+          pointerEvents="none"
           source={source}
           style={StyleSheet.absoluteFill}
           muted
@@ -131,22 +179,72 @@ export function ProviderCardMedia({
       ) : null}
       {poster && !(playing && ready) ? (
         <Image
-          source={{ uri: poster }}
+          key={poster}
+          testID={detail ? 'provider-hero-image' : 'provider-card-image'}
+          source={place ? { uri: poster, cache: 'reload' } : { uri: poster }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
-          onError={() => setFailedImages(previous => [...previous, poster])}
+          onError={onImageError}
         />
       ) : null}
-      {videoUrl && !failedVideo ? (
+      {poster && !place && !playing && onImagePress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            poster === imageUrl ? 'Open business cover' : 'Open business logo'
+          }
+          style={StyleSheet.absoluteFill}
+          onPress={() => onImagePress(poster)}
+        />
+      ) : null}
+      {detail ? attribution : null}
+      {videoUrl && !detail ? (
         <View style={styles.badge}>
           <AppIcon name="video" size={12} color="#fff" />
         </View>
       ) : null}
     </View>
   );
+  return !detail && attribution ? (
+    <View>
+      {media}
+      {attribution}
+    </View>
+  ) : (
+    media
+  );
+}
+
+function credit(label: string, link?: string | null) {
+  const url = link?.startsWith('//') ? 'https:' + link : link;
+  if (!url?.startsWith('https://')) return label;
+  return (
+    <Text
+      accessibilityRole="link"
+      style={{ textDecorationLine: 'underline' }}
+      onPress={event => {
+        event.stopPropagation();
+        void Linking.openURL(url).catch(() => undefined);
+      }}
+    >
+      {label}
+    </Text>
+  );
 }
 
 const styles = StyleSheet.create({
+  cardCredit: { width: 88, marginTop: 5 },
+  detailCredit: {
+    position: 'absolute',
+    padding: 4,
+    backgroundColor: '#111D',
+    left: 12,
+    right: 12,
+    bottom: '40%',
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+  },
+  creditText: { color: '#fff', fontSize: 11 },
   media: { width: 88, height: 112, borderRadius: 18, overflow: 'hidden' },
   fallback: {
     position: 'absolute',

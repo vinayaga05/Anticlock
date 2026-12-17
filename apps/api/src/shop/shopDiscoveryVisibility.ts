@@ -13,6 +13,7 @@ export function shopProviderVisibility(viewerId?: string, viewer?: PublisherRef)
   ) : sql`true`;
 
   return sql`${providers.status} = 'active'
+    AND ${providers.businessType} = 'ECOMMERCE_SELLER'
     AND ${providers.listingReviewStatus} = 'approved'
     AND NOT ${providers.isPrivate}
     AND EXISTS (
@@ -24,6 +25,7 @@ export function shopProviderVisibility(viewerId?: string, viewer?: PublisherRef)
       WHERE shop_application.id = ${providers.sourceApplicationId}
         AND shop_application.mobile_user_id = ${providers.mobileUserId}
         AND shop_application.status = 'approved'
+        AND shop_application.business_type = 'ECOMMERCE_SELLER'
         AND (shop_application.publication_visibility = 'public'
           OR (shop_application.submission_source = 'direct' AND shop_application.publication_amount_paise IS NULL))
     )

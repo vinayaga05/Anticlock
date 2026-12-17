@@ -1,5 +1,6 @@
 import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
 import { useCallback, useEffect, useRef } from 'react';
+import { Alert } from 'react-native';
 import { apiStream, apiRequest, ApiError } from '@/shared/api/client';
 import { isApiEnabled } from '@/shared/api/config';
 import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
@@ -147,6 +148,19 @@ export function useAssistantChat(navigation: GenieNavigation) {
               'Use your location to find nearby services.',
             );
             if (signal.aborted) return;
+            if (isApiEnabled) {
+              const allow = await new Promise<boolean>(resolve => Alert.alert(
+                'Search near your location?',
+                'Send your location to Knock to filter nearby providers for this search and its refinements.',
+                [
+                  {text:'Use an area instead', style:'cancel', onPress:()=>resolve(false)},
+                  {text:'Search nearby', onPress:()=>resolve(true)},
+                ],
+                {cancelable:true,onDismiss:()=>resolve(false)},
+              ));
+              if (signal.aborted) return;
+              if (!allow) throw new Error('Use a typed location.');
+            }
             state.setPosition(point);
           } catch {
             if (signal.aborted) return;
@@ -375,7 +389,7 @@ export function useAssistantChat(navigation: GenieNavigation) {
         }
         if (action?.type === 'open_search_results') {
           const validated = validateSearch(action.domain, action.filters ?? {});
-          if (validated) await applySearch(validated);
+          if (validated) await applySearch(validated, Boolean(validated.filters.nearby || validated.filters.sort === 'closest'));
           else reply('The results screen doesn’t support those filters.');
           return;
         }

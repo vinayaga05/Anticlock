@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import { applyUsernameSchema } from "./usernameSchema.js";
+import { applyDiscoverySchema } from './discoverySchema.js';
 import { applyInfluencerCommerceSchema } from "./influencerCommerceSchema.js";
 import { applyLiveSchema } from './migrateLive.js';
 import { applyLiveProgrammingSchema } from './migrateLiveProgramming.js';
@@ -2140,6 +2141,11 @@ async function migrate() {
 
   const directorySchema = await readFile(new URL('../../src/db/migrations/shop-directory.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(directorySchema).simple(); });
+
+  const businessPartnerSchema = await readFile(new URL('../../src/db/migrations/business-partner-types.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(businessPartnerSchema).simple(); });
+
+  await applyDiscoverySchema();
 
   console.log("Migrations applied.");
   await sql.end({ timeout: 5 });

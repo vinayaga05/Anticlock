@@ -88,6 +88,25 @@ test('visible manual filters survive a follow-up but incompatible filters are cl
   ).toBeUndefined();
 });
 
+test('keeps a service need separate from exact location and distance filters', () => {
+  const nearby = search('Doctors within 5 km open now');
+  expect(nearby.needsLocation).toBe(true);
+  expect(nearby.context.filters).toMatchObject({
+    categoryId:'health.doctors',nearby:true,radiusKm:5,sort:'closest',availability:'open_now',
+  });
+  expect(search('Under 2 km',nearby.context).context.filters).toMatchObject({radiusKm:2});
+  expect(search('In White Town',nearby.context).context.filters.radiusKm).toBeUndefined();
+  expect(search('Find plumbers in PIN code 605001 under ₹500').context.filters)
+    .toMatchObject({areaLabel:'605001',maxPrice:500,categoryId:'home.plumber'});
+  const missing=interpretSearch('Find a plumber near my pincode who fixes water heaters');
+  expect(missing).toMatchObject({type:'question',waiting:'area'});
+  if(missing.type!=='question') throw new Error('Expected a PIN request');
+  const followup=search('605001',missing.context,'area');
+  expect(followup.needsLocation).toBe(false);
+  expect(followup.context.filters).toMatchObject({categoryId:'home.plumber',intent:'fixes water heaters',areaLabel:'605001'});
+  expect(interpretSearch('Show doctors within 150 km')).toMatchObject({type:'question'});
+});
+
 test('routes example utterances with only supported filters', () => {
   expect(search('Show resistance bands under ₹1,000').context).toEqual({
     domain: 'shop',

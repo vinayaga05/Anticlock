@@ -1,4 +1,7 @@
+import {mediaMetrics} from '../discovery/mediaMetrics.js';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { searchProviders, searchRequest } from '../discovery/search.js';
 import { eq, desc } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import {
@@ -23,6 +26,9 @@ import {
 import { providerApplicationService } from '../provider/ProviderApplicationService.js';
 import { providerBusinessService } from '../provider/ProviderBusinessService.js';
 import { bookingService } from '../booking/BookingService.js';
+import { googlePhotosEnabled } from '../discovery/googlePlaces.js';
+import { candidatePhotos } from '../discovery/photoLookup.js';
+import { query as discoveryQuery } from '../discovery/coverage.js';
 import {
   requireAuth,
   requireAdminSession,
@@ -76,6 +82,12 @@ function httpError(err: unknown) {
 
 export const providerMobileRoutes = new Hono<AppEnv>();
 providerMobileRoutes.use('*', requireAuth);
+
+providerMobileRoutes.get('/registration-capabilities', c => c.json({
+  version: 1,
+  businessTypes: ['SERVICE_PROVIDER', 'ECOMMERCE_SELLER'],
+  sellerSubmissionEnabled: false,
+}));
 
 providerMobileRoutes.get('/applications/me', async c => {
   try {
@@ -137,6 +149,17 @@ providerMobileRoutes.patch('/applications/:id', async c => {
       c.req.param('id'),
       body,
     );
+    return c.json({ application });
+  } catch (err) {
+    const { status, body } = httpError(err);
+    return c.json(body, status);
+  }
+});
+
+providerMobileRoutes.put('/applications/:id/shop-draft', async c => {
+  try {
+    const auth = requireMobileAuth(c);
+    const application = await providerApplicationService.saveShopDraft(auth.sub, c.req.param('id'), await c.req.json());
     return c.json({ application });
   } catch (err) {
     const { status, body } = httpError(err);
@@ -505,6 +528,19 @@ providerAdminRoutes.post(
 export const marketplaceRoutes = new Hono<AppEnv>();
 marketplaceRoutes.use('*', optionalAuth);
 
+// Keep GPS and search terms out of URLs and request logs.
+marketplaceRoutes.post('/providers/search', bodyLimit({ maxSize: 4096 }), async c => {
+  c.header('Cache-Control', 'private, no-store');
+  const parsed = searchRequest.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(httpError(parsed.error).body, 400);
+  const auth = c.get('auth');
+  try {
+    return c.json(await searchProviders(parsed.data, auth?.kind === 'mobile' ? auth.sub : undefined));
+  } catch {
+    return c.json({error:{code:'search_unavailable',message:'Service search is temporarily unavailable.'}},503);
+  }
+});
+
 marketplaceRoutes.get('/providers', async c => {
   try {
     const query = MarketplaceProviderListQuerySchema.parse({
@@ -538,5 +574,49 @@ marketplaceRoutes.get('/providers/:id', async c => {
   } catch (err) {
     const { status, body } = httpError(err);
     return c.json(body, status);
+  }
+});
+
+// The mobile client can request only a public provider ID, never a free-form Places query.
+async function publicPlacePhoto(id:string, viewer?:string) {
+  if (!googlePhotosEnabled()) {mediaMetrics.event('disabled');return null;}
+  const provider=await providerBusinessService.getMarketplacePlace(id,viewer);
+  if(!provider.area?.trim() || !provider.city?.trim()) return null;
+  const result=await candidatePhotos(discoveryQuery,provider.id,'auto',{
+    name:provider.name,address:[provider.area,provider.city].join(', '),pincode:provider.pincode ?? null,
+  });
+  return result.photos[0] ?? null;
+}
+
+marketplaceRoutes.get('/providers/:id/google-photo', async c => {
+  c.header('Cache-Control', 'private, no-store');
+  try {
+    const auth=c.get('auth');
+    const id=c.req.param('id');
+    const photo=await publicPlacePhoto(id,auth?.kind==='mobile'?auth.sub:undefined);
+    return c.json({
+      enabled:!!photo,
+      photoUri:photo?.src ?? null,
+      mediaPath:photo ? `/v1/marketplace/providers/${id}/google-photo/media` : null,
+      googleMapsUri:photo?.googleMapsUri ?? null,
+      authorAttributions:photo?.authorAttributions ?? [],
+    });
+  } catch(err) {
+    const {status,body}=httpError(err);
+    return c.json(body,status);
+  }
+});
+
+// Backward compatibility for older builds that consume mediaPath.
+marketplaceRoutes.get('/providers/:id/google-photo/media',async c=>{
+  c.header('Cache-Control','private, no-store');
+  try {
+    const auth=c.get('auth');
+    const photo=await publicPlacePhoto(c.req.param('id'),auth?.kind==='mobile'?auth.sub:undefined);
+    if(!photo)return c.notFound();
+    return c.redirect(photo.src);
+  } catch(err) {
+    const {status,body}=httpError(err);
+    return c.json(body,status);
   }
 });

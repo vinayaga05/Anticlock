@@ -7,6 +7,8 @@ import {
   requestLocationAction,
 } from '../genieActions.js';
 import { searchService } from '../SearchService.js';
+import { searchProviders, searchRequest } from '../../discovery/search.js';
+import type { ProviderSearchArgs } from './definitions.js';
 import { reelService } from '../../reels/ReelService.js';
 import { reelEngagementRepository } from '../../reels/ReelEngagementRepository.js';
 
@@ -222,6 +224,52 @@ export async function getProductHelp(
       ? undefined
       : `I couldn't find verified Knock information for "${args.query}".`,
   };
+}
+
+const commonServices: Record<string,string> = {
+  doctor: 'health.doctors', doctors: 'health.doctors', clinic: 'health.doctors', clinics:'health.doctors',
+  hospital: 'health.doctors', dentist:'health.doctors.dentist', plumber: 'home.plumber', plumbers:'home.plumber',
+  plumbing:'home.plumber', 'personal trainer':'fitness.gym', 'fitness trainer':'fitness.gym',
+};
+
+export async function searchServiceProviders(args: ProviderSearchArgs, ctx: ToolContext): Promise<ToolResult> {
+  if (ctx.auth.kind !== 'mobile') return {ok:false,code:'forbidden',error:'Mobile session required.'};
+  const service = args.service.toLowerCase();
+  const nearby = args.nearMe || args.radiusKm != null || args.sort === 'closest';
+  const {lat,lng} = ctx.locationHint ?? {};
+  const position = nearby && lat != null && lng != null ? { latitude:lat, longitude:lng } : undefined;
+  const areaLabel = args.areaLabel ?? (nearby ? undefined : ctx.areaLabel || ctx.locationHint?.label);
+  if (nearby && !position && !args.openResults) {
+    return {ok:true,data:{needsLocation:true},resultMessage:'Choose an area or share your location.'};
+  }
+  try {
+    const resolved = await searchService.resolveServiceCategory(
+      Object.hasOwn(commonServices,service) ? commonServices[service] : service,
+    );
+    if (!resolved) return {ok:true,data:{count:0},resultOutcome:'no_results',resultMessage:'No matching service category.'};
+    const {categoryId,treeId} = resolved;
+    const filters = {
+      categoryId,treeId,areaLabel, nearby:nearby || undefined, radiusKm:args.radiusKm ?? undefined,
+      intent:args.intent ?? undefined, maxPrice:args.maxPrice ?? undefined, minRating:args.minRating ?? undefined,
+      mode:args.mode ?? undefined, availability:args.openNow ? 'open_now' : undefined,
+      sort:args.sort === 'relevance' ? undefined : args.sort,
+    };
+    const action = args.openResults ? openSearchResultsAction('services',filters) : undefined;
+    if (nearby && !position) return {ok:true,action,data:{needsLocation:true}};
+    const input = searchRequest.parse({
+      categoryId,areaLabel,position,radiusKm:filters.radiusKm,mode:filters.mode,intent:filters.intent,
+      openNow:args.openNow,maxPrice:filters.maxPrice,minRating:filters.minRating,sort:args.sort,limit:5,
+    });
+    const {data,meta} = await searchProviders(input,ctx.auth.sub);
+    return {ok:true,action,data:{
+      category:resolved.name,hasMore:meta.nextOffset!==null,
+      providers:data.map(({id,name,area,city,distanceKm,priceFrom,modes,rating,reviewCount})=>({
+        id,name,area,city,distanceKm:distanceKm?.toFixed(1),priceFrom,modes,rating:reviewCount?rating:undefined,
+      })),
+    }};
+  } catch {
+    return {ok:false,code:'search_unavailable',error:'Service search is temporarily unavailable.'};
+  }
 }
 
 export async function resolveServiceCategory(

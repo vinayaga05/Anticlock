@@ -67,11 +67,16 @@ function offerView(offer: Offer, sellerName: string, productTitle: string) {
 }
 
 async function profileView(profile: Profile) {
-  const [photoUrl, portfolioVideoUrl] = await Promise.all([
+  const [photoUrl, portfolioVideoUrl, account] = await Promise.all([
     profile.photoMediaId ? mediaService.getPublicContentDeliveryUrl(profile.photoMediaId, 'image') : null,
     profile.portfolioMediaId ? mediaService.getPublicContentDeliveryUrl(profile.portfolioMediaId, 'video') : null,
+    db.select({ location: mobileUsers.location }).from(mobileUsers)
+      .where(eq(mobileUsers.id, profile.mobileUserId)).limit(1).then(rows => rows[0]),
   ]);
-  return { id: profile.id, username: profile.username, displayName: profile.displayName, photoUrl, bio: profile.bio, categories: profile.categories, portfolioVideoUrl };
+  return {
+    id: profile.id, username: profile.username, displayName: profile.displayName, photoUrl,
+    bio: profile.bio, location: account?.location ?? null, categories: profile.categories, portfolioVideoUrl,
+  };
 }
 
 async function draftView(promotion: Promotion, clipStatus?: string | null) {

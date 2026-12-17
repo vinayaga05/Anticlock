@@ -1,4 +1,4 @@
-import type { ProviderServiceWorkflowSnapshot } from '@anticlock/contracts';
+import type { ProviderServiceWorkflowSnapshot, BusinessType, ShopApplicationDraft } from '@anticlock/contracts';
 export type { FormFieldDefinition, FormFieldType, FormSection, ResolvedProviderFormSchema } from '@anticlock/contracts';
 
 export type ProviderKind = 'business' | 'individual';
@@ -44,6 +44,9 @@ export type ProviderMediaPreview = {
 };
 
 export type ProviderApplicationDetail = {
+  businessType?: BusinessType | null;
+  revision?: number;
+  shopDraft?: ShopApplicationDraft | null;
   id: string;
   businessName: string;
   providerKind: ProviderKind;

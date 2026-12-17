@@ -4,6 +4,7 @@ import { ProductSchema } from './shop.js';
 export const ShopProductConditionSchema = z.enum(['new', 'used']);
 
 export const ShopDiscoveryShopSchema = z.object({
+  businessType: z.literal('ECOMMERCE_SELLER').optional(),
   id: z.string().uuid(),
   name: z.string(),
   city: z.string().nullable(),

@@ -12,6 +12,10 @@ import { useMarketplaceProvidersQuery } from '@/shared/api/marketplaceHooks';
 import { getAllCategories } from '@/shared/data/services';
 import { getCatalogSnapshot, setCatalogSnapshot } from '@/shared/data/services/catalogState';
 const mockNavigate = jest.fn();
+const mockGetPosition = jest.fn();
+jest.mock('@/features/business-profile/businessLocation', () => ({
+  locateBusinessViewer: () => mockGetPosition(),
+}));
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
 let mockSearchQuery = '';
@@ -132,6 +136,27 @@ test('Doctors skips specialties and shows real provider cards with normal search
     providerId: 'approved-doctor',
     categoryId: 'health.doctors',
   });
+});
+test('applies a PIN without accessing GPS and limits the next search to the selected radius', async () => {
+  render();
+  const showLocation=()=>Renderer.act(()=>tree.root.findByType('filter-pills' as any).props.onChange('near'));
+  showLocation();
+  const field=()=>tree.root.findByProps({accessibilityLabel:'City, area or PIN'});
+  Renderer.act(()=>field().props.onChangeText('605001'));
+  Renderer.act(()=>field().props.onSubmitEditing());
+  expect(mockGetPosition).not.toHaveBeenCalled();
+  expect(useMarketplaceProvidersQuery).toHaveBeenLastCalledWith(expect.objectContaining({
+    discovery:expect.objectContaining({areaLabel:'605001',sort:'relevance'}),
+  }));
+  showLocation();
+  const point={latitude:11.93,longitude:79.83};
+  mockGetPosition.mockResolvedValueOnce(point);
+  Renderer.act(()=>tree.root.findAllByType('filter-pills' as any)[1].props.onChange('10'));
+  const share=tree.root.findAllByProps({accessibilityRole:'button'}).find(el=>el.props.children?.props?.children==='Share location and search');
+  await Renderer.act(async()=>{await share!.props.onPress();});
+  expect(useMarketplaceProvidersQuery).toHaveBeenLastCalledWith(expect.objectContaining({
+    discovery:expect.objectContaining({position:point,radiusKm:10,sort:'closest',areaLabel:undefined}),
+  }));
 });
 test('Doctors without results shows the normal nearby empty state, never the specialty grid', () => {
   render();

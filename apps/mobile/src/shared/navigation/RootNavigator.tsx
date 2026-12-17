@@ -119,6 +119,7 @@ import { StoryCreatorScreen } from '@/features/flash/screens/StoryCreatorScreen'
 import { SavedHubScreen } from '@/features/flash/screens/SavedHubScreen';
 import { ProviderApplicationIntroScreen } from '@/features/provider-onboarding/screens/ProviderApplicationIntroScreen';
 import { ProviderApplicationStartScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStartScreen';
+import { ShopApplicationDraftScreen } from '@/features/provider-onboarding/screens/ShopApplicationDraftScreen';
 import { ProviderApplicationServiceSelectScreen } from '@/features/provider-onboarding/screens/ProviderApplicationServiceSelectScreen';
 import { ProviderApplicationFormScreen } from '@/features/provider-onboarding/screens/ProviderApplicationFormScreen';
 import { ProviderApplicationReviewScreen } from '@/features/provider-onboarding/screens/ProviderApplicationReviewScreen';
@@ -637,13 +638,14 @@ export function RootNavigator() {
             <Stack.Screen
               name="ProviderApplicationIntro"
               component={ProviderApplicationIntroScreen}
-              options={{ title: 'Become a Provider' }}
+              options={{ title: 'Business Partner' }}
             />
             <Stack.Screen
               name="ProviderApplicationStart"
               component={ProviderApplicationStartScreen}
-              options={{ title: 'Service registration' }}
+              options={{ title: 'Business registration' }}
             />
+            <Stack.Screen name="ShopApplicationDraft" component={ShopApplicationDraftScreen} options={{ title: 'Your shop application' }} />
             <Stack.Screen
               name="ProviderApplicationServices"
               component={ProviderApplicationServiceSelectScreen}

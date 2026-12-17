@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { MarketplaceProviderCard } from '@anticlock/contracts';
+import type { MarketplaceProviderCard, ProviderDiscoverySearch } from '@anticlock/contracts';
 import type {
   MarketplaceProvider,
   ServiceActionType,
@@ -82,6 +82,7 @@ export function mapMarketplaceCard(
       ...(card.latitude != null ? { latitude: card.latitude } : {}),
       ...(card.longitude != null ? { longitude: card.longitude } : {}),
       ...(card.pincode ? { pincode: card.pincode } : {}),
+      ...(card.distanceKm != null ? { distanceKm: card.distanceKm } : {}),
     },
     priceFrom: card.priceFrom ?? undefined,
     verified: card.verified,
@@ -96,6 +97,7 @@ export function mapMarketplaceCard(
 }
 
 export type MarketplaceProviderFilters = {
+  discovery?: Omit<ProviderDiscoverySearch, 'categoryId' | 'limit' | 'offset'>;
   q?: string;
   categoryId?: string;
   treeId?: string;
@@ -135,8 +137,17 @@ export function useMarketplaceProvidersQuery(
     ],
     enabled: options.enabled ?? true,
     staleTime: 30_000,
-    queryFn: async (): Promise<MarketplaceProvider[]> => {
+    gcTime: filters.discovery?.position ? 0 : undefined,
+    queryFn: async ({signal}): Promise<MarketplaceProvider[]> => {
       if (!isApiEnabled) return fixtureProviders(filters);
+      if (filters.discovery && filters.categoryId) {
+        const response = await apiRequest<{data:MarketplaceProviderCard[]}>('/v1/marketplace/providers/search', {
+          signal,method:'POST',body:JSON.stringify({
+            ...filters.discovery,categoryId:filters.categoryId,limit:filters.limit,
+          }),
+        });
+        return response.data.map(mapMarketplaceCard);
+      }
       const qs = new URLSearchParams();
       if (filters.q?.trim()) qs.set('q', filters.q.trim());
       if (filters.categoryId) qs.set('categoryId', filters.categoryId);
@@ -171,6 +182,33 @@ export function useMarketplaceProviderQuery(providerId: string | undefined) {
       );
       return mapMarketplaceCard(res.provider);
     },
+  });
+}
+
+export type ProviderGooglePhoto = {
+  enabled: boolean;
+  photoUri: string | null;
+  googleMapsUri: string | null;
+  authorAttributions: Array<{ displayName?: string; uri?: string }>;
+};
+
+// Both screens observe one live lookup. No disk persistence or background refetches.
+export function useProviderGooglePhoto(providerId:string|undefined, enabled:boolean) {
+  return useQuery({
+    queryKey:['provider-place-photo',providerId],
+    enabled:enabled && isApiEnabled && isMarketplaceProviderId(providerId),
+    queryFn:async({signal})=>{
+      await new Promise(resolve=>setTimeout(resolve,180));
+      if(signal.aborted) return null;
+      return apiRequest<ProviderGooglePhoto>(`/v1/marketplace/providers/${providerId}/google-photo`,{signal});
+    },
+    gcTime:0,
+    staleTime:Infinity,
+    retry:false,
+    retryOnMount:false,
+    refetchOnWindowFocus:false,
+    refetchOnReconnect:false,
+    meta:{persist:false},
   });
 }
 

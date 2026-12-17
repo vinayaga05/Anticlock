@@ -25,6 +25,7 @@ export type BusinessReview = z.infer<typeof BusinessReviewSchema>;
 export const BusinessProfileSchema = z.object({
   id: z.string().uuid(), name: z.string(), providerKind: z.string(), verified: z.boolean(),
   reviewStatus: z.enum(['pending_review', 'approved']).optional(),
+  introVideoUrl: z.string().nullable().optional(),
   description: z.string().nullable(), avatarUrl: z.string().nullable(), coverUrl: z.string().nullable(),
   tagline: z.string().nullable(), brandAccentColor: z.string().nullable(), yearsInBusiness: z.number().nullable(), certifications: z.array(z.string()), languages: z.array(z.string()),
   categories: z.array(z.object({ id: z.string(), name: z.string(), treeId: z.string() })),

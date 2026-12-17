@@ -63,12 +63,16 @@ export function ProviderApplicationStatusScreen() {
   const onReopen = () => {
     reopen.mutate(undefined, {
       onSuccess: () =>
-        navigation.navigate('ProviderApplicationForm', { applicationId: app.id }),
+        navigation.navigate(app.businessType === 'ECOMMERCE_SELLER' ? 'ShopApplicationDraft' : 'ProviderApplicationForm', { applicationId: app.id }),
       onError: error =>
         Alert.alert('Could not reopen', error instanceof Error ? error.message : 'Try again.'),
     });
   };
   const resumeEditing = () => {
+    if (app.businessType === 'ECOMMERCE_SELLER') {
+      navigation.navigate('ShopApplicationDraft', { applicationId: app.id });
+      return;
+    }
     if (app.categoryIds.length === 0) {
       navigation.navigate('ProviderApplicationServices', {
         applicationId: app.id,

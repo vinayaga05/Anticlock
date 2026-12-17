@@ -52,3 +52,20 @@ export function mediaFileResponse(
     init,
   );
 }
+
+// Resolve byte probes before storage I/O. Legacy rows can lack a known byte size.
+export async function storedMediaResponse(
+  size: number | null,
+  request: Request,
+  headers: Record<string,string>,
+  read: (range?: {start:number;end:number}) => Promise<Buffer>,
+) {
+  if (size == null || size <= 0) return mediaFileResponse(new Uint8Array(await read()),request,headers);
+  const {range,...init}=mediaFileRange(size,request,headers);
+  if(request.method==='HEAD'||init.status===416)return new Response(null,init);
+  const bytes=await read(range);
+  if (bytes.length !== (range ? range.end-range.start+1 : size)) {
+    throw new Error('Stored media size does not match its metadata');
+  }
+  return new Response(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength),init);
+}

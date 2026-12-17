@@ -11,6 +11,7 @@ export const APPROVED_TOOL_NAMES = [
   'open_content',
   'get_product_help',
   'resolve_service_category',
+  'search_service_providers',
   'open_shop_search',
   'request_user_location',
 ] as const;
@@ -40,6 +41,7 @@ export const ASSISTANT_TOOL_POLICIES: Record<ApprovedToolName, AssistantToolPoli
   open_content: { risk: 'navigate', requiresUserConfirmation: false },
   get_product_help: { risk: 'read', requiresUserConfirmation: false },
   resolve_service_category: { risk: 'navigate', requiresUserConfirmation: false },
+  search_service_providers: { risk: 'navigate', requiresUserConfirmation: false },
   open_shop_search: { risk: 'navigate', requiresUserConfirmation: false },
   // This only asks the operating system for permission; it never reads GPS
   // coordinates on the server without the user's explicit device approval.
@@ -55,6 +57,7 @@ export const MUTATING_TOOL_NAMES = new Set<ApprovedToolName>([
   'navigate_to_screen',
   'open_content',
   'resolve_service_category',
+  'search_service_providers',
   'open_shop_search',
 ]);
 
@@ -65,7 +68,23 @@ export const LEGACY_TOOL_ALIASES: Record<string, ApprovedToolName> = {
   open_result_by_index: 'open_content',
 };
 
+export const providerSearchArgs = z.object({
+  service: z.string().trim().min(1).max(100),
+  intent: z.string().trim().min(1).max(100).nullish(),
+  areaLabel: z.string().trim().min(1).max(100).nullish(),
+  nearMe: z.boolean().default(false),
+  radiusKm: z.number().positive().max(100).nullish(),
+  openNow: z.boolean().default(false),
+  maxPrice: z.number().nonnegative().max(1e9).nullish(),
+  minRating: z.number().min(1).max(5).nullish(),
+  mode: z.enum(['center','home','online']).nullish(),
+  sort: z.enum(['closest','rating','price','relevance']).default('relevance'),
+  openResults: z.boolean().default(false),
+}).strict();
+export type ProviderSearchArgs = z.infer<typeof providerSearchArgs>;
+
 export const toolSchemas: Record<ApprovedToolName, z.ZodTypeAny> = {
+  search_service_providers: providerSearchArgs,
   navigate_to_screen: z.object({
     route: z.string(),
     params: z.record(z.unknown()).default({}),
@@ -114,6 +133,22 @@ export const toolSchemas: Record<ApprovedToolName, z.ZodTypeAny> = {
 };
 
 const toolDefinitions = [
+  {
+    name: 'search_service_providers' as const,
+    description: 'Find approved businesses offering a service. Use a short English service noun and a separate task description. Use null for unspecified filters. Only set openNow or nearMe when explicitly requested. A radius is measured from the device.',
+    parameters: {
+      type: 'object',
+      properties: {
+        service: {type:'string'}, intent: {type:['string','null'],description:'Service need only, without location or personal details'},
+        areaLabel: {type:['string','null'],description:'Explicit city, locality or six-digit PIN'},
+        nearMe:{type:'boolean'}, radiusKm:{type:['number','null']},openNow:{type:'boolean'},
+        maxPrice:{type:['number','null']},minRating:{type:['number','null']},
+        mode:{type:['string','null'],enum:['center','home','online',null]},
+        sort:{type:'string',enum:['closest','rating','price','relevance']},openResults:{type:'boolean'},
+      },
+      required:Object.keys(providerSearchArgs.shape),additionalProperties:false,
+    },
+  },
   {
     name: 'navigate_to_screen' as const,
     description:

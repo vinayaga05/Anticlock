@@ -1,3 +1,4 @@
+import { ProviderCardMedia } from '@/features/services/components/ProviderCardMedia';
 import React, { useEffect, useState } from 'react';
 import type { BusinessProfile } from '@anticlock/contracts';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +22,9 @@ type Props = {
   name: string;
   category: string;
   tagline: string | null;
+  providerId?: string;
+  introVideoUrl?: string | null;
+  mediaActive?: boolean;
   coverUrl: string | null;
   logoUrl: string | null;
   brand: BusinessBrand;
@@ -64,8 +68,16 @@ function HeaderButton({
       disabled={disabled}
       style={styles.headerButton}
     >
-      <GlassBackdrop variant={active ? 'selected' : 'media'} radius={glassTokens.radius.pill} />
-      <AppIcon name={icon} color="#FFFFFF" fill={active ? '#FFFFFF' : 'none'} size={20} />
+      <GlassBackdrop
+        variant={active ? 'selected' : 'media'}
+        radius={glassTokens.radius.pill}
+      />
+      <AppIcon
+        name={icon}
+        color="#FFFFFF"
+        fill={active ? '#FFFFFF' : 'none'}
+        size={20}
+      />
     </PressableScale>
   );
 }
@@ -73,14 +85,11 @@ function HeaderButton({
 export function BusinessProfileHeader(props: Props) {
   const theme = useTheme();
   const dark = theme.mode === 'dark';
-  const [coverFailed, setCoverFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
-  useEffect(() => setCoverFailed(false), [props.coverUrl]);
   useEffect(() => setLogoFailed(false), [props.logoUrl]);
   const surface = dark ? '#171D20' : '#FFFDF9';
   const ink = dark ? '#F8F3EA' : '#232A27';
   const muted = dark ? '#B5BDB8' : '#6B746E';
-  const openCover = props.coverUrl && !coverFailed ? props.onCover : undefined;
   const openLogo = props.logoUrl && !logoFailed ? props.onLogo : undefined;
   const LogoFrame = openLogo ? Pressable : View;
   return (
@@ -91,59 +100,73 @@ export function BusinessProfileHeader(props: Props) {
           { height: 276 + props.topInset, backgroundColor: props.brand.deep },
         ]}
       >
-        {props.coverUrl && !coverFailed ? (
-          <Image
-            testID="business-cover-image"
-            source={{ uri: props.coverUrl }}
-            onError={() => setCoverFailed(true)}
-            style={StyleSheet.absoluteFill}
-            resizeMode="cover"
-          />
-        ) : (
-          <Svg
-            style={StyleSheet.absoluteFill}
-            width="100%"
-            height="100%"
-            viewBox="0 0 400 320"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            <Defs>
-              <LinearGradient
-                id="businessFallbackCover"
-                x1="0"
-                y1="0"
-                x2="1"
-                y2="1"
-              >
-                <Stop offset="0" stopColor={props.brand.accent} />
-                <Stop offset="1" stopColor={props.brand.deep} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="400" height="320" fill="url(#businessFallbackCover)" />
-            <Circle
-              cx="330"
-              cy="80"
-              r="150"
-              fill="none"
-              stroke="#F5EDD8"
-              strokeOpacity="0.17"
-            />
-            <Circle
-              cx="330"
-              cy="80"
-              r="115"
-              fill="none"
-              stroke="#F5EDD8"
-              strokeOpacity="0.17"
-            />
-            <Path
-              d="M-10 290L175 0M60 320L245 0M130 350L315 0"
-              stroke="#F5EDD8"
-              strokeOpacity="0.09"
-            />
-            <Path d="M35 250H365" stroke="#F5EDD8" strokeOpacity="0.3" />
-          </Svg>
-        )}
+        <ProviderCardMedia
+          key={[
+            props.providerId,
+            props.introVideoUrl,
+            props.coverUrl,
+            props.logoUrl,
+          ].join(':')}
+          detail
+          active={props.mediaActive ?? true}
+          visible={props.mediaActive ?? true}
+          providerId={props.providerId}
+          name={props.name}
+          imageUrl={props.coverUrl ?? props.logoUrl ?? ''}
+          fallbackImageUrl={props.logoUrl ?? undefined}
+          videoUrl={props.introVideoUrl ?? undefined}
+          onImagePress={
+            props.coverUrl
+              ? url =>
+                  url === props.coverUrl ? props.onCover?.() : props.onLogo?.()
+              : undefined
+          }
+          placeholder={
+            <Svg
+              style={StyleSheet.absoluteFill}
+              width="100%"
+              height="100%"
+              viewBox="0 0 400 320"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <Defs>
+                <LinearGradient
+                  id="businessFallbackCover"
+                  x1="0"
+                  y1="0"
+                  x2="1"
+                  y2="1"
+                >
+                  <Stop offset="0" stopColor={props.brand.accent} />
+                  <Stop offset="1" stopColor={props.brand.deep} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="400" height="320" fill="url(#businessFallbackCover)" />
+              <Circle
+                cx="330"
+                cy="80"
+                r="150"
+                fill="none"
+                stroke="#F5EDD8"
+                strokeOpacity="0.17"
+              />
+              <Circle
+                cx="330"
+                cy="80"
+                r="115"
+                fill="none"
+                stroke="#F5EDD8"
+                strokeOpacity="0.17"
+              />
+              <Path
+                d="M-10 290L175 0M60 320L245 0M130 350L315 0"
+                stroke="#F5EDD8"
+                strokeOpacity="0.09"
+              />
+              <Path d="M35 250H365" stroke="#F5EDD8" strokeOpacity="0.3" />
+            </Svg>
+          }
+        />
         <Svg
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
@@ -159,15 +182,10 @@ export function BusinessProfileHeader(props: Props) {
           </Defs>
           <Rect width="100%" height="100%" fill="url(#businessCoverShade)" />
         </Svg>
-        {openCover ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open business cover"
-            onPress={openCover}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: props.topInset + 8 }]}>
+        <View
+          pointerEvents="box-none"
+          style={[styles.topBar, { paddingTop: props.topInset + 8 }]}
+        >
           <HeaderButton icon="back" label="Back" onPress={props.onBack} />
           <View pointerEvents="box-none" style={styles.topActions}>
             <HeaderButton
@@ -192,12 +210,15 @@ export function BusinessProfileHeader(props: Props) {
         <View pointerEvents="none" style={styles.coverCaption}>
           <Text style={styles.coverEyebrow}>THE BUSINESS EDIT</Text>
           <View style={styles.coverRule} />
-          <Text style={styles.coverCopy}>
-            Discover the people behind the craft.
-          </Text>
+          <Text style={styles.coverCopy}>Discover the people behind the craft.</Text>
         </View>
-        {openCover ? (
-          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.coverExpand}>
+        {props.coverUrl && !props.introVideoUrl ? (
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={styles.coverExpand}
+          >
             <GlassBackdrop variant="media" radius={glassTokens.radius.control} />
             <AppIcon name="images" size={16} color="#FFFFFF" />
           </View>
@@ -235,14 +256,16 @@ export function BusinessProfileHeader(props: Props) {
             )}
           </LogoFrame>
           {props.reviewStatus ? (
-            <View
-              style={[styles.approved, { backgroundColor: props.brand.soft }]}
-            >
-              <AppIcon name={props.reviewStatus === 'approved' ? 'verified' : 'clock'} size={14} color={props.brand.accent} />
-              <Text
-                style={[styles.approvedText, { color: props.brand.accent }]}
-              >
-                {props.reviewStatus === 'approved' ? 'Admin Approved' : 'Pending admin review'}
+            <View style={[styles.approved, { backgroundColor: props.brand.soft }]}>
+              <AppIcon
+                name={props.reviewStatus === 'approved' ? 'verified' : 'clock'}
+                size={14}
+                color={props.brand.accent}
+              />
+              <Text style={[styles.approvedText, { color: props.brand.accent }]}>
+                {props.reviewStatus === 'approved'
+                  ? 'Admin Approved'
+                  : 'Pending admin review'}
               </Text>
             </View>
           ) : null}
@@ -254,9 +277,7 @@ export function BusinessProfileHeader(props: Props) {
           {props.name}
         </Text>
         {props.tagline ? (
-          <Text style={[styles.tagline, { color: muted }]}>
-            {props.tagline}
-          </Text>
+          <Text style={[styles.tagline, { color: muted }]}>{props.tagline}</Text>
         ) : null}
         <View style={styles.facts}>
           {props.reviewCount > 0 && props.rating !== null ? (
@@ -291,11 +312,7 @@ export function BusinessProfileHeader(props: Props) {
             style={[
               styles.status,
               {
-                color: props.statusOpen
-                  ? dark
-                    ? '#94D6AD'
-                    : '#34634B'
-                  : muted,
+                color: props.statusOpen ? (dark ? '#94D6AD' : '#34634B') : muted,
               },
             ]}
           >

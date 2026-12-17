@@ -43,6 +43,8 @@ import { startPaymentWorker } from './payments/paymentWorker.js';
 import { referralAdminRoutes, referralRoutes } from './routes/referrals.js';
 import { startReferralJob } from './referrals/ReferralService.js';
 import { assistantRoutes } from './routes/assistant.js';
+import { monitorMedia } from './discovery/mediaMetrics.js';
+import { discoveryAdminRoutes } from './routes/provider-discovery.js';
 import { interestRoutes } from './routes/interests.js';
 import { contentMobileRoutes, contentPublicRoutes } from './routes/content.js';
 import { liveMobileRoutes, liveWebhookRoutes } from './routes/live.js';
@@ -162,6 +164,7 @@ app.use(
   }),
 );
 
+app.use('*', monitorMedia);
 app.use('/v1/*', personalPlayEdition);
 // Apply before HTTP and WebSocket routes, including deep-link targets.
 app.use('*', usernameSetupGate);
@@ -262,6 +265,7 @@ app.route('/admin', adminRoutes);
 app.route('/admin/dashboard', adminDashboardRoutes);
 app.route('/admin/courses', coursesAdminRoutes);
 app.route('/admin/provider', providerAdminRoutes);
+app.route('/admin/provider-discovery', discoveryAdminRoutes);
 app.route('/admin/business-review', businessReviewAdminRoutes);
 app.route('/admin/business-referral-earnings', businessEarningAdminRoutes);
 app.route('/admin/shop', shopAdminRoutes);

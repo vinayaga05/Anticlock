@@ -45,6 +45,7 @@ test('visible rows take turns after the first frame and failed sources are skipp
     }
     jest.advanceTimersByTime(120);
   });
+  expect(preview!.visibleIds).toEqual(['photo','a','b']);
   expect(preview!.activeId).toBe('a');
   act(() => jest.advanceTimersByTime(6000));
   expect(preview!.activeId).toBe('a');

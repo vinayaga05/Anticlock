@@ -10,6 +10,7 @@ export type InfluencerProfile = {
   displayName: string;
   photoUrl: string | null;
   bio: string;
+  location: string | null;
   categories: string[];
   portfolioVideoUrl: string | null;
 };

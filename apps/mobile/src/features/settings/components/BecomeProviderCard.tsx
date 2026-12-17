@@ -28,7 +28,7 @@ export function BecomeProviderCard({
       <GlassBackdrop variant="floating" radius={glassTokens.radius.card} />
       <View style={styles.copy}>
         <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
-          Become a Service Provider
+          Become a Business Partner
         </Text>
         <PressableScale
           testID="become-provider-action"

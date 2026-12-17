@@ -70,7 +70,8 @@ export function filterProviderResults(
       position && latitude != null && longitude != null
         ? distanceKm(position, { latitude, longitude })
         : undefined;
-    if (filters.nearby && (distance == null || distance > 25)) return [];
+    if (filters.nearby && (distance == null || distance > (filters.radiusKm ?? 25))) return [];
+    if (filters.mode && !provider.modes?.includes(filters.mode)) return [];
     if (
       filters.maxPrice != null &&
       (provider.priceFrom == null || provider.priceFrom > filters.maxPrice)
@@ -108,6 +109,7 @@ export function useProvidersAvailableToday(
   providers: MarketplaceProvider[],
   categoryId: string,
   enabled: boolean,
+  requestedMode?: SearchFilters['mode'],
 ) {
   const date = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const candidates = providers.flatMap(provider => {
@@ -115,8 +117,9 @@ export function useProvidersAvailableToday(
     const categories = provider.matchedCategoryId ? [provider.matchedCategoryId] : provider.categoryIds.filter(
       id => matchesCategoryOffering(categoryId, id),
     );
-    return categories.length && provider.modes?.length
-      ? [{ id: provider.id, categories, modes: provider.modes }]
+    const modes = provider.modes?.filter(mode => !requestedMode || mode === requestedMode);
+    return categories.length && modes?.length
+      ? [{ id: provider.id, categories, modes }]
       : [];
   });
   return useQuery({

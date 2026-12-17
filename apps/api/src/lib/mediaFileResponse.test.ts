@@ -61,3 +61,15 @@ test('normal GET and HEAD preserve representation/cache headers, with no HEAD bo
   }), headers);
   assert.equal(conditional.status, 200);
 });
+
+test('ranged delivery only reads requested bytes and skips storage for HEAD or 416',async()=>{
+  const { storedMediaResponse }=await import('./mediaFileResponse.js');
+  const reads:unknown[]=[];
+  const serve=(range:string,method='GET')=>storedMediaResponse(10,new Request('http://localhost/file',{method,headers:{range}}),headers,
+    async r=>{reads.push(r);return Buffer.from(bytes.slice(r?.start,r ? r.end+1:undefined));});
+  assert.equal((await serve('bytes=10-')).status,416);
+  assert.equal((await serve('bytes=2-3','HEAD')).status,200);
+  assert.deepEqual(reads,[]);
+  assert.deepEqual([...new Uint8Array(await (await serve('bytes=-2')).arrayBuffer())],[8,9]);
+  assert.deepEqual(reads,[{start:8,end:9}]);
+});

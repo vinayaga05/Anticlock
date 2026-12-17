@@ -1,3 +1,4 @@
+jest.mock('@tanstack/react-query',()=>({useQuery:()=>({}),useQueryClient:()=>({})}));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { useMarketplaceProviderQuery } from '@/shared/api/marketplaceHooks';
@@ -10,11 +11,14 @@ let mockProviderActionType = 'service_request';
 const providerId = '6a480af4-f63b-4f0b-a4c5-635df8a21c71';
 const providerCategoryId = 'service-category-from-api';
 
+jest.mock('react-native-video',()=>({__esModule:true,default:'native-video',ViewType:{TEXTURE:1}}));
 jest.mock('@react-navigation/native', () => ({
+  useIsFocused:()=>true,
   useNavigation: () => ({ navigate: mockNavigate }),
   useRoute: () => ({ params: { entityType: 'provider', entityId: providerId, categoryId: mockCategoryId } }),
 }));
 jest.mock('@/shared/api/marketplaceHooks', () => ({
+  useProviderGooglePhoto:()=>({}),
   isMarketplaceProviderId: () => true,
   useMarketplaceProviderQuery: jest.fn(),
 }));

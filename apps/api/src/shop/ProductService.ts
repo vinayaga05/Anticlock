@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { shopProviderVisibility } from './shopDiscoveryVisibility.js';
 import { and, desc, eq, ilike, isNull, isNotNull, inArray, lt, or, sql } from 'drizzle-orm';
 import type {
   CreateProductRequest,
@@ -70,6 +71,7 @@ export class ProductService {
       .innerJoin(providerMemberships, eq(providerMemberships.providerId, providers.id))
       .innerJoin(mobileUsers, eq(mobileUsers.id, providerMemberships.mobileUserId))
       .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(providers.listingReviewStatus, 'approved'),
+        eq(providers.businessType, 'ECOMMERCE_SELLER'),
         eq(mobileUsers.id, userId), eq(mobileUsers.isActive, true), inArray(providerMemberships.role, ['owner', 'admin']))).limit(1);
     const [merchant] = await (tx ? query.for('share') : query);
     if (!merchant) throw appError('You cannot manage this catalog.', 'forbidden', 403);
@@ -189,6 +191,12 @@ export class ProductService {
       id: request.publisherProfileId,
       type: request.publisherProfileType,
     });
+    if (owned.ref.type === 'business') {
+      const [seller] = await db.select({ id: providers.id }).from(providers).where(and(
+        eq(providers.id, owned.ref.id), eq(providers.businessType, 'ECOMMERCE_SELLER'),
+      ));
+      if (!seller) throw appError('Only shop businesses can create a product catalogue.', 'business_type_mismatch', 403);
+    }
     await mediaService.requireMobileContentAssets(ownerUserId, request.imageIds);
     const [duplicate] = await db.select({ id: products.id }).from(products).where(and(
       eq(products.ownerMobileUserId, ownerUserId),
@@ -236,6 +244,12 @@ export class ProductService {
     viewer?: PublisherRef,
   ) {
     if (product.ownerMobileUserId === userId) return true;
+    if (product.publisherProfileType === 'business' && product.publisherProfileId) {
+      const [shop] = await db.select({ id: providers.id }).from(providers).where(and(
+        eq(providers.id, product.publisherProfileId), shopProviderVisibility(userId, viewer),
+      )).limit(1);
+      if (!shop) return false;
+    }
     if (!product.publisherProfileId || !product.publisherProfileType) return product.status === 'published';
     const publisher = {
       id: product.publisherProfileId,

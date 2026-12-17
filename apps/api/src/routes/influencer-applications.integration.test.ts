@@ -58,7 +58,8 @@ describe('Influencer application and private evidence (PostgreSQL)', { skip: !da
       session.set(id, await signToken({ kind: 'admin', sub: id, name: 'Review test', email: '', roles: ['super_admin'] }));
     }
     for (const id of [applicant, expiredApplicant]) {
-      await sql`INSERT INTO mobile_users (id, phone, display_name) VALUES (${id}, ${`test-${id}`}, 'Public test account')`;
+      await sql`INSERT INTO mobile_users (id, phone, display_name, location)
+        VALUES (${id}, ${`test-${id}`}, 'Public test account', 'Nagercoil, Tamil Nadu')`;
       session.set(id, await signToken({ kind: 'mobile', sub: id, name: 'Applicant test', email: '', roles: [], permissions: [] }));
     }
     await sql`INSERT INTO influencer_profiles (mobile_user_id, username, display_name, bio, categories)
@@ -88,6 +89,7 @@ describe('Influencer application and private evidence (PostgreSQL)', { skip: !da
     assert.equal(application.legalName, 'Public test account');
     assert.equal(application.phone, `test-${applicant}`);
     assert.equal(application.email, null);
+    assert.equal(application.location, 'Nagercoil, Tamil Nadu');
     const [stored] = await sql`SELECT ciphertext FROM influencer_application_evidence WHERE application_id = ${application.id}`;
     assert.equal(stored.ciphertext.includes(fixtureImage.toString('base64url')), false);
     const path = `${adminBase}/${application.id}`;

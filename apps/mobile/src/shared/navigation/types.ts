@@ -235,7 +235,8 @@ type SharedSettingsRoutes = {
   MyOrders: { focusOrderId?: string } | undefined;
   ComingSoon: { title: string };
   SavedHub: undefined;
-  ProviderApplicationStart: { applicationId?: string; source?: 'influencer' } | undefined;
+  ProviderApplicationStart: { applicationId?: string; source?: 'influencer'; businessType?: import('@anticlock/contracts').BusinessType; resumeExisting?: boolean } | undefined;
+  ShopApplicationDraft: { applicationId: string };
   ProviderApplicationServices: { applicationId: string };
   ProviderApplicationForm: { applicationId: string; focusField?: string };
   ProviderApplicationReview: { applicationId: string };

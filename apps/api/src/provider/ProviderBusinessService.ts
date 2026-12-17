@@ -127,10 +127,14 @@ async function loadRatings(ids: string[]) {
   return new Map(rows.map(row => [row.id, { rating: row.rating, reviewCount: row.reviewCount }]));
 }
 
-function loadMarketplaceMedia(rows: ProviderRow[]) {
+export function loadMarketplaceMedia(
+  rows: Pick<ProviderRow, 'id' | 'isPrivate' | 'publicProfile'>[],
+  resolve: Parameters<typeof resolveMarketplaceMedia>[1] = (id, kind) =>
+    mediaService.getPublicContentDeliveryUrl(id, kind),
+) {
   return resolveMarketplaceMedia(
     rows,
-    (id, kind) => mediaService.getPublicContentDeliveryUrl(id, kind),
+    resolve,
     intros => db.select({
       providerId: contentPosts.authorProviderId,
       mediaId: contentPosts.duplicateClusterId,
@@ -147,8 +151,8 @@ function loadMarketplaceMedia(rows: ProviderRow[]) {
   );
 }
 
-function toCard(
-  row: ProviderRow,
+export function toCard(
+  row: Pick<ProviderRow, 'id' | 'name' | 'providerKind' | 'publicProfile' | 'createdAt' | 'listingReviewStatus'>,
   offerings: Awaited<ReturnType<typeof loadOfferings>>,
   stats: { rating: number; reviewCount: number } | undefined,
   media?: { avatarUrl: string | null; coverUrl: string | null; introVideoUrl: string | null },
@@ -223,6 +227,11 @@ export class ProviderBusinessService {
     const limit = query.limit ?? 20;
     const offset = query.offset ?? 0;
     const conditions: SQL[] = [
+      eq(providers.businessType, 'SERVICE_PROVIDER'),
+      eq(providers.listingReviewStatus, 'approved'),
+      eq(providers.isPrivate, false),
+      sql`EXISTS (SELECT 1 FROM provider_applications a WHERE a.id = ${providers.sourceApplicationId}
+        AND a.mobile_user_id = ${providers.mobileUserId} AND a.status = 'approved' AND a.business_type = 'SERVICE_PROVIDER')`,
       eq(providers.status, 'active'),
       eq(mobileUsers.isActive, true),
       sql`EXISTS (
@@ -292,10 +301,7 @@ export class ProviderBusinessService {
     };
   }
 
-  async getMarketplaceProvider(
-    providerId: string,
-    viewerUserId?: string,
-  ): Promise<MarketplaceProviderCard> {
+  private async marketplaceRow(providerId: string, viewerUserId?: string) {
     if (!/^[0-9a-f-]{36}$/i.test(providerId)) {
       throw appError('Provider not found', 'not_found', 404);
     }
@@ -306,6 +312,11 @@ export class ProviderBusinessService {
       .where(
         and(
           eq(providers.id, providerId),
+          eq(providers.businessType, 'SERVICE_PROVIDER'),
+          eq(providers.listingReviewStatus, 'approved'),
+          eq(providers.isPrivate, false),
+          sql`EXISTS (SELECT 1 FROM provider_applications a WHERE a.id = ${providers.sourceApplicationId}
+            AND a.mobile_user_id = ${providers.mobileUserId} AND a.status = 'approved' AND a.business_type = 'SERVICE_PROVIDER')`,
           eq(providers.status, 'active'),
           eq(mobileUsers.isActive, true),
           viewerUserId
@@ -320,12 +331,27 @@ export class ProviderBusinessService {
       )
       .limit(1);
     if (!row) throw appError('Provider not found', 'not_found', 404);
+    return row.provider;
+  }
+
+  // Fallback lookup uses the same visibility and block checks, without rebuilding the card.
+  async getMarketplacePlace(providerId: string, viewerUserId?: string) {
+    const provider = await this.marketplaceRow(providerId, viewerUserId);
+    const { city, area, pincode } = publicProfileView(provider);
+    return { id: provider.id, name: provider.name, city, area, pincode };
+  }
+
+  async getMarketplaceProvider(
+    providerId: string,
+    viewerUserId?: string,
+  ): Promise<MarketplaceProviderCard> {
+    const provider = await this.marketplaceRow(providerId, viewerUserId);
     const [offerings, ratings, media] = await Promise.all([
       loadOfferings([providerId], true),
       loadRatings([providerId]),
-      loadMarketplaceMedia([row.provider]),
+      loadMarketplaceMedia([provider]),
     ]);
-    return toCard(row.provider, offerings, ratings.get(providerId), media.get(providerId));
+    return toCard(provider, offerings, ratings.get(providerId), media.get(providerId));
   }
 
   /** Throws 404 unless the user is a member of an active business. */

@@ -831,6 +831,9 @@ export function BusinessProfileScreen() {
             .slice(0, 2)
             .join(' · ')}
           tagline={business.tagline}
+          providerId={business.verified ? business.id : undefined}
+          introVideoUrl={business.introVideoUrl}
+          mediaActive={!compactHeader && !profilePhoto}
           coverUrl={business.coverUrl}
           logoUrl={business.avatarUrl}
           brand={brand}

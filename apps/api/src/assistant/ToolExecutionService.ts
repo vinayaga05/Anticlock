@@ -11,6 +11,7 @@ import {
   requestUserLocation,
   resolveServiceCategory,
   searchPosts,
+  searchServiceProviders,
   searchReels,
   searchUsers,
   type ToolContext,
@@ -23,6 +24,7 @@ import {
   normalizeToolName,
   parseToolArguments,
   type ApprovedToolName,
+  type ProviderSearchArgs,
 } from './tools/definitions.js';
 
 type ToolHandler = (
@@ -31,6 +33,7 @@ type ToolHandler = (
 ) => Promise<ToolResult>;
 
 const TOOL_HANDLERS: Record<ApprovedToolName, ToolHandler> = {
+  search_service_providers: (args, ctx) => searchServiceProviders(args as ProviderSearchArgs, ctx),
   navigate_to_screen: (args, ctx) =>
     navigateToScreen(args as { route: string; params?: Record<string, unknown> }, ctx),
   search_reels: (args, ctx) =>
@@ -233,6 +236,7 @@ export class ToolExecutionService {
       return `Finding ${String(args.query ?? 'services')} for you...`;
     if (name === 'open_shop_search') return 'Opening Shop...';
     if (name === 'request_user_location') return 'Checking location access...';
+    if (name === 'search_service_providers') return 'Checking approved service providers...';
     return `Running ${name}...`;
   }
 }

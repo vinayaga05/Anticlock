@@ -11,6 +11,9 @@ const keys: Record<GenieActionDomain, Array<keyof SearchFilters>> = {
     'q',
     'areaLabel',
     'nearby',
+    'radiusKm',
+    'intent',
+    'mode',
     'sort',
     'maxPrice',
     'minRating',
@@ -55,6 +58,8 @@ export function validateSearch(
       return null;
     if (key === 'availability' && value !== 'today' && value !== 'open_now')
       return null;
+    if (key === 'mode' && value !== 'center' && value !== 'home' && value !== 'online') return null;
+    if (key === 'radiusKm' && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 100 || raw.nearby !== true)) return null;
     if (
       key === 'minRating' &&
       (typeof value !== 'number' ||
@@ -84,7 +89,7 @@ export function validateSearch(
     )
       return null;
     if (
-      ['q', 'categoryId', 'treeId', 'areaLabel', 'sport'].includes(key) &&
+      ['q', 'intent', 'categoryId', 'treeId', 'areaLabel', 'sport'].includes(key) &&
       (typeof value !== 'string' || !value.trim() || value.length > 100)
     )
       return null;
@@ -120,6 +125,7 @@ export function validateSearch(
 }
 
 const aliases: Record<string, string[]> = {
+  'health.doctors': ['clinic', 'hospital'],
   'home.plumber': ['plumbing', 'pipe repair', 'leaking pipe'],
   'health.physiotherapist': [
     'physio',
@@ -127,7 +133,8 @@ const aliases: Record<string, string[]> = {
     'physical therapy',
     'physical therapist',
   ],
-  'fitness.personal_trainer': [
+  'fitness.gym': [
+    'personal trainer',
     'fitness trainer',
     'gym trainer',
     'personal training',
@@ -251,7 +258,10 @@ export function interpretSearch(
   previous?: SearchContext | null,
   waiting?: 'area' | 'budget' | 'category',
 ): Interpretation {
-  const plain = text.trim().replace(/[.?!]+$/, '');
+  const rawText = text.trim().replace(/[.?!]+$/, '');
+  const distance = /\b(?:within\s+|under\s+|up to\s+)?(\d+(?:\.\d+)?)\s*(?:km|kilomet(?:er|re)s?)\b/i.exec(rawText);
+  const radiusKm = distance ? Number(distance[1]) : undefined;
+  const plain = distance ? rawText.replace(distance[0], ' ').replace(/\s+/g,' ').trim() : rawText;
   const norm = singular(normalize(plain));
   const ordinal =
     /\b(first|second|third|fourth|fifth|last|\d+(?:st|nd|rd|th)?)\b/i
@@ -292,7 +302,7 @@ export function interpretSearch(
     readAmount(maxPrice.exec(plain)) ??
     (waiting === 'budget' ? readAmount(budgetAnswer.exec(plain)) : undefined);
   const minRating = readAmount(rating.exec(plain));
-  const isNear = near.test(plain) && !clearArea.test(plain);
+  const isNear = (near.test(plain) || radiusKm != null) && !clearArea.test(plain);
   const wantsClosest = closest.test(plain);
   const areaMatch = Array.from(
     plain.matchAll(
@@ -307,10 +317,12 @@ export function interpretSearch(
     !find
       ? plain
       : undefined;
-  const area =
-    areaMatch && !/^(?:me|here|there|nearby|my area)$/i.test(areaMatch)
+  const explicitPin = /\b(?:in|near|pin(?:\s*code)?)\s*(?:pin(?:\s*code)?\s*)?([1-9]\d{5})\b/i.exec(plain)?.[1]
+    ?? (budget == null ? /\b([1-9]\d{5})\b/.exec(plain)?.[1] : undefined);
+  const area = explicitPin ?? (
+    areaMatch && !/^(?:me|here|there|nearby|my area|my pin(?:\s*code)?)$/i.test(areaMatch)
       ? areaMatch
-      : typedArea;
+      : typedArea);
   const clear = /^(?:clear|reset|remove)\s+(?:all\s+)?filters?$/i.test(plain);
   const availability = /\bopen now\b/i.test(plain)
     ? 'open_now'
@@ -392,7 +404,7 @@ export function interpretSearch(
     domain = 'services';
   } else if (
     match &&
-    (find ||
+    (find || isNear || Boolean(area) ||
       waiting === 'category' ||
       /^actually\b/i.test(plain) ||
       norm === match.term)
@@ -437,11 +449,14 @@ export function interpretSearch(
         .trim() || undefined;
   }
   if (!domain) return { type: 'conversation' };
+  if (domain === 'services' && radiusKm != null && (radiusKm <= 0 || radiusKm > 100))
+    return {type:'question',text:'Choose a distance above 0 and up to 100 km.'};
   const previousFilters = domain === previous?.domain ? previous.filters : {};
   const changingCategory =
     base.categoryId != null && base.categoryId !== previousFilters.categoryId;
   const otherFilters = { ...previousFilters };
   delete otherFilters.q;
+  delete otherFilters.intent;
   const compatibleFilters = changingCategory
     ? validateSearch(domain, { ...otherFilters, ...base })?.filters
     : previousFilters;
@@ -458,11 +473,13 @@ export function interpretSearch(
   if (clearArea.test(plain)) {
     delete filters.areaLabel;
     delete filters.nearby;
+    delete filters.radiusKm;
     if (filters.sort === 'closest') delete filters.sort;
   }
   if (area) {
     filters.areaLabel = area;
     delete filters.nearby;
+    delete filters.radiusKm;
     if (filters.sort === 'closest') delete filters.sort;
   }
   if (minRating != null) filters.minRating = minRating;
@@ -476,10 +493,20 @@ export function interpretSearch(
   if (sortPrice.test(plain)) filters.sort = 'price';
   if (/\b(?:highest price|price high to low)\b/i.test(plain))
     filters.sort = 'highPrice';
-  if (isNear && !area) {
-    delete filters.areaLabel;
+  if (domain === 'services') {
+    const task = /\b(?:who (?:can |specialise[s]? in )?|speciali[sz]ing in |to (?:fix |repair ))(.+?)(?=\s+(?:in|near|under|below|open now|rated|available)\b|$)/i.exec(plain)?.[1];
+    if (task && !/^(?:are|is) available/i.test(task)) filters.intent = task.trim().slice(0,100);
+    else if (match?.term === 'leaking pipe' || match?.term === 'pipe repair') filters.intent = match.term;
+    if (/\b(?:home visit|at home)\b/i.test(plain)) filters.mode = 'home';
+    if (/\bonline\b/i.test(plain)) filters.mode = 'online';
+    if (/\bnear my pin(?:\s*code)?\b/i.test(plain) && !area && !filters.areaLabel)
+      return { type:'question',text:'Which six-digit PIN should I search?',waiting:'area',context:{domain,filters} };
+  }
+  if (isNear && (!area || radiusKm != null)) {
+    if (!area) delete filters.areaLabel;
     filters.nearby = true;
-    filters.sort = 'closest';
+    if (radiusKm != null) filters.radiusKm = radiusKm;
+    if (!filters.intent && filters.sort !== 'price' && filters.sort !== 'rating') filters.sort = 'closest';
   }
   if (wantsClosest) filters.sort = 'closest';
   const cleaned = validateSearch(domain, filters);
@@ -504,6 +531,6 @@ export function interpretSearch(
   return {
     type: 'search',
     context: cleaned,
-    needsLocation: domain === 'services' && (wantsClosest || (isNear && !area)),
+    needsLocation: domain === 'services' && (wantsClosest || radiusKm != null || (isNear && !area)),
   };
 }

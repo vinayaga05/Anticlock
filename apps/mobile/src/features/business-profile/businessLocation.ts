@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 
-/** Only requested when the viewer taps Show distance. Coordinates stay on-device. */
+/** Reads a point on-device. Genie separately confirms sharing for a nearby search. */
 export async function locateBusinessViewer(
   title = 'Distance to this business',
   message = 'Use your location to show the distance to this business.',

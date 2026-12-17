@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BusinessTypeSchema, ShopApplicationDraftSchema } from './business-partner.js';
 import { PilotServiceDetailsSchema, PilotServiceTemplateIdSchema } from './pilot-service-workflow.js';
 
 export const ProviderKindSchema = z.enum(['business', 'individual']);
@@ -291,6 +292,8 @@ export const PROVIDER_FORM_FIELD_ALIASES: Record<string, string> = {
 
 export const CreateProviderApplicationRequestSchema = z.object({
   source: z.enum(['direct', 'influencer']).optional(),
+  businessType: BusinessTypeSchema.optional(),
+  resumeExisting: z.boolean().optional(),
 });
 export type CreateProviderApplicationRequest = z.infer<
   typeof CreateProviderApplicationRequestSchema
@@ -342,6 +345,8 @@ export const ProviderApplicationSummarySchema = z.object({
   visibility: z.enum(['private', 'public']).optional(),
   id: z.string().uuid(),
   businessName: z.string(),
+  businessType: BusinessTypeSchema.nullable().optional(),
+  revision: z.number().int().nonnegative().optional(),
   providerKind: ProviderKindSchema,
   status: ProviderApplicationStatusSchema,
   categoryIds: z.array(z.string()),
@@ -391,6 +396,7 @@ export type ProviderMediaPreview = z.infer<typeof ProviderMediaPreviewSchema>;
 
 export const ProviderApplicationDetailSchema =
   ProviderApplicationSummarySchema.extend({
+    shopDraft: ShopApplicationDraftSchema.nullable().optional(),
     commonPayload: ProviderApplicationDraftCommonPayloadSchema,
     dynamicPayload: z.record(z.unknown()),
     documents: z.array(ProviderApplicationDocumentSchema),
@@ -555,6 +561,7 @@ export const MarketplaceProviderCardSchema = z.object({
   avatarUrl: z.string().url().nullable(),
   coverUrl: z.string().url().nullable(),
   introVideoUrl: z.string().url().nullable().optional(),
+  distanceKm: z.number().nonnegative().optional(),
   latitude: z.number().nullable().optional(),
   longitude: z.number().nullable().optional(),
   pincode: z.string().nullable().optional(),

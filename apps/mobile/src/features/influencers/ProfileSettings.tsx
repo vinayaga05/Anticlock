@@ -133,6 +133,7 @@ export function InfluencerProfileTab() {
       <InfluencerProfileForm key={profile.id} profile={profile}
         onSaved={() => Alert.alert('Influencer profile saved')} />
       <Section title="Your public profile">
+        {profile.location ? <Copy>{profile.location}</Copy> : null}
         <Copy>{publicInfo?.score.status === 'scored' ? `Profile Score ${publicInfo.score.percent}%` : 'New influencer'}</Copy>
         <Copy>{publicInfo?.reviewCount ?? 0} verified seller reviews</Copy>
         <Button title="View public profile" variant="secondary" onPress={() => navigation.navigate('InfluencerPublic', { username: profile.username })} />

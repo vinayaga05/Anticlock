@@ -64,9 +64,11 @@ describe('local Shop offers (PostgreSQL)', { skip: !database }, () => {
     app = new Hono().route(offerPath, shopOfferRoutes).route(adminPath, shopOfferAdminRoutes);
     await db.insert(schema.mobileUsers).values([ownerId, buyerId, otherBuyerId].map(id => ({ id, phone: id, displayName: 'Shop fixture' })));
     const [application] = await db.insert(schema.providerApplications).values({
+      businessType: 'ECOMMERCE_SELLER',
       mobileUserId: ownerId, publicationVisibility: 'public', status: 'approved',
     }).returning({ id: schema.providerApplications.id });
     await db.insert(schema.providers).values({
+      businessType: 'ECOMMERCE_SELLER',
       id: providerId, mobileUserId: ownerId, name: 'Shop fixture', sourceApplicationId: application!.id,
     });
     await db.insert(schema.productCategories).values({ id: categoryId, name: 'Offer category', slug: categoryId });

@@ -14,7 +14,7 @@ import {
 import { mediaService } from '../media/MediaService.js';
 import { mediaAccessPolicy } from '../media/MediaAccessPolicy.js';
 import { httpError } from '../lib/httpError.js';
-import { mediaFileResponse } from '../lib/mediaFileResponse.js';
+import { storedMediaResponse } from '../lib/mediaFileResponse.js';
 
 export const mediaAdminRoutes = new Hono<AppEnv>();
 
@@ -196,11 +196,10 @@ mediaAdminRoutes.get(
           404,
         );
       }
-      const buf = await mediaService.getFileBuffer(bucket, key);
-      return mediaFileResponse(new Uint8Array(buf), c.req.raw, {
+      return await storedMediaResponse(asset.byteSize, c.req.raw, {
         'Content-Type': asset.mimeType ?? 'application/octet-stream',
         'Cache-Control': 'private, max-age=60',
-      });
+      }, range=>mediaService.getFileBuffer(bucket,key,range));
     } catch (err) {
       const { status, body } = httpError(err, 'media');
       return c.json(body, status);
@@ -292,11 +291,10 @@ mediaPublicRoutes.get('/file/:bucket/:key{.+}', async c => {
         404,
       );
     }
-    const buf = await mediaService.getFileBuffer(bucket, key);
-    return mediaFileResponse(new Uint8Array(buf), c.req.raw, {
+    return await storedMediaResponse(asset.byteSize, c.req.raw, {
       'Content-Type': asset.mimeType ?? 'application/octet-stream',
       'Cache-Control': 'public, max-age=300',
-    });
+    }, range=>mediaService.getFileBuffer(bucket,key,range));
   } catch (err) {
     const { status, body } = httpError(err, 'media');
     return c.json(body, status);

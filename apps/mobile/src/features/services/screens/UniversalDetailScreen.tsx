@@ -26,6 +26,7 @@ import { RootStackParamList } from '@/shared/navigation/types';
 import { useCartStore } from '@/shared/store/cartStore';
 import { useContentProfileQuery } from '@/shared/api/storyHooks';
 import { softFill } from '@/shared/theme/colors';
+import { ProviderCardMedia } from '@/features/services/components/ProviderCardMedia';
 
 function MetaChip({
   icon,
@@ -330,7 +331,7 @@ export function UniversalDetailScreen() {
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <ScreenContainer scrollable tabAware={false} contentStyle={{ paddingBottom: 100 }}>
         <Animated.View entering={FadeIn.duration(360)} style={styles.heroWrap}>
-          {imageUrl ? (
+          {provider || imageUrl ? (
             <View
               style={[
                 styles.hero,
@@ -344,7 +345,18 @@ export function UniversalDetailScreen() {
               <View style={styles.heroPlaceholder}>
                 <AppIcon name="briefcase" size={42} color={theme.colors.primary} />
               </View>
-              <Image source={{ uri: imageUrl }} style={styles.heroImage} />
+              {provider ? (
+                <ProviderCardMedia
+                  key={[provider.id,provider.introVideoUrl,provider.imageUrl,provider.fallbackImageUrl].join(':')}
+                  providerId={isRealProvider ? provider.id:undefined}
+                  name={title}
+                  detail
+                  active
+                  imageUrl={provider.imageUrl}
+                  fallbackImageUrl={provider.fallbackImageUrl}
+                  videoUrl={provider.introVideoUrl}
+                />
+              ) : <Image source={{ uri: imageUrl }} style={styles.heroImage} />}
               <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
                 <Defs>
                   <LinearGradient id="detailHeroShade" x1="0" y1="0" x2="0" y2="1">
@@ -382,7 +394,7 @@ export function UniversalDetailScreen() {
         {showIntroSection ? (
           <ProviderIntroVideoSection
             clips={clips}
-            fallbackPosterUrl={imageUrl || undefined}
+            fallbackPosterUrl={imageUrl || provider?.fallbackImageUrl}
             providerName={title}
             clipCount={providerProfileQuery.data?.counts.clips ?? clips.length}
             loading={providerClipsQuery.isLoading}

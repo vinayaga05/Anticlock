@@ -63,6 +63,15 @@ export async function apiFetch<T>(
   return (await res.json()) as T;
 }
 
+export async function apiFetchBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(init.headers);
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: 'include' });
+  if (!res.ok) throw new ApiClientError(res.status, 'request_failed', 'Unable to load image.');
+  return res.blob();
+}
+
 /** Direct binary PUT (local upload target or custom headers). */
 export async function apiPutBinary(
   url: string,

@@ -28,6 +28,7 @@ import { useGenieSearch, type SearchFilters } from '@/features/assistant/search/
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import { filterProviderResults, useProvidersAvailableToday } from '@/features/assistant/search/providerSearch';
 import { ProviderCard } from '@/features/services/components/ProviderCard';
+import { ProviderLocationFilter } from '@/features/services/components/ProviderLocationFilter';
 import { pilotServicePriceLabel } from '@/features/business-profile/components/PilotServicePresentation';
 import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
 import { useProviderListPreview } from '@/features/services/components/useProviderListPreview';
@@ -65,6 +66,7 @@ export function ServiceCategoryScreen() {
     areaLabel, sort: initialSort === 'rating' || initialSort === 'price' ? initialSort : undefined,
   }));
   const position = useGenieSearch(s => s.position);
+  const [editLocation, setEditLocation] = useState(false);
   const sort = filters.sort === 'rating' || filters.sort === 'price' ? filters.sort : 'near';
   const { searchQuery, onChangeText, scrollRef, onScroll } =
     useSearchScrollRestoration(initialQ ?? '');
@@ -79,9 +81,18 @@ export function ServiceCategoryScreen() {
 
   // Approved businesses offering this category (or a sub-category) come
   // from the API; fixtures are only used when the app runs offline.
+  const needsPoint = filters.nearby || filters.sort === 'closest';
+  const serverFilters = marketplaceUsesApi && Boolean(needsPoint || filters.areaLabel || filters.intent || filters.mode ||
+    filters.maxPrice != null || filters.minRating || filters.availability === 'open_now' || filters.sort || filters.verified);
   const providersQuery = useMarketplaceProvidersQuery({
     categoryId,
     limit: 50,
+    ...(serverFilters ? {discovery:{
+      ...(needsPoint ? {position,radiusKm: filters.radiusKm ?? 25} : {}),
+      areaLabel:filters.areaLabel, intent:filters.intent, mode:filters.mode,
+      maxPrice: filters.maxPrice, minRating: filters.minRating, openNow:filters.availability==='open_now',
+      sort: filters.sort==='price'||filters.sort==='rating'||filters.sort==='closest' ? filters.sort : 'relevance' as const,
+    }} : {}),
   });
   const providers = useMemo(
     () => providersQuery.data ?? [],
@@ -115,8 +126,9 @@ export function ServiceCategoryScreen() {
       ),
     [providers, normalizedQuery],
   );
-  const candidates = useMemo(() => filterProviderResults(textMatches, filters, position), [textMatches, filters, position]);
-  const availability = useProvidersAvailableToday(candidates, categoryId, filters.availability === 'today');
+  const candidates = useMemo(() => serverFilters ? textMatches : filterProviderResults(textMatches, filters, position),
+    [textMatches, filters, position, serverFilters]);
+  const availability = useProvidersAvailableToday(candidates, categoryId, filters.availability === 'today', filters.mode);
   const checkingToday = filters.availability === 'today' && candidates.some(p => p.serviceDetails?.action !== 'contact' && p.modes?.length && p.categoryIds.length);
   const availabilityError = checkingToday && availability.isError;
   const loadingResults = Boolean(providersQuery.isLoading || providersQuery.isFetching || (checkingToday && availability.isFetching));
@@ -208,6 +220,7 @@ export function ServiceCategoryScreen() {
           <ProviderCard
             provider={provider}
             onPlayVideo={id => openProviderVideo(navigation, rows, id)}
+            visible={preview.visibleIds.includes(provider.id)}
             previewActive={preview.activeId === provider.id}
             onPreviewReady={preview.onPreviewReady}
             onPreviewFailed={preview.onPreviewFailed}
@@ -253,6 +266,7 @@ export function ServiceCategoryScreen() {
     message:metadataUnavailable ? 'The current API doesn’t provide the data needed for that filter.' : undefined,
     partial:isProviderList && providers.length === 50,rows:resultRows,
   }, next=>{
+    setEditLocation(false);
     const { q, ...filtersForCategory } = next;
     delete filtersForCategory.categoryId;
     delete filtersForCategory.treeId;
@@ -279,8 +293,8 @@ export function ServiceCategoryScreen() {
   ) : null;
   const refreshControl = (
     <RefreshControl
-      refreshing={serviceDetail.isRefetching}
-      onRefresh={() => { void serviceDetail.refetch(); }}
+      refreshing={serviceDetail.isRefetching || Boolean(providersQuery.isRefetching)}
+      onRefresh={() => { void serviceDetail.refetch(); if (isProviderList) void providersQuery.refetch?.(); }}
     />
   );
 
@@ -355,17 +369,39 @@ export function ServiceCategoryScreen() {
       />
       <FilterPills
         activeId={sort}
-        onChange={id => setFilters(current => ({...current,sort: id === 'rating' || id === 'price' ? id : current.nearby ? 'closest' : undefined}))}
+        onChange={id => {
+          if (id === 'near' && marketplaceUsesApi) {
+            setEditLocation(value => !value);
+            return;
+          }
+          setFilters(current => ({...current,sort: id === 'rating' || id === 'price' ? id : current.nearby ? 'closest' : undefined}));
+        }}
         accent={accent}
         pills={[
-          { id: 'near', label: 'Near you' },
+          { id: 'near', label: marketplaceUsesApi ? 'Location' : 'Near you' },
           { id: 'rating', label: 'Top rated' },
           { id: 'price', label: 'Price' },
         ]}
       />
 
+      {editLocation && <ProviderLocationFilter
+        areaLabel={filters.areaLabel}
+        radiusKm={filters.radiusKm}
+        onClose={() => setEditLocation(false)}
+        onApply={choice => {
+          if ('position' in choice) {
+            useGenieSearch.getState().setPosition(choice.position);
+            setFilters(current => ({...current, areaLabel:undefined, nearby:true, radiusKm:choice.radiusKm, sort:'closest'}));
+          } else {
+            setFilters(current => ({...current, areaLabel:choice.areaLabel, nearby:undefined, radiusKm:undefined,
+              sort:current.sort==='closest' ? undefined : current.sort}));
+          }
+          setEditLocation(false);
+        }}
+      />}
       <SearchFilterChips filters={filters} onClear={key => setFilters(current => ({
         ...current, [key]:undefined,
+        ...(key === 'nearby' ? {radiusKm:undefined} : {}),
         ...(key === 'nearby' && current.sort === 'closest' ? {sort:undefined} : {}),
       }))} />
 

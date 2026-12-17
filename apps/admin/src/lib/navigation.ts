@@ -21,6 +21,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'people', label: 'People & Providers', icon: 'users', items: [
       { href: '/providers', label: 'Providers', permission: 'provider.read' },
       { href: '/business-review', label: 'Business Review', permission: 'provider.read' },
+      { href: '/provider-discovery', label: 'Provider Discovery', permission: 'provider.read' },
       { href: '/app-users', label: 'App users', permission: 'users.read' },
     ],
   },

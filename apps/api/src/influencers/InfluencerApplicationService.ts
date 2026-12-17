@@ -66,7 +66,7 @@ function evidenceType(bytes: Buffer): EvidenceType {
   throw new ApiError(400, 'invalid_identity_evidence', 'Choose a redacted JPEG or PNG image no larger than 24 megapixels.');
 }
 
-function applicationView(application: Application) {
+function applicationView(application: Application, location: string | null) {
   return {
     id: application.id,
     version: application.version,
@@ -74,6 +74,7 @@ function applicationView(application: Application) {
     legalName: application.legalName,
     email: application.email,
     phone: application.phone,
+    location,
     documentType: application.documentType,
     reason: application.reason,
     submittedAt: application.submittedAt.toISOString(),
@@ -83,8 +84,10 @@ function applicationView(application: Application) {
 }
 
 export async function getInfluencerApplication(mobileUserId: string) {
-  const [application] = await db.select().from(applications).where(eq(applications.mobileUserId, mobileUserId));
-  return { application: application ? applicationView(application) : null, evidenceUploadAvailable: Boolean(identityKey()) };
+  const [row] = await db.select({ application: applications, location: mobileUsers.location }).from(applications)
+    .innerJoin(mobileUsers, eq(mobileUsers.id, applications.mobileUserId))
+    .where(eq(applications.mobileUserId, mobileUserId));
+  return { application: row ? applicationView(row.application, row.location) : null, evidenceUploadAvailable: Boolean(identityKey()) };
 }
 
 export async function submitInfluencerApplication(
@@ -99,7 +102,9 @@ export async function submitInfluencerApplication(
   const bytes = Buffer.from(await file.arrayBuffer());
   const mimeType = evidenceType(bytes);
   const saved = await db.transaction(async tx => {
-    const [account] = await tx.select({ id: mobileUsers.id, displayName: mobileUsers.displayName, phone: mobileUsers.phone }).from(mobileUsers)
+    const [account] = await tx.select({
+      id: mobileUsers.id, displayName: mobileUsers.displayName, phone: mobileUsers.phone, location: mobileUsers.location,
+    }).from(mobileUsers)
       .where(and(eq(mobileUsers.id, mobileUserId), eq(mobileUsers.isActive, true))).for('update');
     if (!account) throw new ApiError(403, 'forbidden', 'An active mobile account is required.');
     const [existing] = await tx.select().from(applications).where(eq(applications.mobileUserId, mobileUserId)).for('update');
@@ -120,9 +125,9 @@ export async function submitInfluencerApplication(
     await tx.insert(evidence).values({ applicationId: id, mimeType, ciphertext: seal(bytes, key, id, version, mimeType),
       expiresAt: new Date(now.getTime() + retentionMs) });
     await tx.insert(events).values({ applicationId: id, actorId: mobileUserId, version, event: 'submitted' });
-    return application;
+    return { application, location: account.location };
   });
-  return { application: applicationView(saved), evidenceUploadAvailable: true };
+  return { application: applicationView(saved.application, saved.location), evidenceUploadAvailable: true };
 }
 
 export async function requireApprovedInfluencerApplication(mobileUserId: string, executor: typeof db | Transaction = db) {
@@ -146,6 +151,7 @@ export async function listInfluencerApplications(status: InfluencerApplicationSt
     application: applications,
     evidenceExpiresAt: evidence.expiresAt,
     activeAccount: mobileUsers.isActive,
+    location: mobileUsers.location,
   }).from(applications)
     .innerJoin(mobileUsers, eq(mobileUsers.id, applications.mobileUserId))
     .leftJoin(evidence, eq(evidence.applicationId, applications.id))
@@ -153,8 +159,8 @@ export async function listInfluencerApplications(status: InfluencerApplicationSt
     .orderBy(...(status === 'pending' ? [asc(applications.submittedAt), asc(applications.id)] : [desc(applications.decidedAt), desc(applications.id)]))
     .limit(26).offset(page * 25);
   return {
-    applications: rows.slice(0, 25).map(({ application, evidenceExpiresAt, activeAccount }) => ({
-      ...applicationView(application), evidenceExpiresAt: evidenceExpiresAt?.toISOString() ?? null, activeAccount,
+    applications: rows.slice(0, 25).map(({ application, evidenceExpiresAt, activeAccount, location }) => ({
+      ...applicationView(application, location), evidenceExpiresAt: evidenceExpiresAt?.toISOString() ?? null, activeAccount,
     })),
     hasNextPage: rows.length > 25,
   };
@@ -234,7 +240,9 @@ export async function reviewInfluencerApplication(
     return updated;
   });
   await notifyApplication(saved);
-  return { application: applicationView(saved) };
+  const [account] = await db.select({ location: mobileUsers.location }).from(mobileUsers)
+    .where(eq(mobileUsers.id, saved.mobileUserId));
+  return { application: applicationView(saved, account?.location ?? null) };
 }
 
 export async function expireInfluencerApplicationEvidence(now = new Date()) {

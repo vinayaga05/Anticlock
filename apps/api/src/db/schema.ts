@@ -473,6 +473,7 @@ export const providerFormSchemas = pgTable("provider_form_schemas", {
 
 export const providers = pgTable("providers", {
   id: uuid("id").defaultRandom().primaryKey(),
+  businessType: text('business_type').$type<'SERVICE_PROVIDER' | 'ECOMMERCE_SELLER'>(),
   mobileUserId: uuid("mobile_user_id")
     .notNull()
     .references(() => mobileUsers.id, { onDelete: "cascade" }),
@@ -1166,6 +1167,9 @@ export const providerServiceOfferings = pgTable(
 
 export const providerApplications = pgTable("provider_applications", {
   id: uuid("id").defaultRandom().primaryKey(),
+  businessType: text('business_type').$type<'SERVICE_PROVIDER' | 'ECOMMERCE_SELLER'>(),
+  revision: integer('revision').notNull().default(0),
+  shopDraft: jsonb('shop_draft').$type<import('@anticlock/contracts').ShopApplicationDraft>(),
   mobileUserId: uuid("mobile_user_id")
     .notNull()
     .references(() => mobileUsers.id, { onDelete: "cascade" }),

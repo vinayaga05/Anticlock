@@ -62,6 +62,10 @@ export function ProviderBusinessesScreen() {
   };
 
   const resumeEditing = (application: (typeof applications)[number]) => {
+    if (application.businessType === 'ECOMMERCE_SELLER') {
+      navigation.navigate('ShopApplicationDraft', { applicationId: application.id });
+      return;
+    }
     if (application.categoryIds.length === 0) {
       navigation.navigate('ProviderApplicationServices', {
         applicationId: application.id,

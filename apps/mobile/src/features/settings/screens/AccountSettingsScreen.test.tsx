@@ -169,7 +169,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
     const { renderer, texts } = render();
     expect(byTestId(renderer, 'active-profile-name').props.children).toBe('Arjun Mehta');
     expect(texts()).toEqual(
-      expect.arrayContaining(['Personal', 'View profile', 'Edit profile', 'Share profile', 'Become a Service Provider']),
+      expect.arrayContaining(['Personal', 'View profile', 'Edit profile', 'Share profile', 'Become a Business Partner']),
     );
     expect(countTestId(renderer, 'section-business')).toBe(0);
     expect(countTestId(renderer, 'become-provider-card')).toBeGreaterThan(0);

@@ -1,3 +1,4 @@
+import { loadMarketplaceMedia, publicProfileView } from './ProviderBusinessService.js';
 import { requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
 import { unblockedBusiness } from './businessProfileAccess.js';
 import { matchesPilotServiceTerms, parsePilotServiceDetails, pilotTemplateIdForCategory } from '@anticlock/contracts';
@@ -94,7 +95,10 @@ export class BusinessProfileService {
       .innerJoin(mobileUsers, eq(providers.mobileUserId, mobileUsers.id))
       .innerJoin(providerApplications, eq(providers.sourceApplicationId, providerApplications.id))
       .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true),
-        inArray(providerApplications.status, ['approved', 'pending_review']), eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
+        eq(providers.listingReviewStatus, 'approved'), eq(providers.isPrivate, false),
+        inArray(providers.businessType, ['SERVICE_PROVIDER', 'ECOMMERCE_SELLER']),
+        sql`${providerApplications.businessType} = ${providers.businessType}`,
+        eq(providerApplications.status, 'approved'), eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
     if (!provider) throw notFound();
     if (viewerId) await this.assertViewerNotBlocked(provider.provider, viewerId, db, viewer);
     return provider.provider;
@@ -102,6 +106,7 @@ export class BusinessProfileService {
 
   /** Scheduling retains legacy active-provider support, with the same account/block safety. */
   async assertBookingAccess(provider: Provider, viewerId: string, executor: typeof db | Transaction = db) {
+    if (provider.businessType !== 'SERVICE_PROVIDER') throw notFound();
     await this.assertActiveUser(viewerId, executor);
     const [owner] = await executor.select({ id: mobileUsers.id }).from(mobileUsers).where(and(eq(mobileUsers.id, provider.mobileUserId), eq(mobileUsers.isActive, true))).limit(1);
     if (!owner || provider.status !== 'active') throw notFound();
@@ -150,7 +155,7 @@ export class BusinessProfileService {
     const uniqueIds = [...new Set(ids.filter(uuid))];
     if (!uniqueIds.length) return [];
     const rows = await db.select({ id: mediaAssets.id, kind: mediaAssets.kind }).from(mediaAssets).where(and(inArray(mediaAssets.id, uniqueIds), ...publicMediaConditions, inArray(mediaAssets.kind, ['image', 'video'])));
-    const resolved = await Promise.all(rows.map(async row => ({ id: row.id, kind: row.kind as 'image' | 'video', url: await mediaService.getPublicContentDeliveryUrl(row.id, row.kind as 'image' | 'video') })));
+    const resolved = await Promise.all(rows.map(async row => ({ id: row.id, kind: row.kind as 'image' | 'video', url: await mediaService.getPublicContentDeliveryUrl(row.id, row.kind as 'image' | 'video').catch(() => null) })));
     return uniqueIds.flatMap(id => { const row = resolved.find(item => item.id === id); return row?.url ? [{ id: row.id, kind: row.kind, url: row.url }] : []; });
   }
 
@@ -200,13 +205,13 @@ export class BusinessProfileService {
   async getProfile(providerId: string, userId?: string, viewer?: PublisherRef): Promise<BusinessProfile> {
     const provider = await this.loadAvailable(providerId, userId, viewer), fields = businessPublicFields(provider);
     const [offerings, categories, role, saved, ratingRows, reviewPage, productRows, eventRows, clipRows] = await Promise.all([
-      this.services(provider),
+      provider.businessType === 'SERVICE_PROVIDER' ? this.services(provider) : [],
       db.select({ id: serviceCategories.id, name: serviceCategories.name, treeId: serviceCategories.treeId }).from(providerServiceOfferings).innerJoin(serviceCategories, eq(providerServiceOfferings.categoryId, serviceCategories.id)).where(and(eq(providerServiceOfferings.providerId, providerId), eq(serviceCategories.status, 'published'))),
       this.role(provider, userId),
       userId ? db.select({ id: businessProfileSaves.id }).from(businessProfileSaves).where(and(eq(businessProfileSaves.providerId, providerId), eq(businessProfileSaves.mobileUserId, userId))).limit(1) : [],
       db.select({ count: sql<number>`count(*)::int`, average: sql<string | null>`avg(${businessReviews.rating})` }).from(businessReviews).where(eq(businessReviews.providerId, providerId)),
       this.listReviews(providerId, userId, 5, undefined, viewer),
-      db.select({ id: products.id, name: products.name, price: products.price, inventory: products.inventory }).from(products).where(and(eq(products.authorProviderId, providerId), eq(products.status, 'published'), eq(products.reviewStatus, 'approved'), eq(products.requestedVisibility, 'public'))).orderBy(desc(products.createdAt)),
+      provider.businessType === 'ECOMMERCE_SELLER' ? db.select({ id: products.id, name: products.name, price: products.price, inventory: products.inventory }).from(products).where(and(eq(products.authorProviderId, providerId), eq(products.status, 'published'), eq(products.reviewStatus, 'approved'), eq(products.requestedVisibility, 'public'))).orderBy(desc(products.createdAt)) : [],
       db.select({ id: exploreEvents.id, title: exploreEvents.title, startsAt: exploreEvents.startsAt, endsAt: exploreEvents.endsAt, price: exploreEvents.price, currency: exploreEvents.currency, location: exploreEvents.location }).from(exploreEvents).where(and(eq(exploreEvents.authorProviderId, providerId), eq(exploreEvents.reviewStatus, 'approved'), eq(exploreEvents.requestedVisibility, 'public'), isNull(exploreEvents.deletedAt), isNull(exploreEvents.archivedAt))).orderBy(desc(exploreEvents.startsAt)),
       db.select({ count: sql<number>`count(*)::int` }).from(contentPosts).where(and(eq(contentPosts.authorProviderId, providerId), eq(contentPosts.format, 'clip'), eq(contentPosts.visibility, 'public'), eq(contentPosts.status, 'published'))),
     ]);
@@ -216,7 +221,15 @@ export class BusinessProfileService {
       productRows.length ? db.select().from(productImages).where(inArray(productImages.productId, productRows.map(row => row.id))).orderBy(asc(productImages.sortOrder)) : [],
       eventRows.length ? db.select().from(exploreEventMedia).where(inArray(exploreEventMedia.eventId, eventRows.map(row => row.id))).orderBy(asc(exploreEventMedia.sortOrder)) : [],
       userId ? profileFollowService.relationship(viewer ?? { id: userId, type: 'personal' }, { id: providerId, type: 'business' }) : null,
+
     ]);
+    // Use the same hidden-clip checks as discovery without resolving gallery assets twice.
+    const publicMedia = fields.introId
+      ? await loadMarketplaceMedia([provider], async (id, kind) =>
+          media.find(item => item.id === id && item.kind === kind)?.url ?? null)
+      : null;
+    const introVideoUrl = publicMedia?.get(providerId)?.introVideoUrl ?? null;
+    const legacy = provider.businessType === 'SERVICE_PROVIDER' && !provider.isPrivate && provider.listingReviewStatus === 'approved' ? publicProfileView(provider) : null;
     const socialCounts = await profileConnectionCounts({ type: 'business', id: providerId });
     const cardMedia = await this.safeMedia([...productMedia.map(row => row.mediaAssetId), ...eventMedia.map(row => row.mediaAssetId)]);
     const imageFor = (ids: string[]) => ids.map(id => cardMedia.find(m => m.id === id && m.kind === 'image')?.url).find(Boolean) ?? null;
@@ -246,9 +259,10 @@ export class BusinessProfileService {
     return {
       id: providerId, name: provider.name, providerKind: provider.providerKind, verified: approved, reviewStatus: provider.listingReviewStatus,
       description: fields.description, tagline: fields.tagline, brandAccentColor: fields.brandAccentColor, yearsInBusiness: fields.yearsInBusiness, certifications: fields.certifications, languages: fields.languages,
-      avatarUrl: media.find(m => m.id === fields.logoId && m.kind === 'image')?.url ?? null,
-      coverUrl: media.find(m => fields.coverIds.includes(m.id) && m.kind === 'image')?.url ?? null,
-      gallery: media.filter(m => m.id !== fields.logoId), services, categories,
+      introVideoUrl,
+      avatarUrl: media.find(m => m.id === fields.logoId && m.kind === 'image')?.url ?? legacy?.avatarUrl ?? null,
+      coverUrl: media.find(m => fields.coverIds[0] === m.id && m.kind === 'image')?.url ?? legacy?.coverUrl ?? null,
+      gallery: media.filter(m => m.id !== fields.logoId && (m.id !== fields.introId || !!introVideoUrl)), services, categories,
       contact: { phone: canManage || !pilotOnly ? text(fields.basic.mobile) : null, email: canManage || !pilotOnly ? text(fields.basic.email) : null, website: website(fields.basic.website) },
       location: { pinConfirmed: showAddress && fields.location.pinConfirmed === true, addressDetails: showAddress ? text(fields.location.addressDetails) : null, address: showAddress ? text(fields.location.address) : null, city: text(fields.location.city), area: text(fields.location.area), pincode: text(fields.location.pincode), latitude: showAddress ? number(fields.location.latitude) : null, longitude: showAddress ? number(fields.location.longitude) : null, serviceRadiusKm: number(fields.location.serviceRadiusKm) },
       availability: { timeZone: 'Asia/Kolkata', workingDays: fields.workingDays, openingTime: fields.openingTime, closingTime: fields.closingTime, temporarilyUnavailable: fields.temporarilyUnavailable, operatingStatus, nextAvailableAt },

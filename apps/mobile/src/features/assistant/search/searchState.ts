@@ -7,6 +7,9 @@ export type SearchFilters = {
   q?: string;
   areaLabel?: string;
   nearby?: boolean;
+  radiusKm?: number;
+  intent?: string;
+  mode?: 'center' | 'home' | 'online';
   sort?: 'closest' | 'rating' | 'price' | 'highPrice' | 'recent';
   maxPrice?: number;
   minRating?: number;
@@ -84,7 +87,8 @@ export function searchSummary(report: SearchReport): string {
     return 'That filter isn’t available on this screen.';
   const labels = [
     report.filters.areaLabel,
-    report.filters.nearby ? 'nearby' : undefined,
+    report.filters.nearby ? report.filters.radiusKm ? `within ${report.filters.radiusKm} km` : 'nearby' : undefined,
+    report.filters.mode,
     report.filters.availability === 'today'
       ? 'available today'
       : report.filters.availability

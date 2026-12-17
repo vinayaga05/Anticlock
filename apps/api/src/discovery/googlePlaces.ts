@@ -85,7 +85,8 @@ export async function lookupPlace(
   name: string,
   address: string,
   id: string | null,
-  gallery: boolean
+  gallery: boolean,
+  candidate?: { name: string; address: string; pincode: string | null; phone: string | null }
 ) {
   if (!googlePhotosEnabled()) return null;
   const fields = [
@@ -114,7 +115,7 @@ export async function lookupPlace(
         : JSON.stringify({
             textQuery: name + ', ' + address,
             languageCode: 'en',
-            maxResultCount: 1,
+            maxResultCount: candidate ? 5 : 1,
           }),
     }
   );
@@ -126,7 +127,9 @@ export async function lookupPlace(
       'Google photo search is temporarily unavailable.'
     );
   const data = (await response.json()) as GooglePlace & { places?: GooglePlace[] };
-  return id ? data : data.places?.[0] ?? null;
+  return id ? data : candidate
+    ? data.places?.find((place) => matchesCandidate(candidate, place)) ?? null
+    : data.places?.[0] ?? null;
 }
 function describePlace(place: GooglePlace) {
   return {

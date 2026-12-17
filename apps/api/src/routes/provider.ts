@@ -581,9 +581,10 @@ marketplaceRoutes.get('/providers/:id', async c => {
 async function publicPlacePhoto(id:string, viewer?:string) {
   if (!googlePhotosEnabled()) {mediaMetrics.event('disabled');return null;}
   const provider=await providerBusinessService.getMarketplacePlace(id,viewer);
-  if(!provider.area?.trim() || !provider.city?.trim()) return null;
+  if(!provider.city?.trim() || !(provider.address?.trim() || provider.area?.trim())) return null;
   const result=await candidatePhotos(discoveryQuery,provider.id,'auto',{
-    name:provider.name,address:[provider.area,provider.city].join(', '),pincode:provider.pincode ?? null,
+    name:provider.name,address:provider.address || [provider.area,provider.city].join(', '),
+    pincode:provider.pincode ?? null,
   });
   return result.photos[0] ?? null;
 }

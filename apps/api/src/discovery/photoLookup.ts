@@ -85,10 +85,10 @@ async function resolve(
   }
   try {
     const gallery = mode === 'gallery';
-    let place = await lookupPlace(row.name, row.address, placeId, gallery);
+    let place = await lookupPlace(row.name, row.address, placeId, gallery, row);
     if (placeId && (!place || !matchesCandidate(row, place))) {
       placeId = null;
-      place = await lookupPlace(row.name, row.address, null, gallery);
+      place = await lookupPlace(row.name, row.address, null, gallery, row);
     }
     if (!place || !matchesCandidate(row, place)) {
       placeId = null;

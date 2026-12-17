@@ -47,6 +47,34 @@ test('monitor excludes IDs, paths, and unrelated routes', async () => {
   assert.equal(snapshot.operations[0].errors, 1);
   assert.doesNotMatch(JSON.stringify(snapshot), /secret|test-id/);
 });
+test('photo search chooses the verified place beyond the first result', async (t) => {
+  const oldKey = process.env.GOOGLE_PLACES_API_KEY;
+  const oldFlag = process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED;
+  t.after(() => {
+    if (oldKey === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
+    else process.env.GOOGLE_PLACES_API_KEY = oldKey;
+    if (oldFlag === undefined) delete process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED;
+    else process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED = oldFlag;
+  });
+  process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED = 'true';
+  process.env.GOOGLE_PLACES_API_KEY = 'fixture';
+  const candidate = {
+    name: 'Example Clinic',
+    address: '12 Mission Street, Puducherry',
+    pincode: '605001',
+    phone: '0413 2234567',
+  };
+  const upstream = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.equal(JSON.parse(init.body as string).maxResultCount, 5);
+    return Response.json({ places: [
+      { id: 'wrong', displayName: { text: candidate.name }, formattedAddress: '13 Mission Street, Puducherry 605001', nationalPhoneNumber: '0413 2000000' },
+      { id: 'right', displayName: { text: candidate.name }, formattedAddress: '12 Mission Street, Puducherry 605001', nationalPhoneNumber: candidate.phone },
+    ] });
+  });
+  const place = await lookupPlace(candidate.name, candidate.address, null, false, candidate);
+  assert.equal(place?.id, 'right');
+  assert.equal(upstream.mock.callCount(), 1);
+});
 test('quota responses suppress further outbound calls until retry time', async (t) => {
   const old = { ...process.env };
   t.after(() => {

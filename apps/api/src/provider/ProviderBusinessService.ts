@@ -337,8 +337,8 @@ export class ProviderBusinessService {
   // Fallback lookup uses the same visibility and block checks, without rebuilding the card.
   async getMarketplacePlace(providerId: string, viewerUserId?: string) {
     const provider = await this.marketplaceRow(providerId, viewerUserId);
-    const { city, area, pincode } = publicProfileView(provider);
-    return { id: provider.id, name: provider.name, city, area, pincode };
+    const { city, area, address, pincode } = publicProfileView(provider);
+    return { id: provider.id, name: provider.name, city, area, address, pincode };
   }
 
   async getMarketplaceProvider(

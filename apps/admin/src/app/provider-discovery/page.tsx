@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminShell } from '@/components/AdminShell';
 import { Icon, type IconName } from '@/components/Icon';
 import { MediaMonitor } from './MediaMonitor';
-import { PlaceGallery, PhotoSettings } from './PlacePhotos';
+import { PlaceGallery, PlaceReviews, PhotoSettings } from './PlacePhotos';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ResearchTools } from './ResearchTools';
@@ -659,6 +659,7 @@ function Profile({
                 </div>
               </dl>
               <PlaceGallery id={row.id} />
+              <PlaceReviews id={row.id} />
               {row.possible.length > 0 && (
                 <div className={ui.duplicateNotice}>
                   <div>

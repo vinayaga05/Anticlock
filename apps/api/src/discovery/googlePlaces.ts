@@ -70,13 +70,12 @@ export function matchesCandidate(
 ) {
   const address = place.formattedAddress ?? '';
   const name = normalized(row.name);
-  if (!place.id || !name || name !== normalized(place.displayName?.text ?? '')) return false;
+  const remoteName = normalized(place.displayName?.text ?? '');
+  if (!place.id || !name) return false;
   const pin = row.pincode || row.address.match(/\b[1-9]\d{5}\b/)?.[0];
   const remotePin = address.match(/\b[1-9]\d{5}\b/)?.[0];
   if (pin && remotePin && pin !== remotePin) return false;
-  const digits = (value: string) => value.replace(/\D/g, '').slice(-10);
-  if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10 &&
-      digits(row.phone) === digits(place.nationalPhoneNumber)) return true;
+  let nearby = false;
   if (row.latitude != null && row.longitude != null &&
       place.location?.latitude != null && place.location.longitude != null) {
     const lat1 = row.latitude * Math.PI / 180;
@@ -84,8 +83,16 @@ export function matchesCandidate(
     const dLat = lat2 - lat1;
     const dLng = (place.location.longitude - row.longitude) * Math.PI / 180;
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-    if (12742000 * Math.asin(Math.sqrt(Math.min(1, a))) <= 150) return true;
+    nearby = 12742000 * Math.asin(Math.sqrt(Math.min(1, a))) <= 150;
   }
+  // Google often appends specialties or facilities to the saved business name.
+  // A longer name is accepted only when its place pin confirms the same location.
+  if (name !== remoteName && !(name.length >= 14 && remoteName.startsWith(name) && nearby))
+    return false;
+  const digits = (value: string) => value.replace(/\D/g, '').slice(-10);
+  if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10 &&
+      digits(row.phone) === digits(place.nationalPhoneNumber)) return true;
+  if (nearby) return true;
   if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10) return false;
   const local = normalized(row.address);
   const remote = normalized(address);
@@ -210,4 +217,55 @@ export async function livePhotos(place: GooglePlace, gallery: boolean) {
     if (!gallery && photos.length) break;
   }
   return { place: describePlace(place), photos };
+}
+
+// Reviews and ratings are returned only for the active request. Google Maps
+// Content is never persisted in our directory database.
+export async function liveReviews(id: string) {
+  if (!googlePhotosEnabled()) throw new Error('Disabled');
+  const response = await placesFetch(
+    'Google details',
+    'https://places.googleapis.com/v1/places/' + encodeURIComponent(id),
+    {
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Goog-Api-Key': key()!,
+        'X-Goog-FieldMask': 'id,googleMapsUri,rating,userRatingCount,reviews',
+      },
+    }
+  );
+  if (!response.ok) throw new ApiError(503, 'google_reviews_unavailable', 'Google reviews are temporarily unavailable.');
+  const place = await response.json() as {
+    id?: string;
+    googleMapsUri?: string;
+    rating?: number;
+    userRatingCount?: number;
+    reviews?: Array<{
+      rating?: number;
+      text?: { text?: string };
+      relativePublishTimeDescription?: string;
+      googleMapsUri?: string;
+      authorAttribution?: { displayName?: string; uri?: string; photoUri?: string };
+    }>;
+  };
+  if (place.id !== id) throw new ApiError(503, 'google_reviews_unavailable', 'Google reviews are temporarily unavailable.');
+  return {
+    rating: place.rating ?? null,
+    userRatingCount: place.userRatingCount ?? 0,
+    googleMapsUri: place.googleMapsUri ?? null,
+    reviews: (place.reviews ?? []).filter((review) =>
+      review.googleMapsUri?.startsWith('https://')
+    ).slice(0, 5).map((review) => ({
+      rating: review.rating ?? null,
+      text: review.text?.text ?? '',
+      published: review.relativePublishTimeDescription ?? null,
+      googleMapsUri: review.googleMapsUri ?? null,
+      author: {
+        name: review.authorAttribution?.displayName ?? 'Google Maps contributor',
+        uri: review.authorAttribution?.uri ?? null,
+        photoUri: review.authorAttribution?.photoUri ?? null,
+      },
+    })),
+  };
 }

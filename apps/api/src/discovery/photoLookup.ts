@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Query } from './coverage.js';
-import { googlePhotosEnabled, livePhotos, lookupPlace, matchesCandidate } from './googlePlaces.js';
+import { googlePhotosEnabled, livePhotos, liveReviews, lookupPlace, matchesCandidate } from './googlePlaces.js';
 import { ApiError } from '../lib/httpError.js';
 
 export const photoSettings = z
@@ -70,7 +70,7 @@ async function resolve(
   );
   if (!row) throw new ApiError(404, 'not_found', 'Provider not found.');
   const hash = createHash('sha256')
-    .update(JSON.stringify(['geo-match-v2', row.name, row.address, row.pincode, row.phone,
+    .update(JSON.stringify(['geo-match-v3', row.name, row.address, row.pincode, row.phone,
       row.latitude, row.longitude]))
     .digest('hex');
   const reuse = mode !== 'refresh' && row.input_hash === hash;
@@ -141,4 +141,23 @@ export function candidatePhotos(
   const request = resolve(run, id, mode, provider).finally(() => pending.delete(key));
   pending.set(key, request);
   return request;
+}
+
+export async function candidateReviews(run: Query, id: string, provider?: PublicPlace) {
+  if (!googlePhotosEnabled()) return { enabled: false, rating: null, userRatingCount: 0, googleMapsUri: null, reviews: [] };
+  const config = await settings(run);
+  const table = provider ? sql`marketplace_place_lookup` : sql`discovery_place_lookup`;
+  const column = provider ? sql`provider_id` : sql`candidate_id`;
+  const read = () => run<{ place_id: string | null; checked_at: string | null }>(
+    sql`SELECT place_id,checked_at FROM ${table} WHERE ${column}=${id}`
+  );
+  let [row] = await read();
+  // Reuse the verified Place ID while current; resolve a missing or stale ID
+  // only for this detail request. Ratings and review content are never saved.
+  if (!row?.place_id || !within(row.checked_at, config.refreshHours)) {
+    await candidatePhotos(run, id, 'auto', provider);
+    [row] = await read();
+  }
+  if (!row?.place_id) return { enabled: true, rating: null, userRatingCount: 0, googleMapsUri: null, reviews: [] };
+  return { enabled: true, ...await liveReviews(row.place_id) };
 }

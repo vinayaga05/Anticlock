@@ -29,7 +29,7 @@ import {
   query,
   taskEdit,
 } from '../discovery/coverage.js';
-import { settings, photoSettings, candidatePhotos } from '../discovery/photoLookup.js';
+import { settings, photoSettings, candidatePhotos, candidateReviews } from '../discovery/photoLookup.js';
 
 export const discoveryAdminRoutes = new Hono<AppEnv>();
 const edit = requirePermission('provider.verify');
@@ -137,6 +137,10 @@ discoveryAdminRoutes.get('/candidates/:id/google-photos', async (c) => {
   const id = z.string().uuid().parse(c.req.param('id'));
   const mode = z.enum(['auto', 'gallery']).default('auto').parse(c.req.query('mode'));
   return c.json(await candidatePhotos(query, id, mode));
+});
+discoveryAdminRoutes.get('/candidates/:id/google-reviews', async (c) => {
+  const id = z.string().uuid().parse(c.req.param('id'));
+  return c.json(await candidateReviews(query, id));
 });
 discoveryAdminRoutes.post('/candidates/:id/google-photos/refresh', edit, async (c) => {
   const id = z.string().uuid().parse(c.req.param('id'));

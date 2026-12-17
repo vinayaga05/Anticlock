@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MediaMetrics, mediaMetrics, monitorMedia } from '../discovery/mediaMetrics.js';
-import { lookupPlace, matchesCandidate } from '../discovery/googlePlaces.js';
+import { liveReviews, lookupPlace, matchesCandidate } from '../discovery/googlePlaces.js';
 import { Hono } from 'hono';
 
 test('fixed minute buckets expire, aggregate errors, and estimate configured costs', (t) => {
@@ -93,7 +93,14 @@ test('exact business name and nearby coordinates can verify reformatted addresse
   };
   assert.equal(matchesCandidate(candidate, place), true);
   assert.equal(matchesCandidate(candidate, {
+    ...place, displayName: { text: 'Agera Skin Clinic - Dermatology & Aesthetics' },
+  }), true);
+  assert.equal(matchesCandidate(candidate, {
     ...place, location: { latitude: 11.944, longitude: 79.841 },
+  }), false);
+  assert.equal(matchesCandidate(candidate, {
+    ...place, displayName: { text: 'Agera Skin Clinic - Dermatology & Aesthetics' },
+    location: { latitude: 11.944, longitude: 79.841 },
   }), false);
   assert.equal(matchesCandidate(candidate, {
     ...place, displayName: { text: 'Another Skin Clinic' },
@@ -101,6 +108,35 @@ test('exact business name and nearby coordinates can verify reformatted addresse
   assert.equal(matchesCandidate(candidate, {
     ...place, formattedAddress: 'Petit Canal Road, Puducherry 605002',
   }), false);
+});
+test('Google reviews are fetched live with attribution and an individual Maps link', async (t) => {
+  const previousKey = process.env.GOOGLE_PLACES_API_KEY;
+  const previousFlag = process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED;
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
+    else process.env.GOOGLE_PLACES_API_KEY = previousKey;
+    if (previousFlag === undefined) delete process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED;
+    else process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED = previousFlag;
+  });
+  process.env.GOOGLE_PLACES_API_KEY = 'fixture';
+  process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED = 'true';
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.match(String(new Headers(init.headers).get('X-Goog-FieldMask')), /userRatingCount,reviews/);
+    return Response.json({
+      id: 'place-1', rating: 4.6, userRatingCount: 20,
+      googleMapsUri: 'https://maps.google.com/place/1',
+      reviews: [
+        { rating: 5, text: { text: 'Helpful staff' }, googleMapsUri: 'https://maps.google.com/review/1',
+          authorAttribution: { displayName: 'Reviewer', uri: 'https://maps.google.com/contrib/1', photoUri: 'https://example.com/avatar' } },
+        { rating: 1, text: { text: 'No source link' } },
+      ],
+    });
+  });
+  const result = await liveReviews('place-1');
+  assert.equal(result.rating, 4.6);
+  assert.equal(result.reviews.length, 1);
+  assert.equal(result.reviews[0].author.name, 'Reviewer');
+  assert.equal(result.reviews[0].googleMapsUri, 'https://maps.google.com/review/1');
 });
 test('quota responses suppress further outbound calls until retry time', async (t) => {
   const old = { ...process.env };

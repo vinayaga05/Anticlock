@@ -9,6 +9,7 @@ const operations = [
     'Admin photo lookup',
     /^\/admin\/provider-discovery\/candidates\/[^/]+\/google-photos(?:\/refresh)?$/,
   ],
+  ['Admin review lookup', /^\/admin\/provider-discovery\/candidates\/[^/]+\/google-reviews$/],
   [
     'Admin uploads',
     /^\/admin\/media\/(?:upload-url|upload-sessions(?:\/[^/]+\/content)?|[^/]+\/complete)$/,

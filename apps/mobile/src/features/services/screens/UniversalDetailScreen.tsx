@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Linking, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -18,6 +18,7 @@ import {
 import {
   isMarketplaceProviderId,
   useMarketplaceProviderQuery,
+  useProviderGoogleReviews,
 } from '@/shared/api/marketplaceHooks';
 import { useProfileClipReelsQuery } from '@/shared/api/hooks';
 import { PrimaryActionBar } from '@/features/services/components/PrimaryActionBar';
@@ -108,6 +109,7 @@ export function UniversalDetailScreen() {
   );
   const provider = providerQuery.data ?? undefined;
   const isRealProvider = Boolean(provider && isMarketplaceProviderId(provider.id));
+  const googleReviews = useProviderGoogleReviews(isRealProvider ? provider?.id : undefined);
   const providerProfileQuery = useContentProfileQuery(
     isRealProvider ? 'business' : undefined,
     isRealProvider ? provider!.id : undefined,
@@ -468,6 +470,42 @@ export function UniversalDetailScreen() {
             {about || category?.description || 'Premium Knock partner.'}
           </Text>
         </SectionCard>
+
+        {isRealProvider && googleReviews.data?.rating != null ? (
+          <SectionCard icon="star" title="Google Maps ratings & reviews" delay={160}>
+            <Text style={[theme.typography.body, { color: theme.colors.textPrimary, fontWeight: '700' }]}>
+              {googleReviews.data.rating.toFixed(1)} ★ · {googleReviews.data.userRatingCount} Google ratings
+            </Text>
+            {googleReviews.data.googleMapsUri?.startsWith('https://') ? (
+              <Text style={[theme.typography.caption, { color: theme.colors.primary, marginTop: 6 }]}
+                onPress={() => void Linking.openURL(googleReviews.data!.googleMapsUri!)}>
+                View on Google Maps
+              </Text>
+            ) : null}
+            {googleReviews.data.reviews.map((review, index) => (
+              <View key={review.googleMapsUri || index} style={{ marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {review.author.photoUri?.startsWith('https://') ? (
+                    <Image source={{ uri: review.author.photoUri }} style={{ width: 28, height: 28, borderRadius: 14 }} />
+                  ) : null}
+                  <Text style={[theme.typography.bodySmall, { color: theme.colors.textPrimary, fontWeight: '700' }]}>{review.author.name}</Text>
+                  {review.rating != null && <Text style={[theme.typography.caption, { color: theme.colors.orange }]}>{review.rating} ★</Text>}
+                </View>
+                {review.published && <Text style={[theme.typography.caption, { color: theme.colors.textSecondary, marginTop: 4 }]}>{review.published}</Text>}
+                {!!review.text && <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary, marginTop: 8 }]}>{review.text}</Text>}
+                {review.googleMapsUri?.startsWith('https://') && (
+                  <Text style={[theme.typography.caption, { color: theme.colors.primary, marginTop: 6 }]}
+                    onPress={() => void Linking.openURL(review.googleMapsUri!)}>
+                    Read on Google Maps
+                  </Text>
+                )}
+              </View>
+            ))}
+            <Text style={[theme.typography.caption, { color: theme.colors.textSecondary, marginTop: 16 }]}>
+              Google reviews are not verified. Google checks for and removes fake content when identified.
+            </Text>
+          </SectionCard>
+        ) : null}
 
         {!showIntroSection && category ? (
           <SectionCard icon="briefcase" title="Category" delay={180}>

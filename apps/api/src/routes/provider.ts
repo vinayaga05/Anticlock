@@ -27,7 +27,7 @@ import { providerApplicationService } from '../provider/ProviderApplicationServi
 import { providerBusinessService } from '../provider/ProviderBusinessService.js';
 import { bookingService } from '../booking/BookingService.js';
 import { googlePhotosEnabled } from '../discovery/googlePlaces.js';
-import { candidatePhotos } from '../discovery/photoLookup.js';
+import { candidatePhotos, candidateReviews } from '../discovery/photoLookup.js';
 import { query as discoveryQuery } from '../discovery/coverage.js';
 import {
   requireAuth,
@@ -578,16 +578,35 @@ marketplaceRoutes.get('/providers/:id', async c => {
 });
 
 // The mobile client can request only a public provider ID, never a free-form Places query.
-async function publicPlacePhoto(id:string, viewer?:string) {
-  if (!googlePhotosEnabled()) {mediaMetrics.event('disabled');return null;}
+async function publicPlaceIdentity(id:string, viewer?:string) {
   const provider=await providerBusinessService.getMarketplacePlace(id,viewer);
   if(!provider.city?.trim() || !(provider.address?.trim() || provider.area?.trim())) return null;
-  const result=await candidatePhotos(discoveryQuery,provider.id,'auto',{
+  return {
+    id: provider.id,
     name:provider.name,address:provider.address || [provider.area,provider.city].join(', '),
     pincode:provider.pincode ?? null,
-  });
+  };
+}
+async function publicPlacePhoto(id:string, viewer?:string) {
+  if (!googlePhotosEnabled()) {mediaMetrics.event('disabled');return null;}
+  const provider = await publicPlaceIdentity(id, viewer);
+  if (!provider) return null;
+  const result=await candidatePhotos(discoveryQuery,provider.id,'auto',provider);
   return result.photos[0] ?? null;
 }
+
+marketplaceRoutes.get('/providers/:id/google-reviews', async c => {
+  c.header('Cache-Control', 'private, no-store');
+  try {
+    const auth = c.get('auth');
+    const provider = await publicPlaceIdentity(c.req.param('id'), auth?.kind === 'mobile' ? auth.sub : undefined);
+    if (!provider) return c.json({ enabled: false, rating: null, userRatingCount: 0, googleMapsUri: null, reviews: [] });
+    return c.json(await candidateReviews(discoveryQuery, provider.id, provider));
+  } catch (err) {
+    const { status, body } = httpError(err);
+    return c.json(body, status);
+  }
+});
 
 marketplaceRoutes.get('/providers/:id/google-photo', async c => {
   c.header('Cache-Control', 'private, no-store');

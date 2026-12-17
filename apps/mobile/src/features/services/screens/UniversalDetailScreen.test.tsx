@@ -8,6 +8,7 @@ const mockNavigate = jest.fn();
 const mockAddToCart = jest.fn();
 let mockCategoryId = '';
 let mockProviderActionType = 'service_request';
+let mockGoogleReviews: any;
 const providerId = '6a480af4-f63b-4f0b-a4c5-635df8a21c71';
 const providerCategoryId = 'service-category-from-api';
 
@@ -19,6 +20,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('@/shared/api/marketplaceHooks', () => ({
   useProviderGooglePhoto:()=>({}),
+  useProviderGoogleReviews:()=>({ data: mockGoogleReviews }),
   isMarketplaceProviderId: () => true,
   useMarketplaceProviderQuery: jest.fn(),
 }));
@@ -58,7 +60,7 @@ jest.mock('react-native-svg', () => {
 });
 
 beforeEach(() => {
-  mockNavigate.mockClear(); mockAddToCart.mockClear(); mockCategoryId = ''; mockProviderActionType = 'service_request';
+  mockNavigate.mockClear(); mockAddToCart.mockClear(); mockCategoryId = ''; mockProviderActionType = 'service_request'; mockGoogleReviews = undefined;
   (useMarketplaceProviderQuery as jest.Mock).mockReset().mockReturnValue({
     data: {
       id: providerId, name: 'Plumber', categoryIds: [providerCategoryId],
@@ -67,6 +69,22 @@ beforeEach(() => {
     },
     isLoading: false,
   });
+});
+
+test('shows live Google ratings separately from the app rating on provider detail', () => {
+  mockGoogleReviews = {
+    rating: 4.5, userRatingCount: 12, googleMapsUri: 'https://maps.google.com/place/1',
+    reviews: [{ rating: 5, text: 'Helpful', published: 'a month ago',
+      googleMapsUri: 'https://maps.google.com/review/1',
+      author: { name: 'Reviewer', uri: 'https://maps.google.com/contrib/1', photoUri: null } }],
+  };
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => { renderer = ReactTestRenderer.create(<UniversalDetailScreen />); });
+  const output = JSON.stringify(renderer.toJSON());
+  expect(output).toContain('Google Maps ratings & reviews');
+  expect(output).toContain('"4.5"," ★ · ","12"');
+  expect(output).toContain('Helpful');
+  ReactTestRenderer.act(() => renderer.unmount());
 });
 
 test.each([

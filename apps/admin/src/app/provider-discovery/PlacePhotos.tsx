@@ -23,6 +23,19 @@ type Result = {
     googleMapsUri: string | null;
   } | null;
 };
+export type ReviewsResult = {
+  enabled: boolean;
+  rating: number | null;
+  userRatingCount: number;
+  googleMapsUri: string | null;
+  reviews: Array<{
+    rating: number | null;
+    text: string;
+    published: string | null;
+    googleMapsUri: string | null;
+    author: { name: string; uri: string | null; photoUri: string | null };
+  }>;
+};
 const base = '/admin/provider-discovery';
 const settingsKey = ['discovery', 'photo-settings'];
 const photoKey = (id: string) => ['live-place', id];
@@ -301,6 +314,47 @@ export function PlaceGallery({ id }: { id: string }) {
           </figure>
         ))}
       </div>
+    </section>
+  );
+}
+
+export function PlaceReviews({ id }: { id: string }) {
+  const { data: settings } = useSettings();
+  const result = useQuery({
+    ...live,
+    queryKey: ['live-reviews', id],
+    enabled: !!settings?.enabled,
+    queryFn: ({ signal }) => apiFetch<ReviewsResult>(endpoint(id).replace('/google-photos', '/google-reviews'), { ...request, signal }),
+  });
+  if (!settings?.enabled) return null;
+  return (
+    <section className={ui.googleReviewsPanel} aria-label="Google Maps ratings and reviews">
+      <h3>Google Maps ratings &amp; reviews</h3>
+      {result.isPending && <p role="status">Loading current Google reviews…</p>}
+      {result.isError && <p role="alert">Google reviews unavailable right now.</p>}
+      {result.data?.rating != null ? (
+        <p className={ui.googleRating}>
+          <strong>{result.data.rating.toFixed(1)} ★</strong> · {result.data.userRatingCount} Google ratings ·{' '}
+          <a href={link(result.data.googleMapsUri)} target="_blank" rel="noopener noreferrer">View on Google Maps</a>
+        </p>
+      ) : result.data ? <p>No matching Google ratings available.</p> : null}
+      {!!result.data?.reviews.length && (
+        <ul className={ui.googleReviewList}>
+          {result.data.reviews.map((review, index) => (
+            <li key={review.googleMapsUri || index}>
+              <div className={ui.googleReviewAuthor}>
+                {link(review.author.photoUri) && <img src={link(review.author.photoUri)} alt="" referrerPolicy="no-referrer" />}
+                <a href={link(review.author.uri)} target="_blank" rel="noopener noreferrer">{review.author.name}</a>
+                {review.rating != null && <span>{review.rating} ★</span>}
+                {review.published && <span>{review.published}</span>}
+              </div>
+              {review.text && <p>{review.text}</p>}
+              <a href={link(review.googleMapsUri)} target="_blank" rel="noopener noreferrer">Read this review on Google Maps</a>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className={ui.helper}>Google reviews are not verified. Google checks for and removes fake content when identified. Ratings and reviews load live and are not saved here.</p>
     </section>
   );
 }

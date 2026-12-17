@@ -191,6 +191,37 @@ export type ProviderGooglePhoto = {
   googleMapsUri: string | null;
   authorAttributions: Array<{ displayName?: string; uri?: string }>;
 };
+export type ProviderGoogleReviews = {
+  enabled: boolean;
+  rating: number | null;
+  userRatingCount: number;
+  googleMapsUri: string | null;
+  reviews: Array<{
+    rating: number | null;
+    text: string;
+    published: string | null;
+    googleMapsUri: string | null;
+    author: { name: string; uri: string | null; photoUri: string | null };
+  }>;
+};
+
+// Request current Google content only while a real provider detail is open.
+export function useProviderGoogleReviews(providerId: string | undefined) {
+  return useQuery({
+    queryKey: ['provider-place-reviews', providerId],
+    enabled: isApiEnabled && isMarketplaceProviderId(providerId),
+    queryFn: ({ signal }) => apiRequest<ProviderGoogleReviews>(
+      `/v1/marketplace/providers/${providerId}/google-reviews`, { signal },
+    ),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: { persist: false },
+  });
+}
 
 // Both screens observe one live lookup. No disk persistence or background refetches.
 export function useProviderGooglePhoto(providerId:string|undefined, enabled:boolean) {

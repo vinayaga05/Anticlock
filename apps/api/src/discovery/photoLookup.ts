@@ -32,6 +32,8 @@ type Candidate = {
   address: string;
   pincode: string | null;
   phone: string | null;
+  latitude: number | null;
+  longitude: number | null;
   input_hash: string | null;
   place_id: string | null;
   checked_at: string | null;
@@ -59,15 +61,17 @@ async function resolve(
     provider
       ? sql`SELECT ${provider.name}::text AS name,
     ${provider.address}::text AS address,${provider.pincode}::text AS pincode,NULL::text AS phone,
+    NULL::float8 AS latitude,NULL::float8 AS longitude,
     l.input_hash,l.place_id,l.checked_at,l.retry_from FROM providers p
     LEFT JOIN marketplace_place_lookup l ON l.provider_id=p.id WHERE p.id=${id}`
-      : sql`SELECT p.name,p.address,p.pincode,p.phone,
+      : sql`SELECT p.name,p.address,p.pincode,p.phone,p.latitude,p.longitude,
     l.input_hash,l.place_id,l.checked_at,l.retry_from FROM provider_candidates p
     LEFT JOIN discovery_place_lookup l ON l.candidate_id=p.id WHERE p.id=${id}`
   );
   if (!row) throw new ApiError(404, 'not_found', 'Provider not found.');
   const hash = createHash('sha256')
-    .update(JSON.stringify([row.name, row.address, row.pincode, row.phone]))
+    .update(JSON.stringify(['geo-match-v2', row.name, row.address, row.pincode, row.phone,
+      row.latitude, row.longitude]))
     .digest('hex');
   const reuse = mode !== 'refresh' && row.input_hash === hash;
   if (mode === 'auto' && reuse && within(row.retry_from, config.retryHours)) {

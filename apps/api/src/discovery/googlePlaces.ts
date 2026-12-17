@@ -44,6 +44,7 @@ type GooglePlace = {
   id?: string;
   displayName?: { text?: string };
   formattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
   googleMapsUri?: string;
   websiteUri?: string;
   nationalPhoneNumber?: string;
@@ -61,7 +62,10 @@ export function googlePhotosEnabled() {
 
 const normalized = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 export function matchesCandidate(
-  row: { name: string; address: string; pincode: string | null; phone: string | null },
+  row: {
+    name: string; address: string; pincode: string | null; phone: string | null;
+    latitude?: number | null; longitude?: number | null;
+  },
   place: GooglePlace
 ) {
   const address = place.formattedAddress ?? '';
@@ -71,8 +75,18 @@ export function matchesCandidate(
   const remotePin = address.match(/\b[1-9]\d{5}\b/)?.[0];
   if (pin && remotePin && pin !== remotePin) return false;
   const digits = (value: string) => value.replace(/\D/g, '').slice(-10);
-  if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10)
-    return digits(row.phone) === digits(place.nationalPhoneNumber);
+  if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10 &&
+      digits(row.phone) === digits(place.nationalPhoneNumber)) return true;
+  if (row.latitude != null && row.longitude != null &&
+      place.location?.latitude != null && place.location.longitude != null) {
+    const lat1 = row.latitude * Math.PI / 180;
+    const lat2 = place.location.latitude * Math.PI / 180;
+    const dLat = lat2 - lat1;
+    const dLng = (place.location.longitude - row.longitude) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    if (12742000 * Math.asin(Math.sqrt(Math.min(1, a))) <= 150) return true;
+  }
+  if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10) return false;
   const local = normalized(row.address);
   const remote = normalized(address);
   return (
@@ -86,13 +100,17 @@ export async function lookupPlace(
   address: string,
   id: string | null,
   gallery: boolean,
-  candidate?: { name: string; address: string; pincode: string | null; phone: string | null }
+  candidate?: {
+    name: string; address: string; pincode: string | null; phone: string | null;
+    latitude?: number | null; longitude?: number | null;
+  }
 ) {
   if (!googlePhotosEnabled()) return null;
   const fields = [
     'id',
     'displayName',
     'formattedAddress',
+    'location',
     'nationalPhoneNumber',
     'googleMapsUri',
     'photos',
@@ -113,9 +131,15 @@ export async function lookupPlace(
       body: id
         ? undefined
         : JSON.stringify({
-            textQuery: name + ', ' + address,
+            textQuery: name + ', ' + (address.includes('mapped point only') ? 'Puducherry' : address),
             languageCode: 'en',
             maxResultCount: candidate ? 5 : 1,
+            ...(candidate?.latitude != null && candidate.longitude != null ? {
+              locationBias: { circle: {
+                center: { latitude: candidate.latitude, longitude: candidate.longitude },
+                radius: 1000,
+              } },
+            } : {}),
           }),
     }
   );

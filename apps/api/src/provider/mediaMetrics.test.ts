@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MediaMetrics, mediaMetrics, monitorMedia } from '../discovery/mediaMetrics.js';
-import { lookupPlace } from '../discovery/googlePlaces.js';
+import { lookupPlace, matchesCandidate } from '../discovery/googlePlaces.js';
 import { Hono } from 'hono';
 
 test('fixed minute buckets expire, aggregate errors, and estimate configured costs', (t) => {
@@ -63,9 +63,15 @@ test('photo search chooses the verified place beyond the first result', async (t
     address: '12 Mission Street, Puducherry',
     pincode: '605001',
     phone: '0413 2234567',
+    latitude: 11.934,
+    longitude: 79.831,
   };
   const upstream = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
-    assert.equal(JSON.parse(init.body as string).maxResultCount, 5);
+    const body = JSON.parse(init.body as string);
+    assert.equal(body.maxResultCount, 5);
+    assert.deepEqual(body.locationBias.circle.center, {
+      latitude: candidate.latitude, longitude: candidate.longitude,
+    });
     return Response.json({ places: [
       { id: 'wrong', displayName: { text: candidate.name }, formattedAddress: '13 Mission Street, Puducherry 605001', nationalPhoneNumber: '0413 2000000' },
       { id: 'right', displayName: { text: candidate.name }, formattedAddress: '12 Mission Street, Puducherry 605001', nationalPhoneNumber: candidate.phone },
@@ -74,6 +80,27 @@ test('photo search chooses the verified place beyond the first result', async (t
   const place = await lookupPlace(candidate.name, candidate.address, null, false, candidate);
   assert.equal(place?.id, 'right');
   assert.equal(upstream.mock.callCount(), 1);
+});
+test('exact business name and nearby coordinates can verify reformatted addresses', () => {
+  const candidate = {
+    name: 'Agera Skin Clinic', address: '384 Bharathi Street, Puducherry',
+    pincode: '605001', phone: null, latitude: 11.934, longitude: 79.831,
+  };
+  const place = {
+    id: 'place-1', displayName: { text: candidate.name },
+    formattedAddress: 'Petit Canal Road, Puducherry 605001',
+    location: { latitude: 11.9344, longitude: 79.8314 },
+  };
+  assert.equal(matchesCandidate(candidate, place), true);
+  assert.equal(matchesCandidate(candidate, {
+    ...place, location: { latitude: 11.944, longitude: 79.841 },
+  }), false);
+  assert.equal(matchesCandidate(candidate, {
+    ...place, displayName: { text: 'Another Skin Clinic' },
+  }), false);
+  assert.equal(matchesCandidate(candidate, {
+    ...place, formattedAddress: 'Petit Canal Road, Puducherry 605002',
+  }), false);
 });
 test('quota responses suppress further outbound calls until retry time', async (t) => {
   const old = { ...process.env };

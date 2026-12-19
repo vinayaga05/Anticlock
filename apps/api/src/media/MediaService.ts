@@ -35,6 +35,7 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "../lib/httpError.js";
 import { managedAvatarReference, validateAvatarUpload } from "./validateAvatarUpload.js";
 import type { db as DatabaseClient } from "../db/client.js";
+import { canonicalDoctorSpecialty } from "../discovery/doctorIdentity.js";
 
 export function createStorage(): ObjectStorageProvider {
   const mode = (process.env.MEDIA_STORAGE ?? "local").toLowerCase();
@@ -56,6 +57,8 @@ function toIso(d: Date | null | undefined) {
 }
 
 function finalStorageKeyFor(uploadKey: string) {
+  const doctorUpload = /^(service-provider\/doctors\/[a-z0-9-]+\/[a-f0-9-]{36})\.upload\.([a-z0-9]+)$/.exec(uploadKey);
+  if (doctorUpload) return `${doctorUpload[1]}.${doctorUpload[2]}`;
   const match = uploadKey.match(/\/upload\.([a-z0-9]+)$/i);
   if (!match) throw new Error("Invalid upload storage key");
   return uploadKey.replace(/\/upload\.([a-z0-9]+)$/i, "/original.$1");
@@ -260,6 +263,23 @@ export class MediaService {
     const bucket = bucketForAccess(accessLevel);
     const ext = extensionForMime(body.contentType);
     const hint = (body.entityHint ?? "uploads").replace(/[^a-zA-Z0-9_-]/g, "");
+    const discoveryId = accessLevel === "private" &&
+      (body.kind === "image" || body.kind === "video")
+      ? /^discovery-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(body.entityHint ?? "")?.[1]
+      : undefined;
+    let doctor: { id: string; specialty: string } | undefined;
+    if (discoveryId && auth.kind === "admin" && auth.permissions.includes("provider.verify")) {
+      const { db } = await import("../db/client.js");
+      const { sql } = await import("drizzle-orm");
+      const [profile] = await db.execute<{ specialty: string | null }>(sql`
+        SELECT data->>'specialty' AS specialty FROM doctor_import_profiles WHERE doctor_id=${discoveryId}::uuid
+      `);
+      if (profile) {
+        const specialty = canonicalDoctorSpecialty(profile.specialty)
+          ?.replace(/[^a-z0-9]+/g, "-").slice(0, 80).replace(/^-+|-+$/g, "");
+        doctor = { id: discoveryId, specialty: specialty || "unclassified" };
+      }
+    }
 
     const asset = await this.repo.createAsset({
       kind: body.kind,
@@ -279,9 +299,18 @@ export class MediaService {
     });
 
     // The signed PUT is deliberately scoped to a staging key. On successful
-    // confirmation we copy it to `original.*`, making a still-valid upload URL
+    // confirmation we copy it to its final key, making a still-valid upload URL
     // unable to overwrite a ready media asset.
-    const storageKey = `${accessLevel}/${hint}/${asset.id}/upload.${ext}`;
+    const storageKey = doctor
+      ? `service-provider/doctors/${doctor.specialty}/${asset.id}.upload.${ext}`
+      : `${accessLevel}/${hint}/${asset.id}/upload.${ext}`;
+    if (doctor) {
+      const { db } = await import("../db/client.js");
+      const { sql } = await import("drizzle-orm");
+      await db.execute(sql`
+        INSERT INTO doctor_import_uploads(asset_id,doctor_id) VALUES (${asset.id}::uuid,${doctor.id}::uuid)
+      `);
+    }
     await this.repo.updateAsset(asset.id, {
       storageKey,
       processingStatus: "uploading",

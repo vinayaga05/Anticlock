@@ -89,6 +89,7 @@ it(
       INSERT INTO service_categories VALUES ('health.doctors','Hospital & Doctors','health','published',NULL,'appointment');
     `);
       await migrate('provider-discovery');
+      await migrate('doctor-import');
       await engine.exec(
         "UPDATE discovery_areas SET aliases='{Edited}',latitude=11.93,longitude=79.83,radius_m=1000,geometry_source='test' WHERE id='py-pdy-ward-01'"
       );

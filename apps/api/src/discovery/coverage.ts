@@ -213,9 +213,13 @@ type CandidateFilters = Partial<z.infer<typeof candidateFilters>>;
 function candidateWhere(filters: CandidateFilters): SQL {
   const clauses: SQL[] = [sql`true`];
   if (filters.search) {
-    const pattern = '%' + filters.search.replace(/[\\%_]/g, '\\$&') + '%';
-    clauses.push(sql`(name ILIKE ${pattern} OR coalesce(specialty,'') ILIKE ${pattern}
-      OR address ILIKE ${pattern} OR pincode ILIKE ${pattern})`);
+    if (z.string().uuid().safeParse(filters.search).success) {
+      clauses.push(sql`id=${filters.search}::uuid`);
+    } else {
+      const pattern = '%' + filters.search.replace(/[\\%_]/g, '\\$&') + '%';
+      clauses.push(sql`(name ILIKE ${pattern} OR coalesce(specialty,'') ILIKE ${pattern}
+        OR address ILIKE ${pattern} OR pincode ILIKE ${pattern})`);
+    }
   }
   if (filters.areaId) clauses.push(sql`area_id=${filters.areaId}`);
   if (filters.categoryId) clauses.push(sql`category_id=${filters.categoryId}`);
@@ -249,13 +253,16 @@ export async function candidateQueue(
     SELECT p.id,p.name,p.address,p.phone,p.website,p.pincode,p.specialty,p.source,p.source_ref,p.observed_at,
       p.status,p.decision_reason,p.reviewed_at,
       ${profileGallery(sql`p.id`)} AS profile_media,
-      p.permission_ref,p.category_id,p.area_id, d.photo_url AS sourced_photo_url,
-      d.qualification AS sourced_qualification, d.experience AS sourced_experience,
-      d.opening_hours AS sourced_opening_hours, d.consultation_hours AS sourced_consultation_hours,
+      p.permission_ref,p.category_id,p.area_id, coalesce(d.photo_url,dp.data->>'profileImageUrl') AS sourced_photo_url,
+      coalesce(d.qualification,dp.data->>'qualification') AS sourced_qualification,
+      coalesce(d.experience,dp.data->>'experience') AS sourced_experience,
+      d.opening_hours AS sourced_opening_hours, coalesce(d.consultation_hours,dp.data->>'consultationHours') AS sourced_consultation_hours,
       d.consultation_source_url,
-      d.source_url AS detail_source_url, d.observed_at AS detail_observed_at,
+      coalesce(d.source_url,dp.data->>'sourceUrl') AS detail_source_url, d.observed_at AS detail_observed_at,
+      dp.data AS doctor_data, dp.source_type AS doctor_source_type, dp.last_synced_at AS doctor_last_synced_at,
       coalesce(hints.possible,'[]'::jsonb) AS possible
-    FROM page p LEFT JOIN provider_candidate_details d ON d.candidate_id=p.id LEFT JOIN LATERAL (
+    FROM page p LEFT JOIN provider_candidate_details d ON d.candidate_id=p.id
+    LEFT JOIN doctor_import_profiles dp ON dp.doctor_id=p.id LEFT JOIN LATERAL (
       SELECT jsonb_agg(matches) AS possible FROM (
         SELECT other.id,other.name,other.status,other.area_id,
           CASE WHEN p.name_key=other.name_key AND (p.phone=other.phone OR p.address_key=other.address_key) THEN 'name and contact/address'

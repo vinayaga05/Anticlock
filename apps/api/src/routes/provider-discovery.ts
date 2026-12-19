@@ -30,15 +30,23 @@ import {
   taskEdit,
 } from '../discovery/coverage.js';
 import { settings, photoSettings, candidatePhotos, candidateReviews } from '../discovery/photoLookup.js';
+import {
+  doctorDuplicateDecision, doctorImportDuplicates, doctorImportProvenance, doctorImportRun,
+  doctorImportRuns, doctorImportSettings, enqueueDoctorImport, resolveDoctorDuplicate,
+  saveDoctorInstructions, startDoctorImport,
+} from '../discovery/doctorImport.js';
 
 export const discoveryAdminRoutes = new Hono<AppEnv>();
 const edit = requirePermission('provider.verify');
+const directoryBody = bodyLimit({ maxSize: 256 * 1024 });
+const importBody = bodyLimit({ maxSize: 2 * 1024 * 1024 });
 discoveryAdminRoutes.use(
   '*',
   requireAuth,
   requireAdminSession,
   requirePermission('provider.read'),
-  bodyLimit({ maxSize: 256 * 1024 }),
+  (c, next) => c.req.path.endsWith('/doctor-import/runs') && c.req.method === 'POST'
+    ? importBody(c, next) : directoryBody(c, next),
   async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
     await next();
@@ -128,6 +136,26 @@ discoveryAdminRoutes.get('/media-metrics', requirePermission('audit.read'), (c) 
 discoveryAdminRoutes.get('/candidate-counts', async (c) =>
   c.json(await candidateCounts(candidateFilters.parse(c.req.query())))
 );
+const doctorOffset = z.coerce.number().int().min(0).max(100000).default(0);
+const doctorId = z.string().uuid();
+discoveryAdminRoutes.get('/doctor-import/settings', async (c) => c.json(await doctorImportSettings()));
+discoveryAdminRoutes.put('/doctor-import/settings', edit, async (c) => {
+  const { instructions } = saveDoctorInstructions.parse(await c.req.json().catch(() => null));
+  return c.json(await doctorImportSettings(instructions, c.get('auth').sub));
+});
+discoveryAdminRoutes.get('/doctor-import/runs', async (c) =>
+  c.json(await doctorImportRuns(doctorOffset.parse(c.req.query('offset')))));
+discoveryAdminRoutes.post('/doctor-import/runs', edit, async (c) =>
+  c.json(await enqueueDoctorImport(startDoctorImport.parse(await c.req.json().catch(() => null)), c.get('auth').sub), 202));
+discoveryAdminRoutes.get('/doctor-import/runs/:id', async (c) =>
+  c.json(await doctorImportRun(doctorId.parse(c.req.param('id')), doctorOffset.parse(c.req.query('offset')))));
+discoveryAdminRoutes.get('/doctor-import/duplicates', async (c) =>
+  c.json(await doctorImportDuplicates(doctorOffset.parse(c.req.query('offset')))));
+discoveryAdminRoutes.post('/doctor-import/duplicates/:id', edit, async (c) =>
+  c.json(await resolveDoctorDuplicate(doctorId.parse(c.req.param('id')),
+    doctorDuplicateDecision.parse(await c.req.json().catch(() => null)), c.get('auth').sub)));
+discoveryAdminRoutes.get('/doctor-import/doctors/:id', async (c) =>
+  c.json(await doctorImportProvenance(doctorId.parse(c.req.param('id')))));
 discoveryAdminRoutes.get('/photo-settings', async (c) => c.json(await settings(query)));
 discoveryAdminRoutes.put('/photo-settings', requirePermission('settings.write'), async (c) => {
   const data = photoSettings.parse(await c.req.json().catch(() => null));

@@ -148,3 +148,56 @@ node apps/api/scripts/profile-media-e2e.mjs
 ```
 
 For disabled lookup coverage, omit the Places fixture preload, set `GOOGLE_PLACES_DIRECTORY_PERMITTED=false` and unset `PROFILE_MEDIA_MOCK_PLACES`. The test leaves generated local storage files in the temporary media directory. It checks actual Chrome upload, selection, removal, list/detail rendering, access control, range delivery, monitoring and the public mobile API responses. The native renderer is covered separately by the mobile Jest suites and simulator checks. No live Google requests are needed.
+## Doctor imports from the admin panel
+
+Open **Provider Discovery → Doctor imports**. Choose the source and location, then
+start an import. **Admin entry** and **Backend import** accept up to 1,000 doctor
+objects as JSON. The admin can add a permanent `doctorId` to a row in **Admin
+entry** to edit an existing record. Include `fullName` and only the fields to
+change. If the record has an external identifier, supply a stable `sourceRef`.
+For example:
+
+```json
+[{
+  "sourceRef": "directory-doctor-124",
+  "fullName": "Dr. Example Physician",
+  "specialty": "Cardiology",
+  "registrationNumber": "EX-12345",
+  "registrationCouncil": "Example Medical Council",
+  "clinicName": "Example Clinic",
+  "address": "10 Example Street",
+  "city": "Puducherry"
+}]
+```
+
+The source codes are **1** admin, **2** backend, **3** OpenStreetMap,
+and **4** licensed feed. Set `DOCTOR_INGESTION_OVERPASS_URL` to a permitted
+HTTPS Overpass endpoint, or set `DOCTOR_INGESTION_FEED_URL` and
+`DOCTOR_INGESTION_FEED_PERMISSION` for a licensed HTTPS JSON feed.
+The feed accepts a JSON array or `{"records":[...]}` using the same field names.
+For OpenStreetMap ward searches, first set the map center and radius in Coverage
+& research. The whole Puducherry city has a built-in search area.
+OpenStreetMap results are limited to features that name an individual practitioner.
+Google Places stays in the live lookup flow. An import does not make a record public.
+
+The research instructions can be saved and copied. Each run records the
+instruction version and optional prompt. When the online source has no explicit
+specialty filter, a prompt that names a single supported specialty can fill that
+filter. The adapter still controls where data comes from.
+
+Every doctor uses the existing Provider Discovery UUID. Indexed keys narrow
+matching to records with a relevant registration, contact, normalized name,
+clinic or location. A strong match keeps the existing ID. Shared contacts,
+initials, and conflicting identifiers can send the input to **Possible
+duplicates**, where an admin may link it, create a distinct record, or dismiss
+it. Admin fields take priority and blank input leaves existing values intact.
+Import history stores row outcomes, IDs, and reasons. Full pending review rows
+are cleared on decision, and the original inline payload is cleared when a run
+ends. PostgreSQL stores the doctor records. Newly uploaded media for imported
+doctors uses `service-provider/doctors/<specialty>/<asset-id>.<extension>` in
+private storage.
+
+Apply the discovery migration using the existing API migration command before
+starting the updated API. The worker picks up queued runs after restart. If a run
+was interrupted after making partial progress, its history keeps the results
+committed so far and reports the interruption. Submit a new run to retry.

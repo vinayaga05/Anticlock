@@ -1,0 +1,214 @@
+.workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.card h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sectionSummary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.sectionSummary + .form {
+  margin-top: 12px;
+}
+
+.sectionHeader,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.sectionHeader {
+  justify-content: space-between;
+}
+
+.secondaryText {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.form :is(input, select, textarea) {
+  width: 100%;
+  font-weight: 400;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form .jsonInput {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.fields,
+.counts,
+.metadata {
+  display: grid;
+  gap: 10px 16px;
+}
+
+.fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+
+.metadata {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  padding: 8px 0;
+}
+
+.metadata dd {
+  white-space: pre-wrap;
+}
+
+.counts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
+  padding: 12px;
+  background: var(--profile-tint);
+  border-radius: 8px;
+}
+
+.counts dt,
+.metadata dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.counts dd,
+.metadata dd {
+  margin: 0;
+}
+
+.counts dd {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableViewport {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.tableViewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: start;
+}
+
+.table :is(th, td) {
+  padding: 9px 12px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.table th {
+  white-space: nowrap;
+  background: var(--profile-tint);
+}
+
+.table tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.table tr[data-selected='true'] {
+  background: var(--accent-soft);
+}
+
+.table time {
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--profile-tint);
+  color: var(--profile-ink);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.status[data-status='completed'] {
+  background: var(--positive-bg);
+  color: var(--positive-ink);
+}
+
+.status[data-status='failed'] {
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+}
+
+.runDetail,
+.duplicate {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.runDetail summary {
+  cursor: pointer;
+}
+
+.recordId {
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.matches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matches li {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

@@ -45,6 +45,7 @@ import { startReferralJob } from './referrals/ReferralService.js';
 import { assistantRoutes } from './routes/assistant.js';
 import { monitorMedia } from './discovery/mediaMetrics.js';
 import { discoveryAdminRoutes } from './routes/provider-discovery.js';
+import { startDoctorImportWorker } from './discovery/doctorImport.js';
 import { interestRoutes } from './routes/interests.js';
 import { contentMobileRoutes, contentPublicRoutes } from './routes/content.js';
 import { liveMobileRoutes, liveWebhookRoutes } from './routes/live.js';
@@ -314,6 +315,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startChatUploadCleanupJob();
   startChatLocationCleanupJob();
   startLiveMaintenanceJob();
+  startDoctorImportWorker();
   void mediaService.ensureStorageReady();
 });
 injectWebSocket(server);

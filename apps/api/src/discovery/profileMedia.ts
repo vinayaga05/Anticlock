@@ -33,7 +33,13 @@ export async function changeProfileMedia(
         (SELECT max(selected_at) + interval '1 microsecond' FROM provider_candidate_media WHERE candidate_id=p.id))
       FROM provider_candidates p CROSS JOIN media_assets a
       WHERE p.id=${id} AND a.id=${asset} AND ${eligible}
-        AND ((a.created_by=${actor} AND starts_with(a.storage_key,'private/discovery-' || p.id::text || '/' || a.id::text || '/'))
+        AND ((a.created_by=${actor} AND (
+            starts_with(a.storage_key,'private/discovery-' || p.id::text || '/' || a.id::text || '/')
+            OR (a.bucket='private-documents' AND EXISTS (
+              SELECT 1 FROM doctor_import_uploads
+              WHERE doctor_id=p.id AND asset_id=a.id
+            ))
+          ))
           OR EXISTS (SELECT 1 FROM provider_candidate_media WHERE candidate_id=p.id AND asset_id=a.id))
       ON CONFLICT (candidate_id,asset_id) DO UPDATE SET selected_at=excluded.selected_at, selected_by=excluded.selected_by
       RETURNING asset_id`

@@ -8,15 +8,36 @@ import { MediaMonitor } from './MediaMonitor';
 import { PlaceGallery, PlaceReviews, PhotoSettings } from './PlacePhotos';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { DoctorImports, DoctorProvenance, doctorImportSettingsQuery } from './DoctorImports';
 import { ResearchTools } from './ResearchTools';
 import { ProfileMedia, MediaEditor, type Asset } from './ProfileMedia';
 import ui from './discovery.module.css';
 
 const base = '/admin/provider-discovery';
+const views = [
+  { value: 'directory', label: 'Directory', icon: 'users' },
+  { value: 'research', label: 'Coverage & research', icon: 'layers' },
+  { value: 'imports', label: 'Doctor imports', icon: 'inbox' },
+] as const;
 type Item = { id: string; name: string };
 type Area = Item & { kind: string };
 type Coverage = { areas: Area[]; categories: Item[] };
 type ReviewStatus = 'candidate' | 'shortlisted' | 'rejected';
+type DoctorData = {
+  subSpecialty?: string;
+  registrationNumber?: string;
+  registrationCouncil?: string;
+  registrationState?: string;
+  clinicName?: string;
+  city?: string;
+  area?: string;
+  state?: string;
+  latitude?: number;
+  longitude?: number;
+  email?: string;
+  consultationFee?: number;
+  languages?: string[];
+};
 type Candidate = Item & {
   status: ReviewStatus;
   decision_reason: string | null;
@@ -40,6 +61,9 @@ type Candidate = Item & {
   consultation_source_url: string | null;
   detail_source_url: string | null;
   detail_observed_at: string | null;
+  doctor_data?: DoctorData | null;
+  doctor_source_type?: number | null;
+  doctor_last_synced_at?: string | null;
   possible: (Item & { reason: string; status: string; area_id: string })[];
 };
 type Counts = {
@@ -61,7 +85,7 @@ const sourceName = (source: string) =>
     ? 'Overture Maps'
     : source === 'official government'
     ? 'Puducherry Government'
-    : source;
+      : source.replace(/^doctor import: /, '');
 const safeWebsite = (website: string | null) => {
   try {
     const u = new URL(website ?? '');
@@ -100,7 +124,7 @@ function Workspace() {
   const read = hasPermission('provider.read');
   const edit = hasPermission('provider.verify');
   const cache = useQueryClient();
-  const [view, setView] = useState<'directory' | 'research'>('directory');
+  const [view, setView] = useState<(typeof views)[number]['value']>('directory');
   const [status, setStatus] = useState<ReviewStatus>('candidate');
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
@@ -119,7 +143,7 @@ function Workspace() {
   }, [search]);
   const coverage = useQuery({
     queryKey: ['discovery', 'coverage', categoryId],
-    enabled: read,
+    enabled: read && view !== 'imports',
     queryFn: ({ signal }) =>
       apiFetch<Coverage>(
         base + '/coverage?categoryId=' + encodeURIComponent(categoryId || 'health.doctors'),
@@ -128,7 +152,7 @@ function Workspace() {
   });
   const queue = useQuery({
     queryKey: ['discovery', 'queue', status, offset, term, areaId, categoryId, source],
-    enabled: read,
+    enabled: read && view === 'directory',
     gcTime: 0,
     queryFn: ({ signal }) =>
       apiFetch<Queue>(
@@ -147,11 +171,15 @@ function Workspace() {
   });
   const totals = useQuery({
     queryKey: ['discovery', 'totals', categoryId],
-    enabled: read,
+    enabled: read && view === 'directory',
     queryFn: ({ signal }) =>
       apiFetch<Counts>(base + '/candidate-counts?' + new URLSearchParams({ categoryId }), { signal }),
     staleTime: 60_000,
   });
+  const doctorSources = useQuery({
+    ...doctorImportSettingsQuery,
+    enabled: read && view === 'directory',
+  }).data?.sources ?? [];
   const areaLabel = (id: string) =>
     coverage.data?.areas.find((a) => a.id === id)?.name ?? 'Area confirmation pending';
   const categoryLabel = (id: string) =>
@@ -232,18 +260,30 @@ function Workspace() {
               <h1>Doctors &amp; clinics</h1>
               <p>Discover local care providers. Review their details, one profile at a time.</p>
             </div>
-            <button
-              type="button"
-              className={ui.secondaryButton}
-              onClick={() => setView(view === 'research' ? 'directory' : 'research')}
-            >
-              <Icon name={view === 'research' ? 'users' : 'layers'} />
-              {view === 'research' ? 'Back to directory' : 'Coverage & research'}
-            </button>
+            <nav className={ui.discoveryNavigation} aria-label="Provider discovery views">
+              {views.map(({ value, label, icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={view === value ? ui.primaryButton : ui.secondaryButton}
+                  aria-pressed={view === value}
+                  onClick={() => setView(value)}
+                >
+                  <Icon name={icon} size={16} />
+                  {label}
+                </button>
+              ))}
+            </nav>
           </header>
-          <PhotoSettings />
-          {hasPermission('audit.read') && <MediaMonitor />}
-          {view === 'research' ? (
+          {view !== 'imports' && (
+            <>
+              <PhotoSettings />
+              {hasPermission('audit.read') && <MediaMonitor />}
+            </>
+          )}
+          {view === 'imports' ? (
+            <DoctorImports canEdit={edit} />
+          ) : view === 'research' ? (
             <ResearchTools />
           ) : (
             <>
@@ -304,11 +344,9 @@ function Workspace() {
                       }}
                     >
                       <option value="">All wards &amp; localities</option>
-                      {coverage.data?.areas
-                        .filter((a) => a.kind !== 'city')
-                        .map((a) => (
+                      {coverage.data?.areas.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.kind === 'ward' ? 'Ward ' + a.id.slice(-2) + ' · ' : ''}
+                            {a.kind === 'ward' ? 'Ward ' + a.id.slice(-2) + ' · ' : a.kind === 'city' ? 'Citywide · ' : ''}
                             {a.name}
                           </option>
                         ))}
@@ -327,6 +365,13 @@ function Workspace() {
                       <option value="overture maps places">Overture Maps</option>
                       <option value="openstreetmap">OpenStreetMap</option>
                       <option value="official government">Puducherry Government</option>
+                      {doctorSources.length > 0 && (
+                        <optgroup label="Doctor imports">
+                          {doctorSources.map((entry) => (
+                            <option key={entry.id} value={'doctor import: ' + entry.label}>{entry.label}</option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </label>
                 </div>
@@ -538,7 +583,28 @@ function Profile({
     /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(row.source_ref)
       ? row.source_ref
       : row.detail_source_url;
+  const originalRecord = safeWebsite(sourceUrl);
   const wardPending = row.area_id.endsWith('-pending');
+  const doctor = row.doctor_data;
+  const location = Array.from(new Set([doctor?.area || area, doctor?.city || 'Puducherry', doctor?.state]
+    .filter(Boolean))).join(' · ');
+  const phone = row.phone?.replace(/[^+\d]/g, '');
+  const phoneHref = phone ? 'tel:' + (/^\d{10}$/.test(phone) ? '+91' : '') + phone : null;
+  const doctorFacts: [string, string | undefined][] = [
+    ['Sub-specialty', doctor?.subSpecialty],
+    ['Clinic or hospital', doctor?.clinicName],
+    ['Medical registration number', doctor?.registrationNumber],
+    ['Registration council', doctor?.registrationCouncil],
+    ['Registration state', doctor?.registrationState],
+    ['Professional email', doctor?.email],
+    ['Languages', doctor?.languages?.join(', ')],
+    ['Consultation fee', doctor?.consultationFee == null ? undefined : new Intl.NumberFormat('en-IN', {
+      style: 'currency', currency: 'INR', minimumFractionDigits: 0,
+    }).format(doctor.consultationFee)],
+    ['Coordinates', doctor?.latitude == null || doctor.longitude == null
+      ? undefined
+      : `${doctor.latitude}, ${doctor.longitude}`],
+  ];
   return (
     <div className={ui.profilePage}>
       <div className={ui.profileNav}>
@@ -563,16 +629,16 @@ function Profile({
           </h1>
           <p className={ui.profileSpecialty}>{row.specialty || 'Specialty to be confirmed'}</p>
           <p className={ui.profileLocation}>
-            {wardPending ? 'Puducherry · Ward confirmation pending' : area + ' · Puducherry'}
+            {wardPending ? 'Puducherry · Ward confirmation pending' : location}
           </p>
           <dl className={ui.profileFacts}>
             <Fact icon="map-pin" label="Practice address">
-              {row.address}
+              {row.address || <span className={ui.missingValue}>Not provided</span>}
               {row.pincode && <span className={ui.postal}>PIN {row.pincode}</span>}
             </Fact>
             <Fact icon="phone" label="Contact number">
-              {row.phone ? (
-                <a href={'tel:+91' + row.phone}>{row.phone}</a>
+              {phoneHref ? (
+                <a href={phoneHref}>{row.phone}</a>
               ) : (
                 <span className={ui.missingValue}>Not provided</span>
               )}
@@ -657,6 +723,9 @@ function Profile({
                   <dt>Collected on</dt>
                   <dd>{dateLabel(row.observed_at)}</dd>
                 </div>
+                {doctorFacts.map(([label, value]) => value && (
+                  <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                ))}
               </dl>
               <PlaceGallery id={row.id} />
               <PlaceReviews id={row.id} />
@@ -690,8 +759,8 @@ function Profile({
                   <dt>Data source</dt>
                   <dd>
                     {sourceName(row.source)}
-                    {sourceUrl && (
-                      <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                    {originalRecord && (
+                      <a href={originalRecord.href} target="_blank" rel="noopener noreferrer">
                         Open original record <Icon name="arrow-up-right" size={14} />
                       </a>
                     )}
@@ -709,7 +778,26 @@ function Profile({
                   <dt>Source identifier</dt>
                   <dd className={ui.sourceId}>{row.source_ref}</dd>
                 </div>
+                {doctor && (
+                  <div>
+                    <dt>Permanent doctor ID</dt>
+                    <dd className={ui.sourceId}>{row.id}</dd>
+                  </div>
+                )}
+                {row.doctor_source_type != null && (
+                  <div>
+                    <dt>Source type code</dt>
+                    <dd>{row.doctor_source_type}</dd>
+                  </div>
+                )}
+                {row.doctor_last_synced_at && (
+                  <div>
+                    <dt>Last synced</dt>
+                    <dd><time dateTime={row.doctor_last_synced_at}>{dateLabel(row.doctor_last_synced_at)}</time></dd>
+                  </div>
+                )}
               </dl>
+              {doctor && <DoctorProvenance id={row.id} />}
             </div>
           )}
         </section>

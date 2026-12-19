@@ -95,6 +95,12 @@
 .pageHeading > div > p:last-child {
   color: var(--muted);
 }
+.discoveryNavigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .eyebrow {
   color: var(--profile-ink);
   font-size: 11px;
@@ -992,7 +998,7 @@
   .pageHeading {
     align-items: flex-start;
   }
-  .pageHeading > button {
+  .discoveryNavigation button {
     font-size: 12px;
     padding: 9px 11px;
   }
@@ -1063,7 +1069,8 @@
     display: block;
     padding-bottom: 20px;
   }
-  .pageHeading > button {
+  .discoveryNavigation {
+    justify-content: flex-start;
     margin-top: 18px;
   }
   .pageHeading > div > p:last-child {

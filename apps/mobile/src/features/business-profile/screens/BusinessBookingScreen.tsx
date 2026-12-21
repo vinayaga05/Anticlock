@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
@@ -73,6 +74,12 @@ export function BusinessBookingScreen() {
   const firstAvailableCategory = bookableServices?.find(
     item => item.available,
   )?.categoryId;
+  const startedBooking = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!signedIn || !firstAvailableCategory || startedBooking.current === providerId) return;
+    startedBooking.current = providerId;
+    track('booking_start', { surface: params.discoverySurface ?? 'profile' });
+  }, [firstAvailableCategory, params.discoverySurface, providerId, signedIn]);
   const duration = service?.durationMinutes ?? 60;
   const availability = useBusinessAvailabilityQuery(
     providerId,

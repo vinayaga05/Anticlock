@@ -37,7 +37,8 @@ export function useDiscoveryPosts(format: 'clip' | 'flash', term: string, viewer
       const response = await apiRequest<ApiContentPostsResponse>('/v1/content/posts?' + params, { signal });
       return { items: postsOf(response).filter(post => postMatchesDiscoverySearch(post, term)), nextCursor: response.nextCursor };
     },
-    getNextPageParam: page => page.nextCursor ?? undefined,
+    getNextPageParam: (page, _pages, _lastParam, requestedCursors) =>
+      page.nextCursor && !requestedCursors.includes(page.nextCursor) ? page.nextCursor : undefined,
   });
 }
 

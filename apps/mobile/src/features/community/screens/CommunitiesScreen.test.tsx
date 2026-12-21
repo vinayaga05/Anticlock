@@ -11,6 +11,7 @@ import { CommunitiesScreen } from './CommunitiesScreen';
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/navigation/CommentsBottomSheetHost', () => ({ CommentsBottomSheetHost: () => null }));
 jest.mock('@/shared/components/ScreenContainer', () => ({ ScreenContainer: ({ children }: any) => children }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/shared/components/AppHeader', () => ({ NotificationBell: () => null, AppHeader: ({ onBack, trailingAction }: any) => {
   const { Pressable } = require('react-native');
   return <>{onBack ? <Pressable accessibilityLabel="Back to Explore" onPress={onBack} /> : null}{trailingAction}</>;
@@ -50,8 +51,10 @@ test('Nexus exposes icon tabs and a single create entry', () => {
   const renderer = render();
   expect(action(renderer, 'Explore').props.accessibilityRole).toBe('tab');
   expect(action(renderer, 'Explore').props.accessibilityState.selected).toBe(true);
+  ReactTestRenderer.act(() => action(renderer, 'Filter Nexus posts').props.onPress());
   ReactTestRenderer.act(() => action(renderer, 'News').props.onPress());
   expect(renderer.root.findByProps({ testID: 'nexus-feed' }).props.filter).toBe('news');
+  ReactTestRenderer.act(() => action(renderer, 'Filter Nexus posts').props.onPress());
   ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
   expect(renderer.root.findByProps({ testID: 'nexus-feed' }).props.filter).toBe('complaints');
   ReactTestRenderer.act(() => action(renderer, 'Create Nexus post').props.onPress());
@@ -61,16 +64,31 @@ test('Nexus exposes icon tabs and a single create entry', () => {
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
+
+test('Sports contains Teams and Challenges', () => {
+  const renderer = render();
+  expect(action(renderer, 'Teams')).toBeUndefined();
+  expect(action(renderer, 'Challenges')).toBeUndefined();
+  ReactTestRenderer.act(() => action(renderer, 'Sports').props.onPress());
+  expect(action(renderer, 'Sports').props.accessibilityState.selected).toBe(true);
+  expect(action(renderer, 'Teams').props.accessibilityState.selected).toBe(true);
+  ReactTestRenderer.act(() => action(renderer, 'Challenges').props.onPress());
+  expect(action(renderer, 'Challenges').props.accessibilityState.selected).toBe(true);
+  ReactTestRenderer.act(() => action(renderer, 'Teams').props.onPress());
+  expect(action(renderer, 'Teams').props.accessibilityState.selected).toBe(true);
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
 test('Nexus search survives switching to Used products', () => {
   const renderer = render();
   ReactTestRenderer.act(() => action(renderer, 'Search Nexus').props.onPress());
   ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('park'));
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Used Products').props.onPress());
   expect(renderer.root.findByType(TextInput).props.value).toBe('');
   ReactTestRenderer.act(() => renderer.root.findByType(TextInput).props.onChangeText('bike'));
   ReactTestRenderer.act(() => action(renderer, 'Explore').props.onPress());
   expect(renderer.root.findByType(TextInput).props.value).toBe('park');
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Used Products').props.onPress());
   expect(renderer.root.findByType(TextInput).props.value).toBe('bike');
   ReactTestRenderer.act(() => renderer.unmount());
 });
@@ -78,7 +96,7 @@ test('Nexus search survives switching to Used products', () => {
 test('opens the listing management screen for an approved product under Your listings', () => {
   mockMyProducts = [{ id: 'my-product', name: 'Exercise bike', images: [], price: 12000, reviewStatus: 'approved' }];
   const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Used Products').props.onPress());
   const listing = renderer.root.findAll(node => node.props.testID === 'product-my-product' && node.props.onPress)[0];
   ReactTestRenderer.act(() => listing.props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('ExploreSubmissionDetail', { kind: 'product', itemId: 'my-product' });
@@ -91,7 +109,7 @@ test('Used products uses the Shop grid and sorts paise prices without losing dec
     { id: 'affordable', name: 'Helmet', images: [], price: 49950, reviewStatus: 'approved' },
   ];
   const renderer = render();
-  ReactTestRenderer.act(() => action(renderer, 'Used products').props.onPress());
+  ReactTestRenderer.act(() => action(renderer, 'Used Products').props.onPress());
   expect(renderer.root.findAll(node => node.props.testID === 'nexus-used-marketplace').length).toBeGreaterThan(0);
   ReactTestRenderer.act(() => action(renderer, 'Sort used products: recent').props.onPress());
   const cards = renderer.root.findAll(node => typeof node.type === 'function' && node.props.product);

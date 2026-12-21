@@ -36,6 +36,8 @@ import {
 } from '@anticlock/contracts';
 import { ApiError, apiClient } from '@/shared/api/client';
 import { useProfileSearch } from '@/shared/api/profileSearch';
+import { track } from '@/shared/analytics';
+import type { EventParams } from '@/shared/analytics/events';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
 import { IconButton } from '@/shared/components/IconButton';
@@ -50,6 +52,7 @@ import { GroupAvatar, groupDisplayName } from './GroupChatUI';
 
 type Props = {
   item: ChatContentShareRequest['item'];
+  engagementSurface?: EventParams<'content_engagement'>['surface'];
   viewerProfile?: GroupProfileRef;
   onClose: () => void;
   onShared?: () => void;
@@ -126,6 +129,7 @@ function useRecentProfiles(viewer: GroupProfileRef | null) {
 
 export function KnockShareSheet({
   item,
+  engagementSurface,
   viewerProfile,
   onClose,
   onShared,
@@ -329,6 +333,11 @@ export function KnockShareSheet({
       [...updated.values()].some(result => result.status === 'sent')
     ) {
       reportedSuccess.current = true;
+      if (engagementSurface && (item.kind === 'clip' || item.kind === 'flash')) {
+        track('content_engagement', {
+          surface: engagementSurface, content_type: item.kind === 'clip' ? 'clip' : 'post', action: 'share',
+        });
+      }
       onShared?.();
     }
     if ([...updated.values()].some(result => result.status === 'failed')) {

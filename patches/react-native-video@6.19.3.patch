@@ -1,0 +1,25 @@
+diff --git a/android/src/main/java/com/brentvatne/exoplayer/ReactExoplayerView.java b/android/src/main/java/com/brentvatne/exoplayer/ReactExoplayerView.java
+index 623d90c8b3ea080edd16a14fa0a494b1547d9dd7..57e5657b735c6e13c7706f4ccb464f6a91f28d73 100644
+--- a/android/src/main/java/com/brentvatne/exoplayer/ReactExoplayerView.java
++++ b/android/src/main/java/com/brentvatne/exoplayer/ReactExoplayerView.java
+@@ -1495,6 +1495,12 @@ public class ReactExoplayerView extends FrameLayout implements
+     }
+ 
+     // Player.Listener implementation
++    @Override
++    public void onRenderedFirstFrame() {
++        // STATE_READY can precede the decoder's first output to the surface.
++        eventEmitter.onReadyForDisplay.invoke();
++    }
++
+     @Override
+     public void onIsLoadingChanged(boolean isLoading) {
+         // Do nothing.
+@@ -1525,7 +1531,6 @@ public class ReactExoplayerView extends FrameLayout implements
+                 case Player.STATE_READY:
+                     text += "ready";
+                     hasVideoEnded = false;
+-                    eventEmitter.onReadyForDisplay.invoke();
+                     onBuffering(false);
+                     clearProgressMessageHandler(); // ensure there is no other message
+                     startProgressHandler();

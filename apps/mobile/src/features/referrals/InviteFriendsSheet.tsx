@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -78,7 +79,10 @@ export function InviteFriendsSheet({
 
   async function openMore() {
     try {
-      await Share.share({ message });
+      const result = await Share.share({ message });
+      if (Platform.OS === 'ios' && result?.action === Share.sharedAction) {
+        track('referral_share', { channel: 'more' });
+      }
     } catch {
       setFeedback(
         'Sharing is unavailable. Use Copy link to share your invite.',
@@ -191,6 +195,7 @@ export function InviteFriendsSheet({
       foreground: colors.white,
       action: () => {
         Clipboard.setString(invite.url);
+        track('referral_share', { channel: 'copy_link' });
         recordReferralShare('copy_link');
         setFeedback('Invite link copied.');
         if (Platform.OS === 'ios')

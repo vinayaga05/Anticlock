@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { trackShopItems } from '@/shared/analytics/shopEvents';
 import {
   cartTestProductFlag,
   getStoredCartItems,
@@ -57,7 +58,11 @@ export const useCartStore = create<CartState>((set, get) => ({
         ];
       }
 
-      return saveCart(newItems);
+      const saved = saveCart(newItems);
+      trackShopItems('add_to_cart', [{
+        productId, pricePaise: Math.round((existing?.price ?? price) * 100), quantity: 1, isTestProduct,
+      }]);
+      return saved;
     }),
   updateQuantity: (productId, quantity) =>
     set(state => {

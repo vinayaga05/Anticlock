@@ -1,14 +1,11 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { AppIcon } from '@/shared/components/AppIcon';
-import { GlassBackdrop } from '@/shared/components/GlassSurface';
+import { StyleSheet, Text, View } from 'react-native';
+import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { palette } from '@/shared/theme/colors';
-import { glassTokens } from '@/shared/theme/glassTokens';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
-import { ProfileTypeBadge } from '@/shared/publishing/ProfileTypeBadge';
 import type { PublisherProfileType } from '@/shared/publishing/publisherSelection';
+import { settingsColors } from './settingsColors';
 
 export type ActiveProfileCardData = {
   id: string;
@@ -19,113 +16,113 @@ export type ActiveProfileCardData = {
   handle?: string | null;
 };
 
-/**
- * Large visual card for the active profile: the photo/logo is also used as
- * blurred cover imagery behind it. Tapping anywhere opens the switcher.
- */
 export function ActiveProfileCard({
   profile,
-  onPress,
+  onSwitch,
+  onView,
+  onEdit,
 }: {
   profile: ActiveProfileCardData;
-  onPress: () => void;
+  onSwitch: () => void;
+  onView: () => void;
+  onEdit?: () => void;
 }) {
   const theme = useTheme();
+  const colors = settingsColors(theme.mode === 'dark');
   const business = profile.type === 'business';
-  return (
-    <PressableScale
-      testID="active-profile-card"
-      accessibilityLabel={`Active profile ${profile.name}, ${business ? 'business' : 'personal'}. Switch profile`}
-      onPress={onPress}
-      scaleTo={0.985}
-      style={[styles.card, { backgroundColor: business ? palette.indigoDeep : palette.gray[900] }]}>
-      {profile.avatarUrl ? (
-        <Image
-          source={{ uri: profile.avatarUrl }}
-          blurRadius={28}
-          resizeMode="cover"
-          style={styles.cover}
-          accessibilityIgnoresInvertColors
-        />
-      ) : null}
-      <GlassBackdrop variant="media" radius={glassTokens.radius.card} />
+  const profileTypeLabel = business ? 'Business' : 'Personal';
 
+  const action = (testID: string, label: string, icon: IconName, onPress: () => void) => (
+    <PressableScale
+      testID={testID}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={[styles.action, { borderColor: colors.accent }]}>
+      <AppIcon name={icon} size={22} color={colors.accent} strokeWidth={2} />
+      <Text style={[styles.actionText, { color: colors.accent }]}>{label}</Text>
+    </PressableScale>
+  );
+
+  return (
+    <View testID="active-profile-card" style={[styles.card, { backgroundColor: colors.profile }]}>
       <View style={styles.topRow}>
-        <ProfileTypeBadge type={profile.type} onMedia />
-        <View style={styles.switchPill}>
-          <GlassBackdrop variant="media" radius={glassTokens.radius.pill} />
-          <AppIcon name="switch" size={15} color="#FFFFFF" strokeWidth={2.4} />
-          <Text style={styles.switchLabel}>Switch</Text>
+        <View style={[styles.typePill, { backgroundColor: colors.pill }]}>
+          <AppIcon name={business ? 'briefcase' : 'user'} size={13} color={colors.accent} strokeWidth={2.25} />
+          <Text style={[styles.typeLabel, { color: colors.accent }]}>{profileTypeLabel}</Text>
         </View>
+        <PressableScale
+          testID="switch-active-profile"
+          accessibilityLabel="Switch profile"
+          onPress={onSwitch}
+          hitSlop={5}
+          style={[styles.switchPill, { borderColor: colors.accent }]}>
+          <AppIcon name="switch" size={17} color={colors.accent} strokeWidth={2.3} />
+          <Text style={[styles.switchLabel, { color: colors.accent }]}>Switch</Text>
+        </PressableScale>
       </View>
 
       <View style={styles.identity}>
         <ProfileAvatar
           name={profile.name}
           uri={profile.avatarUrl}
-          size={76}
+          size={70}
           business={business}
           active
           showCheck
           ringColor="#FFFFFF"
-          checkColor={theme.colors.primary}
+          fallbackColor={colors.avatar}
+          checkColor={colors.action}
           badgeBorderColor="#FFFFFF"
-          style={styles.avatar}
         />
         <View style={styles.copy}>
           <View style={styles.nameLine}>
-            <Text testID="active-profile-name" numberOfLines={2} style={styles.name}>
+            <Text testID="active-profile-name" numberOfLines={2} style={[styles.name, { color: theme.colors.textPrimary }]}>
               {profile.name}
             </Text>
             {profile.verified ? (
-              <AppIcon name="verified" size={20} color="#FFFFFF" fill={theme.colors.primary} strokeWidth={2} />
+              <AppIcon name="verified" size={18} color={colors.accent} strokeWidth={2} />
             ) : null}
           </View>
           {profile.handle ? (
-            <Text numberOfLines={1} style={styles.handle}>{`@${profile.handle}`}</Text>
+            <Text numberOfLines={1} style={[styles.handle, { color: theme.colors.textSecondary }]}>
+              {`@${profile.handle}`}
+            </Text>
           ) : null}
         </View>
       </View>
-    </PressableScale>
+
+      <View style={styles.actions}>
+        {action('row-view-profile', 'View profile', 'user', onView)}
+        {onEdit ? action('row-edit-profile', 'Edit profile', 'edit', onEdit) : null}
+      </View>
+    </View>
   );
 }
 
-const FILL = { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 };
-
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: glassTokens.radius.card,
-    overflow: 'hidden',
-    padding: 16,
-    minHeight: 186,
-    justifyContent: 'space-between',
+  card: { borderRadius: 19, padding: 13, gap: 10 },
+  topRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  typePill: {
+    flexDirection: 'row', alignItems: 'center', borderRadius: 999, gap: 5,
+    paddingHorizontal: 10, paddingVertical: 5, flexShrink: 1,
   },
-  cover: { ...FILL, transform: [{ scale: 1.15 }] },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
+  typeLabel: { fontSize: 12, fontWeight: '700', flexShrink: 1 },
   switchPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    height: 34,
-  },
-  switchLabel: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 18 },
-  avatar: {},
-  copy: { flex: 1, minWidth: 0, gap: 3 },
-  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: {
-    color: '#FFFFFF',
-    fontSize: 23,
-    fontWeight: '800',
-    letterSpacing: -0.3,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 5, minHeight: 34, borderWidth: 1, borderRadius: 999,
     flexShrink: 1,
-    textShadowColor: 'rgba(0,0,0,0.25)',
-    textShadowRadius: 6,
   },
-  handle: { color: 'rgba(255,255,255,0.82)', fontSize: 14, fontWeight: '600' },
+  switchLabel: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  copy: { flex: 1, minWidth: 0, gap: 4 },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5, flexShrink: 1 },
+  handle: { fontSize: 15, fontWeight: '600' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 6 },
+  action: {
+    flexGrow: 1, flexBasis: 124, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', minHeight: 44, borderWidth: 1, borderRadius: 11,
+    paddingHorizontal: 8, paddingVertical: 6, gap: 8,
+  },
+  actionText: { fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
 });

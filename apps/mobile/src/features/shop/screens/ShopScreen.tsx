@@ -18,6 +18,7 @@ import {
 } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
+import { useSearchTelemetry } from '@/shared/analytics/useSearchTelemetry';
 import { isApiEnabled } from '@/shared/api';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
@@ -116,6 +117,8 @@ export function ShopScreen() {
     setPickingArea(false);
   };
   const loading = isApiEnabled && (searchPending || discovery.isLoading);
+  useSearchTelemetry('shop', isApiEnabled ? query.trim() : '', loading || discovery.isPaused,
+    discovery.isError, shops.length);
   useGenieScreen(
     {
       domain: 'shop',

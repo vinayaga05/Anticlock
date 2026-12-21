@@ -1,10 +1,10 @@
-export type AppEnvironment = 'production' | 'development';
+export type AppEnvironment = 'production' | 'development' | 'staging';
 
 export const PRODUCTION_API_ORIGIN = 'https://api.anticlock.online';
 export const DEVELOPMENT_METRO_PORT = '8082';
 
 /** Only the dedicated development Metro server opts a debug app into Docker.
- * All ordinary debug launches and every release bundle use production.
+ * Ordinary debug launches and the production release bundle use production.
  * Keep this choice immutable for the lifetime of the JS runtime.
  */
 export function resolveAppEnvironment(
@@ -45,5 +45,22 @@ export function environmentStorageId(
   base: string,
   environment: AppEnvironment,
 ): string {
-  return environment === 'production' ? base : `${base}.development`;
+  return environment === 'production' ? base : `${base}.${environment}`;
+}
+
+export function stagingApiOrigin(configuredOrigin?: string): string {
+  if (!configuredOrigin) return '';
+  try {
+    const url = new URL(configuredOrigin);
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (
+      url.protocol === 'https:' &&
+      hostname && hostname !== new URL(PRODUCTION_API_ORIGIN).hostname &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      url.pathname === '/'
+    ) return url.origin;
+  } catch {
+    // An unconfigured staging build still supports launches and crash smoke tests.
+  }
+  return '';
 }

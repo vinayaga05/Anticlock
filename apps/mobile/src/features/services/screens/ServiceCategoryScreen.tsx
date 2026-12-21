@@ -211,7 +211,7 @@ export function ServiceCategoryScreen() {
     const offeringId = provider.matchedCategoryId ?? (provider.categoryIds?.includes(categoryId)
       ? categoryId
       : provider.categoryIds?.find(id => matchesCategoryOffering(categoryId, id)));
-    navigateToProvider(navigation, provider.id, offeringId ?? categoryId);
+    navigateToProvider(navigation, provider.id, offeringId ?? categoryId, 'needs');
   };
   const renderProviders = (rows: typeof filteredProviders) => (
     <View onLayout={preview.onGroupLayout} style={{ gap: theme.spacing.lg }}>

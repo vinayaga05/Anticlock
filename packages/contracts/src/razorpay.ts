@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CreateBookingRequestSchema } from './booking.js';
+import { OptionalAnalyticsAttributionSchema } from './analytics.js';
 import { CreateOrderRequestSchema } from './shop.js';
 
 export const CheckoutIdSchema = z.string().uuid();
@@ -15,12 +16,15 @@ export const RazorpayOrderIdSchema = providerId('order');
 export const RazorpayPaymentIdSchema = providerId('pay');
 export const RazorpayRefundIdSchema = providerId('rfnd');
 export const PaymentCheckoutRequestSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('booking'), booking: CreateBookingRequestSchema }).strict(),
+  z.object({
+    kind: z.literal('booking'), booking: CreateBookingRequestSchema,
+    analyticsAttribution: OptionalAnalyticsAttributionSchema,
+  }).strict(),
   z.object({ kind: z.literal('shop'), cart: CreateOrderRequestSchema.extend({
     items: CreateOrderRequestSchema.shape.items.max(50),
     quoteRecipientId: CheckoutIdSchema.optional(),
     quotePricePaise: PaiseSchema.min(100).optional(),
-  }) }).strict(),
+  }), analyticsAttribution: OptionalAnalyticsAttributionSchema }).strict(),
   z.object({ kind: z.literal('business_publication'), applicationId: CheckoutIdSchema }).strict(),
 ]);
 export type PaymentCheckoutRequest = z.infer<typeof PaymentCheckoutRequestSchema>;

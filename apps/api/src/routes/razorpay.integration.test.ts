@@ -7,6 +7,8 @@ const url = process.env.KNOCK_RAZORPAY_TEST_DATABASE_URL;
 const secret = 'fixture-key-secret';
 const webhookSecret = 'fixture-webhook-secret';
 const hmac = (value: string, key: string) => createHmac('sha256', key).update(value).digest('hex');
+const firebaseAppId = '1:1234567890:ios:feedbead';
+const appInstanceId = 'a1'.repeat(16);
 
 it('verifies webhook bytes and rejects malformed signatures', async () => {
   const { verifyRazorpaySignature } = await import('../payments/razorpayGateway.js');
@@ -26,6 +28,8 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
     KNOCK_RAZORPAY_ENABLE_BOOKINGS: 'true', KNOCK_RAZORPAY_ENABLE_SHOP: 'true',
     RAZORPAY_TEST_KEY_ID: 'rzp_test_fixture', RAZORPAY_TEST_KEY_SECRET: secret,
     RAZORPAY_TEST_WEBHOOK_SECRET: webhookSecret,
+    KNOCK_GA4_MODE: 'collect', KNOCK_GA4_STAGING_IOS_FIREBASE_APP_ID: firebaseAppId,
+    KNOCK_GA4_STAGING_IOS_API_SECRET: 'fixture-measurement-secret',
   });
   const { Hono } = await import('hono');
   const { and, eq, sql: query } = await import('drizzle-orm');
@@ -34,6 +38,7 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const schema = await import('../db/schema.js');
   const { attempts, checkouts, inbox, receiptOutbox, refunds } = await import('../payments/paymentSchema.js');
   const { processPaymentWork } = await import('../payments/paymentWorker.js');
+  const { processAnalyticsWork, rememberAttribution } = await import('../analytics/analyticsOutbox.js');
   const { deliverPaymentReceipt, reconcileCheckout, recordPayment } = await import('../payments/PaymentService.js');
   const { processRefund, reserveRefund } = await import('../payments/PaymentRefunds.js');
   const { bookingMobileRoutes } = await import('./bookings.js');
@@ -51,9 +56,21 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   let nextRefundStatus = 'processed';
   let timeoutOrder = true;
   let timeoutRefund = true;
+  let measurementUnavailable = false;
+  const measurementRequests: Array<{
+    app_instance_id: string;
+    events: Array<{ name: string; params: Record<string, unknown> }>;
+  }> = [];
   const mark = randomUUID().replaceAll('-', '').slice(0, 10);
   t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
     const request = new URL(input);
+    if (request.origin === 'https://www.google-analytics.com') {
+      assert.equal(request.pathname, '/mp/collect');
+      assert.equal(request.searchParams.get('firebase_app_id'), firebaseAppId);
+      assert.equal(request.searchParams.get('api_secret'), 'fixture-measurement-secret');
+      measurementRequests.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: measurementUnavailable ? 503 : 204 });
+    }
     assert.equal(request.origin, 'https://api.razorpay.com');
     const [, , resource, id, child, refundId] = request.pathname.split('/');
     if (resource === 'orders' && !id && init?.method === 'POST') {
@@ -102,7 +119,9 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const [admin] = await db.insert(schema.users).values({
     email: `${mark}@fixture.invalid`, name: 'Finance Admin', passwordHash: 'test',
   }).returning();
-  const [provider] = await db.insert(schema.providers).values({ mobileUserId: owner!.id, name: 'Razorpay Fixture' }).returning();
+  const [provider] = await db.insert(schema.providers).values({
+    mobileUserId: owner!.id, name: 'Razorpay Fixture', businessType: 'SERVICE_PROVIDER',
+  }).returning();
   await db.insert(schema.providerMemberships).values({ providerId: provider!.id, mobileUserId: owner!.id, role: 'owner' });
   await db.insert(schema.roles).values({ id: 'super_admin', name: 'Fixture super admin' }).onConflictDoNothing();
   await db.insert(schema.userRoles).values({ userId: admin!.id, roleId: 'super_admin' });
@@ -137,11 +156,13 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const draft = { providerId: provider!.id, categoryId, startsAt, serviceMode: 'center', category: 'appointment', durationMinutes: 60,
     amount: 1, detail: { serviceTitle: 'Client supplied price' } };
   const key = randomUUID();
-  const booking = { kind: 'booking', booking: draft };
+  const analyticsAttribution = { firebaseAppId, appInstanceId, sessionId: Math.floor(Date.now() / 1000) - 5 };
+  const booking = { kind: 'booking', booking: draft, analyticsAttribution };
   const start = (id = randomUUID(), body: object = booking, token = buyerToken) => call(path, { body, key: id, token });
   const [first, same, anotherKey] = await Promise.all([start(key), start(key), start()]);
   for (const result of [first, same, anotherKey]) assert.equal(result.status, 201, JSON.stringify(result.body));
   const checkout = first.body as PaymentPurchase;
+  assert.equal((await start(key, { ...booking, analyticsAttribution: undefined })).body.checkoutId, checkout.checkoutId);
   assert.equal(checkout.amountPaise, 49_900);
   assert.equal(first.body.checkoutId, same.body.checkoutId);
   assert.equal(first.body.checkoutId, anotherKey.body.checkoutId);
@@ -169,6 +190,8 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const wrongOrder = `order_${mark}wrong`;
   assert.equal((await verify({ ...callback(), razorpay_order_id: wrongOrder, razorpay_signature: hmac(`${wrongOrder}|${paymentId}`, secret) })).status, 400);
   assert.equal((await verify()).body.fulfillment, 'pending');
+  await processAnalyticsWork();
+  assert.equal(measurementRequests.length, 0, 'Authorization alone never records revenue');
   assert.equal((await call(`${path}/${checkout.checkoutId}/recheck`, { method: 'POST' })).body.orderId, undefined);
 
   const webhook = (eventId: string, type: string, observed: Payment, signature?: string) => {
@@ -192,6 +215,22 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   assert.equal((await call(`/v1/bookings/${checkout.purchaseId}`)).body.booking.paymentStatus, 'paid');
   assert.equal((await db.select().from(inbox).where(eq(inbox.eventId, eventId))).length, 1);
   assert.equal((await db.select().from(receiptOutbox).where(eq(receiptOutbox.checkoutId, checkout.checkoutId))).length, 1);
+  measurementUnavailable = true;
+  await Promise.all([processAnalyticsWork(), processAnalyticsWork(), processAnalyticsWork()]);
+  assert.equal(measurementRequests.length, 1, 'Concurrent workers lease one durable purchase record');
+  const [purchaseJob] = await db.execute<{ status: string; failures: number }>(query`
+    SELECT status, failures FROM firebase_analytics_outbox WHERE event_name = 'purchase' AND event_id = ${checkout.checkoutId}
+  `);
+  assert.deepEqual(purchaseJob, { status: 'pending', failures: 1 });
+  assert.equal((await call(`/v1/bookings/${checkout.purchaseId}`)).body.booking.paymentStatus, 'paid');
+  measurementUnavailable = false;
+  await db.execute(query`UPDATE firebase_analytics_outbox SET next_check_at = now() WHERE event_id = ${checkout.checkoutId}`);
+  await processAnalyticsWork();
+  assert.deepEqual(measurementRequests[1], measurementRequests[0], 'Retry preserves the same transaction and payload');
+  assert.deepEqual(measurementRequests[0]?.events, [{ name: 'purchase', params: {
+    transaction_id: checkout.checkoutId, currency: 'INR', commerce_type: 'paid_booking', value: 499,
+    items: [{ item_id: 'in_person_booking', quantity: 1, price: 499 }], session_id: analyticsAttribution.sessionId,
+  } }]);
   await Promise.all([deliverPaymentReceipt(checkout.checkoutId), deliverPaymentReceipt(checkout.checkoutId)]);
   const receipts = await db.select().from(schema.notifications)
     .where(query`${schema.notifications.data}->>'bookingId' = ${checkout.purchaseId}`);
@@ -230,6 +269,11 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   assert.equal((await call(`${path}/${checkout.checkoutId}`)).body.refundStatus, 'refunded');
   assert.equal((await call(`/v1/bookings/${checkout.purchaseId}`)).body.booking.status, 'pending');
   assert.equal((await db.select().from(refunds).where(and(eq(refunds.paymentId, paymentId), eq(refunds.status, 'processed')))).length, 2);
+  await processAnalyticsWork();
+  await processAnalyticsWork();
+  const refundEvents = measurementRequests.flatMap(request => request.events).filter(event => event.name === 'refund');
+  assert.deepEqual(refundEvents.map(event => event.params.value).sort(), [199, 300]);
+  assert.ok(refundEvents.every(event => event.params.transaction_id === checkout.checkoutId));
   nextRefundStatus = 'failed';
   const rejectedRefund = await reserveRefund(row!, extra.id, {
     requestId: randomUUID(), reason: 'Duplicate capture refund fixture', amountPaise: checkout.amountPaise,
@@ -238,12 +282,14 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   assert.equal((await call(`${path}/${checkout.checkoutId}`)).body.refundStatus, 'refunded', 'Duplicate refund does not alter the primary payment');
 
   const [productCategory] = await db.insert(schema.productCategories).values({ name: mark, slug: mark }).returning();
-  const [physical, digital] = await db.insert(schema.products).values([
-    { categoryId: productCategory!.id, name: 'Physical', slug: `p-${mark}`, fulfillmentType: 'physical', price: 1000, inventory: 1, status: 'published' },
+  const [physical, digital, used] = await db.insert(schema.products).values([
+    { categoryId: productCategory!.id, name: 'Physical', slug: `p-${mark}`, fulfillmentType: 'physical', price: 1000, inventory: 1, status: 'published', metadata: { condition: 'new' } },
     { categoryId: productCategory!.id, name: 'Digital', slug: `d-${mark}`, fulfillmentType: 'digital', price: 1000, inventory: 1, status: 'published' },
+    { categoryId: productCategory!.id, name: 'Used listing', slug: `u-${mark}`, fulfillmentType: 'physical', price: 750, inventory: 1,
+      status: 'published', ownerMobileUserId: owner!.id, requestedVisibility: 'public', metadata: { condition: 'used' } },
   ]).returning();
   const ship = { fullName: 'Fixture Buyer', phone: '9000000000', addressLine1: '1 Test Lane', city: 'Chennai', state: 'Tamil Nadu', postalCode: '600001', country: 'India' };
-  const cart = (ids: string[]) => ({ kind: 'shop', cart: { shippingAddress: ship, items: ids.map(productId => ({ productId, quantity: 1 })) } });
+  const cart = (ids: string[]) => ({ kind: 'shop', cart: { shippingAddress: ship, items: ids.map(productId => ({ productId, quantity: 1 })) }, analyticsAttribution });
   assert.equal((await start(randomUUID(), cart([physical!.id, digital!.id]))).status, 400);
   const shop = await start(randomUUID(), cart([physical!.id]));
   assert.equal(shop.status, 201, JSON.stringify(shop.body));
@@ -251,7 +297,7 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const shopId = shop.body.checkoutId as string;
   await db.update(checkouts).set({ expiresAt: new Date(0) }).where(eq(checkouts.id, shopId));
   await reconcileCheckout(shopId);
-  const replacement = await start(randomUUID(), cart([physical!.id]), secondToken);
+  const replacement = await start(randomUUID(), cart([physical!.id, used!.id]), secondToken);
   assert.equal(replacement.status, 201, 'Expired hold releases the stock');
   const shopPayment = payment(`pay_${mark}Shop`, 'captured', shop.body.amountPaise, shop.body.orderId);
   providerPayments.set(shopPayment.id, shopPayment);
@@ -265,6 +311,61 @@ it('recovers Razorpay timeouts and serializes capture, reservations and refunds 
   const [fulfilledOrder] = await db.select().from(schema.orders).where(eq(schema.orders.id, replacement.body.purchaseId));
   assert.equal(fulfilledOrder?.status, 'confirmed');
   assert.equal(fulfilledOrder?.paymentStatus, 'paid');
+  await processAnalyticsWork();
+  const shopEvents = measurementRequests.flatMap(request => request.events)
+    .filter(event => event.params.commerce_type === 'shop');
+  assert.deepEqual(shopEvents, [{ name: 'purchase', params: {
+    transaction_id: replacement.body.checkoutId, currency: 'INR', commerce_type: 'shop', value: 17.5,
+    shipping: 5, tax: 3.15, session_id: analyticsAttribution.sessionId,
+    items: [{ item_id: physical!.id, quantity: 1, price: 10 }, { item_id: used!.id, quantity: 1, price: 7.5 }],
+  } }]);
+
+  const applicationId = randomUUID();
+  await rememberAttribution(buyer!.id, 'business_application', applicationId, analyticsAttribution);
+  await db.insert(schema.auditLogs).values({ entityType: 'provider_application', action: 'provider_application.approve', entityId: applicationId });
+  await processAnalyticsWork();
+  assert.ok(measurementRequests.some(request => request.events.some(event => event.name === 'business_approved')));
+
+  const revokePath = '/v1/payments/analytics-attribution';
+  const installation = { firebaseAppId, appInstanceId };
+  assert.deepEqual(await call(revokePath, { method: 'DELETE', body: installation, token: secondToken }), {
+    status: 200, body: { revoked: true },
+  });
+  const origins = await db.execute<{ customerId: string }>(query`
+    SELECT customer_id AS "customerId" FROM firebase_analytics_attribution WHERE app_instance_id = ${appInstanceId}
+  `);
+  assert.ok(origins.some(origin => origin.customerId === buyer!.id));
+  assert.ok(origins.every(origin => origin.customerId !== another!.id));
+
+  const laterBooking = { ...booking, booking: { ...draft, startsAt: new Date(Date.now() + 11 * 86_400_000).toISOString() } };
+  const later = await start(randomUUID(), laterBooking);
+  assert.equal(later.status, 201);
+  const laterCapture = payment(`pay_${mark}Later`, 'captured', later.body.amountPaise, later.body.orderId);
+  providerPayments.set(laterCapture.id, laterCapture);
+  await reconcileCheckout(later.body.checkoutId);
+  measurementUnavailable = true;
+  await processAnalyticsWork();
+  measurementUnavailable = false;
+  const beforeOptOut = measurementRequests.length;
+  assert.deepEqual(await call(revokePath, { method: 'DELETE', body: installation }), {
+    status: 200, body: { revoked: true },
+  });
+  const delayedAttributionSource = randomUUID();
+  await rememberAttribution(buyer!.id, 'business_application', delayedAttributionSource, analyticsAttribution, {
+    requestStartedAt: new Date(Date.now() - 1_000),
+  });
+  const lateAttributions = await db.execute(query`
+    SELECT 1 FROM firebase_analytics_attribution WHERE source_id = ${delayedAttributionSource}
+  `);
+  assert.equal(lateAttributions.length, 0, 'An earlier request cannot restore revoked attribution');
+  await db.execute(query`UPDATE firebase_analytics_outbox SET next_check_at = now() WHERE event_id = ${later.body.checkoutId}`);
+  await processAnalyticsWork();
+  const [revoked] = await db.execute<{ status: string }>(query`
+    SELECT status FROM firebase_analytics_outbox WHERE event_name = 'purchase' AND event_id = ${later.body.checkoutId}
+  `);
+  assert.equal(revoked?.status, 'discarded');
+  assert.equal(measurementRequests.length, beforeOptOut, 'Revoked attribution stops queued delivery');
+  assert.equal((await call(`/v1/bookings/${later.body.purchaseId}`)).body.booking.paymentStatus, 'paid');
 
   const freeDraft = { kind: 'booking', booking: { ...draft, startsAt: new Date(Date.now() + 10 * 86_400_000).toISOString() } };
   const offering = and(eq(schema.providerServiceOfferings.providerId, provider!.id), eq(schema.providerServiceOfferings.categoryId, categoryId));

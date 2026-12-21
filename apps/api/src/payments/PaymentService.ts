@@ -12,6 +12,7 @@ import { listingDetails } from '../provider/businessPublication.js';
 import { assertNewCheckoutAllowed, checkoutEnvironment, credentials, gatewayCredentials, type RazorpayEnvironment } from './paymentConfig.js';
 import { attempts, checkoutKeys, checkouts, receiptOutbox, refunds, type Checkout } from './paymentSchema.js';
 import { razorpay, verifyRazorpaySignature, type GatewayOrder, type GatewayPayment } from './razorpayGateway.js';
+import { rememberAttribution } from '../analytics/analyticsOutbox.js';
 
 export type PaymentTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const HOLD_MS = 15 * 60_000;
@@ -82,7 +83,7 @@ async function createSession(customerId: string, idempotencyKey: string, request
     if (prior) {
       if (prior.requestHash !== requestHash) throw new ApiError(409, 'checkout_conflict', 'This checkout key belongs to a different purchase.');
       const [session] = await tx.select().from(checkouts).where(eq(checkouts.id, prior.checkoutId));
-      return session!;
+      return { checkout: session!, created: false };
     }
     const [active] = await tx.select().from(checkouts).where(and(
       eq(checkouts.customerId, customerId), eq(checkouts.kind, request.kind), eq(checkouts.purchaseKey, key),
@@ -94,7 +95,7 @@ async function createSession(customerId: string, idempotencyKey: string, request
         throw new ApiError(409, 'checkout_in_progress', 'A checkout already holds this purchase. Resume it from your payment history.');
       }
       await tx.insert(checkoutKeys).values({ customerId, idempotencyKey, requestHash, checkoutId: active.id });
-      return active;
+      return { checkout: active, created: false };
     }
     assertNewCheckoutAllowed(request.kind);
     const id = randomUUID();
@@ -160,9 +161,9 @@ async function createSession(customerId: string, idempotencyKey: string, request
       if (!fulfilled) throw new ApiError(409, 'purchase_unavailable', 'This purchase is no longer available.');
       await tx.insert(receiptOutbox).values({ checkoutId: id });
       await tx.update(checkouts).set({ fulfillment: 'fulfilled' }).where(eq(checkouts.id, id));
-      return { ...session, fulfillment: 'fulfilled' as const };
+      return { checkout: { ...session, fulfillment: 'fulfilled' as const }, created: true };
     }
-    return session;
+    return { checkout: session, created: true };
   });
 }
 
@@ -363,8 +364,14 @@ export async function purchaseStatus(checkout: Checkout, includeGateway = false)
 }
 
 export async function createCheckout(customerId: string, idempotencyKey: string, request: PaymentCheckoutRequest) {
-  const checkout = await createSession(customerId, idempotencyKey, request);
+  const requestStartedAt = new Date();
+  const { checkout, created } = await createSession(customerId, idempotencyKey, request);
   if (checkout.status === 'free' || checkout.status === 'captured') return purchaseStatus(checkout);
+  if (created && request.kind !== 'business_publication') {
+    await rememberAttribution(customerId, 'checkout', checkout.id, request.analyticsAttribution, {
+      environment: checkout.environment, requestStartedAt,
+    });
+  }
   // Persisted checkout IDs are returned even if the provider is temporarily down.
   try { return purchaseStatus(await reconcileCheckout(checkout.id), true); }
   catch (error) {

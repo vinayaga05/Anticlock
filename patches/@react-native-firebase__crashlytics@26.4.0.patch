@@ -1,0 +1,106 @@
+diff --git a/lib/index.ts b/lib/index.ts
+--- a/lib/index.ts
++++ b/lib/index.ts
+@@ -30,11 +30,7 @@
+ import type { ModuleConfig } from '@react-native-firebase/app/dist/module/internal';
+ import './types/internal';
+ import StackTrace from 'stacktrace-js';
+-import {
+-  createNativeErrorObj,
+-  setGlobalErrorHandler,
+-  setOnUnhandledPromiseRejectionHandler,
+-} from './handlers';
++import { createNativeErrorObj } from './handlers';
+ import { version } from './version';
+ import type { Crashlytics } from './types/crashlytics';
+ import type { CrashlyticsInternal } from './types/internal';
+@@ -51,8 +47,7 @@
+     customUrlOrRegion?: string | null,
+   ) {
+     super(app, config, customUrlOrRegion);
+-    setGlobalErrorHandler(this.native);
+-    setOnUnhandledPromiseRejectionHandler(this.native);
++    // Knock installs a handler that forwards only sanitized bundle frames.
+     this._isCrashlyticsCollectionEnabled = this.native.isCrashlyticsCollectionEnabled;
+   }
+ 
+diff --git a/dist/module/index.js b/dist/module/index.js
+--- a/dist/module/index.js
++++ b/dist/module/index.js
+@@ -22,14 +22,13 @@
+ import { FirebaseModule, getOrCreateModularInstance } from '@react-native-firebase/app/dist/module/internal';
+ import "./types/internal.js";
+ import StackTrace from 'stacktrace-js';
+-import { createNativeErrorObj, setGlobalErrorHandler, setOnUnhandledPromiseRejectionHandler } from "./handlers.js";
++import { createNativeErrorObj } from "./handlers.js";
+ import { version } from "./version.js";
+ const nativeModuleName = 'NativeRNFBTurboCrashlytics';
+ class FirebaseCrashlyticsModule extends FirebaseModule {
+   constructor(app, config, customUrlOrRegion) {
+     super(app, config, customUrlOrRegion);
+-    setGlobalErrorHandler(this.native);
+-    setOnUnhandledPromiseRejectionHandler(this.native);
++    // Knock installs a handler that forwards only sanitized bundle frames.
+     this._isCrashlyticsCollectionEnabled = this.native.isCrashlyticsCollectionEnabled;
+   }
+   get isCrashlyticsCollectionEnabled() {
+diff --git a/android/src/main/java/io/invertase/firebase/crashlytics/ReactNativeFirebaseCrashlyticsInitProvider.java b/android/src/main/java/io/invertase/firebase/crashlytics/ReactNativeFirebaseCrashlyticsInitProvider.java
+--- a/android/src/main/java/io/invertase/firebase/crashlytics/ReactNativeFirebaseCrashlyticsInitProvider.java
++++ b/android/src/main/java/io/invertase/firebase/crashlytics/ReactNativeFirebaseCrashlyticsInitProvider.java
+@@ -116,9 +116,8 @@
+     super.onCreate();
+ 
+     try {
+-      FirebaseCrashlytics.getInstance()
+-          .setCrashlyticsCollectionEnabled(
+-              ReactNativeFirebaseCrashlyticsInitProvider.isCrashlyticsCollectionEnabled());
++      // Knock sends cached reports after checking consent in JavaScript.
++      FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(false);
+       Log.i(TAG, "initialization successful");
+     } catch (Exception exception) {
+       Log.e(TAG, "initialization failed", exception);
+diff --git a/android/src/main/java/io/invertase/firebase/crashlytics/NativeRNFBTurboCrashlytics.java b/android/src/main/java/io/invertase/firebase/crashlytics/NativeRNFBTurboCrashlytics.java
+--- a/android/src/main/java/io/invertase/firebase/crashlytics/NativeRNFBTurboCrashlytics.java
++++ b/android/src/main/java/io/invertase/firebase/crashlytics/NativeRNFBTurboCrashlytics.java
+@@ -162,7 +162,9 @@
+ 
+   @Override
+   public void sendUnsentReports() {
+-    FirebaseCrashlytics.getInstance().sendUnsentReports();
++    if (ReactNativeFirebaseCrashlyticsInitProvider.isCrashlyticsCollectionEnabled()) {
++      FirebaseCrashlytics.getInstance().sendUnsentReports();
++    }
+   }
+ 
+   @Override
+diff --git a/ios/RNFBCrashlytics/RNFBCrashlyticsInitProvider.m b/ios/RNFBCrashlytics/RNFBCrashlyticsInitProvider.m
+--- a/ios/RNFBCrashlytics/RNFBCrashlyticsInitProvider.m
++++ b/ios/RNFBCrashlytics/RNFBCrashlyticsInitProvider.m
+@@ -141,11 +141,8 @@
+     id<FIRCrashlyticsInstanceProvider> crashlytics =
+         FIR_COMPONENT(FIRCrashlyticsInstanceProvider, container);
+ 
+-    // This setting is sticky. setCrashlyticsCollectionEnabled persists the setting to disk until it
+-    // is explicitly set otherwise or the app is deleted. Jump to the
+-    // setCrashlyticsCollectionEnabled definition to see implementation details.
+-    [(FIRCrashlytics *)crashlytics
+-        setCrashlyticsCollectionEnabled:self.isCrashlyticsCollectionEnabled];
++    // Knock sends cached reports after checking consent in JavaScript.
++    [(FIRCrashlytics *)crashlytics setCrashlyticsCollectionEnabled:NO];
+ 
+     // For testing: filter for this in logs to make sure this block executes via
+     // xcrun simctl spawn booted log stream --level debug --style compact |grep RNFBCrashlyticsInit
+diff --git a/ios/RNFBCrashlytics/RNFBCrashlyticsModule.mm b/ios/RNFBCrashlytics/RNFBCrashlyticsModule.mm
+--- a/ios/RNFBCrashlytics/RNFBCrashlyticsModule.mm
++++ b/ios/RNFBCrashlytics/RNFBCrashlyticsModule.mm
+@@ -134,7 +134,9 @@
+ }
+ 
+ - (void)sendUnsentReports {
+-  [[FIRCrashlytics crashlytics] sendUnsentReports];
++  if ([RNFBCrashlyticsInitProvider isCrashlyticsCollectionEnabled]) {
++    [[FIRCrashlytics crashlytics] sendUnsentReports];
++  }
+ }
+ 
+ - (void)setAttribute:(NSString *)key

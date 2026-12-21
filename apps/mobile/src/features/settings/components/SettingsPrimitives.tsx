@@ -1,11 +1,10 @@
 import React, { PropsWithChildren } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
-import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { StatusChip, type StatusTone } from '@/shared/publishing/ProfileTypeBadge';
-import { glassTokens } from '@/shared/theme/glassTokens';
+import { settingsColors } from './settingsColors';
 
 /** Compact grouped section: short label + rounded card. */
 export function SettingsSection({
@@ -14,13 +13,13 @@ export function SettingsSection({
   testID,
 }: PropsWithChildren<{ label?: string; testID?: string }>) {
   const theme = useTheme();
+  const colors = settingsColors(theme.mode === 'dark');
   return (
     <View style={styles.section} testID={testID}>
       {label ? (
-        <Text style={[styles.sectionLabel, { color: theme.colors.textTertiary }]}>{label}</Text>
+        <Text accessibilityRole="header" style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>{label}</Text>
       ) : null}
-      <View style={styles.card}>
-        <GlassBackdrop variant="dense" radius={glassTokens.radius.card} />
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         {children}
       </View>
     </View>
@@ -74,7 +73,6 @@ export function SettingsRow({
           <AppIcon name={icon} size={19} color={fg} strokeWidth={2} />
         </View>
         <View style={styles.rowCopy}><Text
-          numberOfLines={1}
           style={[
             styles.rowLabel,
             { color: danger ? theme.colors.error : theme.colors.textPrimary },
@@ -131,16 +129,17 @@ export function TileGrid({ tiles, columns = 4 }: { tiles: Tile[]; columns?: numb
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 8 },
+  section: { gap: 10 },
   sectionLabel: {
     fontSize: 12.5,
     fontWeight: '700',
-    letterSpacing: 0.6,
+    letterSpacing: 0.15,
     textTransform: 'uppercase',
     paddingHorizontal: 6,
   },
   card: {
-    borderRadius: glassTokens.radius.card,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   row: {
@@ -148,21 +147,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 14,
-    minHeight: 56,
+    minHeight: 52,
+    paddingVertical: 8,
   },
   iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowCopy: { flex: 1, minWidth: 0, gap: 4 },
   rowDescription: { fontSize: 13, lineHeight: 19 },
-  rowLabel: { fontSize: 16, fontWeight: '600' },
+  rowLabel: { fontSize: 15, fontWeight: '700' },
   value: { fontSize: 14, fontWeight: '600' },
   rowChip: { alignSelf: 'center' },
-  divider: { height: StyleSheet.hairlineWidth, marginLeft: 62 },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: 60 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10 },
   tile: { alignItems: 'center', gap: 7, paddingVertical: 8 },
   tileIcon: {

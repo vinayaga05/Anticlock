@@ -26,6 +26,8 @@ import {
   type ReactionType,
 } from '@/shared/data/flash/types';
 import { useEngagementStore } from '@/shared/services/engagementRepository';
+import { track } from '@/shared/analytics';
+import type { EventParams } from '@/shared/analytics/events';
 import {
   contentLikeTarget,
   currentContentReaction,
@@ -62,6 +64,7 @@ const VISIBILITY_LABEL: Record<PostVisibility, string> = {
 
 type Props = {
   post: FlashPost;
+  engagementSurface?: EventParams<'content_engagement'>['surface'];
   presentation?: 'feed' | 'detail';
   viewerProfile?: GroupProfileRef;
   commentsHostKey?: string;
@@ -79,6 +82,7 @@ type Props = {
 
 export function FlashPostCard({
   post,
+  engagementSurface = 'flash',
   presentation = 'detail',
   viewerProfile,
   commentsHostKey,
@@ -167,6 +171,7 @@ export function FlashPostCard({
         likeTarget,
         { reaction: post.viewerReaction ?? null, count: total },
         reaction,
+        () => track('content_engagement', { surface: engagementSurface, content_type: 'post', action: 'like' }),
       );
   };
   const togglePostLike = () => {
@@ -185,7 +190,12 @@ export function FlashPostCard({
       chooseReaction('like');
   };
   const captionText = post.text?.trim();
-  const togglePostSave = () => toggleSavePost(post.id, post);
+  const togglePostSave = () => {
+    const didSave = toggleSavePost(post.id, post);
+    if (post.source === 'api' && didSave) {
+      track('content_engagement', { content_type: 'post', surface: engagementSurface, action: 'save' });
+    }
+  };
 
   const openMenu = () => {
     const saveOption = {
@@ -277,7 +287,7 @@ export function FlashPostCard({
       navigateToProfile(navigation, {
         type: post.publisherProfileType,
         id: post.publisherProfileId,
-      });
+      }, engagementSurface);
     } else navigation.navigate('Profile', { userId: post.author.id });
   };
 
@@ -310,6 +320,7 @@ export function FlashPostCard({
   const showComments = (postDetails?: CommentsPostDetails) =>
     commentsPreview.open({
       sourceType: 'flashPost',
+      analytics: { surface: engagementSurface, content_type: 'post' },
       contentId: post.id,
       commentCount: post.commentCount,
       commentsEnabled: post.commentsEnabled !== false,
@@ -615,6 +626,7 @@ export function FlashPostCard({
       {shareOpen ? (
         <FlashShareSheet
           post={post}
+          engagementSurface={engagementSurface}
           viewerProfile={viewer}
           onClose={() => setShareOpen(false)}
         />

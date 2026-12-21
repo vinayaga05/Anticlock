@@ -42,13 +42,13 @@ function render(filter: 'all' | 'news' | 'events' | 'complaints', search = '') {
 }
 beforeEach(() => jest.clearAllMocks());
 
-test('All merges the three post types in newest-first order and searches their text', () => {
+test('All alternates news, events and complaints and searches their text', () => {
   const tree = render('all');
   const titles = tree.root.findAllByType(CaptionPreview).map(node => node.props.text);
   const indexOfTitle = (title: string) => titles.findIndex(row => row.startsWith(title));
   expect(indexOfTitle('Streetlight repair')).toBeGreaterThanOrEqual(0);
-  expect(indexOfTitle('Streetlight repair')).toBeLessThan(indexOfTitle('Park opens'));
   expect(indexOfTitle('Park opens')).toBeLessThan(indexOfTitle('Fitness meet'));
+  expect(indexOfTitle('Fitness meet')).toBeLessThan(indexOfTitle('Streetlight repair'));
   Renderer.act(() => tree.unmount());
   const searched = render('all', 'streetlight');
   const matches = searched.root.findAllByType(CaptionPreview).map(node => node.props.text).join(' ');

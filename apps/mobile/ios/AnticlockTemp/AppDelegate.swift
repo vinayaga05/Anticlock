@@ -3,6 +3,7 @@ import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import GoogleMaps
+import FirebaseCore
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -15,6 +16,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    if Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil {
+      FirebaseApp.configure()
+    }
+
     // Full-width feed photos exceed React Native's default 2 MB decoded limit.
     // Bound the shared cache while keeping several screen-sized images warm.
     RCTSetImageCacheLimits(16 * 1024 * 1024, 64 * 1024 * 1024)

@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import React from 'react';
 import { Alert, StyleSheet, Text, TextInput } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
@@ -37,6 +38,9 @@ export function ScheduleScreen() {
   const paymentAvailability = usePaymentAvailability(user?.id);
   const startPayment = useStartPayment(user?.id);
   const openingPayment = React.useRef(false);
+  React.useEffect(() => {
+    if (providerId && categoryId && isApiEnabled) track('booking_start', { surface: 'needs' });
+  }, [categoryId, providerId]);
   const [preparing, setPreparing] = React.useState(false);
   const isHealth = HEALTH_KINDS.has(kind);
   const [mode, setMode] = React.useState<ServiceMode>('center');

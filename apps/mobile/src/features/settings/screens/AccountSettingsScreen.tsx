@@ -12,14 +12,12 @@ import {
   Modal,
   Platform,
   Pressable,
-  Share,
   StyleSheet,
   Switch,
   Text,
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { chooseKnockShare } from '@/features/messages/shareToKnock';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useThemeStore } from '@/shared/store/themeStore';
@@ -47,12 +45,14 @@ import {
 } from '@/shared/publishing/ProfileSwitcherSheet';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { AssistantPrivacySection } from '@/features/assistant/components/AssistantPrivacySection';
+import { TelemetrySettings } from '@/shared/analytics/TelemetrySettings';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { isApiEnabled } from '@/shared/api/config';
 import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
 import { useInfluencerApplication } from '@/features/influencers/applicationApi';
 import { ActiveProfileCard, type ActiveProfileCardData } from '../components/ActiveProfileCard';
 import { BecomeProviderCard } from '../components/BecomeProviderCard';
+import { settingsColors } from '../components/settingsColors';
 import {
   SettingsRow,
   SettingsSection,
@@ -63,7 +63,6 @@ import {
   applicationForProfile,
   applicationStatusChip,
   pendingBusinessApplications,
-  profileShareMessage,
 } from '../profileHubModel';
 
 const tint = (fg: string, bg: string) => ({ fg, bg });
@@ -81,6 +80,8 @@ const tint = (fg: string, bg: string) => ({ fg, bg });
  */
 export function AccountSettingsScreen() {
   const theme = useTheme();
+  const colors = settingsColors(theme.mode === 'dark');
+  const mintIcon = tint(colors.accent, colors.iconTile);
   const { reduceMotion } = useGlassAccessibility();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
@@ -93,6 +94,7 @@ export function AccountSettingsScreen() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [profilePrivacyOpen, setProfilePrivacyOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [closingAccount, setClosingAccount] = useState(false);
   const accountClosing = useRef(false);
@@ -189,12 +191,6 @@ export function AccountSettingsScreen() {
     else navigateToProfile(navigation, { type: card.type, id: card.id });
   };
 
-  const shareProfile = () => {
-    chooseKnockShare(navigation, { kind: 'profile', id: card.id, profileType: card.type }, async () => {
-      await Share.share({ message: profileShareMessage(card) });
-    });
-  };
-
   const saveProfilePrivacy = (settings: Partial<ProfilePrivacy>) => {
     if (!canEditPrivacy) return;
     privacyMutation.mutate(settings, {
@@ -233,78 +229,61 @@ export function AccountSettingsScreen() {
   ];
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <View style={[styles.topBar, { marginTop: insets.top + 6 }]}>
-        <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />
-        <Text accessibilityRole="header" style={[styles.topTitle, { color: theme.colors.textPrimary }]}>Settings</Text>
-      </View>
-
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}>
-        <ActiveProfileCard profile={card} onPress={() => setSwitcherOpen(true)} />
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 14, paddingBottom: 16 }]}>
+        <ActiveProfileCard
+          profile={card}
+          onSwitch={() => setSwitcherOpen(true)}
+          onView={openProfile}
+          onEdit={!isBusiness && !isGuest ? () => navigation.navigate('EditProfile') : undefined}
+        />
+
+        {!isGuest && (!isBusiness || isApiEnabled) ? (
+          <SettingsSection testID="section-profile">
+            {!isBusiness ? (
+              <SettingsRow
+                testID="row-my-businesses"
+                icon="store"
+                label="My businesses"
+                chip={pendingChip}
+                iconTint={mintIcon}
+                onPress={() => navigation.navigate('ProviderBusinesses')}
+                divider={isApiEnabled}
+              />
+            ) : null}
+            {isApiEnabled ? (
+              <SettingsRow
+                label={influencerLabel}
+                icon="clapperboard"
+                iconTint={mintIcon}
+                divider={false}
+                onPress={() => navigation.navigate('InfluencerWorkspace')}
+              />
+            ) : null}
+            {user && !isBusiness ? (
+              <ReferralProfileTiles
+                userId={user.id}
+                onRefer={() => navigation.navigate('ReferEarn')}
+                onRewards={() => navigation.navigate('MyRewards')}
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
+
         {healthFeaturesEnabled ? (
           <SettingsSection testID="settings-fitness-card">
             <SettingsRow
               testID="settings-open-fitness"
               icon="fitness"
               label="Fitness Space"
-              iconTint={tint('#159A69', '#E1F5EB')}
+              iconTint={mintIcon}
               divider={false}
               onPress={() => navigation.navigate(isGuest ? 'Login' : 'FitnessHome')}
             />
           </SettingsSection>
         ) : null}
-
-        <SettingsSection label="Profile" testID="section-profile">
-          {user && !isGuest && !isBusiness ? (
-            <ReferralProfileTiles
-              userId={user.id}
-              onRefer={() => navigation.navigate('ReferEarn')}
-              onRewards={() => navigation.navigate('MyRewards')}
-            />
-          ) : null}
-          <SettingsRow
-            testID="row-view-profile"
-            icon="user"
-            label="View profile"
-            iconTint={tint(palette.skyDeep, palette.skySoft)}
-            onPress={openProfile}
-          />
-          {!isBusiness && !isGuest ? (
-            <SettingsRow
-              testID="row-edit-profile"
-              icon="edit"
-              label="Edit profile"
-              iconTint={tint(palette.aquaDeep, palette.aquaSoft)}
-              onPress={() => navigation.navigate('EditProfile')}
-            />
-          ) : null}
-          <SettingsRow
-            testID="row-share-profile"
-            icon="share"
-            label="Share profile"
-            navigates={false}
-            iconTint={tint(palette.lavenderDeep, palette.lavenderSoft)}
-            onPress={shareProfile}
-            divider={!isBusiness && applications.length > 0}
-          />
-          {!isBusiness && applications.length > 0 ? (
-            <SettingsRow
-              testID="row-my-businesses"
-              icon="store"
-              label="My businesses"
-              chip={pendingChip}
-              iconTint={tint(palette.indigoDeep, palette.indigoSoft)}
-              onPress={() => navigation.navigate('ProviderBusinesses')}
-              divider={false}
-            />
-          ) : null}
-          {!isGuest && isApiEnabled ? (
-            <SettingsRow label={influencerLabel} icon="clapperboard"
-              onPress={() => navigation.navigate('InfluencerWorkspace')} />
-          ) : null}
-        </SettingsSection>
 
         {isBusiness ? (
           <SettingsSection label="Business" testID="section-business">
@@ -325,10 +304,7 @@ export function AccountSettingsScreen() {
             <TileGrid tiles={createTiles} />
           </SettingsSection>
         ) : !isGuest ? (
-          <BecomeProviderCard
-            actionLabel={applications.length > 0 ? 'Add business' : 'Get started'}
-            onPress={addBusiness}
-          />
+          <BecomeProviderCard onPress={addBusiness} />
         ) : null}
 
         {followRequests.length > 0 ? (
@@ -444,6 +420,12 @@ export function AccountSettingsScreen() {
             label="Genie data privacy"
             onPress={() => setPrivacyOpen(true)}
           />
+          <SettingsRow
+            icon="shield-check"
+            label="Data sharing"
+            onPress={() => setTelemetryOpen(value => !value)}
+          />
+          {telemetryOpen ? <TelemetrySettings /> : null}
           <SettingsRow
             testID="row-appearance"
             icon="sun-moon"
@@ -597,16 +579,7 @@ export function AccountSettingsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginHorizontal: 16,
-    marginBottom: 8,
-  },
-  topTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '800' },
-  scroll: { paddingHorizontal: 16, paddingTop: 8, gap: 20 },
+  scroll: { paddingHorizontal: 15, gap: 19 },
   requestCard: {
     flexDirection: 'row',
     alignItems: 'center',

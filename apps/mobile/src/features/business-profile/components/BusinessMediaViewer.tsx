@@ -41,10 +41,18 @@ export function BusinessMediaViewer({
       onRequestClose={onClose}
       animationType="fade"
       presentationStyle="fullScreen"
+      statusBarTranslucent={selected.kind === 'video'}
     >
       <GestureHandlerRootView style={styles.root}>
         {selected?.kind === 'video' ? (
-          <VideoPlayer key={selected.id} uri={selected.url} muted={false} pinchToZoom />
+          <VideoPlayer
+            key={selected.id}
+            uri={selected.url}
+            muted={false}
+            pinchToZoom
+            resizeMode="contain"
+            alignNearFullHeightVideoToBottom
+          />
         ) : selected ? (
           failedUrl === selected.url ? (
             <View style={styles.failed}>

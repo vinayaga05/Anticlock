@@ -177,9 +177,9 @@ test.each([
     'image',
     'personal',
     'Profile',
-    { profileType: 'personal', profileId: 'publisher' },
+    { profileType: 'personal', profileId: 'publisher', flashOrigin: 'flash' },
   ],
-  ['video', 'business', 'BusinessProfile', { providerId: 'publisher' }],
+  ['video', 'business', 'BusinessProfile', { providerId: 'publisher', flashOrigin: 'flash' }],
 ] as const)(
   'opens the %s caption author profile for a %s publisher',
   (type, publisherProfileType, screen, params) => {
@@ -386,6 +386,7 @@ test.each(['feed', 'detail'] as const)(
     Renderer.act(() => preview.props.onMore());
     expect(mockOpenComments).toHaveBeenLastCalledWith({
       sourceType: 'flashPost',
+      analytics: { surface: 'flash', content_type: 'post' },
       contentId: post.id,
       commentCount: post.commentCount,
       commentsEnabled: false,

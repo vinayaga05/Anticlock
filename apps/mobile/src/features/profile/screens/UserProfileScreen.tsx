@@ -11,6 +11,7 @@ export function UserProfileScreen() {
     <PublisherProfileView
       profileType={params?.profileType ?? 'personal'}
       profileId={params?.profileId ?? params?.userId}
+      flashOrigin={params?.flashOrigin}
     />
   );
 }

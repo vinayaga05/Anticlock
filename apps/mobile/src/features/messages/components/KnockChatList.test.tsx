@@ -3,7 +3,7 @@ jest.mock('@/shared/services/storage', () => ({
 }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { FlatList, SectionList, Text, TextInput } from 'react-native';
+import { Dimensions, FlatList, ScrollView, SectionList, Text, TextInput } from 'react-native';
 import { KnockChatList } from './KnockChatList';
 import { storage } from '@/shared/services/storage';
 import { updateConversationPreferences } from '../directConversationPreferences';
@@ -297,21 +297,32 @@ it('finds groups by name and opens the right profile-scoped thread with Stream u
 });
 
 
-it('shows a chat in its favourite and named list and uses its private nickname', async () => {
+it.each([1, 2])('keeps favourites and named lists reachable at font scale %s', async fontScale => {
+  const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+    ...Dimensions.get('window'), width: 427, fontScale,
+  });
   jest.mocked(storage.set).mockImplementation((_key, value) => {
     jest.mocked(storage.getString).mockReturnValue(String(value));
   });
-  await render();
-  await Renderer.act(async () => {
-    updateConversationPreferences('owner', 'existing', { alias: 'Yoga', favorite: true, list: 'Work' });
-  });
-  await tap('Favourites');
-  expect(action(/^Open chat with Yoga/)).toBeDefined();
-  await tap('Work');
-  expect(action(/^Open chat with Yoga/)).toBeDefined();
-  await Renderer.act(async () => {
-    updateConversationPreferences('owner', 'existing', { favorite: false });
-  });
-  await tap('Favourites');
-  expect(action(/^Open chat with Yoga/)).toBeUndefined();
+  try {
+    await render();
+    await Renderer.act(async () => {
+      updateConversationPreferences('owner', 'existing', { alias: 'Yoga', favorite: true, list: 'Work' });
+    });
+    const filterRail = renderer.root.findAllByType(ScrollView).find(view => view.props.horizontal)!;
+    expect(filterRail.findAllByProps({ accessibilityLabel: 'Work' }).length).toBeGreaterThan(0);
+    const scrollsToFavourites = filterRail.findAllByProps({ accessibilityLabel: 'Favourites' }).length > 0;
+    expect(scrollsToFavourites).toBe(fontScale === 1);
+    await tap('Favourites');
+    expect(action(/^Open chat with Yoga/)).toBeDefined();
+    await tap('Work');
+    expect(action(/^Open chat with Yoga/)).toBeDefined();
+    await Renderer.act(async () => {
+      updateConversationPreferences('owner', 'existing', { favorite: false });
+    });
+    await tap('Favourites');
+    expect(action(/^Open chat with Yoga/)).toBeUndefined();
+  } finally {
+    dimensions.mockRestore();
+  }
 });

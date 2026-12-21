@@ -14,6 +14,7 @@ import {
   useMarketplaceProvidersQuery,
 } from '@/shared/api/marketplaceHooks';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { useSearchTelemetry } from '@/shared/analytics/useSearchTelemetry';
 import { ServiceCategoryCard } from './ServiceCategoryGrid';
 import { ProviderCard } from './ProviderCard';
 import { openProviderVideo } from '@/features/services/components/providerVideoNavigation';
@@ -49,13 +50,17 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     results.courses.length +
     results.products.length;
 
+  useSearchTelemetry('needs', normalizedQuery, normalizedQuery !== debouncedQuery ||
+    waitingForProviders || (marketplaceUsesApi && providersQuery.isPaused),
+    marketplaceUsesApi && providersQuery.isError, resultCount);
+
   useGenieScreen({
     domain:'needs',filters:{q:normalizedQuery || undefined},
     status:normalizedQuery !== debouncedQuery || providersQuery.isFetching ? 'loading' : providersQuery.error ? 'error' : 'ready',
     partial:(providersQuery.data?.length ?? 0) === 10,
     rows:[
       ...results.categories.map(c=>({id:c.id,name:c.name,open:()=>navigation.navigate('ServiceCategory',{treeId:c.treeId,categoryId:c.id})})),
-      ...results.providers.map(p=>({id:p.id,name:p.name,detail:p.subtitle,open:()=>navigateToProvider(navigation,p.id,p.matchedCategoryId ?? p.categoryIds[0])})),
+      ...results.providers.map(p=>({id:p.id,name:p.name,detail:p.subtitle,open:()=>navigateToProvider(navigation,p.id,p.matchedCategoryId ?? p.categoryIds[0],'needs')})),
       ...results.events.map(e=>({id:e.id,name:e.title,open:()=>navigation.navigate('EventDetail',{eventId:e.id})})),
       ...results.courses.map(c=>({id:c.id,name:c.title,open:()=>navigation.navigate('CourseDetail',{courseId:c.id})})),
       ...results.products.map(p=>({id:p.id,name:p.name,open:()=>navigation.navigate('ProductDetail',{productId:p.id})})),
@@ -121,7 +126,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
               provider={provider}
               onPlayVideo={id => openProviderVideo(navigation, results.providers, id)}
               onPress={() =>
-                navigateToProvider(navigation, provider.id, provider.matchedCategoryId ?? provider.categoryIds[0])
+                navigateToProvider(navigation, provider.id, provider.matchedCategoryId ?? provider.categoryIds[0], 'needs')
               }
             />
           ))}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OptionalAnalyticsAttributionSchema } from './analytics.js';
 import { BusinessTypeSchema, ShopApplicationDraftSchema } from './business-partner.js';
 import { PilotServiceDetailsSchema, PilotServiceTemplateIdSchema } from './pilot-service-workflow.js';
 
@@ -318,7 +319,10 @@ export type SetProviderApplicationServicesRequest = z.infer<
   typeof SetProviderApplicationServicesRequestSchema
 >;
 
-export const SubmitProviderApplicationRequestSchema = z.object({ workflowRevision: z.string().uuid().optional() });
+export const SubmitProviderApplicationRequestSchema = z.object({
+  workflowRevision: z.string().uuid().optional(),
+  analyticsAttribution: OptionalAnalyticsAttributionSchema,
+});
 
 export const ProviderApplicationDocumentSchema = z.object({
   fieldKey: z.string(),

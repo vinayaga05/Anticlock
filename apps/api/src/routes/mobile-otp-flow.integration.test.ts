@@ -122,6 +122,7 @@ describe('mobile OTP and revocable sessions (PostgreSQL)', { skip: !testDatabase
     assert.notEqual(rows[0].code_hash, captured.get(id)!.code);
     const loggedIn = await verify(h, mobile, id, ctx);
     assert.equal(loggedIn.status, 200, JSON.stringify(loggedIn.json));
+    assert.equal(loggedIn.json.accountCreated, true);
     assert.equal(loggedIn.json.user.phone, mobile);
     assert.ok(loggedIn.json.token);
     assert.ok(Date.parse(loggedIn.json.expiresAt) > Date.now());
@@ -131,6 +132,7 @@ describe('mobile OTP and revocable sessions (PostgreSQL)', { skip: !testDatabase
     const secondId = await successfulSend(h, mobile, ctx);
     const returning = await verify(h, mobile, secondId, ctx);
     assert.equal(returning.status, 200, JSON.stringify(returning.json));
+    assert.equal(returning.json.accountCreated, false);
     assert.equal(returning.json.user.id, userId);
     assert.equal(returning.json.user.displayName, 'Returning OTP user');
     const accounts = await sql`SELECT id FROM mobile_users WHERE phone = ${mobile}`;

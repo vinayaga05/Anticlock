@@ -18,6 +18,7 @@ export function FlashCommentsScreen() {
   useEffect(() => {
     openComments({
       sourceType: 'flashPost',
+      analytics: { surface: 'share', content_type: 'post' },
       contentId: postId,
       commentCount: post?.commentCount ?? 0,
       commentsEnabled: post?.commentsEnabled !== false,

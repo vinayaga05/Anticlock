@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -91,6 +92,8 @@ export function FloatingAssistantButton() {
     s.currentScreen !== 'ClipUpload' && s.currentScreen !== 'FollowSuggestions' &&
     !CHAT_SCREENS.has(s.currentScreen ?? ''));
   const onClipsTab = useAssistantStore(s => s.currentScreen === 'PlayFeed');
+  const dockInHeader = useAssistantStore(s => Platform.OS === 'android' &&
+    (s.currentScreen === 'EventDetail' || s.currentScreen === 'ExploreSubmissionDetail'));
   const compact = useAssistantStore(s => s.currentScreen === 'PlayFeed' || s.currentScreen === 'ProviderClips');
   const tabBarTop = useTabBarTopInset();
   const open = useAssistantStore(s => s.open);
@@ -113,9 +116,13 @@ export function FloatingAssistantButton() {
     : position;
   // Leave the entire seek hit area available even with a saved Genie position.
   const seekClearance = tabBarTop + CLIP_SEEK_TAB_GAP + CLIP_SEEK_TOUCH_HEIGHT;
-  const visiblePosition = onClipsTab
-    ? { ...dockedPosition, y: Math.min(dockedPosition.y, Math.max(bounds.minY, height - BUTTON_SIZE - seekClearance)) }
-    : dockedPosition;
+  let visiblePosition = dockedPosition;
+  if (dockInHeader) {
+    // Keep the event actions clear and leave the saved position for other screens.
+    visiblePosition = { x: bounds.maxX, y: insets.top + 2 };
+  } else if (onClipsTab) {
+    visiblePosition = { ...dockedPosition, y: Math.min(dockedPosition.y, Math.max(bounds.minY, height - BUTTON_SIZE - seekClearance)) };
+  }
   const positionRef = React.useRef(position);
   const visiblePositionRef = React.useRef(visiblePosition);
   visiblePositionRef.current = visiblePosition;
@@ -170,9 +177,11 @@ export function FloatingAssistantButton() {
           dragStarted.current = false;
           startPosition.current = visiblePositionRef.current;
           clearHoldTimer();
-          holdTimer.current = setTimeout(() => {
-            dragStarted.current = true;
-          }, DRAG_HOLD_MS);
+          if (!dockInHeader) {
+            holdTimer.current = setTimeout(() => {
+              dragStarted.current = true;
+            }, DRAG_HOLD_MS);
+          }
         },
         onPanResponderMove: (_event, gesture) => {
           if (!dragStarted.current) return;
@@ -195,7 +204,7 @@ export function FloatingAssistantButton() {
           dragStarted.current = false;
         },
       }),
-    [clearHoldTimer, openAssistant, persistPosition, setClampedPosition],
+    [clearHoldTimer, dockInHeader, openAssistant, persistPosition, setClampedPosition],
   );
 
   if (!enabled || open || clipPreviewOpen) return null;
@@ -213,7 +222,7 @@ export function FloatingAssistantButton() {
       {...responder.panHandlers}
       accessible
       accessibilityRole="button"
-      accessibilityHint="Long press and drag to move Genie."
+      accessibilityHint={dockInHeader ? undefined : 'Long press and drag to move Genie.'}
       accessibilityLabel="Open Genie"
       onAccessibilityTap={() => openAssistant()}
       style={[

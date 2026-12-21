@@ -20,6 +20,7 @@ class MainApplication : Application(), ReactApplication {
           add(GenieSpeechPackage())
           add(KnockVoiceNotesPackage())
           add(KnockUpdatePackage())
+          add(KnockBuildInfoPackage())
           add(KnockChatLocationPackage())
           add(KnockGroupDocumentsPackage())
           add(KnockChatContactsPackage())

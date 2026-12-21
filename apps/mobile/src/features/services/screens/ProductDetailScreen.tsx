@@ -2,7 +2,7 @@ import {
   ProductDetailText as Text,
   ProductDetailTextInput as TextInput,
 } from '@/features/services/components/ProductDetailText';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -40,6 +40,7 @@ import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useCartStore } from '@/shared/store/cartStore';
 import { palette } from '@/shared/theme/colors';
+import { trackShopItems } from '@/shared/analytics/shopEvents';
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -108,6 +109,12 @@ export function ProductDetailScreen() {
   const outOfStock = product?.inventory === 0;
   const canPurchase =
     product?.status === 'published' && product.reviewStatus === 'approved';
+  const viewed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!product || !canPurchase || isTestProduct || viewed.current === product.id) return;
+    viewed.current = product.id;
+    trackShopItems('view_item', [{ productId: product.id, pricePaise: product.price, quantity: 1 }]);
+  }, [canPurchase, isTestProduct, product]);
   const accent = theme.mode === 'dark' ? '#9ABEFF' : theme.colors.primary;
 
   const openShop = (q: string) =>

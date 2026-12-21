@@ -11,6 +11,7 @@ import {
   Keyboard,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -51,7 +52,11 @@ type ProfileMember = {
 };
 
 const PAGE_SIZE = 30;
-const INBOX_FILTERS = ['All', 'Unread', 'Groups', 'Favourites'] as const;
+const INBOX_FILTER_ROWS = [['All', 'Unread'], ['Groups', 'Favourites']] as const;
+const INBOX_FILTERS = INBOX_FILTER_ROWS.flat();
+const FILTER_GAP = 12;
+const FILTER_HORIZONTAL_PADDING = 16;
+const FILTER_LABELS_WIDTH = 190;
 type InboxFilter = (typeof INBOX_FILTERS)[number] | `list:${string}`;
 
 type InboxRow =
@@ -168,11 +173,22 @@ export function KnockChatList({
   const navigation = useNavigation<any>();
   const { client, isReady, isConnecting, error, retry } = useStreamChat();
   const { user } = useAuth();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const [inboxWidth, setInboxWidth] = useState(0);
   const [search, setSearch] = useState('');
   const [selectedFilter, setFilter] = useState<InboxFilter>('All');
   const preferences = useConversationPreferences(user?.id);
-  const lists = useMemo(() => [...new Set(Object.values(preferences).flatMap(item => item.list ? [item.list] : []))].sort(), [preferences]);
-  const filtersForDisplay: InboxFilter[] = [...INBOX_FILTERS, ...lists.map(name => `list:${name}` as const)];
+  const customFilters = useMemo(() => {
+    const names = new Set(Object.values(preferences).flatMap(item => item.list ? [item.list] : []));
+    return [...names].sort().map(name => `list:${name}` as const);
+  }, [preferences]);
+  const filtersForDisplay: InboxFilter[] = [...INBOX_FILTERS, ...customFilters];
+  // Budget for the four default labels, the chip padding, and the gaps.
+  const minimumFilterRowWidth = FILTER_LABELS_WIDTH * fontScale +
+    2 * FILTER_HORIZONTAL_PADDING * INBOX_FILTERS.length +
+    FILTER_GAP * (INBOX_FILTERS.length - 1);
+  const wrapFilters = (inboxWidth || windowWidth) < minimumFilterRowWidth;
+  const scrollFilters = wrapFilters ? customFilters : filtersForDisplay;
   const filter = filtersForDisplay.includes(selectedFilter) ? selectedFilter : 'All';
   const listFilter = filter.startsWith('list:') ? filter.slice(5) : undefined;
   const directOnly = filter === 'Favourites' || !!listFilter;
@@ -492,8 +508,43 @@ export function KnockChatList({
       />
     ));
 
+  const renderFilter = (value: InboxFilter) => {
+    const isCustom = value.startsWith('list:');
+    const label = isCustom ? value.slice(5) : value;
+    const selected = value === filter;
+    return (
+      <PressableScale
+        key={value}
+        accessibilityLabel={label}
+        accessibilityState={{ selected }}
+        onPress={() => {
+          Keyboard.dismiss();
+          setFilter(value);
+        }}
+        style={[styles.filter, wrapFilters && !isCustom && styles.filterCell]}
+      >
+        <GlassBackdrop
+          variant={selected ? 'selected' : 'floating'}
+          radius={glassTokens.radius.pill}
+        />
+        <Text
+          style={[
+            theme.typography.bodyBold,
+            styles.filterLabel,
+            { color: selected ? glassTokens.ink.selected : theme.colors.textPrimary },
+          ]}
+        >
+          {label}
+        </Text>
+      </PressableScale>
+    );
+  };
+
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={event => setInboxWidth(event.nativeEvent.layout.width)}
+    >
       <AppHeader
         title="Knock"
         onBack={onBack}
@@ -544,38 +595,26 @@ export function KnockChatList({
         emphasized={false}
         showVoiceControls={false}
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.actionFilters}>
-        {filtersForDisplay.map(label => (
-          <PressableScale
-            key={label}
-            accessibilityLabel={label.startsWith('list:') ? label.slice(5) : label}
-            accessibilityState={{ selected: label === filter }}
-            onPress={() => {
-              Keyboard.dismiss();
-              setFilter(label);
-            }}
-            style={styles.filter}
-          >
-            <GlassBackdrop
-              variant={label === filter ? 'selected' : 'floating'}
-              radius={glassTokens.radius.pill}
-            />
-            <Text
-              style={[
-                theme.typography.bodyBold,
-                {
-                  color:
-                    label === filter
-                      ? glassTokens.ink.selected
-                      : theme.colors.textPrimary,
-                },
-              ]}
-            >
-              {label.startsWith('list:') ? label.slice(5) : label}
-            </Text>
-          </PressableScale>
-        ))}
-      </ScrollView>
+      {wrapFilters ? (
+        <View style={styles.filterGrid}>
+          {INBOX_FILTER_ROWS.map(row => (
+            <View key={row[0]} style={styles.actionFilters}>
+              {row.map(renderFilter)}
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {scrollFilters.length ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.filterScroll}
+          contentContainerStyle={styles.actionFilters}
+        >
+          {scrollFilters.map(renderFilter)}
+        </ScrollView>
+      ) : null}
       {groupInbox.data && (requestCount > 0 || filter === 'Groups') ? (
         <PressableScale
           accessibilityLabel={
@@ -1069,17 +1108,21 @@ function directMessagePreview(
 }
 
 const styles = StyleSheet.create({
-  actionFilters: { flexDirection: 'row', gap: 12 },
+  actionFilters: { flexDirection: 'row', gap: FILTER_GAP },
+  filterGrid: { gap: 8 },
+  filterScroll: { flexGrow: 0 },
   container: { flex: 1, gap: 12 },
   shareHint: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12 },
   filter: {
     minHeight: 48,
     minWidth: 56,
-    paddingHorizontal: 16,
+    paddingHorizontal: FILTER_HORIZONTAL_PADDING,
     paddingVertical: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  filterCell: { flex: 1, minWidth: 48, paddingHorizontal: 8 },
+  filterLabel: { textAlign: 'center' },
   action: {
     minHeight: 48,
     paddingHorizontal: 12,

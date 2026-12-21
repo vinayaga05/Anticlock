@@ -21,10 +21,11 @@ import {
   updateProfile as persistProfile,
   claimUsername as persistUsername,
 } from '@/shared/services/auth/authService';
-import type { MobileUser, OtpSendResult, ProfileUpdate, OtpRequestOptions } from '@/shared/services/auth/types';
+import { AuthError, type MobileUser, type OtpSendResult, type ProfileUpdate, type OtpRequestOptions } from '@/shared/services/auth/types';
 import type { ReferralVerification } from '@/features/referrals/api';
-import { setUnauthorizedHandler } from '@/shared/api/client';
+import { ApiError, setUnauthorizedHandler } from '@/shared/api/client';
 import { ensureUserAvatar } from '@/shared/services/auth/avatar';
+import { otpFailureReason, reportDiagnostic, setTelemetryUser, track } from '@/shared/analytics';
 
 type AuthState = {
   user: MobileUser | null;
@@ -44,17 +45,27 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+function reportOtpFailure(phase: 'request' | 'verify', error: unknown) {
+  const reason = otpFailureReason(error instanceof ApiError || error instanceof AuthError ? error.code : undefined);
+  if (!reason) return;
+  track('otp_failed', { phase, reason_code: reason });
+  if (reason === 'unavailable') reportDiagnostic('otp_unavailable');
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<MobileUser | null>(null);
   const [loading, setLoading] = useState(true);
   const authGeneration = useRef(0);
+  const acceptedRequests = useRef(new Set<string>());
+  const verifiedRequests = useRef(new Set<string>());
 
   const logout = useCallback(async () => {
     authGeneration.current += 1;
     // Capture/send the current token before clearing local state immediately.
     const revocation = logoutRemote();
     clearSession();
+    setTelemetryUser(null);
     setUser(null);
     await revocation;
   }, []);
@@ -63,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       authGeneration.current += 1;
       clearSession();
+      setTelemetryUser(null);
       setUser(null);
       setLoading(false);
     });
@@ -80,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const session = readStoredSession();
       if (!session) {
         if (!cancelled) {
+          setTelemetryUser(null);
           setUser(null);
           setLoading(false);
         }
@@ -95,9 +108,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (validated) {
         persistSession({ ...session, user: validated });
+        setTelemetryUser(validated.id);
         setUser(validated);
       } else {
         clearSession();
+        setTelemetryUser(null);
         setUser(null);
       }
       setLoading(false);
@@ -109,11 +124,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const requestOtp = useCallback(async (phone: string, options?: OtpRequestOptions) => sendOtp(phone, options), []);
+  const requestOtp = useCallback(async (phone: string, options?: OtpRequestOptions) => {
+    try {
+      const result = await sendOtp(phone, options);
+      if (options?.signal?.aborted !== true && options?.isCurrentAttempt?.() !== false &&
+          !acceptedRequests.current.has(result.requestId)) {
+        acceptedRequests.current.add(result.requestId);
+        track('otp_requested', { method: 'phone_otp' });
+      }
+      return result;
+    } catch (error) {
+      if (!options?.signal?.aborted && options?.isCurrentAttempt?.() !== false) reportOtpFailure('request', error);
+      throw error;
+    }
+  }, []);
 
   const continueAsGuest = useCallback(() => {
     authGeneration.current += 1;
     clearSession();
+    setTelemetryUser(null);
     // Intentionally in-memory only: this is a temporary way to preview the app
     // and guests return to sign-in after the app restarts.
     setUser(
@@ -129,9 +158,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (phone: string, code: string, requestId: string, options?: OtpRequestOptions) => {
       const generation = ++authGeneration.current;
       const isCurrentAttempt = () => generation === authGeneration.current && options?.isCurrentAttempt?.() !== false;
-      const session = await verifyOtp(phone, code, requestId, { ...options, isCurrentAttempt });
+      const session = await verifyOtp(phone, code, requestId, { ...options, isCurrentAttempt }).catch(error => {
+        if (isCurrentAttempt() && !options?.signal?.aborted) reportOtpFailure('verify', error);
+        throw error;
+      });
       if (!isCurrentAttempt() || options?.signal?.aborted || readStoredSession()?.token !== session.token) {
         throw new Error('This sign-in attempt is no longer active.');
+      }
+      setTelemetryUser(session.user.id);
+      if (!verifiedRequests.current.has(requestId) && typeof session.accountCreated === 'boolean') {
+        verifiedRequests.current.add(requestId);
+        track(session.accountCreated ? 'sign_up' : 'login', { method: 'phone_otp' });
       }
       setUser(session.user);
       return session.referral;

@@ -356,7 +356,7 @@ authRoutes.post('/mobile/otp/verify', async c => {
     const normalized = normalizePhone(body.phone);
 
     let referral: Awaited<ReturnType<typeof attributeReferral>> | undefined;
-    const { user } = body.referralCode
+    const { user, created } = body.referralCode
       ? await db.transaction(async tx => {
           const verified = await findOrCreateVerifiedUser(normalized, tx);
           referral = verified.user && verified.created
@@ -382,7 +382,7 @@ authRoutes.post('/mobile/otp/verify', async c => {
       entityId: user.id,
     });
 
-    return c.json({ ...session, ...(referral ? { referral } : {}) });
+    return c.json({ ...session, accountCreated: created, ...(referral ? { referral } : {}) });
   } catch (err) {
     return otpErrorResponse(c, err);
   }

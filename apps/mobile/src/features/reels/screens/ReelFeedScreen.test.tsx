@@ -37,6 +37,8 @@ let mockFlashVideos: RootStackParamList['FlashVideos'] | undefined;
 let mockProfile: any;
 const mockFollow = jest.fn();
 const mockSetContentPostLike = jest.fn();
+const mockTrack = jest.fn();
+let mockTelemetryPreferences = { analytics: true, crashReports: false };
 const mockSaveClip = jest.fn();
 let mockSavedClip: boolean | undefined;
 let mockAssistantOpen = false;
@@ -145,6 +147,11 @@ jest.mock('@/shared/api/reelAnalytics', () => ({
   createAnalyticsEventId: () => 'test-session',
   recordClipPlaybackPerformance: () => Promise.resolve(), recordReelAnalyticsEvent: () => Promise.resolve(),
 }));
+jest.mock('@/shared/analytics', () => ({
+  track: (...args: unknown[]) => mockTrack(...args),
+  getTelemetryPreferences: () => mockTelemetryPreferences,
+  subscribeTelemetryPreferences: () => () => undefined,
+}));
 jest.mock('@/shared/api/contentEngagement', () => ({
   recordContentClipView: () => Promise.resolve(), setContentPostLike: (...args: unknown[]) => mockSetContentPostLike(...args),
 }));
@@ -227,6 +234,8 @@ beforeEach(() => {
   mockProfile = undefined;
   mockFollow.mockReset();
   mockSetContentPostLike.mockReset();
+  mockTrack.mockClear();
+  mockTelemetryPreferences = { analytics: true, crashReports: false };
   mockSaveClip.mockReset();
   mockSavedClip = undefined;
   mockAssistantOpen = false;
@@ -822,6 +831,65 @@ it('prepares at most one adjacent decoder after the current first frame and prom
   update();
   expect(players()).toEqual([prepared]);
   expect(prepared.props.paused).toBe(false);
+});
+
+it('counts a settled active page, suspends a bounceback, and rejects callbacks from the previous impression', async () => {
+  mockPreloadNetwork = true;
+  await render();
+  expect(mockTrack).not.toHaveBeenCalled();
+  view(0);
+  ready('one');
+  const original = playerFor('one').props.playbackTelemetry;
+  expect(playerFor('two').props.playbackTelemetry).toBeUndefined();
+  Renderer.act(() => {
+    original.firstVisibleFrame(5, 0);
+    original.progress(0.1, 105);
+  });
+  pagerEvent('onScrollBeginDrag', 0);
+  pagerEvent('onScrollEndDrag', 0.2, 0);
+  pagerEvent('onMomentumScrollEnd', 0);
+  expect(mockTrack.mock.calls.map(([name]) => name)).toEqual(['clip_impression', 'clip_start']);
+
+  pagerEvent('onScrollBeginDrag', 0, undefined, 100);
+  pagerEvent('onScrollEndDrag', 0.85, 1, 200);
+  pagerEvent('onMomentumScrollEnd', 1, undefined, 300);
+  const next = playerFor('two').props.playbackTelemetry;
+  Renderer.act(() => {
+    original.progress(30, 300);
+    original.ended(30, 300);
+    next.firstVisibleFrame(performance.now() + 250);
+  });
+  expect(mockTrack.mock.calls.map(([name]) => name)).toEqual([
+    'clip_impression', 'clip_start', 'clip_watch_summary', 'clip_impression', 'clip_start',
+  ]);
+  expect(mockTrack.mock.calls[2][1].watch_ms).toBe(100);
+  expect(mockTrack.mock.calls[4][1].time_to_first_frame_ms).toBe(250);
+});
+
+it('discards in-progress playback when consent is revoked and starts fresh if it returns', async () => {
+  await render();
+  view(0);
+  const beforeRevocation = playerFor('one').props.playbackTelemetry;
+  Renderer.act(() => {
+    beforeRevocation.firstVisibleFrame(0, 0);
+    beforeRevocation.progress(0.8, 800);
+  });
+  mockTelemetryPreferences = { analytics: false, crashReports: false };
+  update();
+  expect(playerFor('one').props.playbackTelemetry).toBeUndefined();
+  mockTelemetryPreferences = { analytics: true, crashReports: false };
+  update();
+  const afterOptIn = playerFor('one').props.playbackTelemetry;
+  Renderer.act(() => {
+    beforeRevocation.ended(1, 1000);
+    afterOptIn.firstVisibleFrame(1500, 0.8);
+    afterOptIn.progress(1, 1700);
+  });
+  view(1);
+  expect(mockTrack.mock.calls.map(([name]) => name)).toEqual([
+    'clip_impression', 'clip_start', 'clip_impression', 'clip_start', 'clip_watch_summary', 'clip_impression',
+  ]);
+  expect(mockTrack.mock.calls[4][1].watch_ms).toBe(200);
 });
 
 it('drops stale preparations on a fast jump and warms the previous clip after a reverse swipe', async () => {

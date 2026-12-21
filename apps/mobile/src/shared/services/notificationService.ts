@@ -1,4 +1,4 @@
-import { Linking, Platform, PermissionsAndroid } from 'react-native';
+import { Linking, NativeModules, Platform, PermissionsAndroid } from 'react-native';
 import {
   getMessaging,
   getToken,
@@ -44,7 +44,10 @@ export async function openNotificationSettings() {
   if (Platform.OS === 'android' && Number(Platform.Version) >= 26) {
     try {
       await Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
-        { key: 'android.provider.extra.APP_PACKAGE', value: 'com.anticlock.app' },
+        {
+          key: 'android.provider.extra.APP_PACKAGE',
+          value: NativeModules.KnockBuildInfo?.applicationId ?? 'com.anticlock.app',
+        },
       ]);
       return;
     } catch {

@@ -18,6 +18,17 @@ import {
   type ShopArea,
 } from '../shopDiscovery';
 
+const DISTRICTS = [
+  'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore',
+  'Dharmapuri', 'Dindigul', 'Erode', 'Kallakurichi', 'Kancheepuram',
+  'Kanniyakumari', 'Karur', 'Krishnagiri', 'Madurai', 'Mayiladuthurai',
+  'Nagapattinam', 'Namakkal', 'Perambalur', 'Pudukkottai', 'Ramanathapuram',
+  'Ranipet', 'Salem', 'Sivaganga', 'Tenkasi', 'Thanjavur', 'Theni',
+  'The Nilgiris', 'Thoothukudi', 'Tiruchirappalli', 'Tirunelveli',
+  'Tirupathur', 'Tiruppur', 'Tiruvallur', 'Tiruvannamalai', 'Tiruvarur',
+  'Vellore', 'Viluppuram', 'Virudhunagar', 'Pondicherry',
+];
+
 export function ShopLocationPicker({
   current,
   viewer,
@@ -36,6 +47,9 @@ export function ShopLocationPicker({
   const operation = useRef(0);
   const localitiesQuery = useShopLocalities(useShopSearch(term), viewer, true);
   const localities = localitiesQuery.data?.localities ?? [];
+  const districts = DISTRICTS.filter(name =>
+    name.toLowerCase().includes(term.trim().toLowerCase()),
+  );
   const select = (area: ShopArea) => {
     ++operation.current;
     Keyboard.dismiss();
@@ -153,7 +167,10 @@ export function ShopLocationPicker({
           {current.latitude != null
             ? row('Stop using my location', () => select({}))
             : null}
-          {localities.map(item =>
+          {districts.map(name => row(name, () => select({ city: name }), `district:${name}`))}
+          {localities.filter(item => !districts.some(name =>
+            !item.area && name.toLowerCase() === item.city?.toLowerCase(),
+          )).map(item =>
             row(
               shopAreaLabel({ city: item.city, area: item.area ?? undefined }),
               () =>
@@ -165,6 +182,7 @@ export function ShopLocationPicker({
             ),
           )}
           {term.trim() &&
+          !districts.some(name => name.toLowerCase() === term.trim().toLowerCase()) &&
           !localities.some(item =>
             [item.area, item.city].some(
               value => value?.toLowerCase() === term.trim().toLowerCase(),

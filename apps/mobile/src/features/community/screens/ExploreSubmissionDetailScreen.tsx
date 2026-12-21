@@ -1,9 +1,10 @@
 import React from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ExploreEvent, Product } from '@anticlock/contracts';
+import { EventDetailMedia } from '@/features/services/components/EventDetailMedia';
 import { ProductDetailGallery } from '@/features/services/components/ProductDetailGallery';
 import {
   DetailButton as ProductDetailButton,
@@ -59,14 +60,12 @@ function EventSubmissionView({ item, busy, onEdit, onArchive, onDelete }: {
   onDelete: () => void;
 }) {
   const theme = useTheme();
-  const imageUrl = item.media[0]?.url;
   const editable = ['draft', 'changes_requested', 'rejected'].includes(item.reviewStatus);
   const canArchive = ['approved', 'suspended'].includes(item.reviewStatus);
 
   return (
-    <ScreenContainer scrollable tabAware={false}>
-      <AppHeader title="My Event" showBrand={false} showActions={false} />
-      {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.hero} /> : null}
+    <ScreenContainer scrollable tabAware={false} edges={['left', 'right', 'bottom']}>
+      <EventDetailMedia media={item.media[0]} paused />
       <Text style={[theme.typography.largeTitle, { color: theme.colors.textPrimary }]}>{item.title}</Text>
       {item.description ? <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>{item.description}</Text> : null}
       <SubmissionStatus item={item} />
@@ -202,7 +201,6 @@ export function ExploreSubmissionDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { width: '100%', height: 220, borderRadius: 16, backgroundColor: '#EEE', marginBottom: 12 },
   status: { gap: 6, marginTop: 8 },
   productScreen: { flex: 1 },
   productFrame: { width: '100%', maxWidth: 720, alignSelf: 'center' },

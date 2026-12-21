@@ -1,4 +1,4 @@
-import type { RootStackParamList } from './types';
+import type { FlashOrigin, RootStackParamList } from './types';
 
 type Navigator = { navigate: (screen: string, params?: object) => unknown };
 type ProfileRef = { id: string; type: 'business' | 'provider' | 'personal' | 'user' };
@@ -25,14 +25,17 @@ export function providerDestination(providerId: string, categoryId?: string): Bu
     : { screen: 'UniversalDetail', params: { entityType: 'provider', entityId: text(providerId), categoryId: text(categoryId) } };
 }
 
-export function navigateToProfile(navigation: Navigator, profile: ProfileRef) {
+export function navigateToProfile(navigation: Navigator, profile: ProfileRef, flashOrigin?: FlashOrigin) {
   const destination = profileDestination(profile);
-  navigation.navigate(destination.screen, destination.params);
+  navigation.navigate(destination.screen, { ...destination.params, ...(flashOrigin ? { flashOrigin } : {}) });
 }
 
-export function navigateToProvider(navigation: Navigator, providerId: string, categoryId?: string) {
+export function navigateToProvider(navigation: Navigator, providerId: string, categoryId?: string, discoverySurface?: 'needs' | 'search') {
   const destination = providerDestination(providerId, categoryId);
-  navigation.navigate(destination.screen, destination.params);
+  navigation.navigate(destination.screen, {
+    ...destination.params,
+    ...(destination.screen === 'BusinessProfile' && discoverySurface ? { discoverySurface } : {}),
+  });
 }
 
 /** Compatibility for stored links and callers from before business storefronts. */

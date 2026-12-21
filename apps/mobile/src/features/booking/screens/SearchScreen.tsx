@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,11 +14,11 @@ import { EmptyState } from '@/shared/components/EmptyState';
 import { FilterPills } from '@/shared/components/FilterPills';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { useSearchTelemetry } from '@/shared/analytics/useSearchTelemetry';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { navigateToProfile, navigateToProvider } from '@/shared/navigation/businessNavigation';
 import type { RootStackParamList } from '@/shared/navigation/types';
-import { mapApiFlashPost, type ApiContentPost } from '@/shared/publishing/contentPostMappers';
-import { flashVideoRouteParams } from '@/features/flash/flashVideoItems';
+import type { ApiContentPost } from '@/shared/publishing/contentPostMappers';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
@@ -36,6 +36,7 @@ const filters = [
 ];
 
 const commerceTitles = { products: 'Products', events: 'Events', courses: 'Courses' };
+const CLIP_END_THRESHOLD = 0.5;
 type ResultRow = { key: string; content: React.ReactNode };
 
 export function SearchScreen() {
@@ -59,25 +60,51 @@ export function SearchScreen() {
   const categories = useServiceCategoriesQuery(undefined, []);
   const providers = useMarketplaceProvidersQuery({ q: term, limit: 12 }, { enabled: ready && show('services') });
   const commerce = useDiscoveryCommerce(term, viewer, ready, filter);
-  const clipItems = [...new Map((clips.data?.pages.flatMap(page => page.items) ?? []).map(post => [post.id, post])).values()];
+  const clipItems = useMemo(() => [...new Map(
+    (clips.data?.pages.flatMap(page => page.items) ?? []).map(post => [post.id, post]),
+  ).values()], [clips.data]);
   const pagingRequests = useRef(new Set<string>());
   const clipsVisible = !searching || (ready && show('clip'));
-  const canPageClips = clipsVisible && clips.hasNextPage && !clips.isError;
-  const loadMoreClips = async () => {
-    if (!canPageClips || clips.isFetching) return;
-    const key = JSON.stringify([viewer?.type, viewer?.id, searching ? term : '']);
-    if (pagingRequests.current.has(key)) return;
-    pagingRequests.current.add(key);
+  const canPageClips = clipsVisible && clips.hasNextPage && (!clips.isError || clips.isFetchNextPageError);
+  const clipRequestKey = JSON.stringify([viewer?.type, viewer?.id, searching ? term : '']);
+  const listKey = `${clipRequestKey}:${searching ? filter : 'discovery'}`;
+  const listMetrics = useMemo(() => ({ height: 0, contentHeight: 0, offset: 0 }), [listKey]);
+  const { fetchNextPage, isFetching, isFetchNextPageError } = clips;
+  const loadMoreClips = useCallback(async (retry = false) => {
+    if (!canPageClips || isFetching || (isFetchNextPageError && !retry)) return;
+    if (pagingRequests.current.has(clipRequestKey)) return;
+    pagingRequests.current.add(clipRequestKey);
     try {
-      await clips.fetchNextPage({ cancelRefetch: false });
+      await fetchNextPage({ cancelRefetch: false });
     } finally {
-      pagingRequests.current.delete(key);
+      pagingRequests.current.delete(clipRequestKey);
     }
+  }, [canPageClips, clipRequestKey, fetchNextPage, isFetching, isFetchNextPageError]);
+
+  const pageClipsNearEnd = useCallback((retry = false) => {
+    const { height, contentHeight, offset } = listMetrics;
+    if (height > 0 && contentHeight > 0 && contentHeight - height - offset <= height * CLIP_END_THRESHOLD) {
+      void loadMoreClips(retry).catch(() => undefined);
+    }
+  }, [listMetrics, loadMoreClips]);
+
+  // An empty or duplicate page can have a valid next cursor without changing
+  // the list's height, so FlatList may not fire onEndReached again.
+  useEffect(() => { pageClipsNearEnd(); }, [clips.data, pageClipsNearEnd]);
+
+  const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentSize, contentOffset } = event.nativeEvent;
+    listMetrics.height = layoutMeasurement.height;
+    listMetrics.contentHeight = contentSize.height;
+    listMetrics.offset = contentOffset.y;
+    pageClipsNearEnd(true);
   };
 
   const rows: ResultRow[] = [];
   let pending = searching && !ready;
+  let networkPaused = false;
   let hasError = false;
+  let resultCount = 0;
 
   function add(key: string, content: React.ReactNode) {
     rows.push({ key, content });
@@ -88,6 +115,7 @@ export function SearchScreen() {
   }
 
   function searchRow(key: string, title: string, onPress: () => void, avatar?: React.ReactNode, subtitle?: string) {
+    resultCount += 1;
     add(key, (
       <PressableScale accessibilityLabel={title} style={[styles.resultRow, { borderBottomColor: colors.borderSoft }]} onPress={() => {
         Keyboard.dismiss();
@@ -103,29 +131,35 @@ export function SearchScreen() {
     ));
   }
 
-  function queryStatus(key: string, title: string, result: { isLoading: boolean; isError: boolean; refetch: () => unknown }) {
+  function queryStatus(key: string, title: string, result: {
+    isLoading: boolean; isError: boolean; isPaused?: boolean; refetch: () => unknown;
+  }) {
     pending ||= result.isLoading;
+    networkPaused ||= result.isPaused === true;
     if (!result.isError) return;
     hasError = true;
     add(key, <Button title={'Retry ' + title} variant="secondary" onPress={() => { void result.refetch(); }} />);
   }
 
-  function openPost(post: ApiContentPost) {
+  function openPost(post: ApiContentPost, format: 'clip' | 'flash') {
     Keyboard.dismiss();
-    if (post.format === 'clip' && viewer) {
+    if (viewer && post.media?.some(item => item.kind === 'video')) {
+      navigation.navigate('SearchVideos', {
+        postId: post.id,
+        format,
+        term: searching ? term : '',
+        viewer,
+        ...(format === 'flash' && show('clip') ? { excludedPostIds: clipItems.map(item => item.id) } : {}),
+      });
+    } else if (post.format === 'clip' && viewer) {
       navigation.navigate('SharedClip', { clipId: post.id, viewer });
     } else if (post.format === 'flash') {
-      const video = post.media?.find(item => item.kind === 'video');
-      const params = video && flashVideoRouteParams([mapApiFlashPost(post)], post.id, video.id, viewer);
-      if (params) {
-        navigation.navigate('FlashVideos', params);
-        return;
-      }
-      navigation.navigate('SharedFlashPost', { postId: post.id, viewer });
+      navigation.navigate('SharedFlashPost', { postId: post.id, viewer, flashOrigin: 'search' });
     }
   }
 
   function mediaGrid(key: string, items: ApiContentPost[], videos: boolean) {
+    resultCount += items.length;
     for (let offset = 0; offset < items.length; offset += 3) {
       add(key + ':' + items[offset].id, (
         <View style={styles.gridRow}>
@@ -142,7 +176,7 @@ export function SearchScreen() {
                 video={Boolean(video)}
                 viewCount={videos ? post.viewCount : undefined}
                 style={styles.gridTile}
-                onPress={() => openPost(post)}
+                onPress={() => openPost(post, videos ? 'clip' : 'flash')}
               />
             );
           })}
@@ -157,8 +191,7 @@ export function SearchScreen() {
     if (!searching && !clipItems.length && !clips.isError && !clips.isLoading && !clips.hasNextPage) {
       add('clips-empty', <Text style={[typography.body, { color: colors.textSecondary }]}>No clips available yet.</Text>);
     }
-    queryStatus('clips-error', 'Clips', clips);
-
+    if (!clips.isFetchNextPageError) queryStatus('clips-error', 'Clips', clips);
   }
 
   if (ready && show('flash')) {
@@ -197,7 +230,7 @@ export function SearchScreen() {
     for (const provider of providers.data ?? []) {
       if (show('people') && profiles.data?.items.some(profile => profile.type === 'business' && profile.id === provider.id)) continue;
       searchRow('provider:' + provider.id, provider.name, () =>
-        navigateToProvider(navigation, provider.id, provider.matchedCategoryId ?? provider.categoryIds[0]), undefined, provider.subtitle);
+        navigateToProvider(navigation, provider.id, provider.matchedCategoryId ?? provider.categoryIds[0], 'search'), undefined, provider.subtitle);
     }
     queryStatus('categories-error', 'services', categories);
     queryStatus('providers-error', 'providers', providers);
@@ -226,6 +259,8 @@ export function SearchScreen() {
       }
     });
   }
+  useSearchTelemetry('search', searching ? JSON.stringify([input, filter]) : '',
+    !ready || pending || networkPaused, hasError, resultCount);
 
   // A section heading on its own is not a search match.
   const hasResult = rows.some(row => !row.key.endsWith('-heading') && !row.key.endsWith('-next') && !row.key.endsWith('-error'));
@@ -264,17 +299,33 @@ export function SearchScreen() {
       </View>
       {searching ? <FilterPills pills={filters} activeId={filter} onChange={setFilter} /> : null}
       <FlatList
-        key={searching ? 'results' : 'discovery'}
+        key={listKey}
         data={rows}
         keyExtractor={row => row.key}
         renderItem={({ item }) => <>{item.content}</>}
         contentContainerStyle={[styles.results, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        onEndReached={() => { void loadMoreClips().catch(() => undefined); }}
-        onEndReachedThreshold={0.75}
-        ListFooterComponent={pending || (clipsVisible && clips.isFetchingNextPage) ? (
-          <ActivityIndicator accessibilityLabel={clipsVisible && clips.isFetchingNextPage ? "Loading more videos" : "Loading search results"} color={colors.primary} style={styles.loading} />
+        alwaysBounceVertical
+        overScrollMode="always"
+        scrollEventThrottle={32}
+        onScroll={handleListScroll}
+        onLayout={event => {
+          listMetrics.height = event.nativeEvent.layout.height;
+          pageClipsNearEnd();
+        }}
+        onContentSizeChange={(_, height) => {
+          listMetrics.contentHeight = height;
+          pageClipsNearEnd();
+        }}
+        onEndReached={() => { void loadMoreClips(true).catch(() => undefined); }}
+        onEndReachedThreshold={CLIP_END_THRESHOLD}
+        ListFooterComponent={pending ? (
+          <ActivityIndicator accessibilityLabel="Loading search results" color={colors.primary} style={styles.loading} />
+        ) : clipsVisible && clips.isFetchingNextPage ? (
+          <View style={styles.pagingFooter}>
+            <ActivityIndicator accessibilityLabel="Loading more videos" color={colors.primary} />
+          </View>
         ) : ready && !hasResult && !hasError && !canLoadMore ? (
           <EmptyState icon="search" title="No matches" description="Try another word or choose All." />
         ) : null}
@@ -297,4 +348,5 @@ const styles = StyleSheet.create({
   resultRow: { marginHorizontal: 16, minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   resultLabel: { flex: 1, paddingVertical: 6 },
   loading: { paddingVertical: 16 },
+  pagingFooter: { minHeight: 65, paddingHorizontal: 16, paddingVertical: 8, justifyContent: 'center' },
 });

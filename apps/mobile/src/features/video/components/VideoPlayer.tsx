@@ -33,6 +33,7 @@ import type { ClipSeekController } from '@/shared/store/clipPlaybackStore';
 import { PinchZoomMedia } from '@/shared/components/PinchZoomMedia';
 import { MediaTapArea } from './MediaTapArea';
 import { isMissingVideoSource, isVideoDecodeError } from '../playback/isVideoDecodeError';
+import { getNearFullVideoFrame } from '../playback/nearFullVideoFrame';
 
 const clipPlaySize = 58;
 const clipSpeakerSize = 46;
@@ -64,6 +65,15 @@ type PlaybackStartup = {
   firstFrameAt: number;
   prepared: boolean;
 };
+type PlaybackTelemetry = {
+  scope: object;
+  firstVisibleFrame: (at: number, playingPosition?: number) => void;
+  progress: (position: number, at: number) => void;
+  suspend: () => void;
+  seek: () => void;
+  nativeStopped: (at: number) => void;
+  ended: (duration: number, at: number) => void;
+};
 
 export interface VideoPlayerProps {
   /** Tried after a decoder error or when the original object no longer exists. */
@@ -88,6 +98,10 @@ export interface VideoPlayerProps {
   pinchEscapesBounds?: boolean;
   poster?: string;
   resizeMode?: 'cover' | 'contain';
+  alignNearFullHeightVideoToBottom?: boolean;
+  openingAspectRatio?: number | null;
+  extraBottomGapForBlur?: number;
+  centerVideoInViewport?: boolean;
   onVideoDimensions?: (width: number, height: number) => void;
   /** ID used by an external full-screen Clip playback controller. */
   seekControllerId?: string;
@@ -100,6 +114,8 @@ export interface VideoPlayerProps {
   onPlaybackProgress?: (currentTime: number, duration: number) => void;
   /** Fired once each time native playback reaches the end. */
   onPlaybackComplete?: (duration: number) => void;
+  /** Measures a visible playback impression without modifying the media controls. */
+  playbackTelemetry?: PlaybackTelemetry;
   /** Reports playback failures so a feed can refresh expiring media URLs. */
   onPlaybackError?: (message: string) => void;
   /** Prepare a nearby feed item without exposing controls or playing audio. */
@@ -199,11 +215,16 @@ export function VideoPlayer({
   mediaKind = 'video',
   poster,
   resizeMode = 'cover',
+  alignNearFullHeightVideoToBottom = false,
+  openingAspectRatio,
+  extraBottomGapForBlur,
+  centerVideoInViewport = false,
   onVideoDimensions,
   seekControllerId,
   onSeekControllerChange,
   onPlaybackProgress,
   onPlaybackComplete,
+  playbackTelemetry,
   onPlaybackError,
   preloading = false,
   previewPlayback,
@@ -268,7 +289,20 @@ export function VideoPlayer({
   }
   const timing = startup.current;
   const [readyAttempt, setReadyAttempt] = useState<typeof timing | null>(null);
-  const ready = readyAttempt === timing;
+  const [viewport, setViewport] = useState<{ width: number; height: number }>();
+  const [videoAspect, setVideoAspect] = useState<{ attempt: typeof timing; ratio: number | null }>();
+  const fitOnOpen = alignNearFullHeightVideoToBottom && resizeMode === 'contain' && mediaKind === 'video';
+  const loadedAspect = videoAspect?.attempt === timing ? videoAspect : undefined;
+  const knownAspect = loadedAspect?.ratio ?? openingAspectRatio ?? 0;
+  // The decoder can announce a frame before either its dimensions or the
+  // viewport. Keep that frame hidden and paused until we can place it.
+  const framePositionReady = !fitOnOpen || Boolean(viewport && loadedAspect);
+  const ready = readyAttempt === timing && framePositionReady;
+  const fittedVideoStyle = fitOnOpen && viewport
+    ? getNearFullVideoFrame(viewport, knownAspect, Boolean(poster), extraBottomGapForBlur, centerVideoInViewport)
+    : undefined;
+  const canShowPoster = !fitOnOpen || failed || (viewport &&
+    (Boolean(loadedAspect) || (Number.isFinite(knownAspect) && knownAspect > 0)));
   const currentAttempt = useRef(timing);
   currentAttempt.current = timing;
   const mounted = useRef(true);
@@ -308,6 +342,7 @@ export function VideoPlayer({
   // Pause on tab blur / navigation away / app background so audio does not
   // keep playing under other screens.
   const playbackPaused =
+    !framePositionReady ||
     failed ||
     interrupted ||
     !isFocused ||
@@ -395,6 +430,31 @@ export function VideoPlayer({
 
   const latestPaused = useRef(isPaused);
   latestPaused.current = isPaused;
+  const telemetry = useRef(playbackTelemetry);
+  telemetry.current = playbackTelemetry;
+  const nativePlayingAttempt = useRef<typeof timing | null>(null);
+  const bufferingAttempt = useRef<typeof timing | null>(null);
+
+  useLayoutEffect(() => {
+    if (isPaused) telemetry.current?.suspend();
+  }, [isPaused, timing]);
+  useLayoutEffect(() => {
+    telemetry.current?.suspend();
+  }, [timing]);
+
+  const telemetryScope = playbackTelemetry?.scope;
+  useEffect(() => {
+    if (!telemetryScope || !ready || failed || preloading || !controlsEnabled || !isFocused || !appActive) return;
+    // Readiness can arrive while a neighbor is offscreen. Wait for the commit
+    // that both reveals the native frame and promotes its page to active.
+    const frame = requestAnimationFrame(() => {
+      if (currentAttempt.current !== timing || telemetry.current?.scope !== telemetryScope) return;
+      telemetry.current.firstVisibleFrame(performance.now(),
+        nativePlayingAttempt.current === timing && bufferingAttempt.current !== timing && !latestPaused.current
+          ? positionRef.current : undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appActive, controlsEnabled, failed, isFocused, preloading, ready, telemetryScope, timing]);
 
   // Native commands close the small update window during a visibility/focus change.
   useEffect(() => {
@@ -510,7 +570,11 @@ export function VideoPlayer({
   const handleLoad = (data: OnLoadData) => {
     // AVPlayer and ExoPlayer report display dimensions after applying rotation.
     const size = data.naturalSize;
-    if (mediaKind === 'video' && size) onVideoDimensions?.(size.width, size.height);
+    if (mediaKind === 'video') {
+      if (size) onVideoDimensions?.(size.width, size.height);
+      const ratio = size ? size.width / size.height : 0;
+      setVideoAspect({ attempt: timing, ratio: Number.isFinite(ratio) && ratio > 0 ? ratio : null });
+    }
     const mediaDuration = Number.isFinite(data.duration) ? data.duration : 0;
     durationRef.current = mediaDuration;
     setDuration(mediaDuration);
@@ -528,7 +592,10 @@ export function VideoPlayer({
       if (interval.current?.attempt === timing && !interval.current.reportedAdvance) {
         interval.current.start = position;
       }
-      if (position > 0) ref.current?.seek(position);
+      if (position > 0) {
+        telemetry.current?.seek();
+        ref.current?.seek(position);
+      }
     }
     // An audio source has no video frame to emit onReadyForDisplay.
     if (mediaKind === 'audio') handleReadyForDisplay();
@@ -561,6 +628,9 @@ export function VideoPlayer({
       return;
     }
     if (!controlsEnabled) return;
+    if (ready && nativePlayingAttempt.current === timing && bufferingAttempt.current !== timing) {
+      telemetry.current?.progress(currentTime, performance.now());
+    }
     onPlaybackProgress?.(currentTime, mediaDuration);
   };
 
@@ -575,6 +645,7 @@ export function VideoPlayer({
       getPosition: () => positionRef.current,
       pauseForScrub: () => {
         if (!current() || !ref.current || !latestControlsEnabled.current) return false;
+        telemetry.current?.suspend();
         scrub.current = { key: attemptKey, shouldResume: !latestPlaybackPaused.current };
         ref.current.pause?.();
         setScrubbingAttempt(attemptKey);
@@ -586,6 +657,7 @@ export function VideoPlayer({
         if (wasScrubbing) scrub.current = null;
         let target: number | undefined;
         if (seconds !== undefined && durationRef.current > 0 && latestControlsEnabled.current) {
+          telemetry.current?.seek();
           target = Math.min(Math.max(0, durationRef.current - 0.05), Math.max(0, seconds));
           pendingSeek.current = { seconds: target, until: Date.now() + 800 };
           positionRef.current = target;
@@ -660,7 +732,8 @@ export function VideoPlayer({
           source={source}
           style={[
             styles.video,
-            !ready && poster ? styles.transparentFrame : null,
+            fittedVideoStyle,
+            !ready && (poster || fitOnOpen) ? styles.transparentFrame : null,
           ]}
           resizeMode={resizeMode}
           controls={false}
@@ -680,7 +753,7 @@ export function VideoPlayer({
           preferredForwardBufferDuration={preloading ? preloadBufferSeconds : 5}
           // Keep a positive interval when preview ends. Fabric resets a
           // removed numeric prop to zero, which AVPlayer cannot schedule.
-          progressUpdateInterval={previewing || onPlaybackTiming ? 50 : 250}
+          progressUpdateInterval={previewing || onPlaybackTiming ? 50 : playbackTelemetry ? 100 : 250}
           maxBitRate={0}
           reportBandwidth={!preloading && Platform.OS === 'android'}
           onLoadStart={() => {
@@ -701,10 +774,24 @@ export function VideoPlayer({
             else setLocalPaused(true);
           }}
           onBuffer={({ isBuffering }) => {
-            if (isCurrentAttempt() && ready && !preloading) onBufferingChange?.(isBuffering);
+            if (!isCurrentAttempt()) return;
+            bufferingAttempt.current = isBuffering ? timing : null;
+            if (isBuffering) telemetry.current?.suspend();
+            if (ready && !preloading) onBufferingChange?.(isBuffering);
+          }}
+          onPlaybackStateChanged={({ isPlaying }) => {
+            if (!isCurrentAttempt()) return;
+            nativePlayingAttempt.current = isPlaying ? timing : null;
+            if (isPlaying && ready && !latestPaused.current && bufferingAttempt.current !== timing) {
+              telemetry.current?.suspend();
+              telemetry.current?.progress(positionRef.current, performance.now());
+            } else if (!isPlaying) {
+              telemetry.current?.nativeStopped(performance.now());
+            }
           }}
           onProgress={handleProgress}
           onSeek={({ seekTime }) => {
+            if (isCurrentAttempt()) telemetry.current?.seek();
             if (isCurrentAttempt() && resetting?.attempt === timing && Math.abs(seekTime - resetting.seconds) < 0.05) {
               setResetting(current => current === resetting ? null : current);
             }
@@ -717,10 +804,12 @@ export function VideoPlayer({
               return;
             }
             if (!controlsEnabled) return;
+            telemetry.current?.ended(durationRef.current, performance.now());
             onPlaybackComplete?.(Math.max(0, durationRef.current));
           }}
           onError={e => {
             if (!isCurrentAttempt()) return;
+            telemetry.current?.suspend();
             if (playbackUri === originalUri && compatibleUri !== undefined &&
                 resolvePlaybackUri(compatibleUri) !== originalUri &&
                 (isVideoDecodeError(e?.error ?? {}) || isMissingVideoSource(e?.error ?? {}))) {
@@ -755,12 +844,12 @@ export function VideoPlayer({
           }}
         />
       ) : null}
-      {poster && (!showPreparedFrame || !ready || failed) ? (
+      {poster && canShowPoster && (!showPreparedFrame || !ready || failed) ? (
         <Animated.Image
           testID="video-poster"
           source={{ uri: poster }}
           resizeMode={resizeMode}
-          style={[styles.poster, { opacity: posterOpacity }]}
+          style={[styles.poster, fittedVideoStyle, { opacity: posterOpacity }]}
         />
       ) : null}
       {mediaKind === 'audio' ? (
@@ -830,7 +919,26 @@ export function VideoPlayer({
   );
 
   return (
-    <View style={[styles.container, poster ? styles.transparent : null]}>
+    <View
+      style={[styles.container, poster && !fitOnOpen ? styles.transparent : null]}
+      onLayout={fitOnOpen ? event => {
+        const { width, height } = event.nativeEvent.layout;
+        if (width > 0 && height > 0) {
+          setViewport(previous => previous?.width === width && previous.height === height
+            ? previous : { width, height });
+        }
+      } : undefined}>
+      {poster && canShowPoster && !failed && fittedVideoStyle ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Image
+            testID="video-gap-backdrop"
+            source={{ uri: poster }}
+            resizeMode="cover"
+            blurRadius={24}
+            style={styles.gapBackdrop}
+          />
+        </View>
+      ) : null}
       {zoomable ? (
         <PinchZoomMedia mediaKey={attemptKey} focusedOverride={playbackFocusOverride} liftOnPinch={pinchEscapesBounds}
           enabled={controlsEnabled && !preloading && !failed} overlay={controls}>
@@ -884,6 +992,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  gapBackdrop: { width: '100%', height: '100%', opacity: 0.65 },
   poster: {
     ...StyleSheet.absoluteFill,
     width: '100%',

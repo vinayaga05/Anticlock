@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
@@ -13,6 +13,7 @@ import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
 import { checkoutReferralTokens } from '@/features/influencers/referrals';
 import { cartPaymentSignature, usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import { trackShopItems } from '@/shared/analytics/shopEvents';
 
 const FLAT_SHIPPING_PAISE = 500;
 const FREE_SHIPPING_THRESHOLD_PAISE = 50_000;
@@ -41,6 +42,15 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const checkoutViewed = useRef(false);
+  useEffect(() => {
+    if (checkoutViewed.current || !isApiEnabled || paymentUnavailable || !orderItems.length ||
+        orderItems.some(item => item.isTestProduct)) return;
+    checkoutViewed.current = true;
+    trackShopItems('begin_checkout', orderItems.map(item => ({
+      productId: item.productId, quantity: item.quantity, pricePaise: Math.round(item.price * 100),
+    })));
+  }, [orderItems, paymentUnavailable]);
 
   if (count === 0 && !quote) {
     return (

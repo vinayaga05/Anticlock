@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import React, {
@@ -147,6 +148,7 @@ export function FlashFeedScreen() {
     if (indices.length) setLastVisibleIndex(Math.max(...indices));
   }).current;
   const eligible = useRef(false);
+  const seenPosts = useRef(new Set<string>());
   useEffect(() => {
     const sub = AppState.addEventListener('change', state =>
       setAppActive(state === 'active'),
@@ -264,6 +266,7 @@ export function FlashFeedScreen() {
   const calculate = useCallback(() => {
     if (!eligible.current) {
       reportVisiblePostsRef.current([]);
+      seenPosts.current.clear();
       // Playback is gated separately. Retain the visible native surface while
       // covered so closing comments or returning to Flash does not reload it.
       return;
@@ -274,6 +277,7 @@ export function FlashFeedScreen() {
     const visibleHeight = visibleBottom - visibleTop;
     const geometry: FeedMediaBounds[] = [];
     const visiblePostIds: string[] = [];
+    const visibleAnalyticsPosts = new Set<string>();
     for (const [index, post] of feedRef.current.entries()) {
       const row = rows.current.get(post.id);
       if (!row || row.index !== index) continue;
@@ -281,16 +285,19 @@ export function FlashFeedScreen() {
       const media = mediaBounds.current.get(post.id);
       if (media) geometry.push({ id: post.id, rowY: row.y, media });
 
-      if (viewCountingEnabled.current && post.source === 'api' && !post.isOwn) {
+      if (visibleHeight > 0 && post.source === 'api') {
         const overlap =
           Math.min(row.y + row.height, visibleBottom) -
           Math.max(row.y, visibleTop);
         // Tall posts only have to fill half of the usable viewport.
         if (overlap > 0 && overlap * 2 >= Math.min(row.height, visibleHeight)) {
-          visiblePostIds.push(post.id);
+          visibleAnalyticsPosts.add(post.id);
+          if (!seenPosts.current.has(post.id)) track('post_view', { surface: 'flash' });
+          if (viewCountingEnabled.current && !post.isOwn) visiblePostIds.push(post.id);
         }
       }
     }
+    seenPosts.current = visibleAnalyticsPosts;
     reportVisiblePostsRef.current(visiblePostIds);
 
     const owner = visibleMediaOwner(

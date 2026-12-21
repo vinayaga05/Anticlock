@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useState } from 'react';
 import {
@@ -231,6 +232,7 @@ export function ReferEarnScreen({
     try {
       Clipboard.setString(invite.code);
       recordReferralShare('copy_code');
+      track('referral_share', { channel: 'copy_code' });
       setCopyFeedback('Referral code copied.');
       if (Platform.OS === 'ios')
         AccessibilityInfo.announceForAccessibility('Referral code copied.');

@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { SharedValue } from 'react-native-reanimated';
+import type { EventParams } from '@/shared/analytics/events';
 
 export type CommentsSourceType = 'clip' | 'flashPost';
+export type CommentAnalytics = Omit<EventParams<'content_engagement'>, 'action'>;
 
 export type CommentsPostDetails = {
   authorName: string;
@@ -14,6 +16,7 @@ export type CommentsPostDetails = {
 
 type OpenPayload = {
   sourceType: CommentsSourceType;
+  analytics?: CommentAnalytics;
   contentId: string;
   commentCount: number;
   commentsEnabled?: boolean;
@@ -29,6 +32,7 @@ type CommentsSheetState = {
   open: boolean;
   closing: boolean;
   sourceType: CommentsSourceType | null;
+  analytics?: CommentAnalytics;
   contentId: string | null;
   commentCount: number;
   commentsEnabled: boolean;
@@ -64,6 +68,7 @@ export const useCommentsSheetStore = create<CommentsSheetState>((set, get) => ({
       open: true,
       closing: false,
       sourceType: payload.sourceType,
+      analytics: payload.analytics,
       contentId: payload.contentId,
       commentCount: payload.commentCount,
       commentsEnabled: payload.commentsEnabled !== false,
@@ -95,6 +100,7 @@ export const useCommentsSheetStore = create<CommentsSheetState>((set, get) => ({
       open: false,
       closing: false,
       sourceType: null,
+      analytics: undefined,
       contentId: null,
       commentCount: 0,
       commentsEnabled: true,

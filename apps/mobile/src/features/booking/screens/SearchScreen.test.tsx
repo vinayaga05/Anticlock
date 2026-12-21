@@ -93,7 +93,7 @@ test('discovery opens the chosen Clip with viewer identity and exposes Saved', (
   expect(tile.props.imageUrl).toBe('https://example.test/clip.jpg');
   expect(tile.props.viewCount).toBe(1234);
   press('Corner markers');
-  expect(mockNavigation.navigate).toHaveBeenCalledWith('SharedClip', { clipId: 'clip-1', viewer });
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('SearchVideos', { postId: 'clip-1', format: 'clip', term: '', viewer });
   press('Open Saved');
   expect(mockNavigation.navigate).toHaveBeenCalledWith('SavedHub');
 });
@@ -103,7 +103,7 @@ test('Flash search opens the selected image post rather than the general feed', 
   type('landscape');
   settle();
   press('A landscape');
-  expect(mockNavigation.navigate).toHaveBeenCalledWith('SharedFlashPost', { postId: 'post-1', viewer });
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('SharedFlashPost', { postId: 'post-1', viewer, flashOrigin: 'search' });
 });
 
 test('clearing search restores discovery and resets the selected filter', () => {
@@ -185,7 +185,7 @@ test('discovery pages near the bottom, appends tiles and prevents overlapping pa
   const fetchNextPage = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));
   mockClipResults[''] = { ...page([clip]), hasNextPage: true, fetchNextPage };
   render();
-  expect(text()).not.toContain('More Clips');
+  expect(text()).not.toContain('Load more videos');
   const list = () => tree.root.findByType(FlatList);
   Renderer.act(() => { list().props.onEndReached(); list().props.onEndReached(); });
   expect(fetchNextPage).toHaveBeenCalledTimes(1);
@@ -196,6 +196,36 @@ test('discovery pages near the bottom, appends tiles and prevents overlapping pa
   expect(titles()).toEqual(['Corner markers', 'Next video']);
   Renderer.act(() => list().props.onEndReached());
   expect(fetchNextPage).toHaveBeenCalledTimes(1);
+});
+
+test('scrolling retries pagination after an empty page leaves the grid at the same height', async () => {
+  const fetchNextPage = jest.fn().mockResolvedValue(undefined);
+  mockClipResults[''] = { ...page([clip]), hasNextPage: true, fetchNextPage };
+  render();
+
+  const scroll = (y: number) => tree.root.findByType(FlatList).props.onScroll({
+    nativeEvent: { contentOffset: { y }, contentSize: { height: 1500 }, layoutMeasurement: { height: 500 } },
+  });
+  Renderer.act(() => scroll(500));
+  expect(fetchNextPage).not.toHaveBeenCalled();
+  await Renderer.act(async () => { scroll(800); });
+  expect(fetchNextPage).toHaveBeenCalledTimes(1);
+
+  mockClipResults[''].data = { pages: [{ items: [clip] }, { items: [], nextCursor: 'third-page' }] };
+  await Renderer.act(async () => tree.update(<SearchScreen />));
+  expect(fetchNextPage).toHaveBeenCalledTimes(2);
+  expect(titles()).toEqual(['Corner markers']);
+});
+
+test('a failed next page keeps loaded videos and retries only the next batch', () => {
+  const fetchNextPage = jest.fn().mockResolvedValue(undefined);
+  mockClipResults[''] = { ...page([clip]), hasNextPage: true, isError: true, isFetchNextPageError: true, fetchNextPage };
+  render();
+  expect(titles()).toEqual(['Corner markers']);
+  expect(fetchNextPage).not.toHaveBeenCalled();
+  Renderer.act(() => tree.root.findByType(FlatList).props.onEndReached());
+  expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+  expect(mockRetry).not.toHaveBeenCalled();
 });
 
 test('paging respects active filters, fetch state and errors and shows an inline loading indicator', () => {
@@ -222,8 +252,8 @@ test('Flash videos in Search open the common viewer directly and retain the sear
   mockFlashResults.landscape = page([video]);
   render(); type('landscape'); settle();
   press('A video result');
-  expect(mockNavigation.navigate).toHaveBeenCalledWith('FlashVideos', expect.objectContaining({
-    initialIndex: 0, viewer, reels: [expect.objectContaining({ id: 'post-1', activeFlashVideoId: 'video-1', sourceFormat: 'flash' })],
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('SearchVideos', expect.objectContaining({
+    format: 'flash', postId: 'post-1', term: 'landscape', viewer,
   }));
   expect(field().props.value).toBe('landscape');
   expect(mockNavigation.navigate).not.toHaveBeenCalledWith('SharedFlashPost', expect.anything());

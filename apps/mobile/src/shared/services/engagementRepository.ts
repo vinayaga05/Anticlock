@@ -95,7 +95,7 @@ type EngagementState = {
 
   saveContent: (item: Omit<SavedContent, 'savedAt'>) => void;
   unsaveContent: (id: string) => void;
-  toggleSavePost: (postId: string, fallbackPost?: FlashPost) => void;
+  toggleSavePost: (postId: string, fallbackPost?: FlashPost) => boolean;
   isSaved: (id: string) => boolean;
 
   shareContent: (postId: string, opts?: { quote?: string; toFlash?: boolean }) => void;
@@ -454,10 +454,10 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
     const saved = get().saved.find(item => item.kind === 'flash' && item.refId === postId);
     if (saved) {
       get().unsaveContent(saved.id);
-      return;
+      return false;
     }
     const post = get().getPost(postId) ?? fallbackPost;
-    if (!post) return;
+    if (!post) return false;
     const mediaUrl = post.media[0]?.url;
     const imageUrl = typeof mediaUrl === 'number' ? Image.resolveAssetSource(mediaUrl)?.uri : mediaUrl;
     get().saveContent({
@@ -477,6 +477,7 @@ export const useEngagementStore = create<EngagementState>((set, get) => ({
         p.id === postId ? { ...p, saved: true } : p,
       ),
     }));
+    return true;
   },
 
   shareContent: (postId, opts) => {

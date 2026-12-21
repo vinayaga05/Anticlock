@@ -1,3 +1,5 @@
+import { track } from '@/shared/analytics';
+import type { FlashOrigin } from '@/shared/navigation/types';
 import { FlatList } from '@/shared/components/ScrollToTop';
 import { OpenLiveBadge } from '@/features/live/LiveChrome';
 import { useLiveDiscovery } from '@/features/live/liveApi';
@@ -10,6 +12,7 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -44,6 +47,8 @@ import {
   type ProfileRelationship,
 } from '@/shared/api/profileFollows';
 import { ReferralProfileTiles } from '@/features/referrals/ReferralProfileTiles';
+import { chooseKnockShare } from '@/features/messages/shareToKnock';
+import { profileShareMessage } from '@/features/settings/profileHubModel';
 import { softFill } from '@/shared/theme/colors';
 import { glassTokens } from '@/shared/theme/glassTokens';
 import { FollowSuggestionsSection } from './FollowSuggestionsSection';
@@ -79,9 +84,11 @@ function thumbnailOf(post: ApiContentPost): string | null {
 export function PublisherProfileView({
   profileType,
   profileId,
+  flashOrigin,
 }: {
   profileType?: PublisherProfileType;
   profileId?: string;
+  flashOrigin?: FlashOrigin;
 }) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
@@ -221,7 +228,12 @@ export function PublisherProfileView({
   ) => {
     setFollowOverride(optimisticStatus);
     followMutation.mutate(action, {
-      onSuccess: () => setFollowOverride(null),
+      onSuccess: () => {
+        setFollowOverride(null);
+        if (action === 'follow' && flashOrigin) {
+          track('content_engagement', { content_type: 'post', surface: flashOrigin, action: 'follow' });
+        }
+      },
       onError: () => {
         setFollowOverride(previousStatus);
         Alert.alert('Couldn’t update follow', 'Please try again.', [
@@ -541,7 +553,13 @@ export function PublisherProfileView({
         <Text numberOfLines={1} style={[styles.title, { color: theme.colors.textPrimary }]}>
           {publisher?.handle ?? publisher?.displayName ?? ''}
         </Text>
-        <View style={styles.topSpacer} />
+        {isOwnProfile && publisher && activeRef ? (
+          <IconButton name="share" accessibilityLabel="Share profile" variant="plain" onPress={() => {
+            chooseKnockShare(navigation, { kind: 'profile', id: activeRef.id, profileType: activeRef.type }, async () => {
+              await Share.share({ message: profileShareMessage({ id: activeRef.id, name: publisher.displayName, type: activeRef.type }) });
+            });
+          }} />
+        ) : <View style={styles.topSpacer} />}
       </View>
       <FlatList
         data={posts}

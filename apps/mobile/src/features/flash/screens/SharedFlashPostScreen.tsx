@@ -1,5 +1,5 @@
 import { ScrollView } from '@/shared/components/ScrollToTop';
-import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
@@ -19,19 +19,20 @@ import {
   isSharedPostUnavailable,
   useSharedKnockPost,
 } from '@/features/messages/useSharedKnockPost';
-import type { RootStackParamList } from '@/shared/navigation/types';
+import type { FlashOrigin, RootStackParamList } from '@/shared/navigation/types';
 import { CommentsBottomSheetHost } from '@/shared/navigation/CommentsBottomSheetHost';
 import { mapApiFlashPost } from '@/shared/publishing/contentPostMappers';
 import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { useVideoViewerNavigation } from '@/shared/navigation/useVideoViewerNavigation';
+import { track } from '@/shared/analytics';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SharedFlashPost'>;
 
 export function SharedFlashPostScreen({ route }: Props) {
   const { goBack } = useVideoViewerNavigation('Flash');
-  const { postId } = route.params;
+  const { postId, flashOrigin = 'share' } = route.params;
   const profile = useActiveProfile();
   const providedViewer = groupProfileRefSchema.safeParse(route.params.viewer);
   const viewer =
@@ -62,6 +63,7 @@ export function SharedFlashPostScreen({ route }: Props) {
             postId={postId}
             viewer={viewer}
             focused={focused}
+            flashOrigin={flashOrigin}
             commentsHostKey={hostKey}
           />
         ) : (
@@ -94,11 +96,13 @@ function SharedFlashPostContent({
   postId,
   viewer,
   focused,
+  flashOrigin,
   commentsHostKey,
 }: {
   postId: string;
   viewer: GroupProfileRef;
   focused: boolean;
+  flashOrigin: FlashOrigin;
   commentsHostKey: string;
 }) {
   const post = useSharedKnockPost('flash', postId, viewer, 'playback');
@@ -120,19 +124,21 @@ function SharedFlashPostContent({
     [post.data],
   );
   const canRetry = post.isError && !isSharedPostUnavailable(post.error);
+  const wasVisible = useRef(false);
   const visible = Boolean(
     hasLayout &&
       focused &&
       flashPost?.source === 'api' &&
-      !flashPost.isOwn &&
       !post.isError &&
       !overlayOpen &&
       !commentsOpen &&
       !assistantOpen,
   );
   useLayoutEffect(() => {
-    trackVisiblePosts(visible ? [postId] : []);
-  }, [postId, trackVisiblePosts, visible]);
+    if (visible && !wasVisible.current) track('post_view', { surface: flashOrigin });
+    wasVisible.current = visible;
+    trackVisiblePosts(visible && !flashPost?.isOwn ? [postId] : []);
+  }, [flashOrigin, flashPost?.isOwn, postId, trackVisiblePosts, visible]);
 
   return (
     <>
@@ -142,6 +148,7 @@ function SharedFlashPostContent({
         >
           <FlashPostCard
             post={flashPost}
+            engagementSurface={flashOrigin}
             playbackActive={focused && !commentsOpen}
             viewerProfile={viewer}
             commentsHostKey={commentsHostKey}

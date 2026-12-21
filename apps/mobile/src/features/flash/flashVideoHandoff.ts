@@ -7,7 +7,7 @@ export type FlashVideoFullscreenControls = Partial<Pick<VideoPlayerProps,
   'centeredControls' | 'nativePreviewId' | 'onMediaDoubleTap' | 'onMediaPress' |
   'onPlaybackReady' | 'onPlaybackTiming' | 'onBufferingChange' | 'onPlaybackError' |
   'seekControllerId' | 'onSeekControllerChange' | 'onPlaybackProgress' |
-  'onPlaybackComplete' | 'resizeMode'
+  'onPlaybackComplete' | 'playbackTelemetry' | 'resizeMode' | 'alignNearFullHeightVideoToBottom' | 'openingAspectRatio'
 >> & { pagerGesture?: ReturnType<typeof Gesture.Native> };
 
 type Origin = {

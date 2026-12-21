@@ -4,6 +4,7 @@ import { apiClient, apiRequest, getApiToken } from '@/shared/api/client';
 import { isApiEnabled } from '@/shared/api/config';
 import { createAnalyticsEventId } from '@/shared/api/reelAnalytics';
 import { storage } from '@/shared/services/storage';
+import { checkoutAnalyticsAttribution } from '@/shared/analytics';
 
 export function usePaymentAvailability(userId?: string) {
   return useQuery({
@@ -32,7 +33,10 @@ export function useStartPayment(userId?: string) {
     try { previous = JSON.parse(storage.getString(storageKey) ?? 'null') ?? undefined; } catch { /* a new intent can replace damaged data */ }
     const current = previous?.intent === intent ? previous : { intent, key: key ?? createAnalyticsEventId() };
     storage.set(storageKey, JSON.stringify(current));
-    const result = await apiClient.post<PaymentPurchase>('/v1/payments/checkouts', request, {
+    const analyticsAttribution = request.kind === 'business_publication' ? undefined : checkoutAnalyticsAttribution();
+    const result = await apiClient.post<PaymentPurchase>('/v1/payments/checkouts', {
+      ...request, ...(analyticsAttribution ? { analyticsAttribution } : {}),
+    }, {
       headers: { 'Idempotency-Key': current.key },
     });
     if (token !== getApiToken()) throw new Error('The signed-in account changed.');

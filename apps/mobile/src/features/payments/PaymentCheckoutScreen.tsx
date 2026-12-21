@@ -14,6 +14,8 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useCartStore } from '@/shared/store/cartStore';
 import { acknowledgeCheckout, cartPaymentSignature, formatPaise, paymentSummary, savedCartForCheckout } from './paymentApi';
+import { reportDiagnostic } from '@/shared/analytics';
+import { reportCheckoutError } from './paymentTelemetry';
 
 let nativeCheckoutOpen = false;
 
@@ -66,7 +68,10 @@ export function PaymentCheckoutScreen() {
       const result = await apiClient.post<PaymentPurchase>(`${path}/recheck`);
       if (getApiToken() === token) store(result);
     } catch {
-      if (getApiToken() === token) setError('Could not check your payment. Try again when your connection returns.');
+      if (getApiToken() === token) {
+        if (interactive) reportDiagnostic('payment_status_unavailable');
+        setError('Could not check your payment. Try again when your connection returns.');
+      }
     } finally {
       verifying.current = false;
       setChecked(true);
@@ -108,29 +113,39 @@ export function PaymentCheckoutScreen() {
       const latest = await apiClient.post<PaymentPurchase>(`${path}/recheck`);
       if (getApiToken() !== token) return;
       store(latest);
-      if (!latest.orderId || !latest.publicKeyId || latest.amountPaise !== payment.amountPaise) return;
+      const { orderId, publicKeyId } = latest;
+      if (!orderId || !publicKeyId || latest.amountPaise !== payment.amountPaise) return;
       try {
-        const checkout = (await import('react-native-razorpay')).default;
         // Returning from UPI can foreground Knock without settling the SDK
         // promise. Keep authoritative status checks available during checkout.
-        const opening = checkout.open({
-          key: latest.publicKeyId, order_id: latest.orderId, currency: latest.currency,
-          amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking'
-            : latest.kind === 'business_publication' ? 'Business publication' : 'Shop order',
-          theme: { color: theme.colors.primary },
+        let awaitingCallback = true;
+        const opening = import('react-native-razorpay').then(({ default: checkout }) =>
+          checkout.open({
+            key: publicKeyId, order_id: orderId, currency: latest.currency,
+            amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking'
+              : latest.kind === 'business_publication' ? 'Business publication' : 'Shop order',
+            theme: { color: theme.colors.primary },
+          }),
+        ).catch(error => {
+          if (awaitingCallback && getApiToken() === token) reportCheckoutError(latest.kind, error);
+          return undefined;
         });
         let timer: ReturnType<typeof setTimeout> | undefined;
         const response = await Promise.race([
           opening,
           new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 120_000); }),
-        ]).finally(() => clearTimeout(timer));
+        ]).finally(() => {
+          awaitingCallback = false;
+          clearTimeout(timer);
+        });
         const callback = PaymentVerifySchema.safeParse(response);
         if (callback.success && getApiToken() === token) {
           const verified = await apiClient.post<PaymentPurchase>(`${path}/verify`, callback.data);
           if (getApiToken() === token) store(verified);
         }
-      } catch {
+      } catch (error) {
         // SDK errors and missing callbacks are not authoritative payment outcomes.
+        if (getApiToken() === token) reportDiagnostic('payment_status_unavailable');
       }
       if (getApiToken() === token) {
         const verified = await apiClient.post<PaymentPurchase>(`${path}/recheck`);

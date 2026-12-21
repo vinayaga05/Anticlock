@@ -169,10 +169,14 @@ describe('AccountSettingsScreen (profile hub)', () => {
     const { renderer, texts } = render();
     expect(byTestId(renderer, 'active-profile-name').props.children).toBe('Arjun Mehta');
     expect(texts()).toEqual(
-      expect.arrayContaining(['Personal', 'View profile', 'Edit profile', 'Share profile', 'Become a Business Partner']),
+      expect.arrayContaining(['Personal', 'View profile', 'Edit profile', 'Become a Business Partner']),
     );
     expect(countTestId(renderer, 'section-business')).toBe(0);
     expect(countTestId(renderer, 'become-provider-card')).toBeGreaterThan(0);
+    const profileCard = byTestId(renderer, 'active-profile-card');
+    for (const id of ['switch-active-profile', 'row-view-profile', 'row-edit-profile']) {
+      expect(profileCard.findAllByProps({ testID: id }).length).toBeGreaterThan(0);
+    }
     // Pending application surfaces as a state chip on My businesses.
     const labels = renderer.root
       .findAll(node => node.props.testID === 'row-my-businesses' && node.props.accessibilityLabel)
@@ -183,6 +187,8 @@ describe('AccountSettingsScreen (profile hub)', () => {
     expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationStart');
     ReactTestRenderer.act(() => byTestId(renderer, 'row-view-profile').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('Profile', { profileType: 'personal', profileId: 'u1' });
+    ReactTestRenderer.act(() => byTestId(renderer, 'row-edit-profile').props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('EditProfile');
   });
 
   it('business active: business actions with status chip, logo card, no CTA', () => {
@@ -216,7 +222,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
   it('switcher: opens from the active card and applies the selection globally', () => {
     const { renderer, texts } = render();
     expect(countTestId(renderer, 'profile-switcher-sheet')).toBe(0);
-    ReactTestRenderer.act(() => byTestId(renderer, 'active-profile-card').props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'switch-active-profile').props.onPress());
     expect(countTestId(renderer, 'profile-switcher-sheet')).toBeGreaterThan(0);
     expect(texts()).toEqual(expect.arrayContaining(['Urban Fade Barbers', 'Under review', 'Add business']));
 
@@ -227,7 +233,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
 
   it('switcher: add business routes to the existing application flow', () => {
     const { renderer } = render();
-    ReactTestRenderer.act(() => byTestId(renderer, 'active-profile-card').props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'switch-active-profile').props.onPress());
     ReactTestRenderer.act(() => byTestId(renderer, 'switcher-add-business').props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('ProviderApplicationStart');
   });
@@ -236,7 +242,7 @@ describe('AccountSettingsScreen (profile hub)', () => {
     mockInfluencerStatus = status;
     const { renderer, texts } = render();
     expect(texts()).toContain(status === 'approved' ? 'Influencer' : 'Influencer application');
-    ReactTestRenderer.act(() => byTestId(renderer, 'active-profile-card').props.onPress());
+    ReactTestRenderer.act(() => byTestId(renderer, 'switch-active-profile').props.onPress());
     const switchAction = renderer.root.findAll(node => node.props.accessibilityLabel === 'Open Influencer profile' && !!node.props.onPress)[0];
     if (status === 'approved') {
       ReactTestRenderer.act(() => switchAction.props.onPress());

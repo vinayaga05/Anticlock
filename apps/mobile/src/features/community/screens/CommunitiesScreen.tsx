@@ -1,6 +1,7 @@
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { SearchFilterChips } from '@/features/assistant/search/SearchFilterChips';
 import React, { useEffect, useMemo, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react-native';
 import {
   AppState,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
 import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { NexusFeed } from '../components/NexusFeed';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { NotificationBell } from '@/shared/components/AppHeader';
@@ -52,10 +54,15 @@ import {
 type HubFilter = 'all' | 'events' | 'complaints' | 'news';
 type ModeTab = 'feed' | 'teams' | 'challenges' | 'products';
 type TeamTab = 'mine' | 'discover';
+type MainModeTab = 'feed' | 'products' | 'sports';
 
-const MODE_TABS: { id: ModeTab; label: string; accessibilityLabel?: string }[] = [
+const MODE_TABS: { id: MainModeTab; label: string; accessibilityLabel?: string }[] = [
   { id: 'feed', label: 'Explore' },
-  { id: 'products', label: 'Used', accessibilityLabel: 'Used products' },
+  { id: 'products', label: 'Used Products' },
+  { id: 'sports', label: 'Sports' },
+];
+
+const SPORTS_TABS: { id: 'teams' | 'challenges'; label: string }[] = [
   { id: 'teams', label: 'Teams' },
   { id: 'challenges', label: 'Challenges' },
 ];
@@ -67,12 +74,15 @@ const EXPLORE_TABS: { id: HubFilter; label: string }[] = [
   { id: 'complaints', label: 'Complaints' },
 ];
 
-const TAB_ICONS: Record<ModeTab | HubFilter, IconName> = {
-  feed: 'globe', products: 'package', teams: 'users', challenges: 'trophy',
+const NEXUS_CHROME_PADDING = 8;
+const NEXUS_TAB_MIN_WIDTH = 76;
+
+const TAB_ICONS: Record<ModeTab | MainModeTab | HubFilter, IconName> = {
+  feed: 'globe', products: 'package', sports: 'trophy', teams: 'users', challenges: 'trophy',
   all: 'grid', news: 'file-text', events: 'calendar', complaints: 'flag',
 };
 
-function NexusTabs<T extends ModeTab | HubFilter>({ tabs, selected, onSelect, filters = false }: {
+function NexusTabs<T extends ModeTab | MainModeTab | HubFilter>({ tabs, selected, onSelect, filters = false }: {
   tabs: { id: T; label: string; accessibilityLabel?: string }[];
   selected: T;
   onSelect: (id: T) => void;
@@ -80,6 +90,9 @@ function NexusTabs<T extends ModeTab | HubFilter>({ tabs, selected, onSelect, fi
 }) {
   const theme = useTheme();
   const accent = flashFeedAccent(theme.mode);
+  const { width, fontScale } = useWindowDimensions();
+  const tabRowWidth = width - 2 * NEXUS_CHROME_PADDING;
+  const twoColumns = tabRowWidth < tabs.length * NEXUS_TAB_MIN_WIDTH * Math.max(1, fontScale);
   return (
     <View accessibilityRole="tablist" style={[styles.modeRow, { borderBottomColor: theme.colors.borderSoft }]}>
       {tabs.map(({ id, label, accessibilityLabel }) => {
@@ -91,7 +104,7 @@ function NexusTabs<T extends ModeTab | HubFilter>({ tabs, selected, onSelect, fi
             accessibilityLabel={accessibilityLabel ?? label}
             accessibilityState={{ selected: active }}
             onPress={() => onSelect(id)}
-            style={styles.modeTab}
+            style={[styles.modeTab, twoColumns && styles.modeTabTwoColumns]}
           >
             <View style={styles.tabContent}>
               {!filters ? <AppIcon name={TAB_ICONS[id]} size={20} color={active ? accent : theme.colors.textSecondary} /> : null}
@@ -189,6 +202,7 @@ export function CommunitiesScreen() {
   const [joining, setJoining] = useState(false);
   const [sportTag, setSportTag] = useState<string | null>(null);
   const [exploreFilter, setFilter] = useState<HubFilter>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
   const filter = mode === 'products' ? 'products' : exploreFilter;
   const showEvents = filter === 'all' || filter === 'events';
   const showProducts = mode === 'products';
@@ -384,11 +398,31 @@ export function CommunitiesScreen() {
               setSearchVisible(!searchVisible);
             }
           }} />
-          <IconButton name="plus" size={24} variant="plain" color={theme.colors.textPrimary} accessibilityLabel="Create Nexus post" onPress={() => navigation.navigate('ExploreCreate')} />
           <NotificationBell variant="plain" />
         </View>
       </View>
-      <NexusTabs tabs={MODE_TABS} selected={mode} onSelect={setMode} />
+      <NexusTabs tabs={MODE_TABS}
+        selected={mode === 'teams' || mode === 'challenges' ? 'sports' : mode}
+        onSelect={tab => setMode(tab === 'sports' ? (mode === 'challenges' ? 'challenges' : 'teams') : tab)} />
+        {mode === 'feed' ? <View style={[styles.filterToolbar, { borderColor: theme.colors.borderSoft }]}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="Create Nexus post"
+            onPress={() => navigation.navigate('ExploreCreate')} style={styles.filterTrigger}>
+            <AppIcon name="plus" size={20} color={flashFeedAccent(theme.mode)} />
+            <Text style={[styles.filterTriggerText, { color: flashFeedAccent(theme.mode) }]}>Create</Text>
+          </PressableScale>
+          {mode === 'feed' ? <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Filter Nexus posts"
+            accessibilityState={{ expanded: filterOpen }}
+            onPress={() => setFilterOpen(open => !open)}
+            style={styles.filterTrigger}
+          >
+            <SlidersHorizontal size={20} color={flashFeedAccent(theme.mode)} />
+            <Text style={[styles.filterTriggerText, { color: flashFeedAccent(theme.mode) }]}>
+              {exploreFilter === 'all' ? 'Filter' : `Filter · ${EXPLORE_TABS.find(tab => tab.id === exploreFilter)?.label}`}
+            </Text>
+          </PressableScale> : null}
+        </View> : null}
     </View>
   );
 
@@ -396,9 +430,14 @@ export function CommunitiesScreen() {
     const feedHeader = (
       <>
         {header}
-        <View style={styles.chrome}>
-          <NexusTabs tabs={EXPLORE_TABS} selected={exploreFilter} onSelect={setFilter} filters />
-        </View>
+        {filterOpen ? (
+          <View style={styles.chrome}>
+            <NexusTabs tabs={EXPLORE_TABS} selected={exploreFilter} onSelect={value => {
+              setFilter(value);
+              setFilterOpen(false);
+            }} filters />
+          </View>
+        ) : null}
         {searchVisible || route.params?.newsSubmissionStatus ? <View style={[styles.padded, { gap: 8, paddingVertical: 8 }]}>
           {searchVisible ? <View style={[styles.search, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderRadius: theme.radius.md }]}>
             <AppIcon name="search" size={18} color={theme.colors.textSecondary} />
@@ -418,11 +457,11 @@ export function CommunitiesScreen() {
     );
     return (
       <View style={[styles.root, { backgroundColor: feedSurface }]}>
-        <ScreenContainer padded={false} contentStyle={styles.feedViewport}>
+        <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
           <NexusFeed filter={exploreFilter} events={(loadedEvents ?? []).filter(event => exploreEventFeedExpiresAt(event) > Math.max(feedClock, Date.now()))}
             search={eventSearch} eventsLoading={eventQuery.isLoading} eventsError={eventQuery.error}
             retryEvents={() => void eventQuery.refetch()} header={feedHeader} />
-        </ScreenContainer>
+        </SafeAreaView>
         <CommentsBottomSheetHost hostKey={route.key} />
       </View>
     );
@@ -432,6 +471,12 @@ export function CommunitiesScreen() {
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <ScreenContainer scrollable padded={false} contentStyle={styles.nexusContent}>
         {header}
+
+        {mode === 'teams' || mode === 'challenges' ? (
+          <View style={styles.chrome}>
+            <NexusTabs tabs={SPORTS_TABS} selected={mode} onSelect={setMode} filters />
+          </View>
+        ) : null}
 
         {mode === 'teams' ? (
           <View
@@ -635,29 +680,11 @@ export function CommunitiesScreen() {
 
         {showProducts ? (
           <View style={styles.marketplace} testID="nexus-used-marketplace">
-            <View style={styles.marketplaceHeading}>
-              <View style={{ flex: 1, gap: 5 }}>
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  Used products
-                </Text>
-                <Text
-                  style={[
-                    styles.supportingText,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  Find your next pre-loved purchase.
-                </Text>
-              </View>
-            </View>
+            <View style={styles.productSearchRow}>
             <View
               style={[
                 styles.search,
+                styles.productSearchField,
                 {
                   backgroundColor: theme.colors.surface,
                   borderColor: theme.colors.borderSoft,
@@ -694,6 +721,12 @@ export function CommunitiesScreen() {
                   />
                 </PressableScale>
               ) : null}
+            </View>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Create Nexus post"
+              onPress={() => navigation.navigate('ExploreCreate')} style={styles.filterTrigger}>
+              <AppIcon name="plus" size={20} color={flashFeedAccent(theme.mode)} />
+              <Text style={[styles.filterTriggerText, { color: flashFeedAccent(theme.mode) }]}>Create</Text>
+            </PressableScale>
             </View>
             <ScrollView
               horizontal
@@ -943,13 +976,6 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     gap: 16,
   },
-  marketplaceHeading: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  sectionTitle: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
   subsectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   supportingText: { fontSize: 13, lineHeight: 20 },
   categoryRow: { gap: 8 },
@@ -962,6 +988,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   categoryLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  productSearchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  productSearchField: { flex: 1, minWidth: 0 },
   productToolbar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -984,8 +1012,10 @@ const styles = StyleSheet.create({
   },
   padded: { paddingHorizontal: 16 },
   nexusContent: { gap: 0 },
-  feedViewport: { flex: 1, paddingBottom: 0 },
-  chrome: { paddingHorizontal: 8 },
+  filterToolbar: { minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 24, paddingHorizontal: 16 },
+  filterTrigger: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  filterTriggerText: { fontSize: 14, fontWeight: '700' },
+  chrome: { paddingHorizontal: NEXUS_CHROME_PADDING },
   nexusHeader: { minHeight: 54, paddingStart: 7, paddingEnd: 6, flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
   nexusTitleGroup: { flex: 1, minWidth: 103, flexDirection: 'row', alignItems: 'center', gap: 9 },
   nexusTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8, flexShrink: 1 },
@@ -993,12 +1023,13 @@ const styles = StyleSheet.create({
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', borderBottomWidth: StyleSheet.hairlineWidth },
   modeTab: {
     flexGrow: 1,
-    flexBasis: '25%',
+    flexBasis: 0,
     minWidth: 70,
     minHeight: 48,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  modeTabTwoColumns: { flexBasis: '50%' },
   tabContent: { minWidth: 53, maxWidth: '100%', paddingHorizontal: 2, paddingVertical: 6, gap: 3, alignItems: 'center', borderRadius: 12 },
   nexusTabLabel: { fontWeight: '700', textAlign: 'center' },
   tabUnderline: { position: 'absolute', bottom: 0, height: 3, width: '78%', borderRadius: 2 },

@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Ellipse, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Button } from '@/shared/components/Button';
 import { useAuth } from '@/shared/context/AuthProvider';
+import { TelemetrySettings } from '@/shared/analytics/TelemetrySettings';
 import {
   AuthError,
   normalizePhone,
@@ -44,6 +45,7 @@ export function LoginScreen() {
   const referral = useSignupReferral();
 
   const [step, setStep] = useState<Step>('phone');
+  const [showTelemetry, setShowTelemetry] = useState(false);
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [challenge, setChallenge] = useState<OtpSendResult | null>(null);
@@ -338,6 +340,8 @@ export function LoginScreen() {
                 style={styles.primaryButton}
               />
               <Text style={styles.secure}>♙ Secure, password-free login</Text>
+              <Button title="Data sharing options" variant="ghost" onPress={() => setShowTelemetry(value => !value)} />
+              {showTelemetry ? <TelemetrySettings /> : null}
             </View>
           </>
         ) : (

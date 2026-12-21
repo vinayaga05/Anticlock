@@ -2096,6 +2096,7 @@ async function migrate() {
   const bookingSettlements = await readFile(new URL('../../src/db/migrations/booking-settlements.sql', import.meta.url), 'utf8');
   const razorpaySchema = await readFile(new URL('../../src/db/migrations/razorpay.sql', import.meta.url), 'utf8');
   const businessReferralsSchema = await readFile(new URL('../../src/db/migrations/business-referrals.sql', import.meta.url), 'utf8');
+  const firebaseAnalyticsSchema = await readFile(new URL('../../src/db/migrations/firebase-analytics.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => {
     await transaction.unsafe(knockReferrals).simple();
     await transaction.unsafe(bookingSettlements).simple();
@@ -2105,6 +2106,7 @@ async function migrate() {
     await transaction.unsafe(ownershipTransferSchema).simple();
     const businessPublicationCheckout = await readFile(new URL('../../src/db/migrations/business-publication-checkout.sql', import.meta.url), 'utf8');
     await transaction.unsafe(businessPublicationCheckout).simple();
+    await transaction.unsafe(firebaseAnalyticsSchema).simple();
   });
 
   const shopQuotesSchema = await readFile(new URL('../../src/db/migrations/shop-quotes.sql', import.meta.url), 'utf8');

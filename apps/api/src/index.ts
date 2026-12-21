@@ -40,6 +40,7 @@ import { bookingAdminRoutes, bookingMobileRoutes } from './routes/bookings.js';
 import { startBookingReminderJob } from './booking/BookingService.js';
 import { paymentAdminRoutes, paymentMobileRoutes, razorpayWebhookRoutes } from './routes/payments.js';
 import { startPaymentWorker } from './payments/paymentWorker.js';
+import { startAnalyticsWorker } from './analytics/analyticsOutbox.js';
 import { referralAdminRoutes, referralRoutes } from './routes/referrals.js';
 import { startReferralJob } from './referrals/ReferralService.js';
 import { assistantRoutes } from './routes/assistant.js';
@@ -304,6 +305,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startAssistantLifecycleJob();
   startBookingReminderJob();
   startPaymentWorker();
+  startAnalyticsWorker();
   startReferralJob();
   startFitnessReminderJob();
   startFitnessMediaCleanupJob();

@@ -2,6 +2,7 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 apply plugin: "com.google.gms.google-services"
+apply plugin: "com.google.firebase.crashlytics"
 
 project.ext.REACT_NATIVE_NODE_MODULES_DIR = file("../../../../node_modules/react-native")
 
@@ -92,8 +93,9 @@ android {
         applicationId "com.anticlock.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 12
+        versionCode 13
         versionName "1.0.2"
+        buildConfigField "String", "STAGING_API_ORIGIN", '""'
         manifestPlaceholders = [usesCleartextTraffic: "true"]
     }
     signingConfigs {
@@ -118,6 +120,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            applicationIdSuffix ".debug"
         }
         release {
             // Use release keystore when configured; otherwise debug so local APK builds still work.
@@ -134,6 +137,18 @@ android {
             ndk {
                 // Strip full debug info from native .so in the APK (harder to reverse).
                 debugSymbolLevel 'NONE'
+            }
+        }
+        staging {
+            initWith release
+            applicationIdSuffix ".staging"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ["release"]
+            buildConfigField "String", "STAGING_API_ORIGIN", groovy.json.JsonOutput.toJson(
+                providers.gradleProperty("KNOCK_STAGING_API_ORIGIN").orElse("").get()
+            )
+            firebaseCrashlytics {
+                nativeSymbolUploadEnabled true
             }
         }
     }
@@ -153,6 +168,35 @@ android {
                 "META-INF/notice.txt",
                 "META-INF/*.kotlin_module",
             ]
+        }
+    }
+}
+
+// Select one file explicitly: Google Services normally falls back to the module
+// root, which contains the production configuration.
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def isRelease = variant.buildType == "release"
+    def isDebug = variant.buildType == "debug"
+    def configFile = file(isRelease ? "google-services.json" : "src/${variant.buildType}/google-services.json")
+    tasks.named("process${variant.name.capitalize()}GoogleServices", com.google.gms.googleservices.GoogleServicesTask).configure {
+        googleServicesJsonFiles.set([configFile])
+        if (isDebug) {
+            missingGoogleServicesStrategy.set(
+                com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
+            )
+        }
+        doFirst {
+            if (isDebug && !configFile.isFile()) {
+                // Clear generated Firebase resources from previous local builds.
+                outputDirectory.get().asFile.deleteDir()
+                gmpAppId.get().asFile.delete()
+            } else if (!isRelease && configFile.isFile()) {
+                def projectId = new groovy.json.JsonSlurper().parse(configFile).project_info?.project_id
+                def productionProjects = ["gen-lang-client-0632349067", "anticlock-ba9db"]
+                if (!projectId || productionProjects.contains(projectId)) {
+                    throw new GradleException("Use a nonproduction Firebase project in ${configFile.name} for ${name}.")
+                }
+            }
         }
     }
 }

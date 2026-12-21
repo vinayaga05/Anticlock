@@ -157,6 +157,8 @@ function StoryMedia({
         <VideoPlayer
           key={item.id}
           uri={item.mediaUrl}
+          resizeMode="contain"
+          alignNearFullHeightVideoToBottom
           muted={false}
           paused={paused}
           poster={item.posterUrl}

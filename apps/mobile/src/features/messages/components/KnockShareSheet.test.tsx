@@ -17,6 +17,8 @@ const mockTargetTwo = {
   type: 'business',
 };
 const mockPost = jest.fn();
+const mockTrack = jest.fn();
+jest.mock('@/shared/analytics', () => ({ track: (...args: unknown[]) => mockTrack(...args) }));
 const mockSearch = jest.fn(
   (_: string, __: unknown, options: { profiles?: unknown[] }) => ({
     data: {
@@ -127,7 +129,7 @@ it('preserves a selected caption and retries only failed recipients under the sa
   let tree!: Renderer.ReactTestRenderer;
   Renderer.act(() => {
     tree = Renderer.create(
-      <KnockShareSheet item={item} onClose={onClose} onShared={onShared} />,
+      <KnockShareSheet item={item} engagementSurface="clips" onClose={onClose} onShared={onShared} />,
     );
   });
   const button = (label: string) =>
@@ -198,6 +200,7 @@ it('preserves a selected caption and retries only failed recipients under the sa
       },
     );
     expect(onShared).toHaveBeenCalledTimes(1);
+    expect(mockTrack.mock.calls).toEqual([['content_engagement', { content_type: 'clip', surface: 'clips', action: 'share' }]]);
     expect(onClose).toHaveBeenCalledTimes(1);
   } finally {
     Renderer.act(() => tree.unmount());

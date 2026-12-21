@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { and, desc, eq, exists, gte, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  CheckoutIdSchema, PaymentCheckoutRequestSchema, PaymentRefundRequestSchema, PaymentVerifySchema,
+  AnalyticsInstallationSchema, CheckoutIdSchema, PaymentCheckoutRequestSchema, PaymentRefundRequestSchema, PaymentVerifySchema,
   RazorpayOrderIdSchema, RazorpayPaymentIdSchema, RazorpayRefundIdSchema,
   BusinessPublicationFeeSchema,
 } from '@anticlock/contracts';
@@ -16,6 +16,7 @@ import { reserveRefund, syncProviderRefunds } from '../payments/PaymentRefunds.j
 import { checkoutEnabled, checkoutEnvironment, credentials, webhookSecret } from '../payments/paymentConfig.js';
 import { attempts, businessPublicationFee, checkouts, inbox, refunds } from '../payments/paymentSchema.js';
 import { verifyRazorpaySignature } from '../payments/razorpayGateway.js';
+import { revokeAnalyticsAttribution } from '../analytics/analyticsOutbox.js';
 
 const kind = z.enum(['booking', 'shop', 'business_publication']);
 const environment = z.enum(['test', 'live']);
@@ -52,6 +53,13 @@ paymentMobileRoutes.get('/availability', c => {
     shopEnabled: checkoutEnabled('shop') && Boolean(credentials(mode) && webhookSecret(mode)),
     businessPublicationEnabled: checkoutEnabled('business_publication') && Boolean(credentials(mode) && webhookSecret(mode)),
   });
+});
+
+paymentMobileRoutes.delete('/analytics-attribution', bodyLimit({ maxSize: 4096 }), async c => {
+  const customer = mobileUser(c);
+  const installation = AnalyticsInstallationSchema.parse(await c.req.json().catch(() => null));
+  await revokeAnalyticsAttribution(customer, installation);
+  return c.json({ revoked: true });
 });
 
 paymentMobileRoutes.post('/checkouts', bodyLimit({ maxSize: 64 * 1024 }), async c => {

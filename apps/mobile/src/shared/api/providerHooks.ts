@@ -1,3 +1,4 @@
+import { checkoutAnalyticsAttribution, track } from '@/shared/analytics';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateProviderApplicationRequest,
@@ -297,13 +298,17 @@ export function useSubmitProviderApplicationMutation(applicationId: string) {
   return useMutation({
     mutationFn: async (workflowRevision?: string) => {
       ensureAuthToken();
+      const analyticsAttribution = checkoutAnalyticsAttribution();
       const res = await apiRequest<{ application: ProviderApplicationDetail }>(
         `/v1/provider/applications/${applicationId}/submit`,
         {
           method: 'POST',
-          ...(workflowRevision ? { body: JSON.stringify({ workflowRevision }) } : {}),
+          ...(workflowRevision || analyticsAttribution ? {
+            body: JSON.stringify({ workflowRevision, analyticsAttribution }),
+          } : {}),
         },
       );
+      track('business_submission', { entry_point: 'provider_onboarding' });
       return res.application;
     },
     onSuccess: () => {

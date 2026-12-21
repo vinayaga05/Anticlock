@@ -1,10 +1,9 @@
 import React from 'react';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
-import { Alert, Image, Share, StyleSheet, Text, View } from 'react-native';
-import Video from 'react-native-video';
+import { Alert, Share, Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
-import { AppHeader } from '@/shared/components/AppHeader';
+import { EventDetailMedia } from '../components/EventDetailMedia';
 import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -61,11 +60,8 @@ export function EventDetailScreen() {
   const paidCheckoutUnavailable = event.ticketType === 'paid' && !event.viewerIsRegistered;
 
   return (
-    <ScreenContainer scrollable tabAware={false}>
-      <AppHeader title="Event" showBrand={false} showActions={false} />
-      {event.media[0]?.url ? event.media[0].kind === 'video' ? (
-        <Video source={{ uri: event.media[0].url }} style={styles.hero} controls repeat resizeMode="cover" />
-      ) : <Image source={{ uri: event.media[0].url }} style={styles.hero} /> : null}
+    <ScreenContainer scrollable tabAware={false} edges={['left', 'right', 'bottom']}>
+      <EventDetailMedia media={event.media[0]} />
       <Text style={[theme.typography.largeTitle, { color: theme.colors.textPrimary }]}>{event.title}</Text>
       <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>Hosted by {event.publisher.displayName}</Text>
       <Text style={[theme.typography.title, { color: theme.colors.primary, marginTop: 8 }]}>
@@ -127,7 +123,3 @@ export function EventDetailScreen() {
     </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  hero: { width: '100%', height: 220, borderRadius: 20, marginBottom: 16, backgroundColor: '#EEE' },
-});

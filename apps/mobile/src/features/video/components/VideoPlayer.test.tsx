@@ -152,6 +152,69 @@ it('reports the native display dimensions without applying orientation again', (
   expect(video()).toBe(decoder);
 });
 
+it.each([
+  { sourceHeight: 1350, fittedHeight: '100%', fittedWidth: '100%', blur: false },
+  { sourceHeight: 1920, fittedHeight: 640, fittedWidth: '100%', blur: true },
+  { sourceHeight: 2160, fittedHeight: '100%', fittedWidth: '100%', blur: false },
+  { sourceHeight: 2400, fittedHeight: '100%', fittedWidth: 324, blur: true },
+  { sourceHeight: 3000, fittedHeight: '100%', fittedWidth: '100%', blur: false },
+])('fits a 1080 × $sourceHeight clip and blurs only small gaps', ({ sourceHeight, fittedHeight, fittedWidth, blur }) => {
+  render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" poster="https://cdn.example.com/clip.jpg" resizeMode="contain" alignNearFullHeightVideoToBottom />);
+  const viewport = renderer.root.findByType(VideoPlayer).findAllByType(View)[0];
+  ReactTestRenderer.act(() => {
+    viewport.props.onLayout({ nativeEvent: { layout: { width: 360, height: 720 } } });
+    video().props.onLoad({ duration: 10, naturalSize: { width: 1080, height: sourceHeight } });
+    video().props.onReadyForDisplay();
+  });
+  expect(video().props.resizeMode).toBe('contain');
+  expect(StyleSheet.flatten(video().props.style)).toMatchObject({
+    top: fittedHeight === 640 ? 80 : 0, width: fittedWidth, height: fittedHeight,
+  });
+  expect(renderer.root.findAllByProps({ testID: 'video-gap-backdrop' }).length > 0).toBe(blur);
+});
+
+it('starts a clip with unknown dimensions only after the first frame can be positioned', () => {
+  render(<VideoPlayer
+    uri="https://cdn.example.com/clip.mp4"
+    poster="https://cdn.example.com/clip.jpg"
+    resizeMode="contain"
+    alignNearFullHeightVideoToBottom
+    showPreparedFrame
+  />);
+  const viewport = renderer.root.findByType(VideoPlayer).findAllByType(View)[0];
+  ReactTestRenderer.act(() => {
+    viewport.props.onLayout({ nativeEvent: { layout: { width: 360, height: 720 } } });
+    video().props.onReadyForDisplay();
+  });
+  expect(video().props.paused).toBe(true);
+  expect(StyleSheet.flatten(video().props.style).opacity).toBe(0);
+  expect(renderer.root.findAllByProps({ testID: 'video-poster' })).toHaveLength(0);
+
+  ReactTestRenderer.act(() => video().props.onLoad({
+    duration: 10, naturalSize: { width: 1080, height: 1920 },
+  }));
+  expect(video().props.paused).toBe(false);
+  expect(StyleSheet.flatten(video().props.style)).toMatchObject({ top: 80, height: 640 });
+  expect(StyleSheet.flatten(video().props.style).opacity).toBeUndefined();
+});
+
+it('shows a poster with known dimensions in the final bottom-aligned frame', () => {
+  render(<VideoPlayer
+    uri="https://cdn.example.com/clip.mp4"
+    poster="https://cdn.example.com/clip.jpg"
+    openingAspectRatio={9 / 16}
+    resizeMode="contain"
+    alignNearFullHeightVideoToBottom
+  />);
+  const viewport = renderer.root.findByType(VideoPlayer).findAllByType(View)[0];
+  ReactTestRenderer.act(() => {
+    viewport.props.onLayout({ nativeEvent: { layout: { width: 360, height: 720 } } });
+  });
+  const poster = renderer.root.findAllByProps({ testID: 'video-poster' })[0];
+  expect(StyleSheet.flatten(poster.props.style)).toMatchObject({ top: 80, height: 640 });
+  expect(video().props.paused).toBe(true);
+});
+
 it('only shows the transparent Clips controls when paused and keeps the chosen audio state on resume', () => {
   render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" centeredControls transparentControls muted={false} />);
   const decoder = video();
@@ -376,6 +439,41 @@ it('waits for display readiness, previews without engagement, then unmutes and c
   ReactTestRenderer.act(() => decoder.props.onProgress({ currentTime: 0.2 }));
   expect(onPlaybackReady).toHaveBeenCalledTimes(1);
   expect(onPlaybackProgress).toHaveBeenCalledWith(0.2, 10);
+});
+
+it('reports the prepared frame after active promotion and samples only native-playing, unbuffered progress', () => {
+  const telemetry = {
+    scope: {}, firstVisibleFrame: jest.fn(), progress: jest.fn(), suspend: jest.fn(), seek: jest.fn(), ended: jest.fn(),
+    nativeStopped: jest.fn(),
+  };
+  const clip = (preloading: boolean) => (
+    <VideoPlayer uri="https://cdn.test/frame.mp4" preloading={preloading} controlsEnabled={!preloading}
+      paused={preloading} showPreparedFrame playbackTelemetry={preloading ? undefined : telemetry} />
+  );
+  render(clip(true));
+  ReactTestRenderer.act(() => {
+    video().props.onLoad({ duration: 10 });
+    video().props.onReadyForDisplay();
+    jest.advanceTimersByTime(100);
+  });
+  expect(telemetry.firstVisibleFrame).not.toHaveBeenCalled();
+  update(clip(false));
+  ReactTestRenderer.act(() => {
+    video().props.onPlaybackStateChanged({ isPlaying: true });
+    jest.advanceTimersByTime(100);
+    video().props.onProgress({ currentTime: 0.1 });
+    video().props.onBuffer({ isBuffering: true });
+    video().props.onProgress({ currentTime: 0.2 });
+    video().props.onBuffer({ isBuffering: false });
+    video().props.onSeek({ seekTime: 8 });
+    video().props.onProgress({ currentTime: 8.1 });
+    video().props.onPlaybackStateChanged({ isPlaying: false });
+    video().props.onProgress({ currentTime: 8.2 });
+  });
+  expect(telemetry.firstVisibleFrame).toHaveBeenCalledTimes(1);
+  expect(telemetry.progress.mock.calls.map(([position]) => position)).toEqual([0, 0.1, 8.1]);
+  expect(telemetry.seek).toHaveBeenCalledTimes(1);
+  expect(telemetry.nativeStopped).toHaveBeenCalledTimes(1);
 });
 
 it('freezes an over-budget preview and resumes without seeking when committed', () => {

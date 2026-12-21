@@ -80,12 +80,26 @@ export function NexusFeed({ filter, events, search, eventsLoading, eventsError, 
     unique.forEach(item => items.push({ kind: 'complaint', item }));
   }
   const term = search.trim().toLocaleLowerCase();
-  const visible = items.filter(entry => {
+  const matching = items.filter(entry => {
     const text = entry.kind === 'news'
       ? `${entry.item.headline} ${entry.item.caption}`
       : `${entry.item.title} ${entry.item.description}`;
     return !term || text.toLocaleLowerCase().includes(term);
   }).sort((a, b) => b.item.createdAt.localeCompare(a.item.createdAt));
+  const visible: FeedItem[] = [];
+  if (filter === 'all') {
+    const groups = (['news', 'event', 'complaint'] as const).map(kind =>
+      matching.filter(item => item.kind === kind),
+    );
+    const longest = Math.max(...groups.map(group => group.length));
+    for (let index = 0; index < longest; index += 1) {
+      groups.forEach(group => {
+        if (group[index]) visible.push(group[index]);
+      });
+    }
+  } else {
+    visible.push(...matching);
+  }
   const body = [theme.typography.bodySmall, { color: theme.colors.textSecondary }];
   const loading = (showNews && news.isLoading) || (showComplaints && complaints.isLoading) || ((filter === 'all' || filter === 'events') && eventsLoading);
   const feedHeader = (
@@ -151,9 +165,7 @@ function NexusPost({ entry, hostKey, playbackActive, onOpenPhoto }: {
       aspectRatio: asset.width && asset.height ? asset.width / asset.height : undefined,
     }];
   });
-  const place = event
-    ? event.venueType === 'online' ? 'Online' : event.location?.name || event.location?.address
-    : news?.location?.name;
+  const eventPlace = event?.venueType === 'online' ? 'Online' : event?.location?.name || event?.location?.address;
   const postedAt = news?.publishedAt ?? entry.item.createdAt;
   const time = relativeTimeLabel(postedAt);
   const eventDate = event ? new Date(event.startsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
@@ -210,9 +222,16 @@ function NexusPost({ entry, hostKey, playbackActive, onOpenPhoto }: {
             <ProfileAvatar plain name={author.displayName} uri={author.avatarUrl ?? undefined} size={36} business={event?.publisher.type === 'business'} />
             <View style={flashPostLayout.headerMeta}>
               <Text numberOfLines={1} style={[flashPostLayout.authorName, flashPostLayout.feedAuthorName, { color: theme.colors.textPrimary }]}>{author.displayName}</Text>
-              <Text numberOfLines={1} style={[flashPostLayout.metaText, { color: theme.colors.textSecondary }]}>
-                {[label, place, time].filter(Boolean).join(' · ')}
-              </Text>
+              <View style={styles.categoryRow}>
+                <View style={[styles.categoryBadge, { backgroundColor: theme.mode === 'dark' ? '#263C62' : theme.colors.primarySoft }]}>
+                  <Text style={[styles.categoryText, { color: theme.mode === 'dark' ? '#D5E4FF' : theme.colors.primary }]}>{label}</Text>
+                </View>
+                {news?.location?.name ? (
+                  <Text numberOfLines={1} style={[flashPostLayout.metaText, styles.location, { color: theme.colors.textSecondary }]}>
+                    {news.location.name}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
           <IconButton name="more" variant="plain" color={theme.colors.textSecondary} accessibilityLabel={`More options for ${title}`} onPress={openMenu} />
@@ -244,7 +263,7 @@ function NexusPost({ entry, hostKey, playbackActive, onOpenPhoto }: {
         {event ? (
           <View style={styles.eventDetails}>
             <Text style={[theme.typography.bodySmall, styles.eventMeta, { color: theme.colors.textSecondary }]}>
-              {[eventDate, place, price].filter(Boolean).join(' · ')}
+              {[eventDate, eventPlace, price].filter(Boolean).join(' · ')}
             </Text>
             <PressableScale accessibilityLabel="View event" onPress={openEvent} style={flashPostLayout.commentsLink}>
               <Text style={[theme.typography.bodySmall, flashPostLayout.seeMore, { color: theme.colors.primary }]}>View event</Text>
@@ -267,6 +286,10 @@ function NexusPost({ entry, hostKey, playbackActive, onOpenPhoto }: {
 
 const styles = StyleSheet.create({
   status: { padding: 16, gap: 8 },
+  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  categoryBadge: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  categoryText: { fontSize: 12, fontWeight: '700' },
+  location: { flexShrink: 1 },
   eventDetails: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   eventMeta: { flexGrow: 1, flexShrink: 1 },
 });

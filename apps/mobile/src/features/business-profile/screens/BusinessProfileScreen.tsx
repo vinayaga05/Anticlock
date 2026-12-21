@@ -1,3 +1,4 @@
+import { track } from '@/shared/analytics';
 import { OpenLiveBadge } from '@/features/live/LiveChrome';
 import { useLiveDiscovery } from '@/features/live/liveApi';
 import { PhotoViewer } from '@/shared/components/PhotoViewer';
@@ -342,6 +343,14 @@ export function BusinessProfileScreen() {
   const query = useBusinessProfileQuery(providerId, viewer);
   const reviewsQuery = useBusinessReviewsQuery(providerId, viewer);
   const business = query.data;
+  const discoverySurface = route.params.discoverySurface ?? 'profile';
+  const viewedService = useRef<string | undefined>(undefined);
+  useFocusEffect(React.useCallback(() => {
+    if (query.isError || !business?.services.some(service => service.available) ||
+        viewedService.current === providerId) return;
+    viewedService.current = providerId;
+    track('service_detail_view', { surface: discoverySurface });
+  }, [business, discoverySurface, providerId, query.isError]));
   const target = useMemo(
     () => ({ id: providerId, type: 'business' as const }),
     [providerId],
@@ -429,6 +438,7 @@ export function BusinessProfileScreen() {
     navigation.navigate('BusinessBooking', {
       providerId,
       categoryId: service.categoryId,
+      discoverySurface,
     });
   const openService = (service: BusinessService) => {
     if (service.serviceDetails?.action === 'contact') {
@@ -471,14 +481,14 @@ export function BusinessProfileScreen() {
   const doFollow = async () => {
     const scope = interactionScope.current;
     try {
-      await follow.mutateAsync(
-        business?.viewer.relationship?.isFollowing ||
-          business?.viewer.relationship?.isRequested
-          ? 'unfollow'
-          : 'follow',
-      );
-      if (alive.current && interactionScope.current === scope)
+      const unfollowing = business?.viewer.relationship?.isFollowing || business?.viewer.relationship?.isRequested;
+      await follow.mutateAsync(unfollowing ? 'unfollow' : 'follow');
+      if (alive.current && interactionScope.current === scope) {
+        if (!unfollowing && route.params.flashOrigin) {
+          track('content_engagement', { content_type: 'post', surface: route.params.flashOrigin, action: 'follow' });
+        }
         await query.refetch();
+      }
     } catch (error) {
       if (interactionScope.current === scope) showError(error);
     }

@@ -27,6 +27,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { track } from '@/shared/analytics';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { palette } from '@/shared/theme/colors';
 import { PressableScale } from '@/shared/components/PressableScale';
@@ -38,6 +39,7 @@ import {
   COMMENTS_SHEET_TOP_GAP,
   getClipDetailsSheetTop,
   getSheetBottomInset,
+  type CommentAnalytics,
   type CommentsPostDetails,
   type CommentsSourceType,
 } from '@/shared/store/commentsSheetStore';
@@ -67,6 +69,7 @@ type Snap = 'default' | 'expanded';
 
 export type CommentsBottomSheetProps = {
   sourceType: CommentsSourceType;
+  analytics?: CommentAnalytics;
   contentId: string;
   commentCount: number;
   visible: boolean;
@@ -86,6 +89,7 @@ export type CommentsBottomSheetProps = {
  */
 export function CommentsBottomSheet({
   sourceType: _sourceType,
+  analytics,
   contentId,
   commentCount,
   visible,
@@ -414,6 +418,8 @@ export function CommentsBottomSheet({
           'Comment not posted',
           'Check your connection and try again.',
         );
+      } else if (analytics) {
+        track('content_engagement', { ...analytics, action: 'comment' });
       }
     }
   };

@@ -116,6 +116,17 @@ test('leading hashtag search matches tags case insensitively even when deployed 
   expect(posts.data?.pages[0].items.map(item => item.id)).toEqual(['match', 'caption']);
 });
 
+test('stops automatic post paging when the server repeats a cursor', async () => {
+  request.mockResolvedValueOnce({ items: [], nextCursor: 'repeated-cursor' });
+  await render({ mode: 'posts' });
+  expect(posts.hasNextPage).toBe(true);
+
+  request.mockResolvedValueOnce({ items: [], nextCursor: 'repeated-cursor' });
+  await act(async () => { await posts.fetchNextPage({ cancelRefetch: false }); await flush(); });
+  await act(async () => { await flush(); });
+  expect(posts.hasNextPage).toBe(false);
+});
+
 test('posts cache separates format, term and profile and reuses fresh data on return', async () => {
   request.mockImplementation(async path => {
     const url = new URL(String(path), 'https://api.test');

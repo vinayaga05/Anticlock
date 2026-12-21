@@ -2,6 +2,8 @@ import type { ReelItem } from '@/shared/types';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { ChatRichPayload, FollowSuggestionsSurface, GroupProfile } from '@anticlock/contracts';
 
+export type FlashOrigin = import('@/shared/analytics/events').EventParams<'content_engagement'>['surface'];
+
 type GroupViewer = Pick<GroupProfile, 'id' | 'type'>;
 export type KnockShareDraft = {
   sharePayload?: ChatRichPayload;
@@ -37,7 +39,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
-  BusinessBooking: { providerId: string; categoryId?: string };
+  BusinessBooking: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search' | 'profile' };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };
   ShopManage: { providerId: string };
   ShopMerchantQuotes: { providerId: string };
@@ -157,8 +159,15 @@ export type RootStackParamList = SharedSettingsRoutes & {
   };
   FlashComments: { postId: string };
   FlashVideos: { reels: ReelItem[]; initialIndex: number; viewer?: GroupViewer; handoffId?: string };
+  SearchVideos: {
+    postId: string;
+    format: 'clip' | 'flash';
+    term: string;
+    viewer: GroupViewer;
+    excludedPostIds?: string[];
+  };
   SharedClip: { clipId: string; viewer?: GroupViewer; backLabel?: string };
-  SharedFlashPost: { postId: string; viewer?: GroupViewer };
+  SharedFlashPost: { postId: string; viewer?: GroupViewer; flashOrigin?: FlashOrigin };
   StoryViewer: { authorId: string; trayAnchor?: StoryTrayAnchor };
   StoryCreator: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business' } | undefined;
   ExploreCreate: undefined;
@@ -206,10 +215,11 @@ type SharedSettingsRoutes = {
         /** Publisher profile (API): content published AS this profile. */
         profileType?: 'personal' | 'business';
         profileId?: string;
+        flashOrigin?: FlashOrigin;
       }
     | undefined;
   ProfileConnections: { profileId: string; profileType: 'personal' | 'business'; direction: 'followers' | 'following'; displayName?: string };
-  BusinessProfile: { providerId: string; categoryId?: string };
+  BusinessProfile: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search'; flashOrigin?: FlashOrigin };
   EditProfile: undefined;
   FitnessHome: undefined;
   FitnessAssessment: undefined;

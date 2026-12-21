@@ -14,7 +14,10 @@ platform :ios, min_ios_version_supported
 # products + static libraries (RN's default) collide at link time, and
 # `pod install` refuses to continue without this.
 $RNFirebaseDisableSPM = true
+$RNFirebaseAnalyticsWithoutAdIdSupport = true
 prepare_react_native_project!
+
+project 'AnticlockTemp', 'Debug' => :debug, 'Staging' => :release, 'Release' => :release
 
 linkage = ENV['USE_FRAMEWORKS']
 if linkage != nil
@@ -33,7 +36,7 @@ target 'AnticlockTemp' do
   # Firebase's Swift pods import these Obj-C pods; with static libraries they
   # need module maps (instead of switching the whole app to use_frameworks!).
   %w[GoogleUtilities FirebaseCore FirebaseCoreExtension FirebaseInstallations
-     GoogleDataTransport nanopb].each do |name|
+     FirebaseSessions GoogleDataTransport nanopb].each do |name|
     pod name, :modular_headers => true
   end
 

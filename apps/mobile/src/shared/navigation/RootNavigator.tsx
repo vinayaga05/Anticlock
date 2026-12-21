@@ -7,6 +7,7 @@ import { ReleaseRouteGuard } from './ReleaseRouteGuard';
 import React, { useEffect } from 'react';
 import {
   NavigationContainer,
+  getFocusedRouteNameFromRoute,
   DarkTheme,
   DefaultTheme,
 } from '@react-navigation/native';
@@ -16,7 +17,7 @@ import { FloatingAssistantButton } from '@/features/assistant/components/Floatin
 import { PinchZoomOverlayProvider } from '@/shared/components/PinchZoomOverlay';
 import { videoViewerScreenOptions } from './videoViewerNavigation';
 import { useGenieSearch } from '@/features/assistant/search/searchState';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { linking } from '@/shared/navigation/linking';
 import { rootNavigationRef } from '@/shared/navigation/rootNavigation';
 import { 
@@ -107,7 +108,7 @@ import { ComingSoonScreen } from '@/features/services/screens/ComingSoonScreen';
 import { FlashComposerScreen } from '@/features/flash/screens/FlashComposerScreen';
 import { FlashProfileSearchScreen } from '@/features/flash/screens/FlashProfileSearchScreen';
 import { ClipComposerScreen } from '@/features/reels/screens/ClipComposerScreen';
-import { FlashVideosScreen, ProfileClipsScreen, ProviderClipsScreen, ProviderVideosScreen } from '@/features/reels/screens/ReelViewerScreens';
+import { FlashVideosScreen, ProfileClipsScreen, ProviderClipsScreen, ProviderVideosScreen, SearchVideosScreen } from '@/features/reels/screens/ReelViewerScreens';
 import { SharedClipScreen } from '@/features/reels/screens/SharedClipScreen';
 import { FlashCommentsScreen } from '@/features/flash/screens/FlashCommentsScreen';
 import { SharedFlashPostScreen } from '@/features/flash/screens/SharedFlashPostScreen';
@@ -131,12 +132,14 @@ import { BusinessInvitationsScreen } from '@/features/influencers/BusinessReferr
 import { PublicInfluencerScreen, PublicPromotionScreen } from '@/features/influencers/PublicInfluencerScreens';
 import { InfluencerCollaborationScreen, InfluencerOfferScreen, InfluencerSellerScreen } from '@/features/influencers/CampaignScreens';
 import { InfluencerPromotionMetricsScreen } from '@/features/influencers/InfluencerDashboard';
+import { setVisibleTelemetryScreen } from '@/shared/analytics';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 function syncGenieRoute() {
   const route = rootNavigationRef.getCurrentRoute();
   useAssistantStore.getState().setCurrentScreen(route?.name ?? null, route?.key);
+  if (route) setVisibleTelemetryScreen(route.name, route.key);
 }
 
 export function RootNavigator() {
@@ -276,7 +279,12 @@ export function RootNavigator() {
             <Stack.Screen
               name="Main"
               component={MainNavigator}
-              options={{ headerShown: false }}
+              options={({ route }) => {
+                if (Platform.OS !== 'android') return { headerShown: false };
+                const tab = getFocusedRouteNameFromRoute(route) ?? 'PlayFeed';
+                const lightStatusBar = theme.mode === 'dark' || tab === 'PlayFeed' || tab === 'ClipUpload';
+                return { headerShown: false, statusBarStyle: lightStatusBar ? 'light' : 'dark' };
+              }}
             />
             <Stack.Screen
               name="Search"
@@ -437,7 +445,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="EventDetail"
               component={EventDetailScreen}
-              options={{ title: 'Event' }}
+              options={{ title: 'Event', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }}
             />
             <Stack.Screen
               name="ProductDetail"
@@ -526,6 +534,11 @@ export function RootNavigator() {
               })}
             />
             <Stack.Screen
+              name="SearchVideos"
+              component={SearchVideosScreen}
+              options={videoViewerScreenOptions}
+            />
+            <Stack.Screen
               name="SharedClip"
               component={SharedClipScreen}
               options={videoViewerScreenOptions}
@@ -598,7 +611,9 @@ export function RootNavigator() {
             <Stack.Screen
               name="ExploreSubmissionDetail"
               component={ExploreSubmissionDetailScreen}
-              options={{ title: 'Submission', headerShown: false }}
+              options={({ route }) => route.params.kind === 'event'
+                ? { title: 'My Event', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }
+                : { headerShown: false }}
             />
             <Stack.Screen
               name="TeamDetail"

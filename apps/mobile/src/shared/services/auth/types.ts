@@ -18,6 +18,7 @@ export type AuthSession = {
   user: MobileUser;
   token: string;
   expiresAt: string;
+  accountCreated?: boolean;
   referral?: ReferralVerification;
 };
 

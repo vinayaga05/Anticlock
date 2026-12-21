@@ -88,6 +88,7 @@ export function NeedsScreen() {
             navigation,
             provider.id,
             provider.matchedCategoryId ?? provider.categoryIds[0],
+            'needs',
           )
         }
       />
@@ -110,6 +111,7 @@ export function NeedsScreen() {
             navigation,
             provider.id,
             provider.matchedCategoryId ?? provider.categoryIds[0],
+            'needs',
           ),
       })),
     },

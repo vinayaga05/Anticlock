@@ -24,6 +24,7 @@ import {
   resolveFormSchema,
 } from '../provider/FormSchemaService.js';
 import { providerApplicationService } from '../provider/ProviderApplicationService.js';
+import { rememberAttribution } from '../analytics/analyticsOutbox.js';
 import { providerBusinessService } from '../provider/ProviderBusinessService.js';
 import { bookingService } from '../booking/BookingService.js';
 import { googlePhotosEnabled } from '../discovery/googlePlaces.js';
@@ -288,6 +289,7 @@ providerMobileRoutes.post('/businesses/:providerId/bookings/:bookingId/action', 
 
 providerMobileRoutes.post('/applications/:id/submit', async c => {
   try {
+    const requestStartedAt = new Date();
     const auth = requireMobileAuth(c);
     const raw = (await c.req.text()).trim();
     let input: unknown = {};
@@ -298,12 +300,13 @@ providerMobileRoutes.post('/applications/:id/submit', async c => {
         return c.json({ error: { code: 'validation_error', message: 'Invalid JSON body' } }, 400);
       }
     }
-    const { workflowRevision } = SubmitProviderApplicationRequestSchema.parse(input);
+    const { workflowRevision, analyticsAttribution } = SubmitProviderApplicationRequestSchema.parse(input);
     const application = await providerApplicationService.submitApplication(
       auth.sub,
       c.req.param('id'),
       workflowRevision,
     );
+    await rememberAttribution(auth.sub, 'business_application', application.id, analyticsAttribution, { requestStartedAt });
     return c.json({ application });
   } catch (err) {
     const { status, body } = httpError(err);

@@ -21,6 +21,7 @@ type Work = {
   confirmedSequence: number;
   pending: boolean;
   needsRefresh: boolean;
+  onLiked?: () => void;
 };
 type ContentLikeSnapshot = { id: string; viewerHasLiked?: boolean; likeCount?: number };
 
@@ -91,12 +92,14 @@ export function createContentLikeCoordinator({ write, read, uncertain }: {
       }
 
       const revision = work.revision;
+      const onLiked = work.onLiked;
       publish(work);
       try {
         const result = await write(work.target, Boolean(desired));
         if (!work.target.matchesSession()) break;
         if (!result) throw new Error('Like is unavailable');
         confirm(work, result, desired);
+        if (desired && result.liked) onLiked?.();
         if (revision === work.revision && result.liked !== Boolean(desired)) {
           settle(work, true);
           return;
@@ -119,7 +122,7 @@ export function createContentLikeCoordinator({ write, read, uncertain }: {
     writes.delete(work.target.key);
   };
 
-  const request = (target: Target, baseline: Baseline, desired: Reaction) => {
+  const request = (target: Target, baseline: Baseline, desired: Reaction, onLiked?: () => void) => {
     if (!target.matchesSession()) return;
     const work = writes.get(target.key) ?? {
       target, confirmed: baseline, desired: baseline.reaction, revision: 0, confirmedSequence: 0, pending: false, needsRefresh: false,
@@ -130,6 +133,7 @@ export function createContentLikeCoordinator({ write, read, uncertain }: {
     writes.set(target.key, work);
     work.target = target;
     work.desired = desired;
+    work.onLiked = onLiked;
     work.revision++;
     work.pending = true;
     publish(work);

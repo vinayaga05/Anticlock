@@ -55,6 +55,7 @@ type Props = {
   inactiveRingColor?: string;
   /** Check badge fill (defaults to the ring color). */
   checkColor?: string;
+  fallbackColor?: string;
   style?: ViewStyle;
   testID?: string;
 };
@@ -79,6 +80,7 @@ export function ProfileAvatar({
   ringColor,
   inactiveRingColor,
   checkColor,
+  fallbackColor,
   style,
   testID,
 }: Props) {
@@ -132,7 +134,7 @@ export function ProfileAvatar({
               width: size,
               height: size,
               borderRadius: radius,
-              backgroundColor: tintFor(name),
+              backgroundColor: fallbackColor ?? tintFor(name),
             },
           ]}>
           {!profileInitials(name) ? (

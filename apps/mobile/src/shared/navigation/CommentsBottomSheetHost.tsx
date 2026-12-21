@@ -26,6 +26,7 @@ export function CommentsBottomSheetHost({
   const open = useCommentsSheetStore(s => s.open);
   const closing = useCommentsSheetStore(s => s.closing);
   const sourceType = useCommentsSheetStore(s => s.sourceType);
+  const analytics = useCommentsSheetStore(s => s.analytics);
   const contentId = useCommentsSheetStore(s => s.contentId);
   const commentCount = useCommentsSheetStore(s => s.commentCount);
   const commentsEnabled = useCommentsSheetStore(s => s.commentsEnabled);
@@ -100,6 +101,7 @@ export function CommentsBottomSheetHost({
       <CommentsBottomSheet
         key={`${sourceType}:${contentId}`}
         sourceType={sourceType}
+        analytics={analytics}
         contentId={contentId}
         commentCount={commentCount}
         visible={open}

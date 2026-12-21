@@ -405,6 +405,9 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
   const [visibleEntryKey, setVisibleEntryKey] = useState<string | null | undefined>(handoffId ? undefined : null);
   const [playerOwnerKey, setPlayerOwnerKey] = useState<string | null>(null);
   const [readyEntry, setReadyEntry] = useState<{key: string; uri: ReelItem['videoUrl']} | null>(null);
+  const [loadedVideoAspects, setLoadedVideoAspects] = useState<Record<string, {
+    uri: ReelItem['videoUrl']; ratio: number;
+  }>>({});
   const [bufferingEntryKey, setBufferingEntryKey] = useState<string | null>(null);
   const [preview, setPreview] = useState<SwipePreview | null>(null);
   const previewRef = useRef<SwipePreview | null>(null);
@@ -1750,6 +1753,11 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
     const isCurrentPage = index === currentIndex;
     const hasClipPreview = clipPreviewOpen && isCurrentPage;
     const openingAspectRatio = item.playback?.aspectRatio ?? 0;
+    const loadedVideoAspect = loadedVideoAspects[entry.key];
+    const bottomBlurAspect = loadedVideoAspect?.uri === item.videoUrl ? loadedVideoAspect.ratio : openingAspectRatio;
+    const bottomBlurFrame = isClipsTab
+      ? getNearFullVideoFrame({ width: pageWidth, height: mediaHeight }, bottomBlurAspect, false)
+      : undefined;
     const openingPoster = (ownsHandoff ? handoffSource.frameUri : undefined) || item.posterUrl;
     const showOpeningPoster = openingPoster && (!showPlayer || ownsHandoff) &&
       Number.isFinite(openingAspectRatio) && openingAspectRatio > 0;
@@ -1906,6 +1914,21 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
 
     return (
       <View style={[styles.reel, { height: pageHeight, width: pageWidth }]}>
+        {isClipsTab && item.posterUrl && bottomBlurFrame?.height !== undefined ? (
+          <Animated.View
+            testID="clip-bottom-blur"
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.bottomBlur, { height: mediaBottom }, isCurrentPage ? clipChromeStyle : undefined]}>
+            <Image
+              source={{ uri: item.posterUrl }}
+              resizeMode="cover"
+              blurRadius={24}
+              style={{ position: 'absolute', top: -mediaHeight, width: '100%', height: pageHeight, opacity: 0.65 }}
+            />
+          </Animated.View>
+        ) : null}
         <Animated.View
           style={[styles.mediaViewport, { height: mediaHeight }, isCurrentPage ? previewMediaStyle : undefined]}
           pointerEvents={hasClipPreview ? 'none' : 'auto'}
@@ -1945,6 +1968,15 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
               ) ?? undefined}
               poster={item.posterUrl || undefined}
               openingAspectRatio={openingAspectRatio}
+              onVideoDimensions={isClipsTab ? (width, height) => {
+                const ratio = width / height;
+                if (!Number.isFinite(ratio) || ratio <= 0) return;
+                setLoadedVideoAspects(previous => {
+                  const cached = previous[entry.key];
+                  if (cached?.uri === item.videoUrl && cached.ratio === ratio) return previous;
+                  return { ...previous, [entry.key]: { uri: item.videoUrl, ratio } };
+                });
+              } : undefined}
               extraBottomGapForBlur={extraBottomGapForBlur}
               centerVideoInViewport={Boolean(searchPlayback)}
               resizeMode="contain"
@@ -2471,6 +2503,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   root: { flex: 1, backgroundColor: '#000' },
+  bottomBlur: { position: 'absolute', bottom: 0, left: 0, right: 0, overflow: 'hidden' },
   openingPoster: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   posterPlaceholder: {
     ...StyleSheet.absoluteFill,

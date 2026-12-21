@@ -101,7 +101,15 @@ describe('Influencer application and private evidence (PostgreSQL)', { skip: !da
     assert.equal((await evidence(applicant, 1)).status, 403);
     assert.equal((await review('request_changes', 1)).status, 200);
     assert.equal((await evidence(reviewer, 1)).status, 410);
-    assert.equal((await request(applicant, `${mobileBase}/application`, 'POST', form('driving_licence'))).status, 201);
+    const edited = form('driving_licence');
+    edited.set('location', '  Chennai  ');
+    const resubmitted = await request(applicant, `${mobileBase}/application`, 'POST', edited);
+    assert.equal(resubmitted.status, 201);
+    assert.equal(((await resubmitted.json()) as any).application.location, 'Chennai');
+    const [updatedAccount] = await sql`SELECT location FROM mobile_users WHERE id = ${applicant}`;
+    assert.equal(updatedAccount.location, 'Chennai');
+    const refreshed = await request(applicant, `${mobileBase}/application`);
+    assert.equal(((await refreshed.json()) as any).application.location, 'Chennai');
     assert.equal((await review('approve', 2)).status, 200);
     assert.equal((await request(applicant, `${mobileBase}/collaborations`)).status, 200);
     assert.equal((await evidence(reviewer, 2)).status, 410);

@@ -35,6 +35,7 @@ import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { useCommentsSheetStore } from '@/shared/store/commentsSheetStore';
 import { playTabFeedback, prepareTabFeedback } from '@/shared/services/tabFeedback';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
 import { FloatingPillTabBar } from './FloatingPillTabBar';
 import { ClipUploadSwipeContext } from './ClipUploadSwipeContext';
 import { MainTabGestureProvider } from './MainTabGestureProvider';
@@ -69,6 +70,8 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
   const selectedTab = Math.max(0, visibleTabIndices.indexOf(state.index));
   const stride = width + PAGE_GAP;
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
+  const tabSelectionDuration = reduceMotion ? 0 : TAB_SELECTION_DURATION;
   // The safe area gives an approximate display curve on notched phones.
   const swipeCornerRadius = Math.min(56, Math.max(44, Math.max(insets.top, insets.left, insets.right) - 6));
   const page = useSharedValue(state.index);
@@ -113,8 +116,8 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
     settling.value = false;
     currentIndex.value = state.index;
     page.value = state.index;
-    tabPosition.value = withTiming(selectedTab, { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
-  }, [currentIndex, dragSurface, enabled, page, selectedTab, settling, state.index, tabPosition, width]);
+    tabPosition.value = withTiming(selectedTab, { duration: tabSelectionDuration, easing: swipeEasing });
+  }, [currentIndex, dragSurface, enabled, page, selectedTab, settling, state.index, tabPosition, tabSelectionDuration, width]);
 
   const [swipe, tabBarSwipe] = useMemo(() => {
     const commit = (from: number, to: number) => {
@@ -123,7 +126,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
       if (!latest.enabled || !navigation.isFocused() || latest.state.index !== from || !target) {
         settling.value = false;
         page.value = latest.state.index;
-        tabPosition.value = withTiming(Math.max(0, visibleTabIndices.indexOf(latest.state.index)), { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
+        tabPosition.value = withTiming(Math.max(0, visibleTabIndices.indexOf(latest.state.index)), { duration: tabSelectionDuration, easing: swipeEasing });
         return;
       }
       requestTabFeedback(latest.state.routes[from].key, target.key);
@@ -190,7 +193,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           if (fromBar) {
             const toTab = success ? Math.round(tabPositionAtTouch(event.x, barWidth.value, visibleTabIndices.length, startTab)) : startTab;
             const to = visibleTabIndices[toTab] ?? from;
-            tabPosition.value = withTiming(toTab, { duration: TAB_SELECTION_DURATION, easing: swipeEasing });
+            tabPosition.value = withTiming(toTab, { duration: tabSelectionDuration, easing: swipeEasing });
             if (to !== from) {
               settling.value = true;
               runOnJS(commit)(from, to);
@@ -199,7 +202,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
           }
           settling.value = true;
           const to = success ? resolveMainTabSwipe(from, lastIndex, event.translationX, event.velocityX, width) : from;
-          const duration = Math.min(240, 110 + Math.round(Math.abs(to - page.value) * 150));
+          const duration = reduceMotion ? 0 : Math.min(240, 110 + Math.round(Math.abs(to - page.value) * 150));
           tabPosition.value = withTiming(Math.max(0, visibleTabIndices.indexOf(to)), { duration, easing: swipeEasing });
           page.value = withTiming(to, { duration, easing: swipeEasing }, finished => {
             if (finished && to !== from) {
@@ -211,7 +214,7 @@ function MainTabPagerView({ state, descriptors, navigation, insets, enabled, onU
         });
     };
     return [makeSwipe(false), makeSwipe(true)];
-  }, [barWidth, currentIndex, dragSurface, enabled, firstVisibleIndex, gestureOrigin, gestureStartIndex, lastIndex, navigation, page, requestTabFeedback, settling, stride, tabPosition, visibleTabIndices, width]);
+  }, [barWidth, currentIndex, dragSurface, enabled, firstVisibleIndex, gestureOrigin, gestureStartIndex, lastIndex, navigation, page, reduceMotion, requestTabFeedback, settling, stride, tabPosition, tabSelectionDuration, visibleTabIndices, width]);
 
   const movement = useAnimatedStyle(() => ({
     transform: [{ translateX: -page.value * stride }],

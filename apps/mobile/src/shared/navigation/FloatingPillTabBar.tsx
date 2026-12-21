@@ -86,7 +86,6 @@ export function FloatingPillTabBar({
 
   const focusedRoute = state.routes[state.index]?.name;
   const onPlayFeed = focusedRoute === 'PlayFeed';
-  const onFlash = focusedRoute === 'Flash';
   const visibleRoutes = state.routes.filter(route => route.name !== 'ClipUpload');
   const bottomPad = getTabBarBottomPadding(insets.bottom);
   const layoutHeight = TAB_BAR_VISIBLE_HEIGHT + bottomPad;
@@ -105,11 +104,15 @@ export function FloatingPillTabBar({
   const selection = tabPosition ?? localPosition;
   const selectionStyle = useAnimatedStyle(() => {
     const position = selection.value;
-    const stretch = reduceMotion ? 1 : 1 + Math.abs(position - Math.round(position)) * 0.2;
-    return { transform: [{ translateX: position * slotWidth }, { scaleX: stretch }] };
+    const transition = Math.sin(Math.abs(position - Math.round(position)) * Math.PI);
+    return { transform: [
+      { translateX: position * slotWidth },
+      { scaleX: reduceMotion ? 1 : 1 + transition * 0.12 },
+      { scaleY: reduceMotion ? 1 : 1 - transition * 0.04 },
+    ] };
   });
   const dark = onPlayFeed || theme.mode === 'dark';
-  const inactiveColor = dark ? glassTokens.ink.dark : glassTokens.ink.light;
+  const inactiveColor = dark ? glassTokens.ink.tabInactiveDark : glassTokens.ink.tabInactiveLight;
   const activeColor = dark ? glassTokens.ink.selected : glassTokens.ink.tabSelectedLight;
   const selectionMaterial = getGlassMaterial('tabSelection', dark, reduceTransparency);
 
@@ -129,15 +132,14 @@ export function FloatingPillTabBar({
     <GlassSurface
       testID="main-tab-bar"
       pointerEvents="box-none"
-      variant={onPlayFeed ? 'media' : 'floating'}
-      radius={glassTokens.radius.tabBar}
-      optics={!onFlash}
+      variant="tabBar"
+      radius={TAB_BAR_VISIBLE_HEIGHT / 2}
+      dark={dark}
+      optics
       style={[
         styles.bar,
         styles.glassBar,
         { width: barWidth },
-        // Keep the pill's surface stable as photos and videos scroll beneath it.
-        onFlash && { backgroundColor: theme.colors.surface },
       ]}>
       <Animated.View
         testID="tab-selection-pill"
@@ -145,11 +147,13 @@ export function FloatingPillTabBar({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={[styles.selection, {
-          width: Math.max(0, slotWidth - 6),
+          width: Math.max(0, slotWidth - 2),
           backgroundColor: selectionMaterial.tint,
           borderColor: selectionMaterial.border,
         }, selectionStyle]}
-      />
+      >
+        <View style={[styles.lensHighlight, { backgroundColor: dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.5)' }]} />
+      </Animated.View>
       {visibleRoutes.map(route => {
         const focused = route.key === selectedKey;
         const isSettings = route.name === 'Settings';
@@ -213,19 +217,6 @@ export function FloatingPillTabBar({
                     </View>
                   ) : null}
                 </View>
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    {
-                      color: focused ? activeColor : inactiveColor,
-                      fontWeight: focused ? '700' : '500',
-                    },
-                  ]}
-                  maxFontSizeMultiplier={1.25}
-                  numberOfLines={1}
-                >
-                  {label}
-                </Text>
               </>
             )}
           </PressableScale>
@@ -296,7 +287,7 @@ const styles = StyleSheet.create({
   },
   wrap: {
     position: 'absolute',
-    bottom: 0,
+    bottom: -10,
     alignItems: 'center',
     zIndex: 30,
     elevation: 30,
@@ -308,16 +299,16 @@ const styles = StyleSheet.create({
     height: TAB_BAR_VISIBLE_HEIGHT,
   },
   glassBar: {
-    borderRadius: glassTokens.radius.tabBar,
+    borderRadius: TAB_BAR_VISIBLE_HEIGHT / 2,
     paddingHorizontal: TAB_BAR_INNER_PADDING,
     boxShadow: glassTokens.tabShadow,
   },
   selection: {
     position: 'absolute',
-    left: TAB_BAR_INNER_PADDING + 3,
-    top: 5,
-    bottom: 5,
-    borderRadius: glassTokens.radius.selection,
+    left: TAB_BAR_INNER_PADDING + 1,
+    top: 8,
+    bottom: 8,
+    borderRadius: (TAB_BAR_VISIBLE_HEIGHT - 16) / 2,
     borderWidth: StyleSheet.hairlineWidth,
   },
   item: {
@@ -334,10 +325,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabLabel: {
-    fontSize: 10,
-    letterSpacing: 0.1,
-  },
+  lensHighlight: { position: 'absolute', top: 0, left: 12, right: 12, height: StyleSheet.hairlineWidth, borderRadius: 1 },
   badge: {
     position: 'absolute',
     top: -2,

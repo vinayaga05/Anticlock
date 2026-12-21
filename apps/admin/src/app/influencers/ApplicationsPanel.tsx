@@ -33,6 +33,8 @@ type Application = {
   id: string;
   version: number;
   legalName: string;
+  dateOfBirth: string | null;
+  photoUrl: string | null;
   email: string | null;
   phone: string;
   location: string | null;
@@ -152,6 +154,11 @@ function ReviewApplication({ application, onDecision }: { application: Applicati
     <section aria-label="Application details" style={{ display: 'grid', gap: 12 }}>
       <p>{application.email ? `${application.email} · ` : ''}{application.phone}</p>
       <p>Location: {application.location || 'Not added'}</p>
+      {application.photoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img alt="Applicant photo" src={application.photoUrl} width={104} height={104} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+      ) : null}
+      <p>Date of birth: {application.dateOfBirth || 'Not added'}</p>
       {application.reason && <p>{application.reason}</p>}
       {application.identityVerifiedAt && <p>Identity verified {date(application.identityVerifiedAt)}</p>}
       {pending && application.evidenceExpiresAt && <p>Evidence expires {date(application.evidenceExpiresAt)}</p>}

@@ -9,6 +9,9 @@ export type InfluencerApplication = {
   id: string;
   status: 'pending' | 'changes_requested' | 'approved' | 'rejected' | 'suspended';
   legalName: string;
+  dateOfBirth: string | null;
+  photoMediaId: string | null;
+  photoUrl: string | null;
   email: string | null;
   phone: string;
   location: string | null;

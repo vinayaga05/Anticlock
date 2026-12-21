@@ -20,6 +20,11 @@ type PanCallbacks = {
 };
 const mockPlayFeedback = jest.fn();
 const mockPrepareFeedback = jest.fn();
+const mockTiming = jest.fn();
+let mockReduceMotion = false;
+jest.mock('@/shared/theme/GlassAccessibility', () => ({
+  useGlassAccessibility: () => ({ reduceMotion: mockReduceMotion, reduceTransparency: false }),
+}));
 jest.mock('@/shared/services/tabFeedback', () => ({
   playTabFeedback: () => mockPlayFeedback(),
   prepareTabFeedback: () => mockPrepareFeedback(),
@@ -71,7 +76,8 @@ jest.mock('react-native-reanimated', () => ({
     return style;
   },
   useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
-  withTiming: (to: number, _config: unknown, finish?: (finished: boolean) => void) => {
+  withTiming: (to: number, config: unknown, finish?: (finished: boolean) => void) => {
+    mockTiming(to, config);
     if (finish) mockFinishTiming = finish;
     return to;
   },
@@ -127,6 +133,7 @@ function App() {
 let renderer: Renderer.ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockReduceMotion = false;
   mockCommentsOpen = false;
   Renderer.act(() => { renderer = Renderer.create(<App />); });
 });
@@ -326,4 +333,31 @@ test('returns the indicator to the current tab after a cancelled bar drag', () =
   expect(tabPosition.value).toBe(0);
   expect(byID('clips-focus').props.children).toBe('true');
   expect(mockPlayFeedback).not.toHaveBeenCalled();
+});
+
+test('removes selection and settle animations when Reduce Motion is enabled', () => {
+  mockReduceMotion = true;
+  mockTiming.mockClear();
+  Renderer.act(() => renderer.update(<App />));
+  expect(mockTiming).toHaveBeenCalled();
+  expect(mockTiming.mock.calls.every(([, config]) => config.duration === 0)).toBe(true);
+
+  const { onBarWidthChange } = renderer.root.findByType(FloatingPillTabBar).props;
+  onBarWidthChange(308);
+  const cancelledBarDrag = { translationX: 185, velocityX: 0, x: 239 };
+  Renderer.act(() => {
+    mockBarPan.start(cancelledBarDrag);
+    mockBarPan.finalize(cancelledBarDrag, false);
+  });
+  expect(byID('clips-focus').props.children).toBe('true');
+
+  const sceneSwipe = { translationX: -240, velocityX: 0 };
+  Renderer.act(() => {
+    mockPan.start(sceneSwipe);
+    mockPan.finalize(sceneSwipe, true);
+    mockFinishTiming(true);
+  });
+  expect(byID('flash-focus').props.children).toBe('true');
+  expect(mockPlayFeedback).toHaveBeenCalledTimes(1);
+  expect(mockTiming.mock.calls.every(([, config]) => config.duration === 0)).toBe(true);
 });

@@ -215,6 +215,26 @@ it('shows a poster with known dimensions in the final bottom-aligned frame', () 
   expect(video().props.paused).toBe(true);
 });
 
+it('blurs the space around a centered search video without covering the picture', () => {
+  render(<VideoPlayer
+    uri="https://cdn.example.com/clip.mp4"
+    poster="https://cdn.example.com/clip.jpg"
+    openingAspectRatio={9 / 16}
+    resizeMode="contain"
+    alignNearFullHeightVideoToBottom
+    centerVideoInViewport
+  />);
+  const viewport = renderer.root.findByType(VideoPlayer).findAllByType(View)[0];
+  ReactTestRenderer.act(() => {
+    viewport.props.onLayout({ nativeEvent: { layout: { width: 360, height: 720 } } });
+    video().props.onLoad({ duration: 10, naturalSize: { width: 1080, height: 1920 } });
+    video().props.onReadyForDisplay();
+  });
+  expect(StyleSheet.flatten(video().props.style)).toMatchObject({ top: 40, height: 640 });
+  expect(video().props.resizeMode).toBe('contain');
+  expect(renderer.root.findAllByProps({ testID: 'video-gap-backdrop' })[0].props.blurRadius).toBe(24);
+});
+
 it('only shows the transparent Clips controls when paused and keeps the chosen audio state on resume', () => {
   render(<VideoPlayer uri="https://cdn.example.com/clip.mp4" centeredControls transparentControls muted={false} />);
   const decoder = video();

@@ -9,9 +9,9 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/shared/api/clipSaves', () => ({ useSetClipSavedMutation: () => ({ mutate: mockSaveClip, isPending: false }), useClipSaveStatus: (_id: string, fallback: boolean) => ({ data: { saved: mockSavedClip ?? fallback } }) }));
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { AppState, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
+import { AppState, Dimensions, Image, ScrollView, VirtualizedList, Platform, Share, StyleSheet, Text } from 'react-native';
 import { ReelFeedScreen, ReelViewerBackHeader } from './ReelFeedScreen';
-import { ClipsTabScreen, FlashVideosScreen, ProfileClipsScreen, ProviderVideosScreen } from './ReelViewerScreens';
+import { ClipsTabScreen, FlashVideosScreen, ProfileClipsScreen, ProviderVideosScreen, SearchVideosScreen } from './ReelViewerScreens';
 import { PortalHost } from 'react-native-teleport';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
 import { ClipSeekBar } from '@/features/reels/components/ClipSeekBar';
@@ -44,6 +44,8 @@ let mockSavedClip: boolean | undefined;
 let mockAssistantOpen = false;
 let mockProfileClips: RootStackParamList['ProfileClips'] | undefined;
 let mockProviderVideos: RootStackParamList['ProviderVideos'] | undefined;
+let mockSearchVideos: RootStackParamList['SearchVideos'] | undefined;
+const mockDiscoveryPosts = jest.fn();
 let mockIntroReel: ReelItem | undefined;
 const mockProfileClipQuery = jest.fn();
 const mockComments = {
@@ -58,6 +60,7 @@ const mockComments = {
 };
 const mockReels = ['one', 'two', 'three'].map(id => ({
   id, author: id, caption: id, videoUrl: `https://cdn.test/${id}.mp4`,
+  posterUrl: '',
   likeCount: 0, commentCount: 0,
 }));
 const mockQuery = {
@@ -68,8 +71,8 @@ const mockQuery = {
 const mockNavigation = {
   navigate: jest.fn(), goBack: jest.fn(), dispatch: jest.fn(), isFocused: () => mockFocused,
   getState: () => ({ type: 'stack', key: 'root-stack', index: 1, routes: [
-    { key: 'origin', name: mockProfileClips ? 'Profile' : mockProviderVideos ? 'BusinessProfile' : 'Main',
-      state: !mockProfileClips && !mockProviderVideos ? { index: 0, routes: [{ name: 'Flash' }] } : undefined },
+    { key: 'origin', name: mockSearchVideos ? 'Search' : mockProfileClips ? 'Profile' : mockProviderVideos ? 'BusinessProfile' : 'Main',
+      state: !mockSearchVideos && !mockProfileClips && !mockProviderVideos ? { index: 0, routes: [{ name: 'Flash' }] } : undefined },
     { key: 'viewer', name: 'FlashVideos' },
   ] }),
 };
@@ -78,7 +81,8 @@ const mockCommentCounts = {};
 jest.mock('@react-navigation/native', () => ({
   StackActions: jest.requireActual('@react-navigation/routers').StackActions,
   useNavigation: () => mockNavigation,
-  useRoute: () => mockFlashVideos ? { key: 'flash-videos', name: 'FlashVideos', params: mockFlashVideos } : mockSharedClip ? { key: 'shared-clip', name: 'SharedClip', params: { clipId: mockSharedClip.id, viewer: { type: 'personal', id: 'viewer' } } }
+  useRoute: () => mockSearchVideos ? { key: 'search-videos', name: 'SearchVideos', params: mockSearchVideos }
+    : mockFlashVideos ? { key: 'flash-videos', name: 'FlashVideos', params: mockFlashVideos } : mockSharedClip ? { key: 'shared-clip', name: 'SharedClip', params: { clipId: mockSharedClip.id, viewer: { type: 'personal', id: 'viewer' } } }
     : mockProviderVideos ? { key: 'provider-videos', name: 'ProviderVideos', params: mockProviderVideos }
     : mockProfileClips ? { key: 'profile-clips', name: 'ProfileClips', params: mockProfileClips } : { key: 'play-feed', name: 'PlayFeed' },
   useIsFocused: () => mockFocused,
@@ -126,13 +130,16 @@ jest.mock('@/shared/navigation/businessNavigation', () => ({ navigateToProfile: 
 jest.mock('@/shared/navigation/tabBarInset', () => ({ useTabBarTopInset: () => 82, CLIP_SEEK_TAB_GAP: 6, CLIP_SEEK_TOUCH_HEIGHT: 44 }));
 jest.mock('@/shared/navigation/CommentsBottomSheetHost', () => ({ CommentsBottomSheetHost: () => null }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
+jest.mock('@/shared/services/auth/authService', () => ({ readStoredSession: jest.fn() }));
 jest.mock('@/shared/api/hooks', () => ({
+  mapApiProfileClipToItem: jest.requireActual('@/shared/api/hooks').mapApiProfileClipToItem,
   useReelsQuery: () => mockQuery,
   useProviderCategoryClipsQuery: () => mockQuery,
   useProfileClipReelsQuery: (...args: unknown[]) => mockProfileClipQuery(...args),
   useProviderIntroReelQuery: (id?: string) => ({ data: mockIntroReel?.authorProfile?.id === id ? mockIntroReel : undefined }),
   deleteContentClip: jest.fn(),
 }));
+jest.mock('@/features/flash/useDiscoverySearch', () => ({ useDiscoveryPosts: (...args: unknown[]) => mockDiscoveryPosts(...args) }));
 jest.mock('@/shared/api/clipCacheEviction', () => ({ evictDeletedClipFromCaches: jest.fn() }));
 jest.mock('@/shared/realtime/useLiveContent', () => ({ useLivePendingClips: () => mockLive }));
 jest.mock('@/shared/api/reelSafety', () => ({
@@ -153,7 +160,8 @@ jest.mock('@/shared/analytics', () => ({
   subscribeTelemetryPreferences: () => () => undefined,
 }));
 jest.mock('@/shared/api/contentEngagement', () => ({
-  recordContentClipView: () => Promise.resolve(), setContentPostLike: (...args: unknown[]) => mockSetContentPostLike(...args),
+  recordContentClipView: () => Promise.resolve(), recordContentFlashView: () => Promise.resolve(),
+  setContentPostLike: (...args: unknown[]) => mockSetContentPostLike(...args),
 }));
 
 let tree: Renderer.ReactTestRenderer;
@@ -162,6 +170,7 @@ const players = () => tree.root.findAllByType(VideoPlayer);
 const playerFor = (id: string) => players().find(player => player.props.uri === `https://cdn.test/${id}.mp4`)!;
 const list = () => tree.root.findByType(VirtualizedList);
 function TestViewer() {
+  if (mockSearchVideos) return <SearchVideosScreen />;
   if (mockFlashVideos) return <FlashVideosScreen />;
   if (mockProfileClips) return <ProfileClipsScreen />;
   if (mockProviderVideos) return <ProviderVideosScreen />;
@@ -241,6 +250,8 @@ beforeEach(() => {
   mockAssistantOpen = false;
   mockProfileClips = undefined;
   mockProviderVideos = undefined;
+  mockSearchVideos = undefined;
+  mockDiscoveryPosts.mockReset();
   mockIntroReel = undefined;
   mockProfileClipQuery.mockReset().mockReturnValue({ data: [] });
   mockNavigation.goBack.mockClear();
@@ -277,6 +288,27 @@ it('puts one Create action in the Clips header and keeps creator Follow without 
   press('Follow one');
   expect(mockFollow).toHaveBeenCalledWith('follow', expect.any(Object));
   expect(playerFor('one').props.centeredControls).toBe(true);
+});
+
+it('fills the space beneath the Clips video with a non-interactive blurred backdrop', async () => {
+  mockQuery.data = { pages: [{ items: [{ ...mockReels[0], posterUrl: 'https://cdn.test/poster.jpg' }] }] };
+  await render();
+  view(0);
+  const mediaHeight = list().props.getItemLayout(undefined, 0).length - 82;
+  Renderer.act(() => playerFor('one').props.onVideoDimensions(Dimensions.get('window').width, mediaHeight * 0.9));
+  const backdrop = tree.root.findAll(node => node.props.testID === 'clip-bottom-blur')[0];
+  expect(backdrop.props.pointerEvents).toBe('none');
+  expect(StyleSheet.flatten(backdrop.props.style)).toMatchObject({ bottom: 0, height: 82 });
+  const image = backdrop.findByType(Image);
+  expect(image.props.source.uri).toBe('https://cdn.test/poster.jpg');
+  expect(image.props.blurRadius).toBe(24);
+  expect(playerFor('one').props.resizeMode).toBe('contain');
+  const seekBar = tree.root.findAllByType(ClipSeekBar).find(bar => bar.props.active);
+  expect(StyleSheet.flatten(seekBar?.props.style)?.bottom).toBe(88);
+  Renderer.act(() => playerFor('one').props.onVideoDimensions(1920, 1080));
+  expect(tree.root.findAll(node => node.props.testID === 'clip-bottom-blur')).toHaveLength(0);
+  Renderer.act(() => playerFor('one').props.onVideoDimensions(Dimensions.get('window').width, mediaHeight));
+  expect(tree.root.findAll(node => node.props.testID === 'clip-bottom-blur')).toHaveLength(0);
 });
 
 it('hides Create Reel only after a swipe changes clips and restores it on a player tap or tab return', async () => {
@@ -766,6 +798,48 @@ it('hands off playback when Android settles a flick without a React drag event',
 
   expect(playerFor('two').props.paused).toBe(false);
   expect(tree.root.find(node => node.props.previewConfig?.activeId).props.previewConfig.activeId).toBe('clip:two');
+});
+
+it('opens the selected search result and swipes in both directions through the results', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockNativeSwipePreview = true;
+  mockSearchVideos = { postId: 'two', format: 'clip', term: 'fitness', viewer: { id: 'viewer', type: 'personal' } };
+  const posts = mockReels.map(reel => ({
+    id: reel.id, caption: reel.caption, format: 'clip', mediaType: 'video',
+    author: { id: 'author', type: 'user', name: 'Author' },
+    media: [{ id: reel.id, kind: 'video', url: reel.videoUrl, width: 1080, height: 1920 }],
+  }));
+  const fetchNextPage = jest.fn().mockResolvedValue(undefined);
+  mockDiscoveryPosts.mockReturnValue({
+    data: { pages: [{ items: posts.slice(0, 2) }, { items: [posts[1], posts[2]] }] },
+    fetchNextPage, hasNextPage: true, isFetching: false, refetch: jest.fn(),
+  });
+
+  await render();
+  expect(mockDiscoveryPosts).toHaveBeenCalledWith('clip', 'fitness', mockSearchVideos.viewer, true);
+  expect(list().props.initialScrollIndex).toBe(1);
+  expect(pages().map(page => page.reel.id)).toEqual(['one', 'two', 'three']);
+  view(1);
+  expect(playerFor('two').props).toMatchObject({
+    paused: false, resizeMode: 'contain', centerVideoInViewport: true, openingAspectRatio: 9 / 16,
+  });
+
+  let swipeTime = 1000;
+  const settleAt = (index: number) => {
+    syncVirtualWindow(index, swipeTime);
+    swipeTime += 100;
+    const nativePager = tree.root.find(node => node.props.previewConfig?.activeId);
+    const offset = list().props.getItemLayout(undefined, index).offset;
+    Renderer.act(() => nativePager.props.onPageSettled({ nativeEvent: { offset } }));
+  };
+  settleAt(2);
+  expect(playerFor('three').props.paused).toBe(false);
+  expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+  settleAt(1);
+  expect(playerFor('two').props.paused).toBe(false);
+  settleAt(0);
+  expect(playerFor('one').props.paused).toBe(false);
+  expect(mockQuery.fetchNextPage).not.toHaveBeenCalled();
 });
 
 it('repairs an interrupted native snap after motion stops away from the page boundary', async () => {

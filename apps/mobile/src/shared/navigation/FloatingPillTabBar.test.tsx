@@ -8,6 +8,7 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { GlassSurface } from '@/shared/components/GlassSurface';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { FloatingPillTabBar } from './FloatingPillTabBar';
+import { getGlassMaterial } from '@/shared/theme/glassTokens';
 
 const mockPlayFeedback = jest.fn();
 const mockPrepareFeedback = jest.fn();
@@ -23,7 +24,14 @@ const mockTabPress = jest.fn(() => ({ defaultPrevented: false }));
 const mockCloseComments = jest.fn();
 let mockCommentsOpen = false;
 let mockUnread = 0;
+let mockCartCount = 0;
 let mockActive: PublishingIdentity | null;
+let mockThemeMode = 'light';
+let mockReduceMotion = false;
+let mockReduceTransparency = false;
+jest.mock('@/shared/theme/GlassAccessibility', () => ({
+  useGlassAccessibility: () => ({ reduceMotion: mockReduceMotion, reduceTransparency: mockReduceTransparency }),
+}));
 
 jest.mock('@react-navigation/bottom-tabs', () => ({
   BottomTabBarHeightCallbackContext: require('react').createContext(null),
@@ -32,14 +40,16 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 20, left: 0, right: 0 }),
 }));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
-jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
+jest.mock('@/shared/hooks/useTheme', () => ({
+  useTheme: () => ({ ...require('@/test/componentMocks').themeModule.useTheme(), mode: mockThemeMode }),
+}));
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/navigation/CommentsBottomSheetHost', () => ({ CommentsBottomSheetHost: () => null }));
 jest.mock('@/shared/store/commentsSheetStore', () => ({
   useCommentsSheetStore: (select: (state: unknown) => unknown) => select({ open: mockCommentsOpen, requestClose: mockCloseComments }),
 }));
-jest.mock('@/shared/store/cartStore', () => ({ useCartStore: () => 0 }));
+jest.mock('@/shared/store/cartStore', () => ({ useCartStore: () => mockCartCount }));
 jest.mock('@/shared/hooks/useKnockUnreadCounts', () => ({ useKnockUnreadCounts: () => ({ messages: mockUnread }) }));
 jest.mock('@/shared/context/AuthProvider', () => ({
   useAuth: () => ({ user: { displayName: 'Personal account', avatarUrl: 'https://example.com/personal.png' } }),
@@ -65,12 +75,19 @@ function render(input = props) {
   Renderer.act(() => { tree = Renderer.create(<FloatingPillTabBar {...input} />); });
   return tree.root.findAllByType(PressableScale);
 }
+function outerSurface() {
+  return tree.root.findAllByType(GlassSurface).find(surface => surface.props.testID === 'main-tab-bar')!;
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockActive = null;
   mockCommentsOpen = false;
   mockUnread = 0;
+  mockCartCount = 0;
+  mockThemeMode = 'light';
+  mockReduceMotion = false;
+  mockReduceTransparency = false;
 });
 afterEach(() => Renderer.act(() => tree.unmount()));
 
@@ -79,6 +96,9 @@ test('shows only the circular profile avatar in the Settings tab while preservin
   expect(buttons.map(button => button.props.accessibilityLabel)).toEqual(tabs.map(([, label]) => label));
   expect(tree.root.findByType(ProfileAvatar).props).toMatchObject({ circular: true, uri: 'https://example.com/personal.png' });
   expect(buttons.at(-1)!.findAllByType(Text)).toHaveLength(0);
+  expect(buttons.every(button => button.findAllByType(Text).length === 0)).toBe(true);
+  expect(tree.root.findByType(ProfileAvatar).props.ringColor).toBeTruthy();
+  expect(tree.root.findByType(ProfileAvatar).props.inactiveRingColor).toBeTruthy();
   Renderer.act(() => buttons.at(-1)!.props.onPress());
   expect(mockTabPress).toHaveBeenCalledWith({ type: 'tabPress', target: 'Settings', canPreventDefault: true });
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'JUMP_TO', payload: { name: 'Settings', params: undefined } }));
@@ -97,15 +117,17 @@ test('excludes the swipe-only uploader from tabs and hides the bar when it is ac
 test('keeps the common tab bar, icons, Settings and unread count when Flash takes focus', () => {
   mockUnread = 3;
   const buttons = render();
-  const pill = tree.root.findByType(GlassSurface);
+  const pill = outerSurface();
   const initialGeometry = StyleSheet.flatten(pill.props.style);
   const initialIcons = tree.root.findAllByType(AppIcon).map(icon => icon.props.name);
 
   Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index: 1 }} />));
-  expect(tree.root.findByType(GlassSurface)).toBe(pill);
-  expect(pill.props.optics).toBe(false);
+  expect(outerSurface()).toBe(pill);
+  expect(pill.props.variant).toBe('tabBar');
+  expect(pill.props.optics).toBe(true);
+  expect(pill.props.dark).toBe(false);
   expect(StyleSheet.flatten(pill.props.style)).toMatchObject(initialGeometry);
-  expect(StyleSheet.flatten(pill.props.style).backgroundColor).toBeDefined();
+  expect(StyleSheet.flatten(pill.props.style).backgroundColor).toBeUndefined();
   expect(tree.root.findAllByType(AppIcon).map(icon => icon.props.name)).toEqual(initialIcons);
   expect(buttons.map(button => button.props.accessibilityLabel)).toEqual([
     'Clips', 'Flash', 'Needs', 'Nexus', 'Knock, 3 unread', 'Shop', 'Settings',
@@ -118,14 +140,15 @@ test('keeps the common tab bar, icons, Settings and unread count when Flash take
   Renderer.act(() => buttons[4].props.onPress());
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'JUMP_TO', payload: { name: 'Knock', params: undefined } }));
   Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index: 0 }} />));
-  expect(tree.root.findByType(GlassSurface)).toBe(pill);
-  expect(pill.props.variant).toBe('media');
+  expect(outerSurface()).toBe(pill);
+  expect(pill.props.variant).toBe('tabBar');
   expect(pill.props.optics).toBe(true);
+  expect(pill.props.dark).toBe(true);
 });
 
 test('moves one persistent selection pill and keeps transparent glyph targets as focus changes', () => {
   render();
-  const surface = tree.root.findByType(GlassSurface);
+  const surface = outerSurface();
   const glyphs = () => tree.root.findAllByType(View).filter(view => view.props.testID === 'tab-glyph');
   const selection = () => tree.root.findAllByType(View).find(view => view.props.testID === 'tab-selection-pill')!;
   const indicator = selection();
@@ -134,12 +157,58 @@ test('moves one persistent selection pill and keeps transparent glyph targets as
   expect(glyphs()).toHaveLength(6);
   for (const index of [6, 0, 1, 4, 2]) {
     Renderer.act(() => tree.update(<FloatingPillTabBar {...props} state={{ ...props.state, index }} />));
-    expect(tree.root.findByType(GlassSurface)).toBe(surface);
+    expect(outerSurface()).toBe(surface);
     expect(selection()).toBe(indicator);
     expect(translation() > initialX).toBe(index > 2);
     expect(glyphs().every(glyph => !StyleSheet.flatten(glyph.props.style)?.backgroundColor)).toBe(true);
     expect(tree.root.findAllByType(PressableScale)[index].props.accessibilityState.selected).toBe(true);
   }
+});
+
+test.each([
+  ['light', 1, false],
+  ['light', 0, true],
+  ['dark', 2, true],
+] as const)('uses neutral glass and glyphs with theme %s on tab %s', (mode, index, dark) => {
+  mockThemeMode = mode;
+  render({ ...props, state: { ...props.state, index } });
+  expect(outerSurface().props).toMatchObject({ variant: 'tabBar', optics: true, dark });
+  for (const icon of tree.root.findAllByType(AppIcon)) {
+    expect(dark ? ['#FFFFFF', '#F0F0F2'] : ['#101113', '#252628']).toContain(icon.props.color);
+  }
+  const avatar = tree.root.findByType(ProfileAvatar);
+  expect(avatar.props.ringColor).toBe(dark ? '#FFFFFF' : '#101113');
+  expect(avatar.props.inactiveRingColor).toBe(dark ? '#F0F0F2' : '#252628');
+});
+
+test('uses an opaque neutral backdrop when Reduce Transparency is enabled', () => {
+  mockReduceTransparency = true;
+  render();
+  const expectedTint = getGlassMaterial('tabBar', false, true).tint;
+  expect(expectedTint).toMatch(/^#[\da-f]{6}$/i);
+  const fills = outerSurface().findAllByType(View).map(view => StyleSheet.flatten(view.props.style)?.backgroundColor);
+  expect(fills).toContain(expectedTint);
+  expect(tree.root.findAllByType(PressableScale).map(button => button.props.accessibilityLabel)).toEqual(tabs.map(([, label]) => label));
+});
+
+test('keeps the selection lens unstretched when Reduce Motion is enabled', () => {
+  mockReduceMotion = true;
+  Renderer.act(() => {
+    tree = Renderer.create(<FloatingPillTabBar {...props} tabPosition={{ value: 2.4 } as any} />);
+  });
+  const selection = tree.root.findAllByType(View).find(view => view.props.testID === 'tab-selection-pill')!;
+  const transforms = StyleSheet.flatten(selection.props.style).transform;
+  expect(transforms.find((transform: Record<string, number>) => 'scaleX' in transform)?.scaleX).toBe(1);
+  expect(transforms.find((transform: Record<string, number>) => 'scaleY' in transform)?.scaleY).toBe(1);
+});
+
+test('keeps unread and cart badges visible in the icon-only bar', () => {
+  mockUnread = 3;
+  mockCartCount = 101;
+  const buttons = render();
+  expect(tree.root.findAllByType(Text).map(label => String(label.props.children))).toEqual(['3', '99+']);
+  expect(buttons[4].props.accessibilityLabel).toBe('Knock, 3 unread');
+  expect(buttons[5].props.accessibilityLabel).toBe('Shop, 101 items in cart');
 });
 
 test('shows the active business logo and waits for comments to close before opening Settings', () => {

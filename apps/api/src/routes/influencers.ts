@@ -35,6 +35,9 @@ const profileInput = z.object({
   portfolioMediaId: id.nullable().optional(),
 }).strict();
 const applicationInput = z.object({
+  photoMediaId: z.string().uuid().optional(),
+  dateOfBirth: z.string().date().refine(value => value <= new Date().toISOString().slice(0, 10), 'Date of birth cannot be in the future.').optional(),
+  location: z.string().trim().min(1).max(80).optional(),
   documentType: z.enum(['passport', 'driving_licence']),
   consent: z.literal('true'),
   evidence: z.instanceof(File),

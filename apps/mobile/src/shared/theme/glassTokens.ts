@@ -6,6 +6,7 @@ export type GlassVariant =
   | 'sheet'
   | 'dense'
   | 'selected'
+  | 'tabBar'
   | 'tabSelection';
 
 export const glassTokens = {
@@ -30,13 +31,15 @@ export const glassTokens = {
   ink: {
     light: '#323F54',
     dark: '#E7EFFF',
+    tabInactiveLight: '#252628',
+    tabInactiveDark: '#F0F0F2',
     selected: palette.white,
-    tabSelectedLight: palette.cobaltDeep,
+    tabSelectedLight: '#101113',
     badge: '#A91D44',
   },
   message: { outgoingLight: '#E2ECFF', outgoingDark: '#1A2D4A' },
   scrim: 'rgba(8, 16, 32, 0.42)',
-  tabShadow: '0px 6px 18px rgba(5, 17, 37, 0.22)',
+  tabShadow: '0px 4px 18px rgba(0, 0, 0, 0.14)',
 } as const;
 
 /** Contrast is set by the tint even when the host cannot sample the backdrop. */
@@ -46,7 +49,16 @@ export function getGlassMaterial(
   reduceTransparency: boolean,
   optics = false,
 ) {
-  if (variant === 'selected' || (variant === 'tabSelection' && dark)) {
+  if (variant === 'tabBar') {
+    return {
+      tint: reduceTransparency
+        ? dark ? '#222325' : '#F4F4F5'
+        : dark ? `rgba(24, 24, 26, ${optics ? 0.18 : 0.88})`
+          : `rgba(255, 255, 255, ${optics ? 0.22 : 0.9})`,
+      border: dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.72)',
+    };
+  }
+  if (variant === 'selected') {
     return {
       tint: reduceTransparency ? palette.cobalt : 'rgba(0, 67, 165, 0.94)',
       border: 'rgba(193, 221, 255, 0.52)',
@@ -54,8 +66,10 @@ export function getGlassMaterial(
   }
   if (variant === 'tabSelection') {
     return {
-      tint: reduceTransparency ? '#D6E5FC' : 'rgba(205, 225, 253, 0.94)',
-      border: 'rgba(0, 71, 171, 0.48)',
+      tint: reduceTransparency
+        ? dark ? '#515254' : '#DDE0E2'
+        : dark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(80, 87, 95, 0.14)',
+      border: dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.32)',
     };
   }
   if (variant === 'media') {

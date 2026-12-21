@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS influencer_applications (
 -- Mobile profiles do not collect an email address. Existing applications may
 -- retain one, while new applications derive only the profile name and phone.
 ALTER TABLE influencer_applications ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE influencer_applications ADD COLUMN IF NOT EXISTS date_of_birth date;
+ALTER TABLE influencer_applications ADD COLUMN IF NOT EXISTS photo_media_id uuid REFERENCES media_assets(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS influencer_applications_queue_idx ON influencer_applications (status, submitted_at, id);
 

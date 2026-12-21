@@ -1,17 +1,21 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { pickProfilePhoto, type PickedProfilePhoto } from '@/features/profile/utils/profilePhoto';
 import { Button } from '@/shared/components/Button';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useAuth } from '@/shared/context/AuthProvider';
+import { uploadContentMedia } from '@/shared/api/publishingHooks';
+import { readCurrentPosition } from '@/features/provider-onboarding/utils/deviceLocation';
+import { reversePlace } from '@/features/provider-onboarding/utils/placeSearch';
 import {
   useSubmitInfluencerApplication,
   type IdentityDocumentType,
   type InfluencerApplication,
 } from './applicationApi';
-import { Copy, Notice, Section, errorMessage } from './ui';
+import { Copy, Field, Notice, Section, errorMessage } from './ui';
 
 export const applicationStatus: Record<InfluencerApplication['status'], string> = {
   pending: 'Under review',
@@ -67,9 +71,57 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   const submit = useSubmitInfluencerApplication();
   const [documentType, setDocumentType] = useState<IdentityDocumentType | null>(application?.documentType ?? null);
   const [evidence, setEvidence] = useState<PickedProfilePhoto | null>(null);
+  const [photo, setPhoto] = useState<PickedProfilePhoto | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const uploadedPhoto = useRef<{ photo: PickedProfilePhoto; id: string } | null>(null);
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const [location, setLocation] = useState(application?.location ?? user?.location ?? '');
+  const [dateOfBirth, setDateOfBirth] = useState(application?.dateOfBirth ?? '');
+  const [showBirthPicker, setShowBirthPicker] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const locationRequest = useRef(false);
   const submitting = useRef(false);
+
+  const choosePhoto = async (source: 'camera' | 'library') => {
+    setNotice(undefined);
+    try {
+      const selected = await pickProfilePhoto(source);
+      if (selected) setPhoto(selected);
+    } catch (error) { setNotice(errorMessage(error)); }
+  };
+
+  const birthDate = dateOfBirth ? new Date(`${dateOfBirth}T12:00:00`) : new Date(2000, 0, 1, 12);
+  const selectBirthDate = (date: Date) => {
+    setDateOfBirth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`);
+  };
+  const openBirthPicker = () => {
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: birthDate, mode: 'date', maximumDate: new Date(),
+        onValueChange: (_, date) => selectBirthDate(date),
+        onError: () => setNotice('Could not open the date picker. Please try again.'),
+      });
+    } else setShowBirthPicker(true);
+  };
+
+  const fetchLocation = async () => {
+    if (locationRequest.current || submitting.current) return;
+    locationRequest.current = true;
+    setLocating(true);
+    setNotice(undefined);
+    try {
+      const place = await reversePlace(await readCurrentPosition());
+      const label = [place?.area, place?.city].filter(Boolean).join(', ') || place?.address;
+      if (!label || label.length > 80) throw new Error('Enter your city or area manually.');
+      setLocation(label);
+    } catch {
+      setNotice('Could not fetch your location. You can retry or enter your city or area manually.');
+    } finally {
+      locationRequest.current = false;
+      setLocating(false);
+    }
+  };
 
   const chooseEvidence = async (source: 'camera' | 'library') => {
     setNotice(undefined);
@@ -88,8 +140,10 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   };
 
   const send = async () => {
-    if (submitting.current || !evidence || !documentType || !consent) return;
+    if (submitting.current || locationRequest.current || !evidence || !documentType || !consent || !location.trim()) return;
     const body = new FormData();
+    if (dateOfBirth) body.append('dateOfBirth', dateOfBirth);
+    body.append('location', location.trim());
     body.append('documentType', documentType);
     body.append('consent', 'true');
     body.append('evidence', {
@@ -100,17 +154,31 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
     submitting.current = true;
     setNotice(undefined);
     try {
+      if (photo) {
+        if (!user) throw new Error('Sign in again to upload your photo.');
+        setUploadingPhoto(true);
+        if (uploadedPhoto.current?.photo !== photo) {
+          const id = await uploadContentMedia(
+            { id: user.id, name: user.displayName, avatarUrl: user.avatarUrl ?? null, type: 'user' },
+            { ...photo, kind: 'image', localUri: photo.uri }, 'public',
+          );
+          uploadedPhoto.current = { photo, id };
+        }
+        body.append('photoMediaId', uploadedPhoto.current.id);
+      }
       await submit.mutateAsync(body);
       setEvidence(null);
+      setPhoto(null);
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
       submitting.current = false;
+      setUploadingPhoto(false);
       submit.reset();
     }
   };
 
-  const busy = submit.isPending;
+  const busy = submit.isPending || uploadingPhoto;
   const verificationHelp = 'Choose a passport or driving licence. Upload a redacted JPEG or PNG up to 5 MB. Keep your name, photo, ID type, issuing authority and expiry date visible. Cover all other details, including numbers, address, date of birth, signature and machine-readable codes. Aadhaar submission is unavailable.';
   const consentHelp = 'By allowing identity review, you confirm that you covered the personal details listed in the upload instructions. Authorized Knock reviewers can view your image to verify your identity. Knock deletes it after the review decision or after 30 days, whichever comes first.';
   return (
@@ -126,14 +194,29 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
           <Copy strong>{user?.displayName || application?.legalName || 'Update your name in your Knock profile'}</Copy>
         </View>
       </View>
-      <View style={[styles.profileField, { backgroundColor: colors.surfaceMuted }]}>
-        <AppIcon name="location" size={24} color={colors.textSecondary} />
-        <View style={styles.fieldCopy}>
-          <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>Location</Text>
-          <Copy strong>{user?.location || application?.location || 'Add your city in your Knock profile'}</Copy>
-        </View>
+      <Button title={dateOfBirth ? `Date of birth: ${birthDate.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Choose date of birth'}
+        accessibilityLabel="Choose date of birth" variant="secondary" icon="calendar" disabled={busy} onPress={openBirthPicker} />
+      {showBirthPicker ? <>
+        <DateTimePicker value={birthDate} mode="date" display="spinner" maximumDate={new Date()}
+          disabled={busy} onValueChange={(_, date) => selectBirthDate(date)} />
+        <Button title="Done" variant="secondary" disabled={busy} onPress={() => {
+          if (!dateOfBirth) selectBirthDate(birthDate);
+          setShowBirthPicker(false);
+        }} />
+      </> : null}
+      <Copy strong>Your photo</Copy>
+      {photo?.uri || application?.photoUrl ? <Image accessibilityLabel="Your selected photo"
+        source={{ uri: photo?.uri || application?.photoUrl || '' }} style={styles.profilePhoto} /> : null}
+      <View style={styles.uploadActions}>
+        <Button title="Take photo" icon="camera" variant="secondary" disabled={busy} onPress={() => void choosePhoto('camera')} />
+        <Button title="Upload photo" icon="image" variant="secondary" disabled={busy} onPress={() => void choosePhoto('library')} />
       </View>
-      <Copy>Your details are taken from your Knock profile.</Copy>
+      <Copy>JPG, PNG or WebP · Up to 5 MB</Copy>
+      <Field label="Location" value={location} onChangeText={setLocation} placeholder="Enter your city or area"
+        maxLength={80} autoCapitalize="words" editable={!busy && !locating} />
+      <Button title="Use current location" variant="secondary" icon="location" loading={locating}
+        disabled={busy || locating} onPress={() => void fetchLocation()} />
+      <Copy>{location.trim() ? 'You can edit your location before submitting.' : 'Enter your city or area, or use your current location.'}</Copy>
       <View style={[styles.verification, { borderTopColor: colors.border }]}>
         <View style={styles.heading}>
           <AppIcon name="shield-check" size={28} color={colors.primary} />
@@ -190,13 +273,14 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
         <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>I confirm my ID is redacted and allow authorized Knock reviewers to verify it. The image is deleted after the decision or within 30 days.</Text>
         {notice ? <Notice message={notice} /> : null}
         <Button title={application ? 'Resubmit application' : 'Submit'} loading={busy}
-          disabled={busy || !consent || !evidence || !documentType} onPress={() => void send()} />
+          disabled={busy || locating || !location.trim() || !consent || !evidence || !documentType} onPress={() => void send()} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  profilePhoto: { width: 104, height: 104, borderRadius: 52 },
   form: { gap: 16, paddingVertical: 12 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   profileField: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderRadius: 16 },

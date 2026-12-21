@@ -1,5 +1,5 @@
-import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { mobileUsers } from './schema.js';
+import { date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { mediaAssets, mobileUsers } from './schema.js';
 
 export type InfluencerApplicationStatus =
   | 'pending'
@@ -23,6 +23,8 @@ export const influencerApplications = pgTable('influencer_applications', {
   status: text('status').$type<InfluencerApplicationStatus>().notNull().default('pending'),
   version: integer('version').notNull().default(1),
   legalName: text('legal_name').notNull(),
+  dateOfBirth: date('date_of_birth'),
+  photoMediaId: uuid('photo_media_id').references(() => mediaAssets.id, { onDelete: 'set null' }),
   email: text('email'),
   phone: text('phone').notNull(),
   documentType: text('document_type').$type<InfluencerIdentityDocument>().notNull(),

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+const testDatabase = process.env.TEST_DATABASE_URL?.trim();
+if (testDatabase) process.env.DATABASE_URL = testDatabase;
+describe('challenge approval visibility (migrated disposable PostgreSQL)', { skip: !testDatabase }, () => {
+  const author = randomUUID(), viewer = randomUUID(), admin = randomUUID();
+  let app: any, sql: any, tokens: Record<string, string>, challengeId: string;
+  before(async () => {
+    const { Hono } = await import('hono');
+    const routes = await import('./challenges.js');
+    const { signToken } = await import('../lib/auth.js');
+    sql = (await import('../db/client.js')).sql;
+    app = new Hono().route('/v1/challenges', routes.challengeMobileRoutes).route('/admin/challenges', routes.challengeAdminRoutes);
+    await sql`INSERT INTO mobile_users (id, phone, display_name) VALUES (${author}, ${`challenge-a-${author}`}, 'Author'), (${viewer}, ${`challenge-v-${viewer}`}, 'Viewer')`;
+    await sql`INSERT INTO users (id, email, name, password_hash) VALUES (${admin}, ${`${admin}@example.test`}, 'Admin', 'unused')`;
+    tokens = {};
+    for (const id of [author, viewer]) tokens[id] = await signToken({ kind: 'mobile', sub: id, email: '', name: '', roles: [], permissions: [] });
+    tokens[admin] = await signToken({ kind: 'admin', sub: admin, email: '', name: '', roles: [], permissions: ['catalog.read', 'moderation.act'] });
+  });
+  after(async () => { if (!sql) return; await sql`DELETE FROM community_challenges WHERE creator_id = ${author}`; await sql`DELETE FROM mobile_users WHERE id IN (${author}, ${viewer})`; await sql`DELETE FROM users WHERE id = ${admin}`; await sql.end(); });
+  const request = (id: string, path: string, method = 'GET', body?: unknown) => app.request(path, { method, headers: { Authorization: `Bearer ${tokens[id]}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  it('keeps a submission private, publishes it after approval, and persists a participant', async () => {
+    const created = await request(author, '/v1/challenges', 'POST', { title: 'Morning run', description: 'Run together every morning', category: 'Running', location: 'Park', rules: 'Be respectful', startDate: '2027-01-01', endDate: '2027-01-31', creatorId: viewer, reviewStatus: 'approved' });
+    assert.equal(created.status, 201); challengeId = (await created.json()).id;
+    const list = async (id: string) => (await (await request(id, '/v1/challenges')).json()).challenges;
+    assert.equal((await list(author)).find((c: any) => c.id === challengeId).reviewStatus, 'pending_review');
+    assert.equal((await list(viewer)).some((c: any) => c.id === challengeId), false);
+    assert.equal((await request(viewer, `/admin/challenges/${challengeId}/approve`, 'POST')).status, 403);
+    assert.equal((await request(admin, `/admin/challenges/${challengeId}/approve`, 'POST')).status, 200);
+    const approved = (await list(viewer)).find((c: any) => c.id === challengeId);
+    assert.equal(approved.reviewStatus, 'approved');
+    assert.equal(approved.participating, false);
+    assert.equal((await request(viewer, `/v1/challenges/${challengeId}/participate`, 'POST')).status, 200);
+    const afterJoin = (await list(viewer)).find((c: any) => c.id === challengeId);
+    assert.equal(afterJoin.participating, true);
+    assert.equal(afterJoin.participantCount, 1);
+    const repeated = await request(viewer, `/v1/challenges/${challengeId}/participate`, 'POST');
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).alreadyParticipating, true);
+    assert.equal((await request(admin, `/admin/challenges/${challengeId}/approve`, 'POST')).status, 404);
+  });
+});

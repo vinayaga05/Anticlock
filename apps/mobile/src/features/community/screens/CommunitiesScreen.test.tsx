@@ -1,3 +1,4 @@
+jest.mock('../components/ChallengeSubmissions', () => ({ ChallengeSubmissions: () => null }));
 jest.mock('../components/NexusFeed', () => ({ NexusFeed: ({ filter, events, search, header }: any) => {
   const { View, Text } = require('react-native');
   return <>{header}<View testID="nexus-feed" filter={filter} search={search}>{events.map((event: any) => <Text key={event.id} testID={`event-${event.id}`}>{event.title}</Text>)}</View></>;
@@ -58,9 +59,10 @@ test('Nexus exposes icon tabs and a single create entry', () => {
   ReactTestRenderer.act(() => action(renderer, 'Complaints').props.onPress());
   expect(renderer.root.findByProps({ testID: 'nexus-feed' }).props.filter).toBe('complaints');
   ReactTestRenderer.act(() => action(renderer, 'Create Nexus post').props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('ExploreCreate');
-  expect(action(renderer, 'Create event')).toBeUndefined();
-  expect(action(renderer, 'Add News')).toBeUndefined();
+  expect(renderer.root.findByProps({ title: 'Add News' })).toBeDefined();
+  expect(renderer.root.findByProps({ title: 'Create Event' })).toBeDefined();
+  ReactTestRenderer.act(() => renderer.root.findByProps({ title: 'Add Products' }).props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
   ReactTestRenderer.act(() => renderer.unmount());
 });
 
@@ -116,6 +118,8 @@ test('Used products uses the Shop grid and sorts paise prices without losing dec
   expect(cards.map(node => node.props.product.id)).toEqual(['affordable', 'expensive']);
   expect(cards[0].props.product.price).toBe(499.5);
   expect(action(renderer, 'Create Nexus post')).toBeDefined();
+  ReactTestRenderer.act(() => action(renderer, 'Create Nexus post').props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('CreateExploreProduct');
   ReactTestRenderer.act(() => renderer.unmount());
 });
 

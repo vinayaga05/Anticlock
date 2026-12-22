@@ -119,6 +119,24 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `;
+  await sql`CREATE TABLE IF NOT EXISTS community_challenges (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), creator_id uuid NOT NULL REFERENCES mobile_users(id),
+    title text NOT NULL, description text NOT NULL, category text NOT NULL, location text NOT NULL DEFAULT '',
+    rules text NOT NULL, start_date date NOT NULL, end_date date NOT NULL,
+    review_status text NOT NULL DEFAULT 'pending_review' CHECK (review_status IN ('pending_review', 'approved')),
+    reviewed_by uuid REFERENCES users(id), reviewed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_date >= start_date)
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS community_challenges_review_idx ON community_challenges (review_status, created_at)`;
+  await sql`CREATE INDEX IF NOT EXISTS community_challenges_creator_idx ON community_challenges (creator_id, created_at)`;
+  await sql`CREATE TABLE IF NOT EXISTS community_challenge_participations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    challenge_id uuid NOT NULL REFERENCES community_challenges(id) ON DELETE CASCADE,
+    mobile_user_id uuid NOT NULL REFERENCES mobile_users(id) ON DELETE CASCADE,
+    joined_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (challenge_id, mobile_user_id)
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS community_challenge_participations_challenge_idx ON community_challenge_participations (challenge_id, joined_at)`;
   await sql`ALTER TABLE mobile_users ADD COLUMN IF NOT EXISTS handle text`;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS mobile_users_handle_unique ON mobile_users (handle)`;
   await applyUsernameSchema(sql);

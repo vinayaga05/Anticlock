@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react-native';
 import {
   AppState,
+  Modal,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +14,7 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { NexusFeed } from '../components/NexusFeed';
+import { ChallengeSubmissions } from '../components/ChallengeSubmissions';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
@@ -203,6 +206,7 @@ export function CommunitiesScreen() {
   const [sportTag, setSportTag] = useState<string | null>(null);
   const [exploreFilter, setFilter] = useState<HubFilter>('all');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const filter = mode === 'products' ? 'products' : exploreFilter;
   const showEvents = filter === 'all' || filter === 'events';
   const showProducts = mode === 'products';
@@ -406,7 +410,7 @@ export function CommunitiesScreen() {
         onSelect={tab => setMode(tab === 'sports' ? (mode === 'challenges' ? 'challenges' : 'teams') : tab)} />
         {mode === 'feed' ? <View style={[styles.filterToolbar, { borderColor: theme.colors.borderSoft }]}>
           <PressableScale accessibilityRole="button" accessibilityLabel="Create Nexus post"
-            onPress={() => navigation.navigate('ExploreCreate')} style={styles.filterTrigger}>
+            onPress={() => setCreateOpen(true)} style={styles.filterTrigger}>
             <AppIcon name="plus" size={20} color={flashFeedAccent(theme.mode)} />
             <Text style={[styles.filterTriggerText, { color: flashFeedAccent(theme.mode) }]}>Create</Text>
           </PressableScale>
@@ -463,6 +467,17 @@ export function CommunitiesScreen() {
             retryEvents={() => void eventQuery.refetch()} header={feedHeader} />
         </SafeAreaView>
         <CommentsBottomSheetHost hostKey={route.key} />
+        <Modal visible={createOpen} transparent animationType="fade" onRequestClose={() => setCreateOpen(false)}>
+          <View style={styles.modalBackdrop}>
+            <Pressable accessibilityLabel="Close create menu" style={StyleSheet.absoluteFill} onPress={() => setCreateOpen(false)} />
+            <View accessibilityViewIsModal style={[styles.createMenu, { backgroundColor: theme.colors.surface }]}>
+              <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>Create</Text>
+              {active && active.role !== 'analyst' ? <Button title="Add News" onPress={() => { setCreateOpen(false); navigation.navigate('CreateNews'); }} /> : null}
+              <Button title="Create Event" onPress={() => { setCreateOpen(false); navigation.navigate('CreateExploreEvent'); }} />
+              <Button title="Add Products" onPress={() => { setCreateOpen(false); navigation.navigate('CreateExploreProduct'); }} />
+            </View>
+          </View>
+        </Modal>
       </View>
     );
   }
@@ -660,6 +675,7 @@ export function CommunitiesScreen() {
               Join challenges with your team. Select an eligible squad to
               participate.
             </Text>
+            <ChallengeSubmissions />
             {challenges.map(challenge => {
               const eligible = getEligibleTeamsForChallenge(challenge.id)[0];
               return (
@@ -723,7 +739,7 @@ export function CommunitiesScreen() {
               ) : null}
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="Create Nexus post"
-              onPress={() => navigation.navigate('ExploreCreate')} style={styles.filterTrigger}>
+              onPress={() => navigation.navigate('CreateExploreProduct')} style={styles.filterTrigger}>
               <AppIcon name="plus" size={20} color={flashFeedAccent(theme.mode)} />
               <Text style={[styles.filterTriggerText, { color: flashFeedAccent(theme.mode) }]}>Create</Text>
             </PressableScale>
@@ -970,6 +986,8 @@ export function CommunitiesScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.5)' },
+  createMenu: { borderRadius: 16, padding: 20, gap: 12 },
   marketplace: {
     paddingHorizontal: 16,
     paddingTop: 24,

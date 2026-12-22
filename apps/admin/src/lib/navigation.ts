@@ -45,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/moderation', label: 'Moderation', permission: 'moderation.act' },
       { href: '/communities', label: 'Communities', permission: 'catalog.read' },
       { href: '/explore/events', label: 'Event review', permission: 'catalog.read' },
+      { href: '/challenges', label: 'Challenge review', permission: 'catalog.read' },
       { href: '/media', label: 'Media library', permission: 'media.read' },
     ],
   },

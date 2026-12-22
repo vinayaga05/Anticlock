@@ -13,6 +13,10 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { useCommunityStore } from '@/shared/data/community';
 import { getEvent } from '@/shared/data/services';
 import { RootStackParamList } from '@/shared/navigation/types';
+import {
+  useParticipateInChallengeMutation,
+  useRemoteChallengeQuery,
+} from '@/shared/api/challengeHooks';
 
 type EventStep = 'none' | 'pick' | 'create';
 
@@ -21,6 +25,9 @@ export function ChallengeParticipateScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'ChallengeParticipate'>>();
   const { challengeId } = route.params;
+  const isRemoteChallenge = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challengeId);
+  const remoteChallenge = useRemoteChallengeQuery(challengeId, isRemoteChallenge);
+  const remoteParticipation = useParticipateInChallengeMutation(challengeId);
 
   const challenge = useCommunityStore(s => s.getChallenge(challengeId));
   const existing = useCommunityStore(s => s.getParticipation(challengeId));
@@ -32,6 +39,29 @@ export function ChallengeParticipateScreen() {
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [eventStep, setEventStep] = useState<EventStep>('none');
+
+  if (isRemoteChallenge) {
+    if (remoteChallenge.isLoading) {
+      return <ScreenContainer tabAware={false}><AppHeader title="Participate" showBrand={false} showActions={false} /><Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>Loading challenge…</Text></ScreenContainer>;
+    }
+    if (remoteChallenge.isError || !remoteChallenge.data?.challenge) {
+      return <ScreenContainer tabAware={false}><AppHeader title="Participate" showBrand={false} showActions={false} /><EmptyState icon="zap" title="Challenge not found" description="It may no longer be available." /></ScreenContainer>;
+    }
+    const challenge = remoteChallenge.data.challenge;
+    if (challenge.participating || remoteParticipation.isSuccess) {
+      return <ScreenContainer tabAware={false}><AppHeader title="Participate" showBrand={false} showActions={false} /><EmptyState icon="check" title="You are participating" description={`You have joined ${challenge.title}.`} /><Button title="Back to challenges" onPress={() => navigation.goBack()} /></ScreenContainer>;
+    }
+    return <ScreenContainer scrollable tabAware={false} contentStyle={{ gap: 14 }}>
+      <AppHeader title="Participate" showBrand={false} showActions={false} />
+      <Text style={[theme.typography.largeTitle, { color: theme.colors.textPrimary }]}>{challenge.title}</Text>
+      <Text style={[theme.typography.body, { color: theme.colors.textSecondary }]}>{challenge.description}</Text>
+      <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{challenge.category} · {challenge.startDate} – {challenge.endDate}</Text>
+      {challenge.location ? <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{challenge.location}</Text> : null}
+      <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>Rules · {challenge.rules}</Text>
+      {remoteParticipation.isError ? <Text accessibilityRole="alert" style={[theme.typography.bodySmall, { color: theme.colors.error }]}>Could not join this challenge. Please try again.</Text> : null}
+      <Button title="Confirm participation" icon="zap" loading={remoteParticipation.isPending} disabled={remoteParticipation.isPending} onPress={() => remoteParticipation.mutate()} />
+    </ScreenContainer>;
+  }
 
   const linkedEvents = useMemo(() => {
     if (!challenge) return [];

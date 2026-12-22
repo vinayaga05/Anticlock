@@ -53,10 +53,8 @@ export function InfluencerWorkspace({ route, navigation }: NativeStackScreenProp
   }
   if (!approved) {
     return (
-      <Page>
-        <InfluencerApplicationPanel application={application ?? null} uploadAvailable={applicationQuery.data.evidenceUploadAvailable}
+      <InfluencerApplicationPanel application={application ?? null} uploadAvailable={applicationQuery.data.evidenceUploadAvailable}
           refresh={() => refetch()} refreshing={applicationQuery.isRefetching} />
-      </Page>
     );
   }
   const requestedTab = route.params?.initialTab;

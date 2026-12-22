@@ -1,4 +1,4 @@
-import { applyProviderRegistrationPolicy, effectiveLocationFields, requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
+import { applyProviderRegistrationPolicy, isBusinessRegistrationField, effectiveLocationFields, requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
 import {
   applyPilotServiceVisibility,
   matchesPilotServiceTerms,
@@ -28,6 +28,7 @@ export type ReadinessInput = {
   categoryIds: string[];
   documentFieldKeys: string[];
   hasAadhaar: boolean;
+  referredBusiness?: boolean;
   workflow?: ProviderServiceWorkflowSnapshot | null;
 };
 
@@ -191,7 +192,11 @@ export function computeApplicationReadiness(
     ? applyPilotServiceVisibility(workflow.schema, flat)
     : applyProviderRegistrationPolicy(input.schema);
   const fields = workflow ? schema.fields : effectiveLocationFields(schema.fields, input.categoryIds, (input.commonPayload.services ?? {}) as Record<string, unknown>);
-  input = { ...input, schema: { ...schema, fields } };
+  const listingFields = input.referredBusiness ? fields.filter(field =>
+    !DOCUMENT_TYPES.has(field.type) && field.sectionId !== 'identity' &&
+    !field.key.startsWith('identity.') && !isBusinessRegistrationField(field.key),
+  ) : fields;
+  input = { ...input, schema: { ...schema, fields: listingFields } };
   const missing: ProviderApplicationMissingItem[] = [];
   const seen = new Set<string>();
   const push = (item: ProviderApplicationMissingItem) => {

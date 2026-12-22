@@ -113,7 +113,7 @@ export function ProviderApplicationStatusScreen() {
   const reviewerMessage =
     app.status === 'changes_requested' ? app.infoRequestMessage : null;
   const reviewerNotes =
-    app.status === 'rejected' || app.status === 'changes_requested'
+    app.status === 'rejected' || app.status === 'changes_requested' || app.status === 'inactive'
       ? app.reviewNotes && app.reviewNotes !== reviewerMessage
         ? app.reviewNotes
         : null
@@ -215,7 +215,7 @@ export function ProviderApplicationStatusScreen() {
             loading={reopen.isPending}
           />
         ) : null}
-        {app.status === 'approved' && app.providerId ? (
+        {(app.status === 'approved' || (app.source === 'influencer' && app.status === 'pending_review' && publicListing)) && app.providerId ? (
           <Button
             title="Open business dashboard"
             onPress={() =>

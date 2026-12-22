@@ -127,6 +127,7 @@ import { ProviderApplicationReviewScreen } from '@/features/provider-onboarding/
 import { ProviderApplicationStatusScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStatusScreen';
 import { ProviderBusinessesScreen } from '@/features/provider-onboarding/screens/ProviderBusinessesScreen';
 import { ProviderDashboardScreen } from '@/features/provider-onboarding/screens/ProviderDashboardScreen';
+import { InfluencerBusinessList } from '@/features/influencers/BusinessReferrals';
 import { InfluencerCommerceScreen, InfluencerWorkspace } from '@/features/influencers/InfluencerWorkspace';
 import { BusinessInvitationsScreen } from '@/features/influencers/BusinessReferrals';
 import { PublicInfluencerScreen, PublicPromotionScreen } from '@/features/influencers/PublicInfluencerScreens';
@@ -454,6 +455,7 @@ export function RootNavigator() {
             />
             <Stack.Screen name="ShopStorefront" component={ShopStorefrontScreen} options={{ title: 'Storefront' }} />
             <Stack.Screen name="ShopSaved" component={ShopSavedScreen} options={{ title: 'Saved' }} />
+            <Stack.Screen name="InfluencerBusinessList" component={InfluencerBusinessList} options={{ title: 'My businesses' }} />
             <Stack.Screen name="InfluencerWorkspace" component={InfluencerWorkspace} options={{ title: 'Influencer' }} />
             <Stack.Screen name="InfluencerCommerce" component={InfluencerCommerceScreen} options={({ route }) => ({
               title: route.params.section === 'profile' ? 'Influencer profile' : route.params.section === 'campaigns' ? 'Shop campaigns' : 'Shop earnings',

@@ -37,6 +37,49 @@ export function listingDetails(row: PublicationApplication) {
   };
 }
 
+// Review the public details as they exist now. Keep submission-only fields
+// (such as private documents and workflow terms) from the application.
+export async function loadReferralReviewSnapshot(row: PublicationApplication, executor: typeof db | PublicationTransaction = db) {
+  if (row.submissionSource !== 'influencer' || row.status !== 'pending_review' || row.publicationVisibility !== 'public' || !row.providerId) return row;
+  const query = executor.select({ name: providers.name, profile: providers.publicProfile, updatedAt: providers.updatedAt })
+    .from(providers).where(eq(providers.id, row.providerId));
+  const [listing] = await (executor === db ? query : query.for('update'));
+  if (!listing) return row;
+  const common = record(row.commonPayload);
+  const published = record(record(listing.profile).common);
+  const commonPayload = {
+    ...common,
+    basic: { ...record(common.basic), ...record(published.basic), providerName: listing.name },
+    location: { ...record(common.location), ...record(published.location) },
+    profile: { ...record(common.profile), ...record(published.profile) },
+    availability: { ...record(common.availability), ...record(published.availability) },
+    services: { ...record(common.services), ...record(published.services) },
+  };
+  return {
+    ...row, commonPayload,
+    updatedAt: new Date(Math.max(row.updatedAt.getTime(), listing.updatedAt.getTime())),
+  };
+}
+
+/** Keep a referral draft when it has meaningful entered details or an owner selected. */
+export function hasReferralDraftProgress(row: PublicationApplication, categoryCount: number) {
+  if (row.intendedOwnerId || row.publicationPaymentVerifiedAt) return true;
+  if (!categoryCount) return false;
+  const common = record(row.commonPayload);
+  const basic = record(common.basic);
+  const values = [basic.contactPerson, basic.mobile, basic.email, basic.website];
+  for (const section of ['location', 'profile', 'availability', 'services']) {
+    values.push(...Object.values(record(common[section])));
+  }
+  values.push(...Object.values(record(row.dynamicPayload)));
+  const filled = values.filter(value =>
+    typeof value === 'string' ? value.trim().length > 0 :
+    typeof value === 'number' ? Number.isFinite(value) :
+    Array.isArray(value) ? value.length > 0 : false,
+  ).length;
+  return filled >= 3;
+}
+
 export function ownerStatus(row: PublicationApplication) {
   if (row.submissionSource === 'influencer' && row.intendedOwnerId && row.ownerInviteState !== 'accepted') return 'selected';
   return row.ownerInviteState ?? 'not_required';

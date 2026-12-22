@@ -1,7 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { auditLogs, mobileUsers, providerApplicationDocuments, providerApplications } from '../db/schema.js';
+import { requireApprovedInfluencerApplication } from '../influencers/InfluencerApplicationService.js';
 import { ApiError } from '../lib/httpError.js';
-import { withoutPrivateBusinessDetails } from './ProviderApplicationService.js';
+import { providerApplicationService, withoutPrivateBusinessDetails } from './ProviderApplicationService.js';
 import type { PublicationApplication, PublicationTransaction } from './businessPublication.js';
 
 /** Moves a referred draft only after the configured fee is verified (or is zero). */
@@ -14,6 +15,7 @@ export async function assignSelectedBusinessOwner(tx: PublicationTransaction, ro
   if ((row.publicationAmountPaise ?? 0) > 0 && !paymentReference) {
     throw new ApiError(409, 'payment_required', 'Verify the influencer publication payment first.');
   }
+  await requireApprovedInfluencerApplication(row.referrerId, tx);
   const [owner] = await tx.select({ id: mobileUsers.id }).from(mobileUsers)
     .where(and(eq(mobileUsers.id, row.intendedOwnerId), eq(mobileUsers.isActive, true))).for('share');
   if (!owner) throw new ApiError(409, 'owner_unavailable', 'The selected Knock account is inactive.');
@@ -32,5 +34,12 @@ export async function assignSelectedBusinessOwner(tx: PublicationTransaction, ro
     entityType: 'provider_application', entityId: row.id,
     metadata: { ownerId: owner.id, ...(paymentReference ? { paymentReference } : { freePublication: true }) },
   });
-  return updated!;
+  // Older checkouts could start with only a name. Deliver those drafts to
+  // their owner for completion, including if details changed during payment.
+  const readiness = await providerApplicationService.referralReadiness(tx, updated!);
+  if (!readiness.complete || row.influencerConfirmedVersion !== row.referralVersion) return updated!;
+  const [submitted] = await tx.update(providerApplications)
+    .set({ status: 'pending_review', submittedAt: now })
+    .where(eq(providerApplications.id, row.id)).returning();
+  return providerApplicationService.publishPending(tx, submitted!);
 }

@@ -1,3 +1,4 @@
+import { liveReferredProvider } from './referredListingAccess.js';
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type {
   MarketplaceProviderCard,
@@ -215,6 +216,13 @@ export function toCard(
   };
 }
 
+const marketplaceApplication = sql`(
+  (${providers.listingReviewStatus} = 'approved' AND EXISTS (
+    SELECT 1 FROM provider_applications a WHERE a.id = ${providers.sourceApplicationId}
+      AND a.mobile_user_id = ${providers.mobileUserId} AND a.status = 'approved' AND a.business_type = 'SERVICE_PROVIDER'
+  )) OR ${liveReferredProvider}
+)`;
+
 export class ProviderBusinessService {
   /**
    * Approved, active businesses with at least one service, for marketplace
@@ -228,10 +236,8 @@ export class ProviderBusinessService {
     const offset = query.offset ?? 0;
     const conditions: SQL[] = [
       eq(providers.businessType, 'SERVICE_PROVIDER'),
-      eq(providers.listingReviewStatus, 'approved'),
       eq(providers.isPrivate, false),
-      sql`EXISTS (SELECT 1 FROM provider_applications a WHERE a.id = ${providers.sourceApplicationId}
-        AND a.mobile_user_id = ${providers.mobileUserId} AND a.status = 'approved' AND a.business_type = 'SERVICE_PROVIDER')`,
+      marketplaceApplication,
       eq(providers.status, 'active'),
       eq(mobileUsers.isActive, true),
       sql`EXISTS (
@@ -313,10 +319,8 @@ export class ProviderBusinessService {
         and(
           eq(providers.id, providerId),
           eq(providers.businessType, 'SERVICE_PROVIDER'),
-          eq(providers.listingReviewStatus, 'approved'),
           eq(providers.isPrivate, false),
-          sql`EXISTS (SELECT 1 FROM provider_applications a WHERE a.id = ${providers.sourceApplicationId}
-            AND a.mobile_user_id = ${providers.mobileUserId} AND a.status = 'approved' AND a.business_type = 'SERVICE_PROVIDER')`,
+          marketplaceApplication,
           eq(providers.status, 'active'),
           eq(mobileUsers.isActive, true),
           viewerUserId
@@ -367,6 +371,7 @@ export class ProviderBusinessService {
         and(
           eq(providerMemberships.mobileUserId, mobileUserId),
           eq(providerMemberships.providerId, providerId),
+          eq(providers.status, 'active'),
         ),
       )
       .limit(1);
@@ -486,12 +491,14 @@ export class ProviderBusinessService {
     await this.requireMembership(mobileUserId, providerId, true);
     await db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
-      const [provider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
-      if (!provider) throw appError('Business not found', 'not_found', 404);
+      const [result] = await tx.select({ provider: providers, referred: liveReferredProvider }).from(providers)
+        .where(eq(providers.id, providerId)).for('update');
+      if (!result) throw appError('Business not found', 'not_found', 404);
+      const { provider, referred } = result;
       const [membership] = await tx.select({ role: providerMemberships.role }).from(providerMemberships)
         .where(and(eq(providerMemberships.providerId, providerId), eq(providerMemberships.mobileUserId, mobileUserId)));
       if (!membership || !MANAGE_ROLES.has(membership.role)) throw appError('Business management access has changed.', 'forbidden', 403);
-      if (provider.status !== 'active' || provider.listingReviewStatus !== 'approved') {
+      if (provider.status !== 'active' || (provider.listingReviewStatus !== 'approved' && !referred)) {
         throw appError('The listing must be approved before the public profile can be edited.', 'listing_not_approved', 409);
       }
       const pp = obj(provider.publicProfile);

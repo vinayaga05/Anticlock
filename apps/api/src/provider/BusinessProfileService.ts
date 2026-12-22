@@ -1,7 +1,8 @@
+import { liveReferralApplication, requiresProfessionalVerification } from './referredListingAccess.js';
 import { loadMarketplaceMedia, publicProfileView } from './ProviderBusinessService.js';
 import { requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
 import { unblockedBusiness } from './businessProfileAccess.js';
-import { matchesPilotServiceTerms, parsePilotServiceDetails, pilotTemplateIdForCategory } from '@anticlock/contracts';
+import { matchesPilotServiceTerms, parsePilotServiceDetails } from '@anticlock/contracts';
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { BusinessAnalytics, BusinessAvailabilityQuery, BusinessProfile, BusinessReview, BusinessService, CreateBusinessReviewRequest, ServiceMode, UpdateBusinessProfileRequest, UpdateBusinessServicesRequest } from '@anticlock/contracts';
 import { db } from '../db/client.js';
@@ -29,10 +30,6 @@ const website = (value: unknown): string | null => {
 };
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())).map(s => s.trim()) : [];
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-const requiresClinicalVerification = (categoryId: string) => {
-  const template = pilotTemplateIdForCategory(categoryId);
-  return template === 'doctor' || template === 'physiotherapy';
-};
 const notFound = () => new ApiError(404, 'not_found', 'Business not found');
 const forbidden = () => new ApiError(403, 'forbidden', 'You cannot manage this business.');
 const publicMediaConditions = [eq(mediaAssets.accessLevel, 'public'), eq(mediaAssets.processingStatus, 'ready'), inArray(mediaAssets.moderationStatus, ['approved', 'not_required']), isNull(mediaAssets.deletedAt), isNull(mediaAssets.archivedAt)];
@@ -95,10 +92,10 @@ export class BusinessProfileService {
       .innerJoin(mobileUsers, eq(providers.mobileUserId, mobileUsers.id))
       .innerJoin(providerApplications, eq(providers.sourceApplicationId, providerApplications.id))
       .where(and(eq(providers.id, providerId), eq(providers.status, 'active'), eq(mobileUsers.isActive, true),
-        eq(providers.listingReviewStatus, 'approved'), eq(providers.isPrivate, false),
+        or(and(eq(providers.listingReviewStatus, 'approved'), eq(providerApplications.status, 'approved')), and(liveReferralApplication, eq(providerApplications.providerId, providers.id))), eq(providers.isPrivate, false),
         inArray(providers.businessType, ['SERVICE_PROVIDER', 'ECOMMERCE_SELLER']),
         sql`${providerApplications.businessType} = ${providers.businessType}`,
-        eq(providerApplications.status, 'approved'), eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
+        eq(providerApplications.mobileUserId, providers.mobileUserId))).limit(1);
     if (!provider) throw notFound();
     if (viewerId) await this.assertViewerNotBlocked(provider.provider, viewerId, db, viewer);
     return provider.provider;
@@ -111,7 +108,7 @@ export class BusinessProfileService {
     const [owner] = await executor.select({ id: mobileUsers.id }).from(mobileUsers).where(and(eq(mobileUsers.id, provider.mobileUserId), eq(mobileUsers.isActive, true))).limit(1);
     if (!owner || provider.status !== 'active') throw notFound();
     if (provider.sourceApplicationId) {
-      const [approved] = await executor.select({ id: providerApplications.id }).from(providerApplications).where(and(eq(providerApplications.id, provider.sourceApplicationId), eq(providerApplications.mobileUserId, provider.mobileUserId), eq(providerApplications.status, 'approved'))).limit(1);
+      const [approved] = await executor.select({ id: providerApplications.id }).from(providerApplications).where(and(eq(providerApplications.id, provider.sourceApplicationId), eq(providerApplications.mobileUserId, provider.mobileUserId), or(eq(providerApplications.status, 'approved'), liveReferralApplication))).limit(1);
       if (!approved) throw notFound();
     }
     if (await this.role(provider, viewerId, executor)) throw new ApiError(403, 'cannot_book_self', 'Choose another business to make a booking.');
@@ -137,7 +134,6 @@ export class BusinessProfileService {
     const provider = await this.loadAvailable(providerId, userId);
     const role = await this.role(provider, userId);
     if (!role || !(analytics ? [...MANAGE, 'analyst'] : MANAGE).includes(role)) throw forbidden();
-    if (!analytics && provider.listingReviewStatus !== 'approved') throw new ApiError(409, 'listing_not_approved', 'The listing must be approved before the public profile can be edited.');
     return provider;
   }
 
@@ -187,13 +183,11 @@ export class BusinessProfileService {
     const match = (await this.services(provider)).find(row => row.service.categoryId === query.categoryId);
     if (!match) throw new ApiError(404, 'service_not_found', 'Service not found.');
     const { service, bookable } = match;
-    const pendingReview = provider.listingReviewStatus === 'pending_review';
-    if (!bookable || pendingReview) return {
+    if (!bookable) return {
       date: query.date, categoryId: service.categoryId, serviceMode: query.serviceMode,
       durationMinutes: service.durationMinutes ?? query.durationMinutes ?? 60,
       timeZone: 'Asia/Kolkata' as const, slots: [],
-      reason: pendingReview ? 'Booking opens after admin approval.'
-        : service.available ? 'Contact this business for this service.' : 'This service is currently unavailable.',
+      reason: service.available ? 'Contact this business for this service.' : 'This service is currently unavailable.',
     };
     if (service.durationMinutes && query.durationMinutes && service.durationMinutes !== query.durationMinutes) throw new ApiError(400, 'invalid_duration', 'Use the duration configured for this service.');
     const fields = businessPublicFields(provider);
@@ -238,7 +232,7 @@ export class BusinessProfileService {
     const occupied = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, durationMinutes: bookings.durationMinutes }).from(bookings).where(and(eq(bookings.providerId, providerId), bookingOccupiesSlot, lt(bookings.startsAt, scanEnd), sql`COALESCE(${bookings.endsAt}, ${bookings.startsAt} + COALESCE(${bookings.durationMinutes},60) * interval '1 minute') > ${scanStart.toISOString()}::timestamptz`));
     const services = offerings.map(row => row.service);
     const approved = provider.listingReviewStatus === 'approved';
-    const eligible = offerings.flatMap(({ service, bookable }) => approved && bookable && service.available && service.modes.length ? [service] : []);
+    const eligible = offerings.flatMap(({ service, bookable }) => bookable && service.available && service.modes.length ? [service] : []);
     const pilotOnly = offerings.length > 0 && offerings.every(row => row.typed);
     const canManage = role !== null && MANAGE.includes(role);
     const showAddress = canManage || !pilotOnly || services.some(service => service.available && service.modes.includes('center'));
@@ -271,7 +265,7 @@ export class BusinessProfileService {
       events: eventRows.map(({ location, ...row }) => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), imageUrl: imageFor(eventMedia.filter(m => m.eventId === row.id).map(m => m.mediaAssetId)), locationLabel: location?.name ?? null })),
       stats: { followers: socialCounts.followers, following: socialCounts.following, clips: clipRows[0]?.count ?? 0, products: productRows.length, events: eventRows.length },
       ...(canManage ? { pilotCategoryIds: enabledPilotServiceCategoryIds() } : {}),
-      viewer: { role, isOwner: role === 'owner', canManage: approved && canManage, canPublish: approved && role !== null && PUBLISH.includes(role), canEditServices: approved && canManage, canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
+      viewer: { role, isOwner: role === 'owner', canManage, canPublish: role !== null && PUBLISH.includes(role), canEditServices: canManage, canViewAnalytics: role !== null && [...MANAGE, 'analyst'].includes(role), isSaved: saved.length > 0, canReview: !role && reviewPage.eligibleBookings.length > 0, relationship },
     };
   }
 
@@ -383,7 +377,7 @@ export class BusinessProfileService {
     await db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${providerId}))`);
       const [currentProvider] = await tx.select().from(providers).where(eq(providers.id, providerId)).for('update');
-      if (!currentProvider) throw notFound();
+      if (!currentProvider || currentProvider.status !== 'active') throw notFound();
       const currentRole = await this.role(currentProvider, userId, tx);
       if (!currentRole || !MANAGE.includes(currentRole)) throw forbidden();
       const existing = await tx.select().from(providerServiceOfferings).where(eq(providerServiceOfferings.providerId, providerId));
@@ -393,8 +387,8 @@ export class BusinessProfileService {
         const prior = existingByCategory.get(service.categoryId);
         const metadata = objectValue(prior?.metadata);
         const typed = hasPilotServiceDetails(prior?.metadata ?? null);
-        const isClinical = requiresClinicalVerification(service.categoryId);
-        if (!typed && isClinical && (service.serviceDetails || (!prior && enabledPilots.has(service.categoryId)))) {
+        const isClinical = requiresProfessionalVerification(service.categoryId);
+        if (!typed && isClinical && (service.serviceDetails || (!prior && (currentProvider.listingReviewStatus === 'pending_review' || enabledPilots.has(service.categoryId))))) {
           throw new ApiError(400, 'service_verification_required', 'Complete category verification before offering this service.');
         }
         if (service.serviceDetails && !typed && !enabledPilots.has(service.categoryId)) {

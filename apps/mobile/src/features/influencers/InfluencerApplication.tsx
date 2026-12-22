@@ -1,5 +1,7 @@
-import React, { useRef, useState } from 'react';
-import { Alert, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Portal } from 'react-native-teleport';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { pickProfilePhoto, type PickedProfilePhoto } from '@/features/profile/utils/profilePhoto';
 import { Button } from '@/shared/components/Button';
@@ -15,21 +17,21 @@ import {
   type IdentityDocumentType,
   type InfluencerApplication,
 } from './applicationApi';
-import { Copy, Field, Notice, Section, errorMessage } from './ui';
+import { Copy, Field, Notice, Page, Section, errorMessage } from './ui';
 
 export const applicationStatus: Record<InfluencerApplication['status'], string> = {
-  pending: 'Under review',
+  pending: 'Waiting for admin approval',
   changes_requested: 'Changes requested',
   approved: 'Approved',
-  rejected: 'Application declined',
+  rejected: 'Application rejected',
   suspended: 'Influencer access suspended',
 };
 
 const applicationStatusCopy: Record<InfluencerApplication['status'], string> = {
-  pending: 'We’ll notify you when your application is reviewed.',
-  changes_requested: 'Update the application below and send it for review again.',
+  pending: 'Once an admin approves your application, you can add businesses for other Knock users.',
+  changes_requested: 'An admin requested changes. Edit your application and submit it for review again.',
   approved: 'Your identity is verified and your application is approved.',
-  rejected: 'You can continue using your personal profile.',
+  rejected: 'An admin rejected your influencer application.',
   suspended: 'You can continue using your personal profile.',
 };
 
@@ -44,29 +46,44 @@ export function InfluencerApplicationPanel({ application, uploadAvailable, refre
   refresh: () => void;
   refreshing: boolean;
 }) {
+  const { colors, typography } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [editingRevision, setEditingRevision] = useState<string>();
+  const revision = application?.decidedAt ?? application?.submittedAt;
+  const editing = application?.status === 'changes_requested' && editingRevision === revision;
+  if (application && !editing) {
+    const changesRequested = application.status === 'changes_requested';
+    const icon = application.status === 'pending' ? 'clock' : changesRequested ? 'edit' : 'heart-off';
+    const accent = application.status === 'rejected' ? colors.error : colors.primary;
+    return (
+      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.statusScreen, { paddingBottom: 24 + insets.bottom }]}>
+        <View style={[styles.statusIcon, { backgroundColor: colors.surfaceMuted }]}>
+          <AppIcon name={icon} size={44} color={accent} />
+        </View>
+        <Text accessibilityRole="header" style={[typography.section, styles.centerText, { color: colors.textPrimary }]}>{applicationStatus[application.status]}</Text>
+        <AppIcon name="heart" size={20} color={accent} />
+        <Text style={[typography.body, styles.centerText, { color: colors.textSecondary }]}>{applicationStatusCopy[application.status]}</Text>
+        {application.reason ? <Copy>{application.reason}</Copy> : null}
+        {changesRequested ? <Button title="Edit application" onPress={() => setEditingRevision(revision)} /> : null}
+        <Button title="Refresh application status" variant="secondary" onPress={refresh} loading={refreshing} />
+      </ScrollView>
+    );
+  }
   return (
-    <>
-      {application ? <Section title={applicationStatus[application.status]}>
-        <Copy>{application ? applicationStatusCopy[application.status] : 'Refer businesses to Knock and earn ₹250 for each eligible new listing.'}</Copy>
-        {application?.reason ? <Copy>{application.reason}</Copy> : null}
-        {application && application.status !== 'changes_requested' ? (
-          <Button title="Refresh application status" variant="secondary" onPress={refresh} loading={refreshing} />
-        ) : null}
-      </Section> : null}
-      {(!application || application.status === 'changes_requested') ? (
-        uploadAvailable ? <ApplicationForm key={application?.submittedAt ?? 'new'} application={application} /> : (
-          <Section title="Identity verification unavailable">
-            <Copy>Identity verification is required to apply. Check again later to submit your application.</Copy>
-            <Button title="Check availability" variant="secondary" onPress={refresh} loading={refreshing} />
-          </Section>
-        )
-      ) : null}
-    </>
+    <Page>
+      {uploadAvailable ? <ApplicationForm key={revision ?? 'new'} application={application} /> : (
+        <Section title="Identity verification unavailable">
+          <Copy>Identity verification is required to apply. Check again later to submit your application.</Copy>
+          <Button title="Check availability" variant="secondary" onPress={refresh} loading={refreshing} />
+        </Section>
+      )}
+    </Page>
   );
 }
 
 function ApplicationForm({ application }: { application: InfluencerApplication | null }) {
   const { colors, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const submit = useSubmitInfluencerApplication();
   const [documentType, setDocumentType] = useState<IdentityDocumentType | null>(application?.documentType ?? null);
@@ -82,6 +99,29 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   const [locating, setLocating] = useState(false);
   const locationRequest = useRef(false);
   const submitting = useRef(false);
+  const [validationToast, setValidationToast] = useState<{ message: string } | null>(null);
+  useEffect(() => {
+    if (!validationToast) return;
+    AccessibilityInfo.announceForAccessibility(validationToast.message);
+    const timer = setTimeout(() => setValidationToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [validationToast]);
+
+  const validateDetails = () => {
+    const message = !(user?.displayName || application?.legalName)?.trim()
+      ? 'Please add your full name in your Knock profile.'
+      : !dateOfBirth ? 'Please select your date of birth.'
+      : !photo && !application?.photoMediaId ? 'Please take or upload your photo.'
+      : !location.trim() ? 'Please enter your location or use current location.'
+      : !documentType ? 'Please select Passport or Driving licence.'
+      : !evidence ? 'Please upload a redacted photo of your selected ID.' : null;
+    if (message) {
+      setValidationToast({ message });
+      return false;
+    }
+    setValidationToast(null);
+    return true;
+  };
 
   const choosePhoto = async (source: 'camera' | 'library') => {
     setNotice(undefined);
@@ -140,7 +180,8 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   };
 
   const send = async () => {
-    if (submitting.current || locationRequest.current || !evidence || !documentType || !consent || !location.trim()) return;
+    if (submitting.current || locationRequest.current || !consent) return;
+    if (!validateDetails() || !evidence || !documentType) return;
     const body = new FormData();
     if (dateOfBirth) body.append('dateOfBirth', dateOfBirth);
     body.append('location', location.trim());
@@ -183,6 +224,13 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   const consentHelp = 'By allowing identity review, you confirm that you covered the personal details listed in the upload instructions. Authorized Knock reviewers can view your image to verify your identity. Knock deletes it after the review decision or after 30 days, whichever comes first.';
   return (
     <View style={styles.form}>
+      {validationToast ? <Portal style={StyleSheet.absoluteFill}>
+        <View pointerEvents="none" style={[styles.toastOverlay, { paddingBottom: insets.bottom + 24 }]}>
+          <View style={[styles.toast, { backgroundColor: colors.textPrimary }]}>
+            <Text accessibilityRole="alert" style={[typography.body, { color: colors.surface }]}>{validationToast.message}</Text>
+          </View>
+        </View>
+      </Portal> : null}
       <View style={styles.heading}>
         <AppIcon name="user-round" size={28} color={colors.textSecondary} />
         <Text accessibilityRole="header" style={[typography.section, { color: colors.textPrimary }]}>Personal details</Text>
@@ -258,8 +306,11 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
         <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>Cover ID numbers, address, date of birth, signature and codes. Keep your name, photo, ID type, issuer and expiry visible.</Text>
         <View style={styles.consent}>
           <PressableScale accessibilityRole="checkbox" accessibilityLabel="Allow identity review"
-            accessibilityState={{ checked: consent, disabled: busy || !evidence }} disabled={busy || !evidence}
-            onPress={() => setConsent(value => !value)} style={styles.consentControl}>
+            accessibilityState={{ checked: consent, disabled: busy || locating }} disabled={busy || locating}
+            onPress={() => {
+              if (consent) { setConsent(false); return; }
+              if (validateDetails()) setConsent(true);
+            }} style={styles.consentControl}>
             <View style={[styles.checkbox, { borderColor: consent ? colors.primary : colors.textSecondary, backgroundColor: consent ? colors.primarySoft : colors.surface }]}>
               {consent ? <AppIcon name="check" size={20} color={colors.primary} /> : null}
             </View>
@@ -280,6 +331,11 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
 }
 
 const styles = StyleSheet.create({
+  statusScreen: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
+  statusIcon: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
+  centerText: { textAlign: 'center', maxWidth: 480 },
+  toastOverlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 20 },
+  toast: { maxWidth: 480, width: '100%', padding: 16, borderRadius: 12 },
   profilePhoto: { width: 104, height: 104, borderRadius: 52 },
   form: { gap: 16, paddingVertical: 12 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },

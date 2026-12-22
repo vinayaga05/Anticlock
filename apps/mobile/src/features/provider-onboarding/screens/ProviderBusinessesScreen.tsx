@@ -1,3 +1,4 @@
+import type { ProviderApplicationSummary } from '@anticlock/contracts';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +13,10 @@ import {
   useProviderApplicationsQuery,
 } from '@/shared/api/providerHooks';
 import { statusLabel } from '@/features/provider-onboarding/utils/formValues';
+
+function isLiveReferral(application: ProviderApplicationSummary) {
+  return application.source === 'influencer' && application.status === 'pending_review' && application.visibility === 'public';
+}
 
 function statusStyle(status: string, theme: ReturnType<typeof useTheme>) {
   if (status === 'approved') return { bg: 'rgba(34, 197, 94, 0.14)', color: theme.colors.success };
@@ -38,19 +43,19 @@ export function ProviderBusinessesScreen() {
     const byStatus = (statuses: string[]) =>
       applications.filter(application => statuses.includes(application.status));
     return [
-      { id: 'live', title: 'Live businesses', items: byStatus(['approved']) },
+      { id: 'live', title: 'Live businesses', items: applications.filter(app => app.status === 'approved' || isLiveReferral(app)) },
       {
         id: 'attention',
         title: 'Needs your attention',
-        items: byStatus(['changes_requested', 'rejected']),
+        items: byStatus(['changes_requested', 'rejected', 'inactive']),
       },
-      { id: 'review', title: 'In review', items: byStatus(['pending_review']) },
+      { id: 'review', title: 'In review', items: byStatus(['pending_review']).filter(app => !isLiveReferral(app)) },
       { id: 'drafts', title: 'Drafts', items: byStatus(['draft']) },
     ].filter(group => group.items.length > 0);
   }, [applications]);
 
   const openApplication = (application: (typeof applications)[number]) => {
-    if (application.status === 'approved' && application.providerId) {
+    if ((application.status === 'approved' || isLiveReferral(application)) && application.providerId) {
       navigation.navigate('BusinessProfile', { providerId: application.providerId });
       return;
     }
@@ -164,7 +169,7 @@ export function ProviderBusinessesScreen() {
                         {categoryText || (editable ? 'Choose your service to continue' : application.providerKind === 'business' ? 'Business' : 'Professional')}
                       </Text>
                       <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
-                        <Text style={[styles.statusText, { color: badge.color }]}>{statusLabel(application.status)}</Text>
+                        <Text style={[styles.statusText, { color: badge.color }]}>{isLiveReferral(application) ? 'Live' : statusLabel(application.status)}</Text>
                       </View>
                     </View>
                     <AppIcon name="chevron-right" size={20} color={theme.colors.textTertiary} />

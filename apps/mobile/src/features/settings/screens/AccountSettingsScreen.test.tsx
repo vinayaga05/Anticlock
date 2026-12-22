@@ -242,6 +242,12 @@ describe('AccountSettingsScreen (profile hub)', () => {
     mockInfluencerStatus = status;
     const { renderer, texts } = render();
     expect(texts()).toContain(status === 'approved' ? 'Influencer' : 'Influencer application');
+    if (status === 'pending') {
+      expect(texts()).toContain('Approval pending');
+      expect(texts()).toContain('Your application is awaiting admin review.');
+    } else {
+      expect(texts()).not.toContain('Approval pending');
+    }
     ReactTestRenderer.act(() => byTestId(renderer, 'switch-active-profile').props.onPress());
     const switchAction = renderer.root.findAll(node => node.props.accessibilityLabel === 'Open Influencer profile' && !!node.props.onPress)[0];
     if (status === 'approved') {

@@ -270,7 +270,7 @@ export async function recordPayment(checkout: Checkout, payment: GatewayPayment)
               await assignSelectedBusinessOwner(tx, application, `razorpay:${session.environment}:${payment.id}`);
               return true;
             } catch (error) {
-              if (error instanceof ApiError && ['owner_assignment_unavailable', 'owner_unavailable'].includes(error.code)) return false;
+              if (error instanceof ApiError && ['owner_assignment_unavailable', 'owner_unavailable', 'influencer_approval_required'].includes(error.code)) return false;
               throw error;
             }
           })()

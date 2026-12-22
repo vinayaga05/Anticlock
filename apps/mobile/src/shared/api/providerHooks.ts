@@ -269,6 +269,7 @@ export function useDeleteProviderApplicationMutation() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['provider'] });
+      qc.invalidateQueries({ queryKey: ['influencers'] });
     },
   });
 }

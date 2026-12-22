@@ -211,7 +211,7 @@ export function ProviderApplicationReviewScreen() {
           {workflow ? <Button title="Customer preview" variant="secondary" onPress={() => setShowPreview(true)} /> : null}
         </View>
 
-        {!isReferralAuthor ? <View style={card}>
+        <View style={card}>
           <Text
             style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
           >
@@ -249,10 +249,10 @@ export function ProviderApplicationReviewScreen() {
           ))}
           {checklist.complete ? (
             <Text style={{ color: theme.colors.textSecondary }}>
-              All required details and documents are in place.
+              All required details are in place.
             </Text>
           ) : null}
-        </View> : null}
+        </View>
 
         {!isReferralAuthor && checklist.documents.length ? <View style={card}>
           <Text
@@ -346,7 +346,7 @@ export function ProviderApplicationReviewScreen() {
         ))}
 
         {isReferralAuthor && SUBMITTABLE.has(app.status) ? (
-          <BusinessOwnerPicker businessId={app.id} />
+          checklist.complete ? <BusinessOwnerPicker businessId={app.id} /> : null
         ) : SUBMITTABLE.has(app.status) ? (
           <>
             <Button

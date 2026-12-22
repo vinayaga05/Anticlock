@@ -721,7 +721,7 @@ export function BusinessProfileScreen() {
     : undefined;
   const activeService = selectedService ?? defaultService;
   const serviceActionsEnabled =
-    business.reviewStatus !== 'pending_review' && !business.availability.temporarilyUnavailable && !isMember;
+    !business.availability.temporarilyUnavailable && !isMember;
   const activeDetails = activeService?.serviceDetails;
   const serviceActionLabel = activeService
     ? activeDetails

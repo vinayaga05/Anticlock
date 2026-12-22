@@ -33,6 +33,7 @@ export function PaymentCheckoutScreen() {
   const [copied, setCopied] = useState(false);
   const verifying = useRef(false);
   const handledCart = useRef(false);
+  const autoOpened = useRef<string | null>(null);
   const ownerId = user?.id;
   const path = `/v1/payments/checkouts/${checkoutId}`;
   const { data: payment, isLoading, isError } = useQuery({
@@ -101,7 +102,7 @@ export function PaymentCheckoutScreen() {
     acknowledgeCheckout(ownerId, checkoutId, 'shop');
   }, [cartSnapshot, checkoutId, ownerId, payment]);
 
-  const pay = async () => {
+  const pay = useCallback(async () => {
     if (nativeCheckoutOpen || verifying.current || busy || !payment?.orderId || !payment.publicKeyId) return;
     const token = getApiToken();
     if (!token) return;
@@ -114,7 +115,7 @@ export function PaymentCheckoutScreen() {
       if (getApiToken() !== token) return;
       store(latest);
       const { orderId, publicKeyId } = latest;
-      if (!orderId || !publicKeyId || latest.amountPaise !== payment.amountPaise) return;
+      if (latest.status !== 'pending' || !orderId || !publicKeyId || latest.amountPaise !== payment.amountPaise) return;
       try {
         // Returning from UPI can foreground Knock without settling the SDK
         // promise. Keep authoritative status checks available during checkout.
@@ -126,8 +127,8 @@ export function PaymentCheckoutScreen() {
               : latest.kind === 'business_publication' ? 'Business publication' : 'Shop order',
             theme: { color: theme.colors.primary },
           }),
-        ).catch(error => {
-          if (awaitingCallback && getApiToken() === token) reportCheckoutError(latest.kind, error);
+        ).catch(checkoutError => {
+          if (awaitingCallback && getApiToken() === token) reportCheckoutError(latest.kind, checkoutError);
           return undefined;
         });
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -143,7 +144,7 @@ export function PaymentCheckoutScreen() {
           const verified = await apiClient.post<PaymentPurchase>(`${path}/verify`, callback.data);
           if (getApiToken() === token) store(verified);
         }
-      } catch (error) {
+      } catch {
         // SDK errors and missing callbacks are not authoritative payment outcomes.
         if (getApiToken() === token) reportDiagnostic('payment_status_unavailable');
       }
@@ -158,12 +159,19 @@ export function PaymentCheckoutScreen() {
       setChecked(true);
       setBusy(false);
     }
-  };
+  }, [busy, payment, path, store, theme.colors.primary]);
 
   const history = payment?.kind === 'business_publication' ? 'InfluencerWorkspace'
     : payment?.kind === 'shop' ? 'MyOrders' : 'MyBookings';
   const canPay = !error && checked && payment?.orderId && payment.publicKeyId && payment.status === 'pending';
   const finished = payment?.fulfillment === 'fulfilled';
+  useEffect(() => {
+    if (!params.autoOpen || payment?.kind !== 'business_publication' || !focused || !canPay || busy || nativeCheckoutOpen || verifying.current
+      || reviewedPaise === undefined || reviewedPaise !== payment?.amountPaise
+      || autoOpened.current === checkoutId) return;
+    autoOpened.current = checkoutId;
+    void pay();
+  }, [params.autoOpen, focused, canPay, busy, reviewedPaise, payment?.kind, payment?.amountPaise, checkoutId, pay]);
   const line = (label: string, amount: number) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
       <Text style={{ color: theme.colors.textSecondary }}>{label}</Text>

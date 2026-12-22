@@ -4,6 +4,7 @@ import type {
   ProviderMembershipRole,
   PublisherProfileType,
 } from "@anticlock/contracts";
+import { liveReferredProvider } from '../provider/referredListingAccess.js';
 import { db } from "../db/client.js";
 import { influencerProfiles } from "../db/influencerSchema.js";
 import { mediaService } from "../media/MediaService.js";
@@ -301,7 +302,7 @@ export async function resolveOwnedPublisher(
         eq(providerMemberships.mobileUserId, ownerUserId),
         eq(providerMemberships.providerId, id),
         eq(providers.status, "active"),
-        eq(providers.listingReviewStatus, 'approved')
+        or(eq(providers.listingReviewStatus, 'approved'), liveReferredProvider)
       )
     )
     .limit(1);
@@ -340,7 +341,7 @@ export async function listOwnedPublishers(
       and(
         eq(providerMemberships.mobileUserId, ownerUserId),
         eq(providers.status, "active"),
-        eq(providers.listingReviewStatus, 'approved')
+        or(eq(providers.listingReviewStatus, 'approved'), liveReferredProvider)
       )
     )
     .orderBy(providers.createdAt);

@@ -849,6 +849,50 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     assert.equal(review.json.data.duplicates[0].exact, true);
   });
 
+  it('ignores sparse influencer starts, lists meaningful drafts and allows draft deletion', async () => {
+    const { influencerApplications } = await import('../db/influencerApplicationSchema.js');
+    await db.insert(influencerApplications).values({ mobileUserId: REFERRER, status: 'approved', legalName: 'Referrer',
+      email: 'fixture@example.com', phone: '+919876000000', documentType: 'passport', consentVersion: 'fixture', identityVerifiedAt: new Date() })
+      .onConflictDoUpdate({ target: influencerApplications.mobileUserId, set: { status: 'approved' } });
+    const directIds: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const response = await call('REFERRER', 'POST', '/v1/provider/applications', {});
+      assert.equal(response.status, 201, JSON.stringify(response.json));
+      directIds.push(response.json.application.id);
+    }
+    const drafts: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const response = await call('REFERRER', 'POST', '/v1/provider/applications', { source: 'influencer' });
+      assert.equal(response.status, 201, JSON.stringify(response.json));
+      drafts.push(response.json.application.id);
+    }
+    const path = `/v1/provider/applications/${drafts[0]}`;
+    assert.equal((await call('REFERRER', 'PATCH', path, { commonPayload: { basic: { providerName: 'Name only' } } })).status, 200);
+    assert.equal((await call('REFERRER', 'PUT', `${path}/services`, { categoryIds: [categoryId] })).status, 200);
+    assert.equal((await call('REFERRER', 'GET', '/v1/influencers/businesses')).json.businesses.length, 0);
+    assert.equal((await call('REFERRER', 'PATCH', path, { commonPayload: { basic: {
+      providerName: 'Meaningful draft', contactPerson: 'Owner', mobile: '9876543210', email: 'draft@example.test',
+    } } })).status, 200);
+    const list = await call('REFERRER', 'GET', '/v1/influencers/businesses');
+    assert.deepEqual(list.json.businesses.map((row: Json) => row.id), [drafts[0]]);
+    assert.equal((await call('OTHER', 'DELETE', path)).status, 404);
+    for (const id of drafts.slice(1, 10)) {
+      const draftPath = `/v1/provider/applications/${id}`;
+      assert.equal((await call('REFERRER', 'PUT', `${draftPath}/services`, { categoryIds: [categoryId] })).status, 200);
+      assert.equal((await call('REFERRER', 'PATCH', draftPath, { commonPayload: { basic: {
+        providerName: 'Business draft', contactPerson: 'Owner', mobile: '9876543210', email: 'draft@example.test',
+      } } })).status, 200);
+    }
+    assert.equal((await call('REFERRER', 'GET', '/v1/influencers/businesses')).json.businesses.length, 10);
+    const limited = await call('REFERRER', 'POST', '/v1/provider/applications', { source: 'influencer' });
+    assert.equal(limited.json.error.code, 'too_many_drafts');
+    assert.equal((await call('REFERRER', 'DELETE', path)).status, 200);
+    assert.equal((await call('REFERRER', 'GET', '/v1/influencers/businesses')).json.businesses.length, 9);
+    for (const id of [...directIds, ...drafts.slice(1)]) {
+      assert.equal((await call('REFERRER', 'DELETE', `/v1/provider/applications/${id}`)).status, 200);
+    }
+  });
+
   it('keeps a paid referral draft with the influencer until verified Razorpay capture', async () => {
     const { eq } = await import('drizzle-orm');
     const { influencerApplications } = await import('../db/influencerApplicationSchema.js');
@@ -861,7 +905,12 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     appIds.push(id);
     const path = `/v1/provider/applications/${id}`;
     const name = `Paid referral ${runId}`;
-    assert.equal((await call('REFERRER', 'PATCH', path, { commonPayload: { basic: { providerName: name } } })).status, 200);
+    const incomplete = await call('REFERRER', 'POST', `/v1/influencers/businesses/${id}/select-owner`, { ownerId: OWNER });
+    assert.equal(incomplete.status, 400);
+    const intro = await upload('REFERRER', id, 'profile.introVideo', 'profile', 'video');
+    const profile = completePayload(name).commonPayload;
+    assert.equal((await call('REFERRER', 'PATCH', path, { commonPayload: { ...profile, profile: { ...profile.profile, introVideoMediaId: intro.mediaId } } })).status, 200);
+    assert.equal((await call('REFERRER', 'PUT', `${path}/services`, { categoryIds: [categoryId] })).status, 200);
     await db.update(schema.providerApplications).set({ publicationAmountPaise: 99_900 }).where(eq(schema.providerApplications.id, id));
     const selected = await call('REFERRER', 'POST', `/v1/influencers/businesses/${id}/select-owner`, { ownerId: OWNER });
     assert.equal(selected.json.business.ownerStatus, 'selected');
@@ -908,6 +957,9 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
       assert.equal(checkout.json.kind, 'business_publication');
       assert.equal(checkout.json.amountPaise, 99_900);
       assert.equal(checkout.json.status, 'pending', JSON.stringify(gatewayRequests));
+      const deletion = await call('REFERRER', 'DELETE', path);
+      assert.equal(deletion.status, 409);
+      assert.equal(deletion.json.error.code, 'payment_in_progress');
       assert.ok(receipt);
       assert.equal((await call('OWNER', 'GET', path)).status, 404);
       const callback = {
@@ -931,6 +983,8 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
       assert.equal(stored.mobileUserId, OWNER);
       assert.equal(stored.referrerId, REFERRER);
       assert.ok(stored.publicationPaymentVerifiedAt);
+      assert.ok(stored.providerId);
+      assert.equal(stored.publicationVisibility, 'public');
       const [referral] = (await call('REFERRER', 'GET', '/v1/influencers/businesses')).json.businesses
         .filter((item: Json) => item.id === id);
       assert.equal(referral.ownerStatus, 'accepted');
@@ -975,44 +1029,56 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     await freePublication(first.id);
     await freePublication(second.id);
     const select = (id: string, ownerId: string) => call('REFERRER', 'POST', `${businessesPath}/${id}/select-owner`, { ownerId });
-    const initial = (await select(first.id, OWNER)).json.business;
+    assert.equal((await select(first.id, REFERRER)).status, 400);
+    const assignment = await select(first.id, OWNER);
+    assert.equal(assignment.status, 200, JSON.stringify(assignment.json));
+    const initial = assignment.json.business;
     assert.equal(initial.ownerStatus, 'accepted');
-    assert.equal((await select(second.id, OTHER)).json.business.ownerStatus, 'accepted');
+    assert.equal((await select(first.id, OWNER)).json.business.providerId, initial.providerId);
+    const secondBusiness = (await select(second.id, OTHER)).json.business;
+    assert.equal(secondBusiness.ownerStatus, 'accepted');
+    assert.ok(secondBusiness.providerId);
     assert.equal((await select(first.id, OTHER)).status, 404);
     const history = (await call('REFERRER', 'GET', businessesPath)).json.businesses.find((item: Json) => item.id === first.id);
     assert.equal(history.ownerName != null, true);
     assert.equal(history.history.some((item: Json) => item.action === 'business_referral.owner_assigned'), true);
     assert.equal((await call('REFERRER', 'GET', first.path)).status, 404);
     assert.equal((await call('OWNER', 'GET', first.path)).status, 200);
-    const changed = await call('OWNER', 'PATCH', first.path, {
-      commonPayload: { basic: { ...completePayload(name).commonPayload.basic, contactPerson: 'New contact name' } },
-      aadhaarNumber: '234567890123',
-    });
-    assert.equal(changed.status, 200, JSON.stringify(changed.json));
-    await upload('OWNER', first.id, 'identity.aadhaarDocument', 'document');
-    await upload('OWNER', first.id, 'identity.idDocument', 'document');
-    const submission = await call('OWNER', 'POST', `${first.path}/submit`);
-    assert.equal(submission.status, 200, JSON.stringify(submission.json));
-    assert.equal(submission.json.application.visibility, 'private');
-    assert.equal((await call('REFERRER', 'POST', `${businessesPath}/${first.id}/confirm`, { version: initial.version })).status, 409);
-    const list = await call('REFERRER', 'GET', businessesPath);
-    const toConfirm = list.json.businesses.find((item: Json) => item.id === first.id);
-    assert.equal(toConfirm.canConfirm, true);
-    const publicPending = await call('REFERRER', 'POST', `${businessesPath}/${first.id}/confirm`, { version: toConfirm.version });
-    assert.equal(publicPending.status, 200, JSON.stringify(publicPending.json));
-    assert.equal(publicPending.json.business.visibility, 'public');
-    const providerId = publicPending.json.business.providerId;
+    assert.equal(initial.visibility, 'public');
+    const providerId = initial.providerId;
+    assert.ok(providerId);
+    assert.ok((await listOwnedPublishers(OWNER)).some((item: Json) => item.ref.id === providerId));
+    assert.ok(!(await listOwnedPublishers(REFERRER)).some((item: Json) => item.ref.id === providerId));
+    const ownerProfile = await call('OWNER', 'GET', `/v1/business-profiles/${providerId}`);
+    assert.equal(ownerProfile.json.business.viewer.canManage, true, JSON.stringify(ownerProfile.json));
+    assert.equal(ownerProfile.json.business.viewer.canPublish, true);
     const profileUrl = `/v1/business-profiles/${providerId}`;
+    assert.equal((await call('REFERRER', 'PATCH', profileUrl, { tagline: 'Unauthorized edit' })).status, 403);
+    const reviewURL = `/admin/business-review/${first.id}`;
+    const beforeEdit = (await call('admin', 'GET', reviewURL)).json.data;
+    const ownerEdit = await call('OWNER', 'PATCH', profileUrl, { tagline: 'Edited by the owner' });
+    assert.equal(ownerEdit.status, 200, JSON.stringify(ownerEdit.json));
     const publicProfile = await call('OTHER', 'GET', profileUrl);
     assert.equal(publicProfile.status, 200, JSON.stringify(publicProfile.json));
+    assert.equal(publicProfile.json.business.tagline, 'Edited by the owner');
+    assert.ok(publicProfile.json.business.introVideoUrl);
     assert.equal(publicProfile.json.business.verified, false);
     assert.doesNotMatch(JSON.stringify(publicProfile.json), /234567890123|aadhaar|document/i);
 
-    const reviewURL = `/admin/business-review/${first.id}`;
+    const stale = await call('admin', 'POST', `${reviewURL}/review`, { action: 'approve', version: beforeEdit.version });
+    assert.equal(stale.status, 409, JSON.stringify(stale.json));
+    assert.equal(stale.json.error.code, 'stale_listing');
+    assert.equal((await call('admin', 'GET', reviewURL)).json.data.details.tagline, 'Edited by the owner');
     const review = async (action: string, reason?: string) => {
       const info = (await call('admin', 'GET', reviewURL)).json.data;
       return call('admin', 'POST', `${reviewURL}/review`, { action, version: info.version, ...(reason ? { reason } : {}) });
     };
+    const rejected = await call('admin', 'POST', `/admin/business-review/${second.id}/review`, {
+      action: 'reject', version: (await call('admin', 'GET', `/admin/business-review/${second.id}`)).json.data.version, reason: 'Fixture rejection',
+    });
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+    assert.equal((await listOwnedPublishers(OTHER)).some((item: Json) => item.ref.id === secondBusiness.providerId), false);
+    assert.equal((await call('OTHER', 'PATCH', `/v1/business-profiles/${secondBusiness.providerId}`, { tagline: 'Hidden listing' })).status, 404);
     const row = (await call('admin', 'GET', reviewURL)).json.data;
     const approve = () => call('admin', 'POST', `${reviewURL}/review`, { action: 'approve', version: row.version });
     const decisions = await Promise.all([approve(), approve()]);

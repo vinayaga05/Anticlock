@@ -56,9 +56,11 @@ import {
 import { computeApplicationReadiness, pilotOfferingTerms } from './applicationReadiness.js';
 import { ensureProviderIntroClip } from '../content/ContentPublishingService.js';
 import { requireApprovedInfluencerApplication } from '../influencers/InfluencerApplicationService.js';
+import { requiresProfessionalVerification } from './referredListingAccess.js';
+import { checkouts } from '../payments/paymentSchema.js';
 import { businessReferralEarnings } from '../db/businessReferralSchema.js';
 import {
-  assertReferralDraftEditable, findBusinessDuplicates, hideBusinessListing, isPublicationOwnerActive, lockListingDecisions,
+  assertReferralDraftEditable, hasReferralDraftProgress, findBusinessDuplicates, hideBusinessListing, isPublicationOwnerActive, loadReferralReviewSnapshot, lockListingDecisions,
   notifyBusinessReferral, publicationBlockers, publicationFee, summarizePublication,
 } from './businessPublication.js';
 
@@ -247,6 +249,8 @@ async function buildReadiness(row: ApplicationRow, categoryIds: string[], dbRead
     documentFieldKeys: docs.map(d => d.fieldKey),
     hasAadhaar,
     workflow: row.workflowSnapshot,
+    referredBusiness: row.submissionSource === 'influencer' &&
+      (row.ownerInviteState !== 'accepted' || !categoryIds.some(requiresProfessionalVerification)),
   });
 }
 
@@ -396,10 +400,23 @@ export class ProviderApplicationService {
         )).orderBy(desc(providerApplications.updatedAt)).limit(1);
         if (existing) return existing;
       }
-      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(providerApplications)
-        .where(and(eq(providerApplications.mobileUserId, mobileUserId), eq(providerApplications.status, 'draft')));
-      if (count >= MAX_OPEN_DRAFTS) {
-        throw appError(`You already have ${count} unfinished businesses. Finish or delete one first.`, 'too_many_drafts', 409);
+      if (referred) {
+        const drafts = await tx.select().from(providerApplications).where(and(
+          eq(providerApplications.mobileUserId, mobileUserId),
+          eq(providerApplications.submissionSource, 'influencer'),
+          eq(providerApplications.status, 'draft'),
+        ));
+        const categories = await Promise.all(drafts.map(draft => getCategoryIds(draft.id, tx)));
+        const count = drafts.filter((draft, index) => hasReferralDraftProgress(draft, categories[index]!.length)).length;
+        if (count >= MAX_OPEN_DRAFTS) {
+          throw appError('You have 10 business drafts. Finish or delete one first.', 'too_many_drafts', 409);
+        }
+      } else {
+        const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(providerApplications)
+          .where(and(eq(providerApplications.mobileUserId, mobileUserId), eq(providerApplications.submissionSource, 'direct'), eq(providerApplications.status, 'draft')));
+        if (count >= MAX_OPEN_DRAFTS) {
+          throw appError(`You already have ${count} unfinished businesses. Finish or delete one first.`, 'too_many_drafts', 409);
+        }
       }
 
       const [created] = await tx.insert(providerApplications).values({
@@ -609,6 +626,11 @@ export class ProviderApplicationService {
       if (row.status === 'approved' || row.providerId || row.ownerInviteState === 'accepted') {
         throw appError('An accepted or published business cannot be deleted from the app', 'invalid_status', 409);
       }
+      const [checkout] = await tx.select({ id: checkouts.id }).from(checkouts).where(and(
+        eq(checkouts.kind, 'business_publication'), eq(checkouts.purchaseId, applicationId),
+        inArray(checkouts.status, ['creating', 'pending', 'captured', 'free']),
+      )).limit(1);
+      if (checkout) throw appError('A payment is in progress for this draft. Complete the payment before deleting it.', 'payment_in_progress', 409);
       await tx.delete(providerApplications).where(eq(providerApplications.id, applicationId));
     });
   }
@@ -954,12 +976,13 @@ export class ProviderApplicationService {
     const now = new Date();
     let earned = false;
     const updatedRow = await db.transaction(async tx => {
-      const [row] = await tx
+      const [application] = await tx
         .select()
         .from(providerApplications)
         .where(eq(providerApplications.id, applicationId))
         .for('update');
-      if (!row) throw appError('Application not found', 'not_found', 404);
+      if (!application) throw appError('Application not found', 'not_found', 404);
+      const row = await loadReferralReviewSnapshot(application, tx);
       const previousStatus = normalizeProviderApplicationStatus(row.status);
       if (body.version !== undefined && row.updatedAt.getTime() !== body.version) {
         throw appError('This listing changed. Refresh it before reviewing.', 'stale_listing', 409);
@@ -1013,10 +1036,17 @@ export class ProviderApplicationService {
             readiness.missing,
           );
         }
+        // The owner may already have edited a live referral after handoff.
+        let providerId = row.providerId;
+        if (row.submissionSource === 'influencer' && providerId && row.publicationVisibility === 'public') {
+          await tx.update(providers).set({ listingReviewStatus: 'approved', updatedAt: now }).where(eq(providers.id, providerId));
+        } else {
+          providerId = await this.createBusinessProfile(tx, row, categoryIds, auth.sub);
+        }
         update = {
           status: 'approved',
           providerKind: 'business',
-          providerId: await this.createBusinessProfile(tx, row, categoryIds, auth.sub),
+          providerId,
           reviewNotes: body.notes?.trim() || null,
         };
       }
@@ -1080,13 +1110,19 @@ export class ProviderApplicationService {
     return this.getApplicationAdmin(applicationId);
   }
 
+  async referralReadiness(tx: ApplicationTransaction, row: ApplicationRow) {
+    return buildReadiness(row, await getCategoryIds(row.id, tx), tx);
+  }
+
   async publishPending(tx: ApplicationTransaction, row: ApplicationRow, categoryIds?: string[]) {
     if (row.businessType === 'ECOMMERCE_SELLER') return row;
     if (row.status !== 'pending_review' || publicationBlockers(row).length) return row;
+    const categories = categoryIds ?? await getCategoryIds(row.id, tx);
+    if (row.submissionSource === 'influencer' && (row.reviewedAt || categories.some(requiresProfessionalVerification))) return row;
     await lockListingDecisions(tx);
     if (!await isPublicationOwnerActive(row, tx)) return row;
     if ((await findBusinessDuplicates(row, tx)).length) return row;
-    const providerId = await this.createBusinessProfile(tx, row, categoryIds ?? await getCategoryIds(row.id, tx));
+    const providerId = await this.createBusinessProfile(tx, row, categories);
     const [published] = await tx.update(providerApplications).set({ providerId, publicationVisibility: 'public' })
       .where(eq(providerApplications.id, row.id)).returning();
     return published!;

@@ -247,7 +247,8 @@ test('does not attach photo actions when only business placeholders are shown', 
   expect(actions('Open business logo')).toHaveLength(0);
 });
 
-test('customer storefront has a real contextual booking action and no owner controls', async () => {
+test.each(['approved', 'pending_review'] as const)('customer can book an available %s storefront without owner controls', async reviewStatus => {
+  mockBusiness = businessFixture({ reviewStatus, verified: reviewStatus === 'approved' });
   render();
   expect(
     renderer.root.findAllByProps({ testID: 'business-owner-controls' }),
@@ -256,6 +257,7 @@ test('customer storefront has a real contextual booking action and no owner cont
   expect(mockNavigate).toHaveBeenCalledWith('BusinessBooking', {
     providerId: mockBusinessId,
     categoryId: 'yoga-service',
+    discoverySurface: 'profile',
   });
   expect(actions('Edit profile')).toHaveLength(0);
   expect(actions('Manage services')).toHaveLength(0);

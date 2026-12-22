@@ -256,6 +256,8 @@ export function AccountSettingsScreen() {
             {isApiEnabled ? (
               <SettingsRow
                 label={influencerLabel}
+                chip={influencerApplication?.status === 'pending' ? { label: 'Approval pending', tone: 'warning' } : null}
+                description={influencerApplication?.status === 'pending' ? 'Your application is awaiting admin review.' : undefined}
                 icon="clapperboard"
                 iconTint={mintIcon}
                 divider={false}

@@ -135,7 +135,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InfluencerCollaboration: { collaborationId: string; businessId?: string };
   InfluencerPromotionMetrics: { promotionId: string };
   Checkout: { quote: { recipientId: string; productId: string; pricePaise: number; name: string } } | undefined;
-  PaymentCheckout: { checkoutId: string; reviewedPaise?: number; cartSnapshot?: string };
+  PaymentCheckout: { checkoutId: string; reviewedPaise?: number; cartSnapshot?: string; autoOpen?: boolean };
   FlashComposer: { publisherProfileId?: string; publisherProfileType?: 'personal' | 'business'; initialMedia?: 'photo' | 'video' } | undefined;
   FlashProfileSearch: undefined;
   LiveSetup: { scheduleId?: string; scheduleViewer?: GroupViewer } | undefined;
@@ -236,6 +236,7 @@ type SharedSettingsRoutes = {
   MyBookings: undefined;
   BookingDetail: { bookingId: string };
   Notifications: undefined;
+  InfluencerBusinessList: undefined;
   InfluencerWorkspace: { initialTab?: 'Businesses' | 'Earnings' | 'Settings' } | undefined;
   InfluencerCommerce: { section: 'profile' | 'campaigns' | 'earnings' };
   BusinessInvitations: undefined;

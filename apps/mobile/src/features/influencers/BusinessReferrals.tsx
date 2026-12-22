@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useProfileSearch, type ProfileSearchItem } from '@/shared/api/profileSearch';
@@ -7,6 +7,7 @@ import { Button } from '@/shared/components/Button';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useAuth } from '@/shared/context/AuthProvider';
+import { useDeleteProviderApplicationMutation } from '@/shared/api/providerHooks';
 import { useStartPayment } from '@/features/payments/paymentApi';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { RootStackParamList } from '@/shared/navigation/types';
@@ -17,153 +18,112 @@ import {
 } from './businessReferralApi';
 import { Copy, Field, Notice, Page, QueryState, Section, dateLabel, errorMessage, money, readableStatus } from './ui';
 
-const ownerStatus: Record<BusinessReferral['ownerStatus'], string> = {
-  not_required: 'Choose an owner',
-  selected: 'Owner selected · awaiting influencer payment',
-  pending: 'Waiting for owner',
-  accepted: 'Assigned to owner',
-  declined: 'Owner declined',
-  expired: 'Invitation expired',
-  revoked: 'Invitation revoked',
-};
-
 const reviewStatus: Record<BusinessReferral['reviewStatus'], string> = {
   draft: 'Draft',
-  pending_review: 'Pending admin review',
-  approved: 'Admin Approved',
+  pending_review: 'In review',
+  approved: 'Live',
   changes_requested: 'Changes requested',
   rejected: 'Rejected',
-  unpublished: 'Unpublished',
+  unpublished: 'Unavailable',
 };
 
-function BusinessDetails({ business }: { business: BusinessReferral }) {
-  const { description, address, phone, email, website, categoryNames, hours, modes } = business.details;
-  const workingDays = Array.isArray(hours?.days) ? hours.days.map(readableStatus) : [];
-  const openingHours = hours?.opens && hours.closes ? `${hours.opens}–${hours.closes}` : '';
-  const hoursText = [workingDays.join(', '), openingHours].filter(Boolean).join(' · ');
-  const serviceModes = [
-    modes?.atLocation && 'At business location',
-    modes?.homeVisit && 'Home visit',
-    modes?.online && 'Online',
-  ].filter(Boolean);
-  return (
-    <>
-      {description ? <Copy>{description}</Copy> : null}
-      {categoryNames?.length ? <Copy>Categories · {categoryNames.join(', ')}</Copy> : null}
-      {serviceModes.length ? <Copy>Services · {serviceModes.join(', ')}</Copy> : null}
-      {address ? <Copy>Address · {address}</Copy> : null}
-      {hoursText ? <Copy>Business hours · {hoursText}</Copy> : null}
-      {phone ? <Copy>Business phone · {phone}</Copy> : null}
-      {email ? <Copy>Business email · {email}</Copy> : null}
-      {website ? <Copy>Website · {website}</Copy> : null}
-    </>
-  );
-}
-
-function BusinessReferralCard({ business }: { business: BusinessReferral }) {
+function BusinessReferralCard({ business, refresh }: { business: BusinessReferral; refresh: () => void }) {
   const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user } = useAuth();
   const startPayment = useStartPayment(user?.id);
   const action = useBusinessReferralAction();
+  const remove = useDeleteProviderApplicationMutation();
   const [notice, setNotice] = useState<string>();
   const [paying, setPaying] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const { id, canEdit, canConfirm, categoryIds } = business;
   const awaitingPayment = business.ownerStatus === 'selected' && business.paymentStatus === 'required';
-  const statusLabel = awaitingPayment ? 'Payment needed' : canConfirm ? 'Confirm details' : reviewStatus[business.reviewStatus];
-  const edit = () => categoryIds.length
-    ? navigation.navigate('ProviderApplicationForm', { applicationId: id })
-    : navigation.navigate('ProviderApplicationServices', { applicationId: id });
-  const update = async () => {
-    setNotice(undefined);
-    try {
-      await action.mutateAsync({ action: 'confirm', businessId: id, version: business.version });
-    }
-    catch (error) { setNotice(errorMessage(error)); }
-  };
+  const status = business.visibility === 'public' ? 'Live' :
+    awaitingPayment ? 'Payment needed' : business.canConfirm ? 'Confirmation needed' : reviewStatus[business.reviewStatus];
+  const edit = () => business.categoryIds.length
+    ? navigation.navigate('ProviderApplicationForm', { applicationId: business.id })
+    : navigation.navigate('ProviderApplicationServices', { applicationId: business.id });
+  const deleteDraft = () => Alert.alert('Delete draft?', `Delete ${business.name}?`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: () => {
+      void remove.mutateAsync(business.id).then(refresh).catch(error => setNotice(errorMessage(error)));
+    } },
+  ]);
   return (
-    <Section title={business.name}>
-      <View style={[styles.statusLabel, { backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radius.md }]}>
-        <Copy strong>{statusLabel}</Copy>
+    <View style={[styles.businessCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <View style={[styles.businessIcon, { backgroundColor: theme.colors.primarySoft }]}>
+        <AppIcon name="store" size={22} color={theme.colors.primary} />
       </View>
-      <Copy>{business.visibility === 'public' ? 'Public' : 'Private'} · Updated {dateLabel(business.updatedAt)}</Copy>
-      {awaitingPayment ? <Copy>The draft stays here until your payment is verified.</Copy> : null}
-      {business.reason ? <Copy>{business.reason}</Copy> : null}
-      {canConfirm ? <BusinessDetails business={business} /> : null}
-      {notice ? <Notice message={notice} /> : null}
-      {awaitingPayment ? <Button title={`Pay ${money(business.paymentAmountPaise)} and assign owner`}
-        loading={paying} onPress={() => { void (async () => {
+      <View style={styles.ownerName}>
+        <Text numberOfLines={1} style={[theme.typography.body, styles.businessName, { color: theme.colors.textPrimary }]}>{business.name}</Text>
+        <Text style={[theme.typography.bodySmall, { color: theme.colors.textSecondary }]}>{status}{business.ownerName ? ` · ${business.ownerName}` : ''}</Text>
+        {notice ? <Notice message={notice} /> : null}
+      </View>
+      {business.canEdit ? <>
+        <PressableScale accessibilityLabel={`Edit ${business.name}`} onPress={edit} style={styles.iconAction}>
+          <AppIcon name="edit" size={20} color={theme.colors.primary} />
+        </PressableScale>
+        <PressableScale accessibilityLabel={`Delete ${business.name}`} disabled={remove.isPending || paying} onPress={deleteDraft} style={styles.iconAction}>
+          <AppIcon name="trash" size={20} color={theme.colors.error} />
+        </PressableScale>
+      </> : null}
+      {business.visibility === 'public' && business.providerId ? <PressableScale accessibilityLabel={`View ${business.name}`}
+        style={styles.iconAction} onPress={() => navigation.navigate('BusinessProfile', { providerId: business.providerId! })}>
+        <AppIcon name="chevron-right" size={22} color={theme.colors.textSecondary} />
+      </PressableScale> : null}
+      {awaitingPayment ? <Button title={`Pay ${money(business.paymentAmountPaise)}`} loading={paying} onPress={() => {
+        void (async () => {
           setPaying(true);
           setNotice(undefined);
           try {
-            const checkout = await startPayment({ kind: 'business_publication', applicationId: id });
+            const checkout = await startPayment({ kind: 'business_publication', applicationId: business.id });
             navigation.navigate('PaymentCheckout', { checkoutId: checkout.checkoutId, reviewedPaise: checkout.amountPaise });
           } catch (error) { setNotice(errorMessage(error)); }
           finally { setPaying(false); }
-        })(); }} /> : null}
-      {canConfirm ? <Button title="Confirm updated details" variant={awaitingPayment ? 'secondary' : 'primary'}
-        loading={action.isPending} onPress={() => void update()} /> : null}
-      {canEdit ? <Button title="Resume draft" variant={awaitingPayment || canConfirm ? 'secondary' : 'primary'}
-        disabled={paying} onPress={edit} /> : null}
-      {business.visibility === 'public' && business.providerId ? (
-        <Button title="View listing" variant={awaitingPayment || canConfirm || canEdit ? 'secondary' : 'primary'} onPress={() => {
-          if (business.providerId) navigation.navigate('BusinessProfile', { providerId: business.providerId });
-        }} />
-      ) : null}
-      <PressableScale
-        accessibilityLabel={`Details and history for ${business.name}`}
-        accessibilityState={{ expanded }}
-        onPress={() => setExpanded(value => !value)}
-        style={[styles.detailsToggle, { borderTopColor: theme.colors.border }]}
-      >
-        <View style={styles.ownerName}><Copy strong>Details and history</Copy></View>
-        <AppIcon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} color={theme.colors.textSecondary} />
-      </PressableScale>
-      {expanded ? (
-        <>
-          <Copy>{ownerStatus[business.ownerStatus]}</Copy>
-          {business.ownerName ? <Copy>Selected owner · {business.ownerName}</Copy> : null}
-          <Copy>{business.influencerStatus === 'confirmed' ? 'Details confirmed' : 'Details need your confirmation'}</Copy>
-          {business.paymentStatus === 'required' ? <Copy>Publication fee · {money(business.paymentAmountPaise)}</Copy> : null}
-          {business.paymentStatus === 'verified' ? <Copy>Publication payment verified</Copy> : null}
-          {awaitingPayment ? <Button title="Change selected owner" variant="secondary" disabled={paying}
-            onPress={() => navigation.navigate('ProviderApplicationReview', { applicationId: id })} /> : null}
-          {!canConfirm ? <BusinessDetails business={business} /> : null}
-          <Copy strong>History</Copy>
-          <Copy>{dateLabel(business.updatedAt)} · {reviewStatus[business.reviewStatus]}</Copy>
-          {business.history.map((event, index) => <View key={`${event.createdAt}:${index}`} style={styles.earningEvent}>
-            <Copy>{readableStatus(event.action.replace(/^[^.]+\./, ''))} · {dateLabel(event.createdAt)}</Copy>
-            {event.reason ? <Copy>{event.reason}</Copy> : null}
-          </View>)}
-        </>
-      ) : null}
-    </Section>
+        })();
+      }} /> : null}
+      {business.canConfirm ? <View style={styles.confirmDetails}>
+        {business.details.description ? <Copy>{business.details.description}</Copy> : null}
+        {business.details.categoryNames?.length ? <Copy>{business.details.categoryNames.join(', ')}</Copy> : null}
+        {business.details.address ? <Copy>{business.details.address}</Copy> : null}
+        {business.details.phone ? <Copy>{business.details.phone}</Copy> : null}
+        {business.details.email ? <Copy>{business.details.email}</Copy> : null}
+        {business.details.website ? <Copy>{business.details.website}</Copy> : null}
+      </View> : null}
+      {business.canConfirm ? <Button title="Confirm details" loading={action.isPending} onPress={() => {
+        void action.mutateAsync({ action: 'confirm', businessId: business.id, version: business.version })
+          .catch(error => setNotice(errorMessage(error)));
+      }} /> : null}
+    </View>
   );
 }
 
 export function InfluencerBusinessesTab() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  return (
+    <Page>
+      <Section title="Businesses">
+        <Button title="New business" icon="plus" onPress={() => navigation.navigate('ProviderApplicationStart', { source: 'influencer' })} />
+        <Button title="My businesses" variant="secondary" icon="store" onPress={() => navigation.navigate('InfluencerBusinessList')} />
+      </Section>
+    </Page>
+  );
+}
+
+export function InfluencerBusinessList() {
   const query = useInfluencerBusinesses();
   const { refetch } = query;
   useFocusEffect(useCallback(() => { void refetch(); }, [refetch]));
   const businesses = query.data?.businesses ?? [];
   return (
     <Page>
-      <Section title="Business referrals">
-        {query.data && !businesses.length ? <Copy>Start a draft, choose a Knock owner, and pay the publication fee to assign it automatically.</Copy> : null}
-        <Button title="New Business" icon="plus" onPress={() => navigation.navigate('ProviderApplicationStart', { source: 'influencer' })} />
-      </Section>
       <QueryState loading={query.isLoading} error={query.error} reload={() => refetch()} />
-      {businesses.map(business => <BusinessReferralCard key={business.id} business={business} />)}
-      <Button title="Shop campaigns" variant="secondary" icon="clapperboard"
-        onPress={() => navigation.navigate('InfluencerCommerce', { section: 'campaigns' })} />
+      {query.data && !businesses.length ? <Copy>No businesses yet.</Copy> : null}
+      {businesses.map(business => <BusinessReferralCard key={business.id} business={business} refresh={() => { void refetch(); }} />)}
     </Page>
   );
 }
 
 export function InfluencerEarningsTab() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const query = useBusinessEarnings();
   const { refetch } = query;
   useFocusEffect(useCallback(() => { void refetch(); }, [refetch]));
@@ -197,8 +157,6 @@ export function InfluencerEarningsTab() {
           ))}
         </>
       ) : null}
-      <Button title="Shop commission and payouts" variant="secondary" icon="activity"
-        onPress={() => navigation.navigate('InfluencerCommerce', { section: 'earnings' })} />
     </Page>
   );
 }
@@ -220,13 +178,26 @@ export function BusinessInvitationsScreen() {
 
 export function BusinessOwnerPicker({ businessId }: { businessId: string }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { user } = useAuth();
+  const startPayment = useStartPayment(user?.id);
+  const selected = useRef<{ ownerId: string; business: BusinessReferral } | null>(null);
   const selection = useBusinessReferralAction();
   return <KnockBusinessOwnerPicker
-    actionLabel="Select owner"
-    instructions="The draft stays with you until your publication payment is verified. Then the selected Knock account gets it automatically."
+    actionLabel="Continue to payment"
+    instructions="Choose the account that will own and manage this business. Any publication fee is paid by you."
     onConfirm={async owner => {
-      await selection.mutateAsync({ action: 'select-owner', businessId, ownerId: owner.id });
-      navigation.popTo('InfluencerWorkspace', { initialTab: 'Businesses' });
+      if (selected.current?.ownerId !== owner.id) {
+        const result = await selection.mutateAsync({ action: 'select-owner', businessId, ownerId: owner.id });
+        selected.current = { ownerId: owner.id, business: result.business };
+      }
+      if (selected.current.business.paymentStatus !== 'required') {
+        navigation.popTo('InfluencerWorkspace', { initialTab: 'Businesses' });
+        return;
+      }
+      const checkout = await startPayment({ kind: 'business_publication', applicationId: businessId });
+      navigation.navigate('PaymentCheckout', {
+        checkoutId: checkout.checkoutId, reviewedPaise: checkout.amountPaise, autoOpen: true,
+      });
     }}
   />;
 }
@@ -284,8 +255,11 @@ export function KnockBusinessOwnerPicker({ actionLabel, instructions, onConfirm 
 }
 
 const styles = StyleSheet.create({
-  statusLabel: { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 6 },
-  detailsToggle: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  businessCard: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18 },
+  confirmDetails: { width: '100%', gap: 5 },
+  businessIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  businessName: { fontWeight: '700' },
+  iconAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   total: { minWidth: 88, gap: 4, flexGrow: 1 },
   earningEvent: { gap: 4, paddingTop: 4 },

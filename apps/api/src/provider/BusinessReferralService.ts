@@ -10,7 +10,7 @@ import { requireApprovedInfluencerApplication } from '../influencers/InfluencerA
 import { providerApplicationService } from './ProviderApplicationService.js';
 import { assignSelectedBusinessOwner } from './businessOwnerAssignment.js';
 import {
-  findBusinessDuplicates, isPublicationOwnerActive, listingDetails, loadApplicationCategories, notifyBusinessReferral, ownerStatus,
+  findBusinessDuplicates, hasReferralDraftProgress, isPublicationOwnerActive, listingDetails, loadReferralReviewSnapshot, loadApplicationCategories, notifyBusinessReferral, ownerStatus,
   publicationBlockers, publicationFee, summarizePublication, type PublicationApplication, type PublicationTransaction,
 } from './businessPublication.js';
 
@@ -93,7 +93,10 @@ export async function listInfluencerBusinesses(userId: string) {
   await requireApprovedInfluencerApplication(userId);
   const rows = await db.select().from(providerApplications).where(eq(providerApplications.referrerId, userId))
     .orderBy(desc(providerApplications.updatedAt));
-  return projectReferrals(rows);
+  const categories = await loadApplicationCategories(rows.map(row => row.id));
+  const visible = rows.filter(row => row.status !== 'draft' ||
+    hasReferralDraftProgress(row, categories.filter(category => category.applicationId === row.id).length));
+  return projectReferrals(visible);
 }
 
 export async function listOwnerInvitations(userId: string) {
@@ -104,8 +107,11 @@ export async function listOwnerInvitations(userId: string) {
 export async function selectBusinessOwner(referrerId: string, id: string, ownerId: string) {
   const row = await db.transaction(async tx => {
     const current = await lockApplication(tx, id);
-    if (current.referrerId !== referrerId || current.mobileUserId !== referrerId) throw notFound();
+    if (current.referrerId !== referrerId) throw notFound();
     await requireApprovedInfluencerApplication(referrerId, tx);
+    // A successful handoff can be retried after the response was lost.
+    if (current.ownerInviteState === 'accepted' && current.mobileUserId === ownerId && current.intendedOwnerId === ownerId) return current;
+    if (current.mobileUserId !== referrerId) throw notFound();
     if (ownerId === referrerId) throw new ApiError(400, 'self_referral', 'Choose another Knock account as the business owner.');
     await assertActiveOwner(ownerId, tx);
     if (current.status !== 'draft' || current.ownerInviteState === 'accepted') {
@@ -116,6 +122,8 @@ export async function selectBusinessOwner(referrerId: string, id: string, ownerI
     if (checkout) throw new ApiError(409, 'payment_started', 'Owner selection is locked after payment starts.');
     const details = listingDetails(current);
     if (details.name === 'New business') throw new ApiError(400, 'application_incomplete', 'Add a business name before selecting the owner.');
+    const readiness = await providerApplicationService.referralReadiness(tx, current);
+    if (!readiness.complete) throw new ApiError(400, 'application_incomplete', readiness.missing.map(item => item.message).join('; '));
     const updatedAt = nextUpdate(current);
     const amountPaise = await publicationFee(tx, current);
     const [updated] = await tx.update(providerApplications).set({
@@ -206,8 +214,9 @@ export async function listBusinessReview(status: string, offset: number) {
 }
 
 export async function getBusinessReview(id: string) {
-  const [row] = await db.select().from(providerApplications).where(eq(providerApplications.id, id));
-  if (!row || row.status === 'draft') throw notFound();
+  const [application] = await db.select().from(providerApplications).where(eq(providerApplications.id, id));
+  if (!application || application.status === 'draft') throw notFound();
+  const row = await loadReferralReviewSnapshot(application);
   const [[entry], duplicates, decisions, ownerActive] = await Promise.all([
     adminRows([row]), findBusinessDuplicates(row),
     db.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.entityType, 'provider_application')))

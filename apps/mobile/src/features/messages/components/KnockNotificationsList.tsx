@@ -40,6 +40,7 @@ function notificationIcon(type: string) {
     case 'provider_assigned':
       return 'home';
     case 'new_message':
+    case 'social_comment':
     case 'community_post_comment':
       return 'message-circle';
     case 'community_post_like':
@@ -155,7 +156,7 @@ function NotificationRow({
   const unread = !item.readAt;
   const actor = item.actor;
   const icon = notificationIcon(item.type);
-  const canNavigate = (item.actor !== null || item.type === 'content_post_like') &&
+  const canNavigate = (item.actor !== null || item.type === 'content_post_like' || item.type === 'social_comment') &&
     Boolean(routeForNotification({ ...item.data, type: item.type }));
   const preview = item.contentPreviewUrl && item.contentPreviewUrl !== failedPreview
     ? item.contentPreviewUrl : null;
@@ -262,11 +263,11 @@ export function KnockNotificationsList() {
 
   const markItemRead = (item: Notification) => {
     // Chat reads are acknowledged by the thread for the exact messages it displays.
-    if (!item.readAt && item.type !== 'new_message') markRead.mutate(item.id);
+    if (!item.readAt && item.type !== 'new_message' && item.type !== 'social_comment') markRead.mutate(item.id);
   };
   const handleRowPress = (item: Notification) => {
     markItemRead(item);
-    if (item.actor === null && item.type !== 'content_post_like') return;
+    if (item.actor === null && item.type !== 'content_post_like' && item.type !== 'social_comment') return;
     if (item.actor && (item.type === 'new_follower' || item.type === 'follow_accepted')) {
       navigateToProfile(navigation, item.actor);
       return;

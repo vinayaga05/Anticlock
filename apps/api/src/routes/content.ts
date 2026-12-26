@@ -475,6 +475,16 @@ export async function viewerEventPayload(
   if (event.type === 'group.changed') {
     return groupEventForViewer(mobileUserId, viewerProfile, event);
   }
+  if (event.type === 'social-inbox.changed') {
+    try {
+      await resolveOwnedPublisher(mobileUserId,{id:event.businessId,type:'business'});
+      const [viewer]=await db.select({id:mobileUsers.id}).from(mobileUsers)
+        .where(and(eq(mobileUsers.id,mobileUserId),eq(mobileUsers.isActive,true))).limit(1);
+      return viewer ? {type:'social-inbox.changed' as const} : null;
+    } catch {
+      return null;
+    }
+  }
   if (event.type === 'social.changed') {
     return !event.affectedUserIds || event.affectedUserIds.includes(mobileUserId)
       ? { type: 'social.changed' as const, ...(event.relationshipChange ? { relationshipChange: event.relationshipChange } : {}) } : null;
@@ -1161,10 +1171,11 @@ contentMobileRoutes.get("/stream", requireAuth, async (c) => {
         }
         const payload = await viewerEventPayload(mobileUserId, viewerProfile, event);
         if (!payload) continue;
-        if (event.type === 'group.changed' && auth.sid && !await isMobileSessionActive(mobileUserId, auth.sid)) break;
+        if ((event.type === 'group.changed' || event.type === 'social-inbox.changed') &&
+          auth.sid && !await isMobileSessionActive(mobileUserId, auth.sid)) break;
         await stream.writeSSE({
           event: payload.type,
-          id: event.type === 'group.changed' ? undefined : event.type === 'social.changed' ? `${event.at}|social` : `${event.at}|${event.postId}`,
+          id: !('at' in event) ? undefined : event.type === 'social.changed' ? `${event.at}|social` : `${event.at}|${event.postId}`,
           data: JSON.stringify(payload),
         });
       }

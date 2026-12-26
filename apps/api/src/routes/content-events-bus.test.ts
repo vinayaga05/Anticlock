@@ -31,12 +31,14 @@ describe("content event bus", () => {
       const bus = await freshBus();
       const seen: string[] = [];
       const off = bus.subscribeContentEvents((event) => {
-        if (event.type !== 'group.changed') seen.push(`${event.type}:${event.postId}`);
+        if ('postId' in event) seen.push(`${event.type}:${event.postId}`);
+        if (event.type === 'social-inbox.changed') seen.push(`${event.type}:${event.businessId}`);
       });
       await bus.publishContentEvent(bus.postEvent("post.published", sample));
+      await bus.publishContentEvent({ type: 'social-inbox.changed', businessId: sample.publisherProfileId });
       off();
       await bus.publishContentEvent(bus.postEvent("post.removed", sample));
-      assert.deepEqual(seen, [`post.published:${sample.id}`]);
+      assert.deepEqual(seen, [`post.published:${sample.id}`, `social-inbox.changed:${sample.publisherProfileId}`]);
     } finally {
       if (saved !== undefined) process.env.REDIS_URL = saved;
     }

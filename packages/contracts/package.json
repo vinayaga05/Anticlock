@@ -15,6 +15,18 @@
       "types": "./dist/play-edition.d.ts",
       "default": "./dist/play-edition.js"
     },
+    "./social-studio": {
+      "types": "./dist/social-studio.d.ts",
+      "default": "./dist/social-studio.js"
+    },
+    "./social-studio-suggestions": {
+      "types": "./dist/social-studio-suggestions.d.ts",
+      "default": "./dist/social-studio-suggestions.js"
+    },
+    "./social-inbox": {
+      "types": "./dist/social-inbox.d.ts",
+      "default": "./dist/social-inbox.js"
+    },
     "./username": {
       "types": "./dist/username.d.ts",
       "default": "./dist/username.js"

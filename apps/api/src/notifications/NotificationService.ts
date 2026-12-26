@@ -26,7 +26,7 @@ function messaging() {
 }
 
 function channelFor(type: NotificationType, data?: Record<string, unknown>) {
-  if (type === 'new_message') return 'messages';
+  if (type === 'new_message' || type === 'social_comment') return 'messages';
   if (type.startsWith('booking_') || type === 'provider_assigned' || data?.kind === 'booking') return 'bookings';
   return 'activity';
 }
@@ -120,6 +120,10 @@ class NotificationService {
     return this.deliverPush(notificationId, userId, { type: 'status_update', data: { kind }, body: '' }, mayDeliver);
   }
 
+  async deliverSocialCommentPush(notificationId: string, userId: string, mayDeliver: () => Promise<boolean>) {
+    return this.deliverPush(notificationId, userId, { type: 'social_comment', body: '' }, mayDeliver);
+  }
+
   private async deliverPush(notificationId: string, userId: string, payload: Pick<NotifyUserPayload, 'type' | 'data' | 'body'>, mayDeliver?: () => Promise<boolean>) {
     let accepted = 0;
     try {
@@ -136,6 +140,7 @@ class NotificationService {
         : channel === 'messages' ? payload.data?.channelId : undefined;
       const pushData = { notificationId, type: payload.type } as Record<string, string>;
       if (mayDeliver) pushData.kind = 'group_message';
+      if (payload.type === 'social_comment') pushData.kind = 'social-inbox-thread';
       if (live) pushData.kind = live;
       if (payload.data?.kind === 'knock_rewards') pushData.kind = 'knock_rewards';
       if (payload.data?.kind === 'shop_quote' && typeof payload.data.enquiryId === 'string' && uuidPattern.test(payload.data.enquiryId)) {
@@ -171,6 +176,7 @@ class NotificationService {
                 title: 'Anticlock',
                 body: live === 'live' ? 'A profile you follow is live on Knock.'
                   : live === 'live_scheduled' ? 'An upcoming Knock Live starts soon.'
+                  : payload.type === 'social_comment' ? 'You have a comment in Social Inbox.'
                   : channel === 'messages' ? (messagePreview ?? 'You have a new message.')
                   : channel === 'bookings' ? 'You have a booking update.' : 'You have a new notification.',
               },
@@ -301,7 +307,7 @@ class NotificationService {
     const [counts] = await db.select({
       unreadCount: sql<number>`count(*)::int`,
       messageUnreadCount: sql<number>`count(*) filter (where ${notifications.type} = 'new_message')::int`,
-      activityUnreadCount: sql<number>`count(*) filter (where ${notifications.type} <> 'new_message')::int`,
+      activityUnreadCount: sql<number>`count(*) filter (where ${notifications.type} NOT IN ('new_message', 'social_comment'))::int`,
     }).from(notifications).where(and(eq(notifications.mobileUserId, userId), isNull(notifications.readAt), legacyNotification));
     return counts;
   }

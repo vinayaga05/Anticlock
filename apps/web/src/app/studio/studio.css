@@ -1,0 +1,284 @@
+.studio {
+  --ink: rgb(var(--foreground-rgb));
+  --muted: #52637b;
+  --line: #dce4eb;
+  --soft: #f4f8fb;
+  --surface: #fff;
+  --action: #066d68;
+  --mint: #e5f8f3;
+  --aqua: #14b8a6;
+  --coral: #f97066;
+  --danger: #a52a31;
+  --focus: #0b7696;
+  --radius: 18px;
+  --shadow: 0 5px 16px rgb(var(--foreground-rgb) / .035);
+  min-height: 100dvh;
+  background: var(--soft);
+  color: var(--ink);
+  line-height: 1.5;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  display: flow-root;
+}
+.studio :is(button, select, summary) {cursor: pointer}
+.studio :is(button, select, textarea, input, summary, a):focus-visible {outline: 3px solid var(--focus); outline-offset: 3px}
+.studio :is(input, textarea, select) {
+  display: block; width: 100%; font-size: 16px; font-weight: 400;
+  padding: 11px 13px; border: 1px solid #bccbd8; border-radius: 10px;
+  background-color: var(--surface); color: var(--ink); margin-top: 7px;
+}
+.studio input[hidden] {display: none}
+.studio textarea {resize: vertical}
+.studio :is(input,textarea)::placeholder {color: #66788e}
+.studio label {display: block; font-weight: 600; font-size: 14px; margin-top: 19px}
+.studio h1, .studio h2, .studio h3, .studio .brand {font-weight: 700; line-height: 1.22; letter-spacing: -.035em}
+.studio h1 {font-size: clamp(1.6rem, 3vw, 2rem)}
+.studio h2 {font-size: 20px; display: flex; gap: 9px; align-items: center}
+.studio h3 {font-size: 18px; margin-top: 20px}
+.studio p, .studio small, .studio .hint {color: var(--muted); font-size: 14px; font-weight: normal}
+.studio p {margin-top: 8px}
+.studio small {display: block; font-size: 13px}
+.studio .hint {float: right; font-size: 13px}
+.studio [role=alert] {color: var(--danger)}
+.studio :is(button, .brand, .eyebrow, .label) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.studio button {min-height: 42px; border-radius: 10px; padding: 9px 15px; font-size: 14px; font-weight: 600}
+.studio button:disabled {opacity: .55; cursor: default}
+.studio svg {flex-shrink: 0}
+.studio .primary {background: var(--action); color: var(--surface); min-height: 46px; padding-inline: 22px}
+.studio .primary:enabled:hover {background: #035954}
+.studio .secondary {border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow)}
+.studio .secondary:hover, .studio .quiet:hover, .studio .choices button:hover {background: var(--mint)}
+.studio .quiet {color: var(--action); padding: 6px 9px}
+.studio .paper {background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: var(--radius); padding: 25px}
+.studio .center {max-width: 420px; margin: 20vh auto; text-align: center}
+.studio .center p {margin: 24px 0}
+.studio .brand {font-size: 22px; gap: 10px; flex-shrink: 0}
+.studio .brand img {border-radius: 10px}
+.studio .brand span {font-size: 16px; font-weight: 500; padding-left: 12px; border-left: 1px solid var(--line); letter-spacing: -.02em}
+.studio .welcome {display: grid; grid-template-columns: 1fr 1fr; min-height: 100dvh; background: var(--surface)}
+.studio .login {display: flex; flex-direction: column; justify-content: space-between; align-items: start; padding: 48px 9%; gap: 48px}
+.studio .login form {width: 100%; max-width: 400px; margin: auto}
+.studio .login form p {font-size: 16px; margin: 12px 0 25px}
+.studio .login .small {font-size: 13px}
+.studio .login button {width: 100%; margin-top: 15px; font-size: 16px; min-height: 50px}
+.studio .login .eyebrow {text-transform: uppercase; color: var(--action); font-weight: 700; font-size: 12px; letter-spacing: .11em; margin-bottom: 13px}
+.studio .phone {display: flex; align-items: baseline}
+.studio .phone span {padding: 0 13px; border-right: 1px solid var(--line); margin-right: -56px; z-index: 1; font-size: 16px}
+.studio .phone input {padding: 13px 15px 13px 70px}
+.studio .cover {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 50px;
+  padding: 48px; margin: 16px; color: var(--surface); background: radial-gradient(ellipse at top right,#1c567c,transparent 75%),var(--ink);
+  border-radius: 26px; text-align: center; overflow: hidden;
+}
+.studio .cover h2 {font-size: clamp(26px, 2.5vw, 38px); justify-content: center}
+.studio .cover p {max-width: 395px; margin: 12px auto; font-size: 17px; color: #dae8f9}
+.studio .illustration {position: relative; width: min(90%, 320px); aspect-ratio: 1; display: grid; place-items: center}
+.studio .art-sheet {
+  position: absolute; width: 74%; height: 86%; padding: 5%; border-radius: 8%; transform: rotate(8deg);
+  box-shadow: -17px 18px 0 #86e2cd, -30px 36px 0 #ffffff1f; background: white;
+}
+.studio .art-image {height: 67%; border-radius: 8%; position: relative; overflow: hidden; background: #ffe9cb}
+.studio .art-image i, .studio .art-image::before, .studio .art-image::after {position: absolute; border-radius: 50%; content: ''}
+.studio .art-image i {background: var(--coral); width: 30%; aspect-ratio: 1; top: 12%; right: 14%}
+.studio .art-image::before {background: var(--aqua); width: 125%; height: 110%; top: 33%; left: -39%}
+.studio .art-image::after {background: #075c60; width: 130%; height: 130%; top: 51%; right: -46%}
+.studio .art-copy {height: 5%; margin: 10% 0 0; background: var(--line); border-radius: 12px}
+.studio .art-copy.short {width: 56%; margin-top: 5%}
+.studio .art-networks {position: absolute; bottom: 3%; right: -7%; display: flex; gap: 9px; background: var(--surface); padding: 12px; border-radius: 16px; box-shadow: 0 6px 28px #09235b38; transform: rotate(-5deg)}
+.studio .art-tick {position: absolute; top: 8%; left: 0; padding: 13px; background: var(--aqua); border: 4px solid white; border-radius: 50%}
+.studio .shell {width: min(1140px, 92%); margin: auto}
+.studio header {background: var(--surface); border-bottom: 1px solid var(--line)}
+.studio :where(.bar, nav, .switcher, .heading, .actions .shell, .identity, .account, .networks, .choices, .attachments > div) {display: flex; gap: 12px; align-items: center}
+.studio .bar {min-height: 78px}
+.studio .switcher {margin-left: auto; position: relative; width: min(46%, 294px)}
+.studio .switcher svg {position: absolute; pointer-events: none}
+.studio .switcher svg:first-child {left: 14px}
+.studio .switcher svg:last-child {right: 12px}
+.studio .switcher select {margin: 0; appearance: none; text-overflow: ellipsis; padding: 10px 35px 10px 42px; border-color: var(--line); font-size: 14px; font-weight: 600}
+.studio nav {display: flex; gap: 28px; flex-wrap: wrap}
+.studio nav button {border-bottom: 3px solid transparent; border-radius: 0; padding: 14px 2px; color: var(--muted)}
+.studio nav button[aria-current], .studio nav button:hover {color: var(--action); border-color: var(--action)}
+.studio .workspace {padding-bottom: 130px}
+.studio .heading {justify-content: space-between; min-height: 96px}
+.studio .columns {display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 32px; align-items: start}
+.studio .editor, .studio .previews {display: grid; gap: 18px; min-width: 0; grid-template-columns: minmax(0,1fr)}
+.studio .drop {width: 100%; border: 1.5px dashed #92bdbd; background: #f3fbfa; color: var(--action); margin-top: 18px; padding: 18px; gap: 14px; text-align: left}
+.studio .drop:hover {border-color: var(--action)}
+.studio .attachments > div {margin-top: 12px; font-size: 13px}
+.studio .attachments img {height: 46px; width: 46px; border-radius: 6px; object-fit: contain}
+.studio .attachments button, .studio .label {margin-left: auto}
+.studio .label {padding: 5px 10px; color: var(--action); background: var(--mint); border-radius: 20px; font-size: 12px; font-weight: 600; letter-spacing: 0}
+.studio .choices {flex-wrap: wrap; gap: 8px; margin-top: 19px}
+.studio .choices button {border: 1px solid var(--line); padding: 7px 11px}
+.studio .choices button[aria-pressed=true] {border-color: var(--action); color: var(--action); background: var(--mint)}
+.studio .network, .studio .initial {display: inline-grid; place-items: center; border-radius: 8px; width: 29px; height: 29px; flex: none; color: white}
+.studio .initial {color: var(--action); background: var(--mint); font-weight: 700; font-size: 20px}
+.studio .facebook {background: #1463de}
+.studio .instagram {background: linear-gradient(150deg,#7040d2,#ce176b,#f99533)}
+.studio .youtube {background: #d81023}
+.studio .x {background: #111}
+.studio .snapchat {background: #ffef15; color: #191919}
+.studio details {border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px}
+.studio summary {font-weight: 600}
+.studio .pair {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px}
+.studio .pair label {min-width: 0}
+.studio .previews > h2 {font-size: 17px; padding: 0 4px}
+.studio .preview {min-width: 0}
+.studio .identity :is(.initial, .network) {height: 40px; width: 40px; border-radius: 50%}
+.studio .post-text, .studio .preview h3 {margin-top: 15px; white-space: pre-wrap}
+.studio .gallery {display: grid; gap: 8px; margin-top: 18px; background: var(--soft); border-radius: 12px; overflow: hidden}
+.studio .gallery :is(img, video) {width: 100%; max-height: 420px; object-fit: contain}
+.studio .placeholder, .studio .empty {min-height: 220px; margin-top: 20px; border-radius: 12px; background: var(--soft); color: var(--muted); display: grid; place-items: center; align-content: center; padding: 24px; text-align: center}
+.studio .empty h2, .studio .empty button {margin-top: 16px; color: var(--ink)}
+.studio .paper.empty {background: var(--surface); min-height: 300px}
+.studio .issues {margin-top: 18px; color: #884012; font-size: 14px; background: #fff5e5; border-radius: 10px; padding: 12px 16px; list-style: disc inside}
+.studio :is(button,summary,textarea,input,select) {scroll-margin-bottom: 120px}
+.studio .actions {position: fixed; inset: auto 0 0; padding: 14px 0 calc(14px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2}
+.studio .actions .shell {display: flex; justify-content: space-between}
+.studio .actions p, .studio .account p {margin: 0}
+.studio .actions button {flex: none}
+.studio .actions p {max-height: 6em; overflow: auto}
+.studio .account, .studio .draft {border-top: 1px solid var(--line); padding: 17px 0; margin-top: 12px}
+.studio .draft {text-align: left; width: 100%; justify-content: start; border-radius: 0; font-size: 16px; gap: 16px}
+.studio .draft:hover {color: var(--action)}
+.studio .draft small {margin-top: 4px; font-weight: 400}
+.studio .networks {margin-left: auto; gap: 5px}
+@media (max-width: 850px) {
+  .studio .columns, .studio .welcome {grid-template-columns: minmax(0, 1fr)}
+  .studio .cover {display: none}
+  .studio .login {padding: 32px 7%}
+  .studio .shell {width: min(92%, 650px)}
+  .studio nav {gap: 0; justify-content: space-between}
+  .studio .paper {padding: 20px}
+  .studio .heading {min-height: 78px}
+  .studio .workspace {padding-bottom: 145px}
+}
+@media (max-width: 640px) {
+  .studio .bar {flex-wrap: wrap; gap: 10px; padding: 13px 0}
+  .studio .switcher {order: 3; width: 100%}
+  .studio .logout {margin-left: auto}
+  .studio nav {display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding-bottom: 12px}
+  .studio nav button {border: 0; font-size: 13px; padding: 7px 5px; gap: 6px; border-radius: 9px}
+  .studio nav button[aria-current] {background: var(--mint)}
+  .studio .actions p {font-size: 13px}
+  .studio .primary {padding-inline: 14px}
+  .studio .pair {grid-template-columns: minmax(0,1fr); gap: 0}
+  .studio .draft {flex-wrap: wrap; justify-content: space-between; gap: 8px}
+  .studio .networks {order: 3; flex-basis: 100%}
+  .studio .draft > span:first-child {max-width: 88%}
+  .studio .account {flex-wrap: wrap}
+  .studio .choices button {font-size: 13px; padding: 7px}
+  .studio .center {margin-inline: 16px}
+}
+
+.studio .connection-panel {max-width: 920px; margin-inline: auto}
+.studio .provider-row {margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line)}
+.studio .provider-heading {display: flex; align-items: flex-start; gap: 15px}
+.studio .provider-heading > div {flex: 1; min-width: 0}
+.studio .provider-heading h3 {font-size: 17px}
+.studio .provider-heading p, .studio .provider-heading small {margin-top: 4px}
+.studio .provider-heading a {text-decoration: underline; color: var(--action)}
+.studio .provider-heading :is(button,.label) {flex-shrink: 0}
+.studio .linked-account, .studio .connection-review {padding: 18px; margin-top: 16px; background: var(--soft); border-radius: 14px; min-width: 0}
+.studio .linked-account {margin-left: 44px}
+.studio .linked-account details {font-size: 13px; padding-top: 10px; margin-top: 12px}
+.studio .connection-review {border: 1px solid var(--action); background: var(--surface)}
+.studio .connection-review legend {font-weight: 700; padding-inline: 6px}
+.studio .connection-choice {display: flex; align-items: flex-start; gap: 12px; cursor: pointer}
+.studio .connection-choice input {width: 18px; height: 18px; padding: 0; flex-shrink: 0; margin-top: 2px; accent-color: var(--action)}
+.studio .linked-name, .studio .connection-actions {display: flex; gap: 8px; flex-wrap: wrap; align-items: center}
+.studio .connection-actions {margin-top: 14px}
+.studio button.danger {color: var(--danger)}
+@media(max-width:640px){
+  .studio .heading button {flex-shrink: 0; padding-inline: 10px; white-space: nowrap}
+  .studio .provider-heading {display: grid; grid-template-columns: 29px 1fr; gap: 10px}
+  .studio .provider-heading :is(button,.label) {grid-column: 2; justify-self: start; margin-left: 0}
+  .studio .linked-account {margin-left: 0}
+  .studio .linked-account, .studio .connection-review {padding: 12px}
+  .studio .connection-actions {gap: 4px}
+}
+
+.studio .publishing-library {display: grid; gap: 20px}
+.studio .history-heading {display: flex; justify-content: space-between; align-items: center; gap: 8px}
+.studio .history [role=status]:empty {display: none}
+.studio .publication {padding-block: 18px; border-top: 1px solid var(--line)}
+.studio .publication h3 {font-size: 18px; margin-bottom: 5px}
+.studio .delivery-date {display: flex; align-items: center; gap: 8px}
+.studio .delivery-date svg {flex: none}
+.studio .deliveries {list-style: none; padding: 0; margin-top: 12px; display: grid; gap: 5px}
+.studio .deliveries li {display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: start; background: var(--soft); border-radius: 12px; padding: 12px}
+.studio .delivery-account a {color: var(--action); text-decoration: underline; display: inline-flex; align-items: center; gap: 4px}
+.studio .delivery-account p {margin-block: 5px}
+.studio .deliveries .label[data-attention] {background: #fff0ef; color: var(--danger)}
+.studio .deliveries .connection-actions {margin-top: 8px}
+@media(max-width: 480px) {
+  .studio .deliveries li {grid-template-columns: auto minmax(0,1fr); gap: 8px}
+  .studio .deliveries .label {grid-column: 2; justify-self: start; margin-left: 0}
+}
+
+.studio .studio-social-inbox {display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:18px;align-items:start}
+.studio .inbox-list,.studio .inbox-detail {min-width:0;display:grid;gap:12px}
+.studio .inbox-list .history-heading,.studio .inbox-detail .history-heading {flex-wrap:wrap}
+.studio .inbox-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.studio .inbox-filters label {margin:0;min-width:0}
+.studio .inbox-filters select {font-size:14px;text-overflow:ellipsis}
+.studio .inbox-unread {display:flex;gap:8px;align-items:center;min-height:44px;margin:0}
+.studio .inbox-unread input {width:18px;height:18px;accent-color:var(--action);margin:0}
+.studio .inbox-health {margin:0;padding:10px 12px;background:var(--soft);border:0;border-radius:12px}
+.studio .inbox-health p {font-size:13px}
+.studio .inbox-source {display:inline-flex;gap:6px;align-items:center;color:var(--ink);font-size:13px;font-weight:600}
+.studio .inbox-source .network {width:24px;height:24px;border-radius:6px}
+.studio .inbox-source .network svg {width:14px;height:14px}
+.studio .inbox-threads {list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.studio .inbox-row {width:100%;display:grid;gap:4px;text-align:start;background:var(--surface);border:1px solid var(--line);padding:12px}
+.studio .inbox-row[aria-pressed=true] {border-color:var(--action);background:var(--mint)}
+.studio .inbox-row:hover {border-color:var(--action)}
+.studio .inbox-row-header {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.studio .inbox-row small {font-weight:400}
+.studio .inbox-snippet {font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.studio .inbox-pagination {display:flex;gap:6px;flex-wrap:wrap}
+.studio .inbox-original,.studio .inbox-comment {min-width:0;padding:12px;background:var(--soft);border-radius:12px}
+.studio .inbox-comment {border:1px solid var(--line);background:var(--surface)}
+.studio .inbox-original p,.studio .inbox-comment p {white-space:pre-wrap;margin:4px 0;color:var(--ink)}
+.studio .inbox-original a {display:inline-flex;align-items:center;gap:4px;color:var(--action);text-decoration:underline;margin-top:6px}
+@media(max-width:720px){
+  .studio .studio-social-inbox {grid-template-columns:minmax(0,1fr)}
+  .studio .studio-social-inbox.has-detail .inbox-list,.studio .studio-social-inbox .inbox-preview {display:none}
+}
+@media(max-width:390px){
+  .studio .inbox-filters {grid-template-columns:minmax(0,1fr)}
+}
+
+
+.studio .studio-reply-dialog {
+  width: min(36rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(14px, 4vw, 24px);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.studio .studio-reply-dialog::backdrop { background: rgb(12 26 42 / .48); }
+.studio .reply-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.studio .reply-heading h3 { margin: 0; }
+.studio .reply-original { margin: 12px 0; background: var(--soft); }
+.studio .reply-routes { padding: 8px 0; border: 0; }
+.studio .reply-routes legend { font-weight: 700; }
+.studio .reply-routes label { display: flex; gap: 8px; align-items: center; min-height: 44px; margin: 0; }
+.studio .reply-routes input { width: 18px; height: 18px; margin: 0; accent-color: var(--action); flex-shrink: 0; }
+.studio .reply-routes input:disabled + span { color: var(--muted); font-weight: 400; }
+.studio .reply-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.studio .reply-review, .studio .reply-job { display: grid; gap: 8px; }
+.studio .reply-destination { background: var(--soft); padding: 12px; border-radius: 12px; min-width: 0; }
+.studio .reply-destination h3 { margin: 0 0 4px; font-size: 16px; }
+.studio .reply-destination p { white-space: pre-wrap; color: var(--ink); }
+.studio .reply-contact,.studio .reply-jobs { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 8px; }
+.studio .reply-job { margin: 8px 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.studio .reply-delivery { display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--soft); }
+.studio .reply-delivery button { justify-self: start; }

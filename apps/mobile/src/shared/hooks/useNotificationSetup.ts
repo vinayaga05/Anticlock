@@ -48,7 +48,7 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
         handled = id;
         // Opening a chat is not a read receipt. Thread acknowledges the exact
         // messages only after its visible, loaded message list marks them read.
-        if (record.type !== 'new_message') {
+        if (record.type !== 'new_message' && record.type !== 'social_comment') {
           void apiRequest(`/v1/notifications/${id}/read`, { method: 'POST' }).then(
             () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
             () => undefined,
@@ -69,7 +69,10 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') {
         openPending.current();
-        if (current.current.userId) void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        if (current.current.userId) {
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          void queryClient.invalidateQueries({ queryKey: ['social-inbox'] });
+        }
       }
     });
     const removeTap = setBackgroundNotificationHandler(({ notificationId }) => {
@@ -80,6 +83,9 @@ export function useNotificationSetup(userId: string | undefined, navigationReady
     const removeForeground = setForegroundNotificationHandler(({ notificationId, type, kind }) => {
       if (!current.current.userId || !notificationId) return;
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (type === 'social_comment') {
+        void queryClient.invalidateQueries({ queryKey: ['social-inbox'] });
+      }
       if (kind === 'live' || kind === 'live_scheduled') {
         void queryClient.invalidateQueries({ queryKey: ['knock-live'] });
       }

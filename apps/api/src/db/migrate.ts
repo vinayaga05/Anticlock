@@ -2165,6 +2165,15 @@ async function migrate() {
   const businessPartnerSchema = await readFile(new URL('../../src/db/migrations/business-partner-types.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(businessPartnerSchema).simple(); });
 
+  const studioSchema = await readFile(new URL('../../src/db/migrations/social-studio.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(studioSchema).simple(); });
+  const inboxSchema = await readFile(new URL('../../src/db/migrations/social-inbox.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(inboxSchema).simple(); });
+  const identitySchema = await readFile(new URL('../../src/db/migrations/social-reply-identity.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(identitySchema).simple(); });
+  const replySchema = await readFile(new URL('../../src/db/migrations/social-inbox-replies.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(replySchema).simple(); });
+
   await applyDiscoverySchema();
 
   console.log("Migrations applied.");

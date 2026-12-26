@@ -8,6 +8,8 @@ on:
     paths:
       - 'apps/web/**'
       - 'packages/tsconfig/**'
+      - 'packages/contracts/**'
+      - 'pnpm-lock.yaml'
       - '.github/workflows/web-docker.yml'
   workflow_dispatch:
 

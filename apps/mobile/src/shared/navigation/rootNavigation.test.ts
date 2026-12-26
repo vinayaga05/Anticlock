@@ -82,6 +82,16 @@ it('opens the Stream conversation from a message', () => {
   });
 });
 
+it('routes a verified social comment to its business thread and drops malformed data', () => {
+  const businessId = '11111111-1111-4111-8111-111111111111';
+  const threadId = '22222222-2222-4222-8222-222222222222';
+  const payload = { type: 'social_comment', kind: 'social-inbox-thread', businessId, threadId };
+  expect(routeForNotification(payload)).toEqual({ screen: 'SocialInboxThread', params: { businessId, threadId } });
+  expect(routeForNotification({ ...payload, threadId: '../../../messages' })).toBeNull();
+  expect(routeForNotification({ ...payload, businessId: undefined })).toBeNull();
+  expect(routeForNotification({ type: 'social_comment', kind: 'social-unavailable' })).toEqual({ screen: 'Inbox' });
+});
+
 it('routes an authenticated group notification to the exact participant profile', () => {
   const conversationId = '11111111-1111-4111-8111-111111111111';
   const viewerProfile = { id: '22222222-2222-4222-8222-222222222222', type: 'business' };

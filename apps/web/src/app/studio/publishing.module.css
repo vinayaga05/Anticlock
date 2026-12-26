@@ -1,0 +1,153 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.destination {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+
+.destination p {
+  margin: 6px 0 0 28px;
+}
+
+:global(.studio) label.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+:global(.studio) .option input:is([type='checkbox'], [type='radio']) {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 3px 0 0;
+  accent-color: var(--action);
+}
+
+.attachment {
+  flex-wrap: wrap;
+}
+
+.attachment .squareAction {
+  margin-left: 0;
+  padding-inline: 0;
+}
+
+.rendition {
+  display: grid;
+  grid-template-columns: minmax(64px, 120px) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.rendition img {
+  border-radius: 8px;
+  width: 100%;
+}
+
+.rendition .controls {
+  margin-top: 8px;
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: min(720px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: rgba(var(--foreground-rgb, 9, 35, 91), 0.58);
+}
+
+.dialog h2,
+.dialog h3 {
+  margin: 0;
+}
+
+.dialog :is(fieldset, form) {
+  min-width: 0;
+}
+
+.preview,
+.timing,
+.notice {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.preview {
+  background: var(--soft);
+}
+
+.preview p,
+.notice p,
+.timing p {
+  margin-top: 8px;
+}
+
+.notice a {
+  color: var(--action);
+  text-decoration: underline;
+}
+
+.reviewMedia {
+  margin-top: 16px;
+}
+
+.metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.metadata dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.timing legend {
+  padding-inline: 6px;
+  font-weight: 700;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  .dialog {
+    padding: 16px;
+  }
+
+  :global(.studio) .actions > :global(.shell) {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+}

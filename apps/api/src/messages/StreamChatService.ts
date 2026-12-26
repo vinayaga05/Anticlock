@@ -107,6 +107,7 @@ export class StreamChatService {
     targetUserId: string;
     viewerProfile: ChatProfile;
     targetProfile: ChatProfile;
+    preserveExisting?: boolean;
   }): Promise<string> {
     if (input.viewerUserId === input.targetUserId) {
       throw new Error('Cannot create conversation with yourself');
@@ -131,16 +132,27 @@ export class StreamChatService {
         image: input.targetProfile.image,
       },
     ];
-    await this.client.upsertUsers([
+    const profileUsers = [
       { id: input.viewerUserId, name: input.viewerProfile.name, image: input.viewerProfile.image || undefined },
       { id: input.targetUserId, name: input.targetProfile.name, image: input.targetProfile.image || undefined },
-    ]);
+    ];
+    if (input.preserveExisting) {
+      const { users } = await this.client.queryUsers({ id: { $in: members } });
+      const missing = profileUsers.filter(profile => !users.some(user => user.id === profile.id));
+      if (missing.length) await this.client.upsertUsers(missing);
+    } else {
+      await this.client.upsertUsers(profileUsers);
+    }
     const channel = this.client.channel('messaging', channelId, {
       members,
       created_by_id: input.viewerUserId,
       profile_members: profileMembers,
     } as any);
     await channel.create();
+    // An approved social reply can reuse this channel only after its caller
+    // checks the original members and profile metadata. Never change the
+    // participants, unfreeze the channel, or send a welcome message here.
+    if (input.preserveExisting) return channelId;
     await channel.addMembers(members);
     await channel.updatePartial({ set: { frozen: false, profile_members: profileMembers } as any });
     await Promise.all(members.map(userId => channel.show(userId).catch(() => undefined)));

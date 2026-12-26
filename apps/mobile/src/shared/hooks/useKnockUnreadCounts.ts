@@ -5,14 +5,16 @@ import { useUnreadCount } from '@/shared/api/notificationHooks';
 import { useStreamChat } from '@/shared/providers/StreamChatProvider';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useGroupUnread } from '@/features/messages/groupInbox';
+import { useSocialInboxSummary } from '@/features/messages/socialInbox';
 
-/** Combine the authoritative direct and group counts for the Knock badges. */
+/** Combine direct, group and Social Inbox counts for the Knock badges. */
 export function useKnockUnreadCounts() {
   const { client, isReady } = useStreamChat();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data } = useUnreadCount();
   const groupUnread = useGroupUnread();
+  const { data: socialInbox } = useSocialInboxSummary();
   const [snapshot, setSnapshot] = useState<{ owner?: string; count: number }>({ count: 0 });
   useEffect(() => {
     if (!client || !isReady || client.userID !== user?.id) return;
@@ -58,7 +60,7 @@ export function useKnockUnreadCounts() {
     return () => { active = false; listeners.forEach(listener => listener.unsubscribe()); appState.remove(); };
   }, [client, isReady, queryClient, user?.id]);
   const direct = client && isReady && client.userID === user?.id && snapshot.owner === client.userID ? snapshot.count : data?.messageUnreadCount ?? 0;
-  const messages = direct + groupUnread;
+  const messages = direct + groupUnread + (socialInbox?.unreadCount ?? 0);
   const activity = data?.activityUnreadCount ?? Math.max(0, (data?.unreadCount ?? 0) - (data?.messageUnreadCount ?? 0));
   return { messages, activity, total: messages + activity, notifications: data?.unreadCount ?? 0 };
 }

@@ -75,6 +75,8 @@ export type RootStackParamList = SharedSettingsRoutes & {
   };
   Communities: undefined;
   Inbox: KnockShareDraft | undefined;
+  SocialInbox: { businessId?: string } | undefined;
+  SocialInboxThread: { businessId: string; threadId: string };
   NewGroup: ({ recentProfiles?: GroupProfile[]; selectedProfile?: GroupProfile; viewerProfile?: GroupViewer } & KnockShareDraft) | undefined;
   GroupRequests: { viewerProfile?: GroupViewer } | undefined;
   GroupThread: { conversationId: string; viewerProfile?: GroupViewer } & KnockShareDraft;

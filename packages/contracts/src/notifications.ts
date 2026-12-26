@@ -17,6 +17,7 @@ export const NotificationTypeSchema = z.enum([
   'provider_assigned',
   'status_update',
   'new_message',
+  'social_comment',
   'community_post_comment',
   'community_post_like',
   'content_post_like',

@@ -82,6 +82,8 @@ import { ClubJoinRequestsScreen } from '@/features/community/screens/ClubJoinReq
 import { ChallengeDetailScreen } from '@/features/community/screens/ChallengeDetailScreen';
 import { ChallengeParticipateScreen } from '@/features/community/screens/ChallengeParticipateScreen';
 import { InboxScreen } from '@/features/messages/screens/InboxScreen';
+import { SocialInboxScreen } from '@/features/messages/screens/SocialInboxScreen';
+import { SocialInboxThreadScreen } from '@/features/messages/screens/SocialInboxThreadScreen';
 import { NotificationsScreen } from '@/features/messages/screens/NotificationsScreen';
 import { ThreadScreen } from '@/features/messages/screens/ThreadScreen';
 import { NewGroupScreen } from '@/features/messages/screens/NewGroupScreen';
@@ -403,6 +405,8 @@ export function RootNavigator() {
               options={{ title: 'Knock', headerShown: false }}
             />
             <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifications', headerBackTitle: 'Back' }} />
+            <Stack.Screen name="SocialInbox" component={SocialInboxScreen} options={{ title: 'Social Inbox' }} />
+            <Stack.Screen name="SocialInboxThread" component={SocialInboxThreadScreen} options={{ title: 'Comment thread' }} />
             <Stack.Screen
               name="Thread"
               component={ThreadScreen}

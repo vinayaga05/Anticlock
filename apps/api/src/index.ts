@@ -63,6 +63,17 @@ import {
   devicesMobileRoutes,
   notificationsAdminRoutes,
 } from './routes/notifications.js';
+import { socialStudioRoutes } from './routes/social-studio.js';
+import { socialInboxRoutes } from './routes/social-inbox.js';
+import { createMetaWebhookRoutes } from './social-studio/inbox/meta-webhook.js';
+import { enqueueMetaEvents } from './social-studio/inbox/store.js';
+import { startSocialInboxWorkers } from './social-studio/inbox/worker.js';
+import { identityRoutes } from './social-studio/replies/identity-routes.js';
+import { startSocialReplyWorker } from './social-studio/replies/worker.js';
+import { startOAuthCleanup } from './social-studio/oauth/accounts.js';
+import {startPublishingWorker} from './social-studio/publishing/worker.js';
+import { startStudioCleanup } from './social-studio/assets.js';
+import { startStudioSuggestionCleanup } from './social-studio/suggestions/generate.js';
 import { messagesRoutes } from './routes/messages.js';
 import { groupChatRoutes } from './routes/group-chat.js';
 import { chatLocationRoutes } from './routes/chat-location.js';
@@ -248,6 +259,9 @@ app.route('/v1/profile-follows', profileFollowRoutes);
 app.route('/v1/profiles', profilesRoutes);
 app.route('/v1/notifications', notificationsMobileRoutes);
 app.route('/v1/devices', devicesMobileRoutes);
+app.route('/v1/social-studio', socialStudioRoutes);
+app.route('/v1/social-inbox', socialInboxRoutes);
+app.route('/v1/social-contact', identityRoutes);
 app.route('/v1/messages', messagesRoutes);
 app.route('/v1/messages/groups', groupChatRoutes);
 app.route('/v1/messages/sharing', chatSharingRoutes);
@@ -292,6 +306,7 @@ app.route('/admin/explore', exploreAdminRoutes);
 app.route('/admin/challenges', challengeAdminRoutes);
 app.route('/webhooks/cloudflare/stream', streamWebhookRoutes);
 app.route('/webhooks/stream/chat', streamChatNotificationRoutes);
+app.route('/webhooks/studio/meta', createMetaWebhookRoutes(enqueueMetaEvents));
 app.route('/webhooks/stream/video', liveWebhookRoutes);
 app.route('/webhooks/shop', influencerCommerceEventRoutes);
 app.route('/webhooks/razorpay', razorpayWebhookRoutes);
@@ -317,6 +332,12 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startGroupMessagePushJob();
   startLivePushJob();
   startLiveRecordingJob();
+  startStudioCleanup();
+  startStudioSuggestionCleanup();
+  startOAuthCleanup();
+  startPublishingWorker();
+  startSocialInboxWorkers();
+  startSocialReplyWorker();
   startChatUploadCleanupJob();
   startChatLocationCleanupJob();
   startLiveMaintenanceJob();

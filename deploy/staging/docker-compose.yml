@@ -1,0 +1,95 @@
+name: anticlock-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: anticlock_staging
+      POSTGRES_USER: anticlock_staging
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?Set STAGING_POSTGRES_PASSWORD}
+    volumes:
+      - staging_postgres:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U anticlock_staging -d anticlock_staging']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [database]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env.staging
+    environment:
+      NODE_ENV: production
+      API_PORT: '4000'
+      DATABASE_URL: postgresql://anticlock_staging:${STAGING_POSTGRES_PASSWORD:?Set STAGING_POSTGRES_PASSWORD}@postgres:5432/anticlock_staging
+      REDIS_URL: redis://redis:6379
+      RUN_MIGRATIONS: 'true'
+      RUN_SEED: 'false'
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [edge, database]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-anticlock_edge}
+      - traefik.http.routers.anticlock-staging-api.rule=Host(`${STAGING_API_HOST:?Set STAGING_API_HOST}`)
+      - traefik.http.routers.anticlock-staging-api.entrypoints=websecure
+      - traefik.http.routers.anticlock-staging-api.tls=true
+      - traefik.http.routers.anticlock-staging-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.anticlock-staging-api.service=anticlock-staging-api
+      - traefik.http.services.anticlock-staging-api.loadbalancer.server.port=4000
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4000/health']
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+      SOCIAL_STUDIO_API_URL: https://${STAGING_API_HOST:?Set STAGING_API_HOST}
+      PROMOTIONS_API_URL: https://${STAGING_API_HOST:?Set STAGING_API_HOST}
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [edge]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-anticlock_edge}
+      - traefik.http.routers.anticlock-staging-web.rule=Host(`${STAGING_WEB_HOST:?Set STAGING_WEB_HOST}`)
+      - traefik.http.routers.anticlock-staging-web.entrypoints=websecure
+      - traefik.http.routers.anticlock-staging-web.tls=true
+      - traefik.http.routers.anticlock-staging-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.anticlock-staging-web.service=anticlock-staging-web
+      - traefik.http.services.anticlock-staging-web.loadbalancer.server.port=3000
+
+volumes:
+  staging_postgres:
+
+networks:
+  database:
+    internal: true
+  edge:
+    external: true
+    name: ${TRAEFIK_NETWORK:-anticlock_edge}

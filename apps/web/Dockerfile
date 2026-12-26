@@ -13,10 +13,11 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches ./patches
 COPY packages/tsconfig ./packages/tsconfig
+COPY packages/contracts/package.json ./packages/contracts/
 COPY apps/web/package.json ./apps/web/
 
 # Install dependencies
-RUN pnpm install --frozen-lockfile --filter @anticlock/web
+RUN pnpm install --frozen-lockfile --filter @anticlock/web...
 
 # Build the application
 FROM base AS builder
@@ -25,10 +26,13 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/packages/contracts ./packages/contracts
+COPY packages/contracts ./packages/contracts
 COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
 COPY packages/tsconfig ./packages/tsconfig
 COPY apps/web ./apps/web
 
+RUN pnpm --dir packages/contracts build
 WORKDIR /app/apps/web
 
 # Build arguments for environment variables

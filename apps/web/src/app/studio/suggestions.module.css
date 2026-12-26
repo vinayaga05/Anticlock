@@ -1,0 +1,77 @@
+.panel > button {
+  margin-top: 12px;
+}
+
+.options {
+  min-width: 0;
+}
+
+.fields {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 16px;
+  min-width: 0;
+}
+
+.fields legend {
+  font-size: 14px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+
+:global(.studio) label.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+
+:global(.studio) .option input[type='checkbox'] {
+  accent-color: var(--action);
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 2px 0 0;
+}
+
+:global(.studio) .media label.option {
+  margin-top: 10px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.proposal {
+  padding: 12px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+:global(.studio) .proposal label {
+  margin-top: 0;
+}
+
+.proposal textarea {
+  background: var(--surface);
+}
+
+.metadata {
+  margin-top: 16px;
+}
+
+.metadata p strong {
+  color: var(--ink);
+}
+
+.metadata .controls {
+  margin-top: 8px;
+}

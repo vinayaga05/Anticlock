@@ -344,6 +344,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@anticlock/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       framer-motion:
         specifier: ^11.15.0
         version: 11.18.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3)

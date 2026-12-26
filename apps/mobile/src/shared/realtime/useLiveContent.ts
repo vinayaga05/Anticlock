@@ -90,6 +90,10 @@ export function useLiveContentSync(
     if (!enabled) return;
     const stop = startLiveContent();
     const unsubscribe = subscribeLiveContent(event => {
+      if (event.type === 'social-inbox.changed') {
+        void queryClient.invalidateQueries({ queryKey: ['social-inbox'] }, { cancelRefetch: false }).catch(() => undefined);
+        return;
+      }
       if (event.type === 'group.changed') {
         const { groupProfile, revokedGroupId } = event;
         if (revokedGroupId) {
@@ -112,6 +116,7 @@ export function useLiveContentSync(
       if (event.type === 'resync') {
         void revalidateSocialState(queryClient).catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: ['group-chat'] }, { cancelRefetch: false }).catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: ['social-inbox'] }, { cancelRefetch: false }).catch(() => undefined);
         return;
       }
       if (event.type === 'social.changed') {
@@ -206,7 +211,7 @@ export function useLivePendingClips(options: {
         return;
       }
       if (event.type === 'social.changed') { if (!event.relationshipChange || event.relationshipChange.revoked) setPending([]); return; }
-      if (event.type === 'group.changed') return;
+      if (event.type === 'group.changed' || event.type === 'social-inbox.changed') return;
       if (event.format !== 'clip' && event.format !== 'flash') return;
       if (event.type === 'post.removed') {
         setPending(previous => withoutPending(previous, event.id));

@@ -1,0 +1,15 @@
+.studio .contact-shell {
+  width: min(620px, calc(100% - 32px));
+  margin: clamp(22px, 7vh, 80px) auto;
+  padding: clamp(18px, 5vw, 36px);
+}
+.studio .contact-title {display: flex; align-items: center; gap: 12px}
+.studio .contact-title svg {color: var(--action)}
+.studio .contact-invitation, .studio .contact-form {margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px}
+.studio .contact-actions {display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px}
+.studio .contact-open {display: inline-flex; min-height: 44px; align-items: center; gap: 6px; color: var(--action); text-decoration: underline; text-underline-offset: 3px; font-weight: 600}
+.studio .contact-verify, .studio .contact-form > .primary {margin-top: 14px}
+.studio .contact-check {display: flex; align-items: flex-start; gap: 10px; padding: 10px 0}
+.studio .contact-check input {width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--action); flex: none}
+.studio .contact-consents {display: grid; gap: 10px; margin: 14px 0; padding: 0; list-style: none}
+.studio .contact-consents li {display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--soft); padding: 12px; border-radius: 12px}

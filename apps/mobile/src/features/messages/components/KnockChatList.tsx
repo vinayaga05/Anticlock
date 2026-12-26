@@ -164,10 +164,12 @@ export function KnockChatList({
   share,
   onShareHandled,
   onBack,
+  socialInboxEntry,
 }: {
   share?: KnockShareDraft;
   onShareHandled?: () => void;
   onBack?: () => void;
+  socialInboxEntry?: React.ReactNode;
 }) {
   const theme = useTheme();
   const navigation = useNavigation<any>();
@@ -559,6 +561,7 @@ export function KnockChatList({
           />
         }
       />
+      {socialInboxEntry}
       {share?.sharePayload ? (
         <View
           style={[

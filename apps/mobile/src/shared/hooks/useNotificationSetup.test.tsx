@@ -97,6 +97,21 @@ it('marks an ordinary notification read after routing its authenticated record',
   expect(request).toHaveBeenCalledWith(`/v1/notifications/${id}/read`, { method: 'POST' });
 });
 
+it('uses the authenticated social notification and waits for the thread to acknowledge its read cursor', async () => {
+  const record = {
+    type: 'social_comment',
+    data: { kind: 'social-inbox-thread', businessId: id, threadId: '22222222-2222-4222-8222-222222222222' },
+  };
+  await render();
+  await tap();
+  expect(navigateFromNotification).not.toHaveBeenCalled();
+  signIn('owner');
+  request.mockImplementation(async path => path === `/v1/notifications/${id}` ? record as never : {} as never);
+  await render('owner', true);
+  expect(navigateFromNotification).toHaveBeenCalledWith({ ...record.data, type: record.type }, true);
+  expect(request).not.toHaveBeenCalledWith(`/v1/notifications/${id}/read`, expect.anything());
+});
+
 it('opens a foreground group from its verified record without marking it read', async () => {
   signIn('owner');
   const record = {

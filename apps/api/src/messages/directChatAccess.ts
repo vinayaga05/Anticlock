@@ -17,7 +17,12 @@ export function directChatUnavailable() {
 }
 
 /** Use the same profile-scoped channel for chat entry points and content sharing. */
-export async function openDirectProfileChannel(userId: string, viewer: OwnedPublisher, target: GroupProfileRef) {
+export async function openDirectProfileChannel(
+  userId: string,
+  viewer: OwnedPublisher,
+  target: GroupProfileRef,
+  options: { preserveExisting?: boolean } = {},
+) {
   const targetProfile = await loadPublisher(target);
   if (!targetProfile) throw new ApiError(404, 'not_found', 'Profile unavailable');
   const targetPrivacy = await getProfilePrivacy(target);
@@ -35,6 +40,7 @@ export async function openDirectProfileChannel(userId: string, viewer: OwnedPubl
       ...viewer.ref, name: viewer.publisher.displayName, handle: viewer.publisher.handle, image: viewer.publisher.avatarUrl,
     },
     targetProfile: { ...target, name: targetProfile.displayName, handle: targetProfile.handle, image: targetProfile.avatarUrl },
+    preserveExisting: options.preserveExisting,
   });
   return { channelId, profile: targetProfile };
 }

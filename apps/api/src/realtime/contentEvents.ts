@@ -14,6 +14,7 @@ import Redis from "ioredis";
  * when Redis is unavailable. An origin marker avoids replaying local events.
  */
 export type ContentEvent =
+  | { type: 'social-inbox.changed'; businessId: string }
   | { type: 'group.changed'; accounts: GroupEventTarget[]; revoked?: GroupRevocation[] }
   | { type: "social.changed"; postId: string; format: string; publisherProfileType: string; publisherProfileId: string; at: string; affectedUserIds?: string[];
       relationshipChange?: { follower: { id: string; type: string }; followed: { id: string; type: string }; revoked: boolean; privateProfile: boolean } }
@@ -70,6 +71,10 @@ function parseEvent(raw: string): BusEvent | null {
     }
     if (value.type === 'group.changed' && Array.isArray(value.accounts)) {
       return { type: value.type, accounts: value.accounts, revoked: Array.isArray(value.revoked) ? value.revoked : undefined };
+    }
+    if (value.type === 'social-inbox.changed' && typeof value.businessId === 'string' &&
+      /^[0-9a-f-]{36}$/.test(value.businessId)) {
+      return {type:value.type,businessId:value.businessId};
     }
     if (
       (value.type === "post.published" || value.type === "post.removed" || value.type === "social.changed") &&
@@ -166,14 +171,14 @@ export function subscribeContentEvents(
 }
 
 export function postEvent(
-  type: Exclude<ContentEvent['type'], 'group.changed'>,
+  type: Exclude<ContentEvent['type'], 'group.changed' | 'social-inbox.changed'>,
   post: {
     id: string;
     format: string;
     publisherProfileType: string | null;
     publisherProfileId: string | null;
   },
-): Exclude<ContentEvent, { type: 'group.changed' }> {
+): Exclude<ContentEvent, { type: 'group.changed' | 'social-inbox.changed' }> {
   return {
     type,
     postId: post.id,

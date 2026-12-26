@@ -6,6 +6,7 @@ const mockInvalidate = jest.fn();
 const mockQueryClient = { invalidateQueries: mockInvalidate };
 let mockReady = true;
 let mockGroupUnread = 0;
+let mockSocialUnread = 0;
 const mockListeners = new Map<string, (event: any) => void>();
 const mockClient = { userID: 'owner', user: { total_unread_count: 3 }, on: (type: string, listener: (event: any) => void) => { mockListeners.set(type, listener); return { unsubscribe: jest.fn() }; } };
 const mockGetUnreadCount = jest.fn();
@@ -14,11 +15,12 @@ jest.mock('@/shared/context/AuthProvider', () => ({ useAuth: () => ({ user: { id
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => mockQueryClient }));
 jest.mock('@/shared/api/notificationHooks', () => ({ useUnreadCount: () => ({ data: { unreadCount: 7, messageUnreadCount: 5, activityUnreadCount: 2 } }) }));
 jest.mock('@/features/messages/groupInbox', () => ({ useGroupUnread: () => mockGroupUnread }));
+jest.mock('@/features/messages/socialInbox', () => ({ useSocialInboxSummary: () => ({ data: { unreadCount: mockSocialUnread } }) }));
 jest.mock('@/shared/providers/StreamChatProvider', () => ({ useStreamChat: () => ({ client: mockClient, isReady: mockReady }) }));
 let unread: ReturnType<typeof useKnockUnreadCounts>;
 let renderer: Renderer.ReactTestRenderer;
 function Probe() { unread = useKnockUnreadCounts(); return null; }
-beforeEach(() => { mockReady = true; mockGroupUnread = 0; mockListeners.clear(); jest.clearAllMocks(); mockGetUnreadCount.mockRejectedValue(new Error('Offline')); });
+beforeEach(() => { mockReady = true; mockGroupUnread = 0; mockSocialUnread = 0; mockListeners.clear(); jest.clearAllMocks(); mockGetUnreadCount.mockRejectedValue(new Error('Offline')); });
 afterEach(() => Renderer.act(() => renderer?.unmount()));
 
 it('shares the account-wide Stream unread count and does not double count persisted chat notifications', async () => {
@@ -48,6 +50,16 @@ it('includes the group read cursor count independently of a direct read and the 
   mockGroupUnread = 4;
   Renderer.act(() => renderer.update(<Probe />));
   expect(unread).toEqual({ messages: 5, activity: 2, total: 7, notifications: 7 });
+});
+
+it('combines Social Inbox thread counts with direct and group messages', async () => {
+  mockGroupUnread = 2;
+  mockSocialUnread = 4;
+  await Renderer.act(async () => { renderer = Renderer.create(<Probe />); });
+  expect(unread).toEqual({ messages: 9, activity: 2, total: 11, notifications: 7 });
+  mockSocialUnread = 1;
+  Renderer.act(() => renderer.update(<Probe />));
+  expect(unread.messages).toBe(6);
 });
 
 it('preserves an authoritative event count when a peer read lacks totals and the connection-time user count is stale', async () => {

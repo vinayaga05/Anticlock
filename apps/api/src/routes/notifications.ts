@@ -8,6 +8,7 @@ import {
 } from "@anticlock/contracts";
 import { notificationService } from "../notifications/NotificationService.js";
 import { groupNotificationDataForViewer } from '../notifications/groupMessagePush.js';
+import { socialNotificationDataForViewer } from '../social-studio/inbox/push.js';
 import { presentNotificationInbox } from '../notifications/inboxPresentation.js';
 import { presentContentActivity } from '../notifications/contentActivityPresentation.js';
 import {
@@ -51,7 +52,11 @@ notificationsMobileRoutes.get("/", async (c) => {
       presentNotificationInbox(auth.sub, result.notifications),
       presentContentActivity(auth.sub, result.notifications),
     ]);
-    const notifications = inbox.map((row, index) => row.type === 'content_post_like' ? content[index]! : row);
+    const notifications = await Promise.all(inbox.map(async (row, index) => {
+      if(row.type === 'content_post_like') return content[index]!;
+      if(row.type === 'social_comment') return {...row,data:await socialNotificationDataForViewer(auth.sub,row.data)};
+      return row;
+    }));
     c.header('Cache-Control', 'private, no-store');
     return c.json({ ...result, notifications });
   } catch (err) {
@@ -94,7 +99,9 @@ notificationsMobileRoutes.get('/:id', async c => {
       const [content] = await presentContentActivity(auth.sub, [notification]);
       return c.json(content);
     }
-    const data = await groupNotificationDataForViewer(auth.sub, notification.data);
+    const data = notification.type === 'social_comment'
+      ? await socialNotificationDataForViewer(auth.sub,notification.data)
+      : await groupNotificationDataForViewer(auth.sub, notification.data);
     return c.json({ ...notification, data });
   } catch (error) {
     const { status, body } = httpError(error, 'notifications');

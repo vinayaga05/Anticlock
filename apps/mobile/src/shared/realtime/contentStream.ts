@@ -34,6 +34,7 @@ export type LiveContentEvent =
       publisherProfileId: string;
     }
   | { type: 'social.changed'; relationshipChange?: RelationshipChange }
+  | { type: 'social-inbox.changed' }
   | { type: 'group.changed'; groupProfile: { id: string; type: 'personal' | 'business' }; revokedGroupId?: string }
   | { type: 'resync' };
 
@@ -159,6 +160,10 @@ function connect() {
           const validProfile = (profile: any) => typeof profile?.id === 'string' && ['personal', 'business', 'influencer'].includes(profile.type);
           emit({ type: 'social.changed', relationshipChange: validProfile(change?.follower) && validProfile(change?.followed) && typeof change.revoked === 'boolean' && typeof change.privateProfile === 'boolean' ? change : undefined });
         } catch { emit({ type: 'social.changed' }); }
+        continue;
+      }
+      if (message.event === 'social-inbox.changed') {
+        emit({ type: 'social-inbox.changed' });
         continue;
       }
       if (message.event === 'group.changed') {

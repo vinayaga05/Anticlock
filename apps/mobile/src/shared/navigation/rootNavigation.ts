@@ -18,6 +18,13 @@ export function routeForNotification(
   data: Record<string, unknown> | null | undefined,
 ): NotificationRoute | null {
   if (!data) return null;
+  if (data.type === 'social_comment') {
+    if (data.kind === 'social-unavailable') return { screen: 'Inbox' };
+    if (data.kind === 'social-inbox-thread' && isUuid(data.businessId) && isUuid(data.threadId)) {
+      return { screen: 'SocialInboxThread', params: { businessId: data.businessId, threadId: data.threadId } };
+    }
+    return null;
+  }
   if (data.type === 'content_post_like' && data.kind === 'content_post_like') {
     const profile = data.viewerProfile as { id?: unknown; type?: unknown } | undefined;
     if (!isUuid(data.postId) || !isUuid(profile?.id) ||
@@ -152,5 +159,6 @@ export function navigateFromNotification(
   if (!route || !rootNavigationRef.isReady()) return false;
   rootNavigationRef.navigate(route.screen, route.params);
   if (data?.type === 'new_message' && data.kind === 'group_unavailable') Alert.alert('This group is no longer available');
+  if (data?.type === 'social_comment' && data.kind === 'social-unavailable') Alert.alert('This comment thread is no longer available');
   return true;
 }

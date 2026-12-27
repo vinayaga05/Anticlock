@@ -17,6 +17,8 @@ import { approve, history, control } from '../social-studio/publishing/approval.
 import { getDraft, listDrafts, saveDraft } from '../social-studio/drafts.js';
 import { suggestStudioMetadata } from '../social-studio/suggestions/generate.js';
 import { studioSuggestionProviderStatus } from '../social-studio/suggestions/provider.js';
+import { listDevices, newPairing, unpairDevice } from '../social-studio/browser/devices.js';
+import { browserJobInput, browserPermittedActions, cancelBrowserJob, enqueueBrowserJob, listBrowserJobs, resumeBrowserDraft } from '../social-studio/browser/jobs.js';
 
 import {
   listAccounts,
@@ -89,6 +91,43 @@ studio.use('/businesses/:business/*', async (c, next) => {
   const { role } = await resolveOwnedPublisher(c.get('auth').sub, { type: 'business', id });
   c.set('manager', role === 'owner' || role === 'admin');
   await next();
+});
+
+studio.get('/businesses/:business/browser-devices', async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_AGENT_ENABLED !== 'true') throw new ApiError(404, 'unavailable', 'Browser agent is unavailable.');
+  if (!c.get('manager')) throw new ApiError(403, 'forbidden', 'Business owner or admin access required.');
+  return c.json({ devices: await listDevices(c.req.param('business')) });
+});
+studio.post('/businesses/:business/browser-pairing', async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_AGENT_ENABLED !== 'true') throw new ApiError(404, 'unavailable', 'Browser agent is unavailable.');
+  if (!c.get('manager')) throw new ApiError(403, 'forbidden', 'Business owner or admin access required.');
+  const actor = c.get('actor');
+  return c.json(await newPairing(c.req.param('business'), actor.sub, actor.sid));
+});
+studio.post('/businesses/:business/browser-devices/:device/unpair', async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_AGENT_ENABLED !== 'true') throw new ApiError(404, 'unavailable', 'Browser agent is unavailable.');
+  if (!c.get('manager')) throw new ApiError(403, 'forbidden', 'Business owner or admin access required.');
+  await unpairDevice(c.req.param('business'), uuid.parse(c.req.param('device')));
+  return c.json({ ok: true });
+});
+studio.get('/businesses/:business/browser-jobs', async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_JOBS_ENABLED !== 'true') throw new ApiError(404, 'unavailable', 'Browser jobs are unavailable.');
+  return c.json({ jobs: await listBrowserJobs(c.req.param('business')) });
+});
+studio.post('/businesses/:business/browser-jobs', bodyLimit({ maxSize: 65536 }), async (c) => {
+  const input = browserJobInput.parse(await c.req.json());
+  if (!browserPermittedActions().includes(`${input.target.platform}:${input.target.format}`))
+    throw new ApiError(403, 'browser_permission_unverified', 'Use manual publishing for this destination.');
+  return c.json(await enqueueBrowserJob(c.req.param('business'), c.get('auth').sub, input));
+});
+studio.post('/businesses/:business/browser-jobs/:job/cancel', async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_JOBS_ENABLED !== 'true') throw new ApiError(404, 'unavailable', 'Browser jobs are unavailable.');
+  return c.json(await cancelBrowserJob(c.req.param('business'), uuid.parse(c.req.param('job'))));
+});
+studio.post('/businesses/:business/browser-jobs/:job/resume', bodyLimit({maxSize:1024}), async (c) => {
+  if (!c.get('manager')) throw new ApiError(403,'forbidden','Business owner or admin access required.');
+  z.object({reviewed:z.literal(true)}).strict().parse(await c.req.json());
+  return c.json(await resumeBrowserDraft(c.req.param('business'),uuid.parse(c.req.param('job')),browserPermittedActions()));
 });
 
 studio.get('/businesses/:business/drafts', async (c) =>

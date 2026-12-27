@@ -5,10 +5,14 @@ Open a comment in **Knock Messages → Social Inbox** or in **Studio → Social 
 | Action | Destination |
 | --- | --- |
 | Public reply | The original provider conversation, under the connected business account |
-| Send in Knock | A private Knock conversation between the business and the verified customer who consented |
+| Send in Knock | A private Knock conversation between the business and a selected Knock user |
 | Send both | Two independently reviewed messages, with their own audience, delivery state and retry |
 
+In Social Studio on the web, staff can search for a Knock user by name or username and explicitly select the recipient. This selection does not establish that the Knock user is the social commenter; staff should check the recipient shown on the review screen. No social-account verification or contact opt-in is required for this selected-user route. Knock messaging availability, privacy, blocks, and business staff access still apply. Existing queued replies created with the earlier verified-consent workflow retain their original checks. The native mobile reply screen does not yet provide recipient search.
+
 Public reply text has a Knock limit of 1,000 characters. Private message text has a 4,000-character limit. Put any personal contact or order details in the **Private · Knock** message. Verify both previews and their audience labels before approving a combined send.
+
+In the web public reply editor, an owner or admin can request an AI suggestion, choose whether to use it, edit it, and then review and confirm the reply through the normal delivery flow. Requesting a suggestion sends the selected comment text and platform to the configured AI provider; it does not send a reply. Suggestions are not persisted by this feature. Only enable it after reviewing the provider's data handling and the business's privacy notice. The feature is for public comment replies; it does not generate private messages or live-chat replies. Mobile has no suggestion control yet.
 
 ## Deploy and configure
 
@@ -20,12 +24,15 @@ Build the shared contracts and run `pnpm db:migrate` before starting the updated
 | `SOCIAL_STUDIO_INSTAGRAM_REPLY_ENABLED` | `false` | Public Instagram professional account replies |
 | `SOCIAL_STUDIO_YOUTUBE_REPLY_ENABLED` | `false` | Public YouTube channel replies |
 | `SOCIAL_STUDIO_PRIVATE_REPLY_ENABLED` | `false` | Private Knock replies and the contact link option in Social Inbox |
+| `SOCIAL_STUDIO_INBOX_AI_ENABLED` | `false` | Allow AI public-reply suggestions; also requires `SOCIAL_STUDIO_AI_ENABLED=true` and a configured AI provider |
 | `SOCIAL_STUDIO_YOUTUBE_REPLY_DAILY_QUOTA` | `1500` | YouTube Data API quota units reserved by the reply worker and its provider eligibility checks |
 | `SOCIAL_STUDIO_YOUTUBE_CONTACT_ENABLED` | `false` | Customer verification by YouTube channel |
 | `SOCIAL_STUDIO_CONTACT_GOOGLE_CLIENT_ID` | Empty | Dedicated web OAuth client for customer verification |
 | `SOCIAL_STUDIO_CONTACT_GOOGLE_CLIENT_SECRET` | Empty | Verification client secret, stored in the API secret store |
 
 Both master Studio and Social Inbox flags, the relevant inbox flag and a valid provider connection are required. To send privately, configure the workspace's existing Stream Chat credentials and confirm that regular Knock DM privacy and block rules work for the test business and customer.
+
+AI reply suggestions share the existing `SOCIAL_STUDIO_AI_DAILY_LIMIT` per-business UTC budget with Studio metadata suggestions. They require an eligible public reply and active owner or admin access. The server rechecks access and the comment after generation. Test provider availability, revoked access, edited comments, the shared quota, and the review and send flow in staging before enabling the feature.
 
 ### Public provider permissions
 

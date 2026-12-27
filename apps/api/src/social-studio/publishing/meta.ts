@@ -133,7 +133,7 @@ export async function facebook(ctx: Context): Promise<Result> {
       if (!/^\d+$/.test(id)) review();
       return {
         state: 'processing',
-        progress: { video: id, reelUploadPath: readReelUploadPath(r.upload_url, id) },
+        progress: { video: id, reelUploadPath: readReelUploadPath(r.upload_url, id), reelUploadFresh: true },
       };
     }
     if (!p.transferred) {
@@ -162,11 +162,14 @@ export async function facebook(ctx: Context): Promise<Result> {
         offset < 0 ||
         offset > size ||
         (complete && uploading?.bytes_transfered !== undefined && offset !== size) ||
-        (uploading?.status === 'in_progress' && uploading.bytes_transfered === undefined)
+        (uploading?.status === 'in_progress' && uploading.bytes_transfered === undefined && !p.reelUploadFresh)
       )
         review('Facebook did not report a valid Reel upload offset.');
       if (offset === size || complete) return { state: 'uploaded', progress: { ...p, transferred: true } };
       const bytes = await (await ctx.media(assets[0])).bytes();
+      const { reelUploadFresh: _, ...attempted } = p;
+      // Meta can report in_progress without an offset as soon as a session
+      // is created. Consume the known-fresh state before any bytes are sent.
       const r = await json(
         await send(ctx, uploadUrl, {
           method: 'POST',
@@ -177,10 +180,10 @@ export async function facebook(ctx: Context): Promise<Result> {
             file_size: String(size),
             'content-type': 'application/octet-stream',
           },
-        }),
+        }, false, attempted),
       );
       if (r.success !== true) review('Verify Reel upload status with Facebook.');
-      return { state: 'uploaded', progress: { ...p, transferred: true } };
+      return { state: 'uploaded', progress: { ...attempted, transferred: true } };
     }
     const r = await api.post(
       'video_reels',

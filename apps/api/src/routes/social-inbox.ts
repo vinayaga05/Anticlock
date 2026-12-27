@@ -14,6 +14,7 @@ import {
 import { approveReply, replyJobs, replyOptions, retryReply } from '../social-studio/replies/approval.js';
 import { replyContext, replyEnabled, requireReplyStaff } from '../social-studio/replies/access.js';
 import { createContactLink } from '../social-studio/replies/identity.js';
+import { suggestInboxReply } from '../social-studio/replies/suggest.js';
 
 const uuid = z.string().uuid().toLowerCase();
 const filters = z
@@ -127,8 +128,25 @@ socialInboxRoutes.get(replyThread + '/reply-options', async (c) => {
       uuid.parse(c.req.param('business')),
       uuid.parse(c.req.param('thread')),
       uuid.parse(c.req.query('commentId')),
+      c.req.query('recipientId') ? uuid.parse(c.req.query('recipientId')) : undefined,
     ),
   );
+});
+
+socialInboxRoutes.get(replyThread + '/recipients', async (c) => {
+  const auth = c.get('auth');
+  const business = uuid.parse(c.req.param('business'));
+  const thread = uuid.parse(c.req.param('thread'));
+  const comment = uuid.parse(c.req.query('commentId'));
+  const query = z.string().trim().min(2).max(50).parse(c.req.query('q'));
+  await requireReplyStaff({ userId: auth.sub, sessionId: auth.sid! }, business);
+  await replyContext({ userId: auth.sub, sessionId: auth.sid! }, business, thread, comment);
+  const { sql } = await import('../db/client.js');
+  const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
+  const users = await sql`SELECT id, display_name AS name, handle FROM mobile_users
+    WHERE is_active=true AND (display_name ILIKE ${pattern} OR handle ILIKE ${pattern})
+    ORDER BY display_name,id LIMIT 20`;
+  return c.json({ users });
 });
 
 socialInboxRoutes.get(replyThread + '/reply-jobs', async (c) => {
@@ -141,6 +159,18 @@ socialInboxRoutes.get(replyThread + '/reply-jobs', async (c) => {
       uuid.parse(c.req.query('commentId')),
     ),
   );
+});
+
+socialInboxRoutes.post(replyThread + '/reply-suggestion', bodyLimit({ maxSize: 1024 }), async (c) => {
+  const auth = c.get('auth');
+  const { commentId } = z.object({ commentId: uuid }).strict().parse(await c.req.json().catch(() => null));
+  return c.json(await suggestInboxReply(
+    { userId: auth.sub, sessionId: auth.sid! },
+    uuid.parse(c.req.param('business')),
+    uuid.parse(c.req.param('thread')),
+    commentId,
+    c.req.raw.signal,
+  ));
 });
 
 socialInboxRoutes.post(replyThread + '/replies', bodyLimit({ maxSize: 48 * 1024 }), async (c) => {

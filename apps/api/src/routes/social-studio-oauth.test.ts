@@ -118,6 +118,8 @@ test(
     let challenge = '',
       channel = 'channelA',
       denied = false,
+      facebookDiscovery: 'normal' | 'empty' | 'ineligible' | 'portfolio' = 'normal',
+      instagramDiscoveryEmpty = false,
       revokeOk = true;
     const calls: string[] = [];
     const violations: string[] = [];
@@ -148,7 +150,10 @@ test(
               app_id: '123',
               user_id: '456',
               is_valid: true,
-              scopes: denied ? [] : ig ? ['instagram_basic'] : ['pages_show_list', 'pages_read_engagement'],
+              scopes: denied ? [] : ig ? ['instagram_basic'] : [
+                'pages_show_list', 'pages_read_engagement',
+                ...(facebookDiscovery === 'portfolio' ? ['business_management'] : []),
+              ],
               granular_scopes: ig ? [] : [{ scope: 'pages_show_list', target_ids: ['41', '42', '43'] }],
             },
           });
@@ -156,6 +161,8 @@ test(
         case 'graph.facebook.com/me/accounts': {
           verify(auth === 'Bearer secret-long', 'use long-lived user token');
           const page = { id: '41', name: 'Cafe', tasks: ['CREATE_CONTENT'], access_token: 'secret-page' };
+          if (facebookDiscovery === 'empty' || facebookDiscovery === 'portfolio') return Response.json({ data: [] });
+          if (facebookDiscovery === 'ineligible') return Response.json({ data: [{ ...page, access_token: undefined }] });
           return Response.json(
             params.get('after') === 'cursor'
               ? { data: [{ ...page, id: '42', name: 'Books' }] }
@@ -169,7 +176,7 @@ test(
           return Response.json({ client_business_id: '876' });
         case 'graph.facebook.com/me/assigned_instagram_accounts':
           verify(auth === 'Bearer secret-ig', 'use portfolio token');
-          return Response.json({ data: [{ id: '56', username: 'shop' }] });
+          return Response.json({ data: instagramDiscoveryEmpty ? [] : [{ id: '56', username: 'shop' }] });
         case 'graph.facebook.com/me/permissions':
           verify(init.method === 'DELETE' && auth === 'Bearer secret-long', 'Facebook revoke');
           return Response.json({ success: true });
@@ -222,6 +229,28 @@ test(
         assert.equal(calls.length, 0);
       },
     );
+
+    await t.test('empty Meta discovery reports actionable, credential-free errors', async () => {
+      for (const [scenario, error] of [
+        ['empty', 'facebook_portfolio_access'],
+        ['portfolio', 'facebook_pages_missing'],
+        ['ineligible', 'facebook_pages_ineligible'],
+      ] as const) {
+        facebookDiscovery = scenario;
+        const response = await complete('facebook', await start('facebook'));
+        assert.equal(response.status, 422);
+        const body = await response.text();
+        assert.equal(JSON.parse(body).error.code, error);
+        assert.doesNotMatch(body, /secret-|credentials/);
+      }
+      facebookDiscovery = 'normal';
+      instagramDiscoveryEmpty = true;
+      const response = await complete('instagram', await start('instagram'));
+      instagramDiscoveryEmpty = false;
+      assert.equal(response.status, 422);
+      assert.equal((await response.json()).error.code, 'instagram_accounts_missing');
+      assert.equal((await list()).pending, null);
+    });
 
     await t.test(
       'Pages require tasks and per-asset grants, atomic selection and safe revocation',

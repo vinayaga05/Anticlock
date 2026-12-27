@@ -353,5 +353,22 @@ test(
         streamChannel.data.frozen = false;
       }
     });
+    await t.test('staff can select a Knock recipient without social identity or opt-in', async () => {
+      await sql`DELETE FROM social_reply_contact_consents WHERE business_id=${business}`;
+      const search = await request('/recipients' + commentQuery + '&q=Verified');
+      assert.equal(search.status, 200);
+      assert.ok((await search.json()).users.some((user: { id: string }) => user.id === customer));
+      const response = await request('/reply-options' + commentQuery + '&recipientId=' + customer);
+      const choice = await response.json();
+      assert.equal(choice.private.eligible, true, JSON.stringify(choice.private));
+      const jobId = randomUUID();
+      assert.equal((await request('/replies', 'POST', { id: jobId, commentId: comment, confirmed: true, approvalToken: choice.approvalToken, publicText: 'Public staging reply', privateText: 'Direct staging message' })).status, 202);
+      const previous = privateWrites.length;
+      liveAuthor = 'UC0123456789abcdefghijkl';
+      await pump();
+      assert.equal((await jobs()).find((row: { id: string }) => row.id === jobId).private.state, 'sent');
+      assert.equal((await jobs()).find((row: { id: string }) => row.id === jobId).public.state, 'sent');
+      assert.equal(privateWrites.length, previous + 1);
+    });
   },
 );

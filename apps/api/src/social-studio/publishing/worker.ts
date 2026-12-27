@@ -176,7 +176,7 @@ export async function runDelivery(business?: string) {
       progress: job.progress,
       uncertain: job.in_flight,
       media: (asset) => deliveryAsset(job.business_id, asset),
-      before: async (final) => {
+      before: async (final, progress) => {
         await authorize(job);
         await sql.begin(async (tx) => {
           const [draft] =
@@ -197,11 +197,13 @@ export async function runDelivery(business?: string) {
           if (!member) throw new DeliveryError('failed', 'The approving member lost business access.');
           const [active] = await tx`UPDATE social_studio_targets t
             SET started_at=CASE WHEN ${final} THEN coalesce(started_at,now()) ELSE started_at END,
-              in_flight=in_flight OR ${final},updated_at=now()
+              in_flight=in_flight OR ${final},
+              progress=coalesce(${progress ? JSON.stringify(progress) : null}::jsonb, t.progress),updated_at=now()
             WHERE id=${job.id} AND lease=${job.lease} AND lease_until>now()+interval '65 seconds'
               AND (${draft?.version === job.version} OR started_at IS NOT NULL) RETURNING id`;
           if (!active) throw new DeliveryError('failed', 'Delivery stopped before dispatch.');
         });
+        if (progress) job.progress = progress;
         writing = final;
       },
     };

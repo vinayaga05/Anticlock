@@ -15,12 +15,13 @@ import {
   UpdateMobileProfileRequestSchema,
   type Role,
 } from '@anticlock/contracts';
-import { db } from '../db/client.js';
+import { db, sql as pg } from '../db/client.js';
 import { mobileUsers, userRoles, users } from '../db/schema.js';
 import { signToken } from '../lib/auth.js';
 import { writeAudit } from '../lib/audit.js';
 import { createOtpProvider, normalizePhone, OtpError, type OtpProvider, type OtpContext } from '../lib/otp/index.js';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { createMobileSession, revokeMobileSession, revokeAllMobileSessions } from '../lib/mobileSessions.js';
 import { fitnessService } from '../fitness/FitnessService.js';
@@ -50,6 +51,19 @@ authRoutes.use('/mobile/otp/*', bodyLimit({
 }));
 const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
 
+function studioPasswordLoginConfig() {
+  const username = process.env.SOCIAL_STUDIO_PASSWORD_LOGIN_USERNAME?.trim();
+  const passwordHash = process.env.SOCIAL_STUDIO_PASSWORD_LOGIN_PASSWORD_HASH?.trim();
+  const userId = process.env.SOCIAL_STUDIO_PASSWORD_LOGIN_USER_ID?.trim();
+  if (
+    process.env.SOCIAL_STUDIO_PASSWORD_LOGIN_ENABLED !== 'true' ||
+    !username ||
+    !passwordHash ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(userId ?? '')
+  ) return null;
+  return { username, passwordHash, userId: userId! };
+}
+
 function displayNameFromPhone(phone: string) {
   const digits = phone.replace(/\D/g, '');
   const local = digits.slice(-4);
@@ -69,9 +83,9 @@ async function findOrCreateVerifiedUser(
   return { user: existing, created: false };
 }
 
-async function issueMobileSession(user: typeof mobileUsers.$inferSelect, context: OtpContext) {
+async function issueMobileSession(user: typeof mobileUsers.$inferSelect, context: OtpContext, studioOnly = false) {
   const { roles, providerId } = await getMobileUserContext(user.id);
-  const { id: sid, expiresAt } = await createMobileSession(user.id, context);
+  const { id: sid, expiresAt } = await createMobileSession(user.id, studioOnly ? { ...context, expiresAt: new Date(Date.now() + 60 * 60_000) } : context);
   const token = await signToken(
     {
       sub: user.id,
@@ -83,8 +97,9 @@ async function issueMobileSession(user: typeof mobileUsers.$inferSelect, context
       mobileRoles: roles,
       providerId,
       sid,
+      ...(studioOnly ? { studioOnly: true } : {}),
     },
-    '30d',
+    studioOnly ? '1h' : '30d',
   );
 
   return {
@@ -386,6 +401,30 @@ authRoutes.post('/mobile/otp/verify', async c => {
   } catch (err) {
     return otpErrorResponse(c, err);
   }
+});
+
+// Staging-only Studio sign-in. It still issues a normal mobile session so all
+// business membership and provider authorization checks remain in force.
+authRoutes.post('/mobile/studio-password/login', bodyLimit({ maxSize: 2048 }), async c => {
+  const config = studioPasswordLoginConfig();
+  if (!config) return c.json({ error: { code: 'unavailable', message: 'Studio password sign-in is unavailable.' } }, 404);
+  const limitId = createHash('sha256').update('studio-password:' + config.userId).digest('hex');
+  const [limit] = await pg`INSERT INTO otp_rate_limits (id,count,reset_at) VALUES (${limitId},1,now()+interval '15 minutes')
+    ON CONFLICT (id) DO UPDATE SET count=CASE WHEN otp_rate_limits.reset_at<=now() THEN 1 ELSE otp_rate_limits.count+1 END,
+      reset_at=CASE WHEN otp_rate_limits.reset_at<=now() THEN now()+interval '15 minutes' ELSE otp_rate_limits.reset_at END
+    WHERE otp_rate_limits.reset_at<=now() OR otp_rate_limits.count<5 RETURNING id`;
+  if (!limit) return c.json({ error: { code: 'rate_limit_exceeded', message: 'Too many sign-in attempts. Try again later.' } }, 429);
+  const body = await c.req.json().catch(() => null) as { username?: unknown; password?: unknown } | null;
+  const username = typeof body?.username === 'string' ? body.username.trim() : '';
+  const password = typeof body?.password === 'string' ? body.password : '';
+  if (!username || !password || password.length > 72 || username !== config.username || !await bcrypt.compare(password, config.passwordHash)) {
+    return c.json({ error: { code: 'invalid_credentials', message: 'Invalid username or password.' } }, 401);
+  }
+  const [user] = await db.select().from(mobileUsers).where(eq(mobileUsers.id, config.userId));
+  if (!user || !user.isActive) return c.json({ error: { code: 'account_disabled', message: 'Studio account is unavailable.' } }, 403);
+  const session = await issueMobileSession(user, otpContext(c), true);
+  await writeAudit({ actorId: user.id, actorEmail: user.phone, action: 'auth.studio_password_login', entityType: 'mobile_user', entityId: user.id });
+  return c.json(session);
 });
 
 authRoutes.get('/mobile/me', requireAuth, async c => {

@@ -166,12 +166,14 @@ export async function cleanupStudioAssets(business?: string) {
         AND ((business_id IS NULL AND ready) OR touched_at < now() - interval '24 hours')
         AND NOT EXISTS (SELECT 1 FROM social_studio_draft_assets WHERE asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM social_studio_revision_assets WHERE asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM studio_browser_job_assets WHERE asset_id = a.id)
       ORDER BY touched_at LIMIT 50 FOR UPDATE SKIP LOCKED`;
     if (!candidates.length) return [];
     return tx<{ id: string; object_key: string }[]>`UPDATE social_studio_assets a SET ready = false
       WHERE id IN ${tx(candidates.map((row) => row.id))}
         AND NOT EXISTS (SELECT 1 FROM social_studio_draft_assets WHERE asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM social_studio_revision_assets WHERE asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM studio_browser_job_assets WHERE asset_id = a.id)
       RETURNING id, object_key`;
   });
   for (const item of expired) {
@@ -205,16 +207,19 @@ export async function deliveryAsset(business: string, asset: StudioAsset) {
   if (!row || row.storage !== store.name) throw new ApiError(409, 'media_missing', 'Media is unavailable.');
   const input = { bucket, key: row.object_key } as const;
   return {
+    checksum: String(row.checksum),
     async bytes() {
       const bytes = await store.getObjectBuffer(input);
       if (bytes.length !== asset.byteSize || sha256(bytes) !== row.checksum)
         throw new ApiError(409, 'media_changed', 'Original media changed.');
       return bytes;
     },
-    async url() {
+    async url(expiresInSeconds = 3600) {
+      if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 3600)
+        throw new ApiError(400, 'invalid_expiry', 'Invalid media URL expiry.');
       if (store.name !== 'r2')
         throw new ApiError(409, 'private_r2', 'Instagram needs private R2 media storage.');
-      const url = await store.createDownloadUrl({ ...input, accessLevel: 'private', expiresInSeconds: 3600 });
+      const url = await store.createDownloadUrl({ ...input, accessLevel: 'private', expiresInSeconds });
       if (!url || new URL(url).protocol !== 'https:')
         throw new ApiError(503, 'media_url', 'Unable to prepare private media.');
       return url;

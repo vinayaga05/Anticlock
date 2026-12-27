@@ -9,6 +9,9 @@ import { readSessionCookie, type AppEnv } from './auth.js';
 export const usernameSetupGate = createMiddleware<AppEnv>(async (c, next) => {
   // Setup and sign-in recovery must stay reachable for an incomplete account.
   if (/^\/auth\/mobile\/(otp\/(?:send|verify)|me|username(?:\/availability)?|logout|account)$/.test(c.req.path)) return next();
+  // Studio access is governed by its own session and business membership checks;
+  // it does not require a public Knock username.
+  if (/^\/v1\/(?:social-studio|social-inbox)(?:\/|$)/.test(c.req.path)) return next();
   const header = c.req.header('authorization');
   const token = header?.startsWith('Bearer ') ? header.slice(7) : readSessionCookie(c.req.header('cookie'));
   if (!token) return next(); // Anonymous preview and route-specific auth rules stay intact.

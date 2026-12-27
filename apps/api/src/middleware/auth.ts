@@ -32,6 +32,9 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   }
   try {
     const claims = await verifyToken(token);
+    if (claims.studioOnly && !/^\/(?:v1\/(?:social-studio|social-inbox)(?:\/|$)|auth\/mobile\/logout$)/.test(c.req.path)) {
+      return c.json({ error: { code: 'forbidden', message: 'Studio session required.' } }, 403);
+    }
     c.set('auth', claims);
   } catch {
     return c.json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);

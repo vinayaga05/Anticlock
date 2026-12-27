@@ -13,6 +13,7 @@ import {
   LogOut,
   PanelsTopLeft,
   Plus,
+  Monitor,
   UsersRound,
 } from 'lucide-react';
 import {
@@ -28,6 +29,7 @@ import { AccountStatus } from './Accounts';
 import { Composer } from './Composer';
 import { Publications } from './Publications';
 import { SocialInbox } from './SocialInbox';
+import { BrowserAgent } from './BrowserAgent';
 
 function Brand() {
   return (
@@ -39,9 +41,12 @@ function Brand() {
 }
 
 function Login({ signedIn }: { signedIn: () => void }) {
+  const passwordLogin = process.env.NEXT_PUBLIC_SOCIAL_STUDIO_PASSWORD_LOGIN === 'true';
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent) {
@@ -49,6 +54,11 @@ function Login({ signedIn }: { signedIn: () => void }) {
     setBusy(true);
     setError('');
     try {
+      if (passwordLogin) {
+        await studioRequest('studio-password/login', 'POST', { username, password });
+        signedIn();
+        return;
+      }
       const deviceId = localStorage.getItem('studio-device') || crypto.randomUUID();
       localStorage.setItem('studio-device', deviceId);
       const data = { phone: '+91' + phone, deviceId };
@@ -71,13 +81,26 @@ function Login({ signedIn }: { signedIn: () => void }) {
         <Brand />
         <form onSubmit={submit}>
           <span className="eyebrow">Business workspace</span>
-          <h1>{challenge ? 'Check your phone' : 'Sign in to Studio'}</h1>
+          <h1>{passwordLogin ? 'Sign in to Studio' : challenge ? 'Check your phone' : 'Sign in to Studio'}</h1>
           <p>
-            {challenge
+            {passwordLogin
+              ? 'Use the staging Studio credentials.'
+              : challenge
               ? 'Enter the six-digit code sent to +91 ' + phone + '.'
               : 'Use the mobile number linked to your Knock business profile.'}
           </p>
-          {challenge ? (
+          {passwordLogin ? (
+            <>
+              <label>
+                Username
+                <input autoFocus required autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+              </label>
+              <label>
+                Password
+                <input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </label>
+            </>
+          ) : challenge ? (
             <label>
               Verification code
               <input
@@ -114,9 +137,9 @@ function Login({ signedIn }: { signedIn: () => void }) {
           )}
           {error && <p role="alert">{error}</p>}
           <button className="primary" disabled={busy}>
-            {busy ? 'Please wait…' : challenge ? 'Verify and sign in' : 'Send code'} <ArrowRight size={18} />
+            {busy ? 'Please wait…' : passwordLogin ? 'Sign in' : challenge ? 'Verify and sign in' : 'Send code'} <ArrowRight size={18} />
           </button>
-          {challenge && (
+          {!passwordLogin && challenge && (
             <button
               className="quiet"
               disabled={busy}
@@ -238,6 +261,7 @@ const sections = {
   Publishing: CalendarDays,
   'Social Inbox': Inbox,
   'Connected Accounts': UsersRound,
+  'Browser Agent': Monitor,
 };
 type Section = keyof typeof sections;
 
@@ -379,6 +403,7 @@ function Workspace({ businesses, logout }: { businesses: StudioBusiness[]; logou
           />
         )}
         {section === 'Social Inbox' && <SocialInbox business={business} />}
+        {section === 'Browser Agent' && <BrowserAgent business={business.id} canManage={business.role === 'owner' || business.role === 'admin'} />}
       </div>
     </>
   );

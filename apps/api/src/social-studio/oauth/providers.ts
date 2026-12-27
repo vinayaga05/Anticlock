@@ -146,7 +146,7 @@ const metaPage = z.object({
     .optional(),
 });
 
-async function metaAccounts(config: OAuthConfig, token: Token): Promise<Candidate[]> {
+async function metaAccounts(config: OAuthConfig, token: Token, onboarding = false): Promise<Candidate[]> {
   const instagram = config.provider === 'instagram';
   const appToken = config.clientId + '|' + config.secret;
   const { data: debug } = await graphRequest(
@@ -175,6 +175,7 @@ async function metaAccounts(config: OAuthConfig, token: Token): Promise<Candidat
   const grants = new Set([...(debug.scopes ?? []), ...(debug.granular_scopes ?? []).map((g) => g.scope)]);
   if (!config.scopes.every((scope) => grants.has(scope))) denied();
   const choices = new Map<string, Candidate>();
+  const diagnostics = { returned: 0, missingName: 0, missingPageToken: 0, missingTasks: 0, missingScopes: 0 };
   let after = '';
   for (let page = 0; page < 10; page++) {
     const result = await graphRequest(
@@ -189,31 +190,31 @@ async function metaAccounts(config: OAuthConfig, token: Token): Promise<Candidat
       metaPage,
     );
     for (const account of result.data) {
+      diagnostics.returned++;
       const name = instagram ? account.username && '@' + account.username : account.name;
       const tasks = account.tasks ?? [];
-      if (
-        !name ||
-        (!instagram &&
-          (!account.access_token ||
-            !tasks.some((t) =>
-              [
-                'MANAGE',
-                'CREATE_CONTENT',
-                'MODERATE',
-                'PROFILE_PLUS_FULL_CONTROL',
-                'PROFILE_PLUS_CREATE_CONTENT',
-                'PROFILE_PLUS_MODERATE',
-              ].includes(t),
-            )))
-      )
-        continue;
+      const eligibleTask = tasks.some((task) => [
+        'MANAGE',
+        'CREATE_CONTENT',
+        'MODERATE',
+        'PROFILE_PLUS_FULL_CONTROL',
+        'PROFILE_PLUS_CREATE_CONTENT',
+        'PROFILE_PLUS_MODERATE',
+      ].includes(task));
+      if (!name) diagnostics.missingName++;
+      if (!instagram && !account.access_token) diagnostics.missingPageToken++;
+      if (!instagram && !eligibleTask) diagnostics.missingTasks++;
+      if (!name || (!instagram && (!account.access_token || !eligibleTask))) continue;
       const scopes = [...grants].filter((scope) => {
         const grantsForScope = debug.granular_scopes?.filter(
           (g) => g.scope === scope && g.target_ids?.length,
         );
         return !grantsForScope?.length || grantsForScope.some((g) => g.target_ids?.includes(account.id));
       });
-      if (!config.scopes.every((scope) => scopes.includes(scope))) continue;
+      if (!config.scopes.every((scope) => scopes.includes(scope))) {
+        diagnostics.missingScopes++;
+        continue;
+      }
       choices.set(account.id, {
         externalId: account.id,
         name,
@@ -227,7 +228,23 @@ async function metaAccounts(config: OAuthConfig, token: Token): Promise<Candidat
         },
       });
     }
-    if (!result.paging?.next) return [...choices.values()];
+    if (!result.paging?.next) {
+      if (onboarding && !choices.size) {
+        const portfolioGrant = grants.has('business_management');
+        console.info(JSON.stringify({ metric: 'studio_meta_discovery_empty', provider: config.provider, ...diagnostics, portfolioGrant }));
+        if (instagram) {
+          throw new ApiError(422, 'instagram_accounts_missing', 'Meta did not share an eligible Instagram professional account. Choose the business portfolio and Instagram account during consent.');
+        }
+        if (!diagnostics.returned && !portfolioGrant) {
+          throw new ApiError(422, 'facebook_portfolio_access', 'Meta shared no Pages. Portfolio Pages require the business_management grant and a role in that portfolio.');
+        }
+        if (!diagnostics.returned) {
+          throw new ApiError(422, 'facebook_pages_missing', 'Meta shared no Pages. Check your Page access and select the Page during consent.');
+        }
+        throw new ApiError(422, 'facebook_pages_ineligible', 'Meta returned Pages without the required Page access, tasks, or permissions. Review the grants and try again.');
+      }
+      return [...choices.values()];
+    }
     const cursor = result.paging.cursors?.after;
     if (!cursor || cursor === after) providerFailure();
     after = cursor;
@@ -313,7 +330,7 @@ export async function exchange(config: OAuthConfig, code: string, verifier: stri
     config.provider === 'facebook'
       ? await metaExchange(config, { grant_type: 'fb_exchange_token', fb_exchange_token: first.access_token })
       : first;
-  return metaAccounts(config, token);
+  return metaAccounts(config, token, true);
 }
 
 export async function verifyAccount(

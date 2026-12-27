@@ -22,6 +22,7 @@ export type AuthClaims = {
   mobileRoles?: string[];
   providerId?: string | null;
   sid?: string;
+  studioOnly?: boolean;
 };
 
 export async function signToken(
@@ -46,6 +47,7 @@ export async function signToken(
     mobileRoles: claims.mobileRoles ?? [],
     providerId: claims.providerId ?? null,
     ...(claims.sid ? { sid: claims.sid } : {}),
+    ...(claims.studioOnly ? { studioOnly: true } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
@@ -71,5 +73,6 @@ export async function verifyToken(token: string): Promise<AuthClaims> {
     mobileRoles: (payload.mobileRoles as string[]) ?? [],
     providerId: (payload.providerId as string | null | undefined) ?? null,
     ...(sid ? { sid } : {}),
+    ...(payload.studioOnly === true ? { studioOnly: true } : {}),
   };
 }

@@ -72,7 +72,7 @@ async function fence(
     const context = await replyContext(actor, job.business_id, job.thread_id, job.comment_id, tx);
     await verifyApprovedAudience(context, payload, job.lane, tx);
     if (
-      job.lane === 'private' &&
+      job.lane === 'private' && !payload.private?.selected &&
       (!liveAuthorId || !(await matchesPrivateAuthor(job.business_id, job.comment_id, liveAuthorId, tx)))
     )
       throw changedReply();
@@ -141,8 +141,9 @@ async function dispatch(job: Delivery): Promise<Outcome> {
     }
     const context = await replyContext(actor, job.business_id, job.thread_id, job.comment_id);
     await verifyApprovedAudience(context, payload, job.lane);
-    const source = await liveReplySource(context);
+    const source = job.lane === 'public' || !payload.private?.selected ? await liveReplySource(context) : null;
     if (job.lane === 'public') {
+      if (!source) throw changedReply();
       await checkPublicReply(source);
       await fence(job, actor, payload, null);
       crossed = true;
@@ -161,8 +162,8 @@ async function dispatch(job: Delivery): Promise<Outcome> {
         throw error;
       }
     }
-    if (!payload.private || context.provider !== 'youtube') throw changedReply();
-    const liveAuthor = await checkYoutubeAuthor(source);
+    if (!payload.private) throw changedReply();
+    const liveAuthor = payload.private.selected ? undefined : await checkYoutubeAuthor(source!);
     const prepared = await preparePrivateReply(actor.userId, job.business_id, payload.private.customerId);
     const id = streamReplyMessageId(job.id);
     await fence(job, actor, payload, prepared.channelId, liveAuthor);

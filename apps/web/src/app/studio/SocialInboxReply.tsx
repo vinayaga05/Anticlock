@@ -81,7 +81,11 @@ export function SocialInboxReply({
   const [jobs, setJobs] = useState<SocialInboxReplyJob[]>([]);
   const [mode, setMode] = useState<Mode | null>(null);
   const [publicText, setPublicText] = useState('');
+  const [suggestion, setSuggestion] = useState('');
   const [privateText, setPrivateText] = useState('');
+  const [recipientSearch, setRecipientSearch] = useState('');
+  const [recipients, setRecipients] = useState<{ id: string; name: string; handle: string | null }[]>([]);
+  const [recipientId, setRecipientId] = useState('');
   const [review, setReview] = useState<SocialInboxReplySubmit>();
   const [attempted, setAttempted] = useState(false);
   const [viewJobs, setViewJobs] = useState(false);
@@ -101,6 +105,7 @@ export function SocialInboxReply({
     setOptions(undefined);
     setJobs([]);
     setReview(undefined);
+    setSuggestion('');
     setAttempted(false);
     setLink(undefined);
   }, []);
@@ -109,7 +114,7 @@ export function SocialInboxReply({
     setOptions(undefined);
     setError('');
     try {
-      const result = await studioRequest<SocialInboxReplyOptions>(path + '/reply-options' + query);
+      const result = await studioRequest<SocialInboxReplyOptions>(path + '/reply-options' + query + (recipientId ? '&recipientId=' + encodeURIComponent(recipientId) : ''));
       if (!mounted.current) return;
       setOptions(result);
       setJobs(result.jobs);
@@ -118,7 +123,7 @@ export function SocialInboxReply({
       if (lostAccess(cause)) clearUnavailable();
       setError(errorText(cause));
     }
-  }, [clearUnavailable, path, query]);
+  }, [clearUnavailable, path, query, recipientId]);
 
   const refreshJobs = useCallback(async () => {
     try {
@@ -211,6 +216,7 @@ export function SocialInboxReply({
     setAttempted(false);
     setViewJobs(true);
     setPublicText('');
+    setSuggestion('');
     setPrivateText('');
     setMode(null);
     setStatus('Reply request recorded.');
@@ -258,6 +264,13 @@ export function SocialInboxReply({
     void run(async () => {
       const result = await studioRequest<ContactLink>(path + '/contact-link', 'POST', { commentId });
       if (mounted.current) setLink(result);
+    });
+  }
+
+  function suggestReply() {
+    void run(async () => {
+      const result = await studioRequest<{ suggestion: string }>(path + '/reply-suggestion', 'POST', { commentId });
+      if (mounted.current) setSuggestion(result.suggestion);
     });
   }
 
@@ -357,6 +370,23 @@ export function SocialInboxReply({
             </div>
           ) : (
             <>
+              <div>
+                <label>
+                  Find a Knock user
+                  <input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} placeholder="Name or username" />
+                </label>
+                <button type="button" className="quiet" disabled={busy || recipientSearch.trim().length < 2} onClick={() => void run(async () => {
+                  const result = await studioRequest<{ users: { id: string; name: string; handle: string | null }[] }>(path + '/recipients' + query + '&q=' + encodeURIComponent(recipientSearch.trim()));
+                  setRecipients(result.users);
+                })}>Search users</button>
+                {recipients.length > 0 && <label>Knock recipient
+                  <select value={recipientId} onChange={(event) => { setRecipientId(event.target.value); setMode(null); }}>
+                    <option value="">Select a user</option>
+                    {recipients.map((user) => <option key={user.id} value={user.id}>{user.name}{user.handle ? ' (@' + user.handle + ')' : ''}</option>)}
+                  </select>
+                </label>}
+                {recipientId && <small>Selected user may not be the social commenter. Confirm their identity before sending.</small>}
+              </div>
               <fieldset className="reply-routes">
                 <legend>Where to reply</legend>
                 {[
@@ -405,6 +435,22 @@ export function SocialInboxReply({
                   <small id="studio-public-reply-note">
                     Keep order and contact details in a private Knock message.
                   </small>
+                  <p><small>Generate a draft with AI using this comment. Review it before sending.</small></p>
+                  <button type="button" className="quiet" disabled={busy} onClick={suggestReply}>
+                    {busy ? 'Working…' : 'Suggest a reply with AI'}
+                  </button>
+                  {suggestion ? <div className="reply-destination">
+                    <strong>AI suggestion</strong>
+                    <p>{suggestion}</p>
+                    <button type="button" className="quiet" disabled={busy} onClick={() => {
+                      if (publicText.trim() && !window.confirm('Replace your current public reply with this suggestion?')) return;
+                      setPublicText(suggestion);
+                      setSuggestion('');
+                    }}>
+                      Use suggestion
+                    </button>
+                    <button type="button" className="quiet" disabled={busy} onClick={() => setSuggestion('')}>Dismiss</button>
+                  </div> : null}
                 </div>
               ) : null}
               {showPrivate && options.private.eligible ? (

@@ -2167,6 +2167,8 @@ async function migrate() {
 
   const studioSchema = await readFile(new URL('../../src/db/migrations/social-studio.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(studioSchema).simple(); });
+  const browserStudioSchema = await readFile(new URL('../../src/db/migrations/social-studio-browser.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(browserStudioSchema).simple(); });
   const inboxSchema = await readFile(new URL('../../src/db/migrations/social-inbox.sql', import.meta.url), 'utf8');
   await sql.begin(async transaction => { await transaction.unsafe(inboxSchema).simple(); });
   const identitySchema = await readFile(new URL('../../src/db/migrations/social-reply-identity.sql', import.meta.url), 'utf8');

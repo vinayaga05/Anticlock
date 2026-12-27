@@ -32,7 +32,10 @@ export async function GET(_request: Request, context: { params: Promise<{ provid
         });
         const data = await response.json();
         if (response.ok && data.businessId) { status='select'; business=data.businessId; }
-        else if (['oauth_cancelled','oauth_permission','no_accounts','flow_expired','manage_forbidden'].includes(data.error?.code)) status=data.error.code;
+        else if (['oauth_cancelled','oauth_permission','no_accounts','facebook_portfolio_access',
+          'facebook_pages_missing','facebook_pages_ineligible','instagram_accounts_missing',
+          'reconnect_account_mismatch','provider_unavailable','flow_expired','manage_forbidden']
+          .includes(data.error?.code)) status=data.error.code;
       } catch {}
       location.replace('/studio#' + new URLSearchParams({oauth:status,business}).toString());
     })();

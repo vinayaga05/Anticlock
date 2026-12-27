@@ -19,6 +19,7 @@ export type Progress = {
   transferred?: boolean;
   submitted?: boolean;
   reelUploadPath?: string;
+  reelUploadFresh?: boolean;
 };
 export type Result = {
   state: DeliveryState;
@@ -37,7 +38,7 @@ export type Context = {
   progress: Progress;
   uncertain: boolean;
   media: (asset: StudioAsset) => ReturnType<typeof deliveryAsset>;
-  before: (final: boolean) => Promise<void>;
+  before: (final: boolean, progress?: Progress) => Promise<void>;
   requestId?: string;
 };
 export class DeliveryError extends Error {
@@ -69,8 +70,8 @@ export function retryAfter(response: Response) {
 }
 // The write fence is committed *before* any request capable of publishing.
 // No provider error bodies, upload locations or signed asset URLs reach logs or clients.
-export async function send(ctx: Context, url: URL | string, init: RequestInit, final = false) {
-  if (init.method && init.method !== 'GET') await ctx.before(final);
+export async function send(ctx: Context, url: URL | string, init: RequestInit, final = false, progress?: Progress) {
+  if (init.method && init.method !== 'GET') await ctx.before(final, progress);
   let response: Response;
   try {
     response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(60000) });

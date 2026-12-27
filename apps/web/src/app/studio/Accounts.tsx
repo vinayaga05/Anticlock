@@ -23,6 +23,12 @@ const errors: Record<string, string> = {
   oauth_cancelled: 'Authorization canceled. No accounts were added.',
   oauth_permission: 'Required access was declined or expired. Check the permissions and reconnect.',
   no_accounts: 'No eligible accounts matched. Check the account, business portfolio and permissions.',
+  facebook_portfolio_access: 'Meta returned no Pages. If the Page belongs to a business portfolio, ask the Meta app admin to add business_management to the Facebook login configuration. Make sure you have a role in that portfolio and select the Page when connecting again.',
+  facebook_pages_missing: 'Meta returned no Pages. Sign in with the Facebook account that manages the Page, choose its business portfolio if applicable, and select the Page when connecting again.',
+  facebook_pages_ineligible: 'The Pages Meta shared lack the Page token, access tasks or per-Page permissions Knock needs. Check your access in Meta Business settings and grant access to the intended Page when connecting again.',
+  instagram_accounts_missing: 'Meta shared no eligible Instagram professional accounts. Select the Instagram account and its business portfolio in the consent dialog. For a Meta app in development, the account must accept its tester invitation.',
+  reconnect_account_mismatch: 'Select the original Page, Instagram account or channel to reconnect it. Use Connect to add a different account.',
+  provider_unavailable: 'The provider did not return a usable response. Try connecting again. If it persists, ask the app admin to check the login configuration and redirect URL.',
   flow_expired: 'This connection request expired or was already used. Connect again.',
   manage_forbidden: 'Only business owners and admins can connect accounts.',
 };

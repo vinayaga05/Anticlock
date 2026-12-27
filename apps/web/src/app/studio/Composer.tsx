@@ -24,6 +24,7 @@ import {
 import { errorText, studioRequest, StudioError } from './client';
 import { PlatformIcon } from './Platform';
 import { PublishReview } from './PublishReview';
+import { BrowserHandoff } from './BrowserHandoff';
 import { MetadataListField } from './MetadataListField';
 import { SuggestMetadata } from './SuggestMetadata';
 import styles from './publishing.module.css';
@@ -61,6 +62,7 @@ export function Composer({
   const [accounts, setAccounts] = useState<StudioAccounts>();
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [accountsError, setAccountsError] = useState('');
+  const [browserHandoff, setBrowserHandoff] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [review, setReview] = useState<{
     draft: StudioDraft;
@@ -518,6 +520,9 @@ export function Composer({
             )}
           </div>
           <div className={styles.controls}>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setBrowserHandoff(true)}>
+              Publish with Browser
+            </button>
             {conflict ? (
               <button className="secondary" disabled={busy || !canSave} onClick={() => void save(true)}>
                 Save a copy
@@ -554,6 +559,8 @@ export function Composer({
           }}
         />
       )}
+      {browserHandoff && <BrowserHandoff business={business.id} content={content} assets={assets} media={media}
+        saveDraft={() => dirty || !initial ? save() : Promise.resolve(initial)} onClose={() => setBrowserHandoff(false)} />}
     </>
   );
 }

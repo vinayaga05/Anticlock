@@ -240,6 +240,8 @@ export async function completeAuthorization(
       const [connection] = await sql`SELECT external_id FROM social_studio_connections
         WHERE id=${flow.reconnect_id} AND provider=${provider} AND business_id=${business}`;
       choices = choices.filter((item) => item.externalId === connection?.external_id);
+      if (!choices.length)
+        throw new ApiError(422, 'reconnect_account_mismatch', 'Reconnect the same account by selecting it in the provider dialog.');
     }
     if (!choices.length)
       throw new ApiError(

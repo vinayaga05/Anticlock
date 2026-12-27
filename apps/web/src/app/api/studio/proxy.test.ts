@@ -74,6 +74,18 @@ test('OTP exchange strips bearer from JSON and uses a scoped cookie for private 
   assert.match(logout.headers.get('set-cookie')!, /Max-Age=0/);
 });
 
+test('Studio password login exchanges the token for an HttpOnly cookie', async (t) => {
+  const previous = process.env.SOCIAL_STUDIO_API_URL;
+  process.env.SOCIAL_STUDIO_API_URL = 'https://api.example';
+  t.after(() => { if (previous === undefined) delete process.env.SOCIAL_STUDIO_API_URL; else process.env.SOCIAL_STUDIO_API_URL = previous; });
+  const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({ token: 'private-token' }));
+  const response = await POST(new NextRequest(base + 'studio-password/login', { method: 'POST', headers: { 'x-knock-studio': '1', 'sec-fetch-site': 'same-origin' }, body: '{}' }), ctx('studio-password/login'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { signedIn: true });
+  assert.match(response.headers.get('set-cookie')!, /HttpOnly/i);
+  assert.equal(String(upstream.mock.calls[0].arguments[0]), 'https://api.example/auth/mobile/studio-password/login');
+});
+
 test('callback isolates provider input and posts only to an authenticated allowlisted route', async (t) => {
   const { GET: callback } = await import('./oauth/[provider]/callback/route');
   const previous = process.env.SOCIAL_STUDIO_API_URL;

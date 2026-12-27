@@ -33,6 +33,10 @@ Use one Meta app, its **Meta App ID** and **App Secret**, with two distinct [Fac
 
 For publishing, add `pages_manage_posts` to the Facebook configuration and `instagram_content_publish` to the Instagram configuration. For comment sync, add `pages_manage_metadata` and `pages_read_user_content` to Facebook and `instagram_manage_comments` to Instagram. Reconnect the account after changing consent. The Facebook reply scope `pages_manage_engagement` is reserved for Phase 5.
 
+For a Facebook Page linked to a Meta business portfolio, add `business_management` to the Facebook login configuration, confirm the person connecting has a role in that same portfolio, and select the Page on the Meta consent screen. Without that grant and portfolio role, `/me/accounts` can return an empty list despite Page access. [Meta User Accounts change](https://developers.facebook.com/docs/graph-api/changelog/non-versioned-changes/nvc-2023)
+
+If Meta shows **App not active** before returning to Knock, open the app dashboard as an app admin. Resolve the app restriction or confirm the testing user has eligible app access. For Instagram Unified Login in Development mode, invite the professional account as a tester and have it accept that invitation. A fresh consent attempt must return to Knock and show selectable accounts before testing delivery. [Meta Unified Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+
 ### Google and YouTube
 
 1. Use a dedicated Google Cloud project for Studio where possible. Enable **YouTube Data API v3**. Configure branding, audience and OAuth consent. Add the test account while in Testing and complete [OAuth verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) as applicable before launch.

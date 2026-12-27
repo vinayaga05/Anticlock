@@ -280,6 +280,38 @@ test('Facebook resumes a Reel at its reported offset and reconciles a lost publi
   done();
 });
 
+test('Facebook accepts a missing offset only before the first upload attempt', async (t) => {
+  const { ctx } = context(t, { platform: 'facebook', format: 'Reel' }, [reel]);
+  const uploadUrl = 'https://rupload.facebook.com/video-upload/712';
+  const noOffset = () => Response.json({
+    id: '712', status: { video_status: 'uploading', uploading_phase: { status: 'in_progress' } },
+  });
+  let savedProgress: Context['progress'] | undefined;
+  ctx.before = async (final, progress) => {
+    assert.equal(final, false);
+    savedProgress = progress;
+  };
+  const done = script(t,
+    () => Response.json({ video_id: '712', upload_url: uploadUrl }),
+    noOffset,
+    (url, request) => {
+      assert.equal(url.href, uploadUrl);
+      assert.equal(new Headers(request.headers).get('offset'), '0');
+      assert.ok(savedProgress);
+      assert.equal(savedProgress.reelUploadFresh, undefined);
+      throw new TypeError('Connection lost during upload');
+    },
+    noOffset,
+  );
+  await apply(ctx, facebook, 'processing');
+  assert.equal(ctx.progress.reelUploadFresh, true);
+  await assert.rejects(facebook(ctx), { kind: 'retry' });
+  assert.ok(savedProgress);
+  ctx.progress = savedProgress;
+  await assert.rejects(facebook(ctx), { kind: 'review' });
+  done();
+});
+
 test('Instagram publishes the ordered carousel using the Unified Login host', async (t) => {
   const squareVideo = { ...reel, width: 1080, height: 1080 };
   const { ctx, fences } = context(t, { platform: 'instagram', format: 'Post' }, [image, squareVideo]);

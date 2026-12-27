@@ -64,6 +64,7 @@ import {
   notificationsAdminRoutes,
 } from './routes/notifications.js';
 import { socialStudioRoutes } from './routes/social-studio.js';
+import { studioBrowserAgentRoutes } from './routes/studio-browser-agent.js';
 import { socialInboxRoutes } from './routes/social-inbox.js';
 import { createMetaWebhookRoutes } from './social-studio/inbox/meta-webhook.js';
 import { enqueueMetaEvents } from './social-studio/inbox/store.js';
@@ -260,6 +261,7 @@ app.route('/v1/profiles', profilesRoutes);
 app.route('/v1/notifications', notificationsMobileRoutes);
 app.route('/v1/devices', devicesMobileRoutes);
 app.route('/v1/social-studio', socialStudioRoutes);
+app.route('/v1/studio-browser-agent', studioBrowserAgentRoutes);
 app.route('/v1/social-inbox', socialInboxRoutes);
 app.route('/v1/social-contact', identityRoutes);
 app.route('/v1/messages', messagesRoutes);

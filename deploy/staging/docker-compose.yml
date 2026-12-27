@@ -64,6 +64,10 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: https://${STAGING_WEB_HOST:?Set STAGING_WEB_HOST}
+        NEXT_PUBLIC_SOCIAL_STUDIO_PASSWORD_LOGIN: 'true'
+        NEXT_PUBLIC_STUDIO_FACEBOOK_NATIVE_SCHEDULING: ${STAGING_FACEBOOK_NATIVE_SCHEDULING:-false}
     restart: unless-stopped
     environment:
       NODE_ENV: production

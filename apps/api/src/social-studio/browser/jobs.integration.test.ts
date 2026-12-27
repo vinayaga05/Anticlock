@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+const database = process.env.TEST_DATABASE_URL;
+test('browser job idempotency, exclusive leases and uncertain cancellation', { skip: !database }, async () => {
+  process.env.DATABASE_URL = database;
+  const { sql } = await import('../../db/client.js');
+  const { browserJobInput, enqueueBrowserJob, claimBrowserJob, checkpointBrowserJob, cancelBrowserJob, finishBrowserJob, resumeBrowserDraft } = await import('./jobs.js');
+  const user=randomUUID(), business=randomUUID(), draft=randomUUID(), asset=randomUUID(), device=randomUUID(),otherDevice=randomUUID();
+  try {
+    await sql`INSERT INTO mobile_users(id,phone,display_name) VALUES (${user},${user},'Test')`;
+    await sql`INSERT INTO providers(id,mobile_user_id,name,status) VALUES (${business},${user},'Test','active')`;
+    await sql`INSERT INTO studio_browser_devices(id,business_id,user_id,name,token_hash,resume_capable,resume_seen_at) VALUES (${device},${business},${user},'Test',${randomUUID()},true,now())`;
+    await sql`INSERT INTO studio_browser_devices(id,business_id,user_id,name,token_hash) VALUES (${otherDevice},${business},${user},'Other',${randomUUID()})`;
+    await sql`INSERT INTO social_studio_drafts(business_id,id,version,content,created_by,updated_by)
+      VALUES (${business},${draft},1,${JSON.stringify({title:'Test',text:'Test',plans:[]})}::jsonb,${user},${user})`;
+    await sql`INSERT INTO social_studio_assets(id,business_id,uploaded_by,object_key,storage,checksum,mime,byte_size,width,height,ready)
+      VALUES (${asset},${business},${user},${asset},'local','checksum','image/jpeg',4,2,2,true)`;
+    await sql`INSERT INTO social_studio_draft_assets(business_id,draft_id,asset_id,position) VALUES (${business},${draft},${asset},0)`;
+    const input = browserJobInput.parse({ id:randomUUID(),draftId:draft,version:1,confirmed:true,target:{platform:'facebook',account:'Page',format:'photo',caption:'A',title:'',visibility:null,madeForKids:null,scheduledAt:null,zone:null} });
+    assert.equal((await enqueueBrowserJob(business,user,input)).id,input.id);
+    assert.equal((await enqueueBrowserJob(business,user,input)).id,input.id);
+    await assert.rejects(() => enqueueBrowserJob(business,user,{...input,target:{...input.target,caption:'Changed'}}));
+    assert.equal(await claimBrowserJob(business,device,[]),null);
+    const claims=await Promise.all([claimBrowserJob(business,device,['facebook:photo']),claimBrowserJob(business,device,['facebook:photo'])]);
+    assert.equal(claims.filter(Boolean).length,1);
+    const job=claims.find(Boolean)!;
+    await checkpointBrowserJob(business,device,input.id,String(job.lease),'upload_started',['facebook:photo']);
+    assert.equal((await cancelBrowserJob(business,input.id)).state,'needs_verification');
+    await assert.rejects(() => checkpointBrowserJob(business,device,input.id,String(job.lease),'submit_started',['facebook:photo']));
+    await assert.rejects(()=>resumeBrowserDraft(business,input.id,[]));
+    await resumeBrowserDraft(business,input.id,['facebook:photo']);
+    assert.equal(await claimBrowserJob(business,device,['facebook:photo']),null,'older agents cannot claim resumed drafts');
+    assert.equal(await claimBrowserJob(business,otherDevice,['facebook:photo'],true),null,'only the original device can resume');
+    const resumed=await claimBrowserJob(business,device,['facebook:photo'],true);
+    assert.equal(resumed?.id,input.id);assert.equal(resumed?.checkpoint,'upload_started');
+    await finishBrowserJob(business,device,input.id,String(resumed!.lease),{state:'needs_verification'},['facebook:photo']);
+    await sql`UPDATE studio_browser_devices SET revoked_at=now() WHERE id=${device}`;
+    await assert.rejects(()=>resumeBrowserDraft(business,input.id,['facebook:photo']),'revoked devices cannot resume');
+    await sql`UPDATE studio_browser_devices SET revoked_at=NULL WHERE id=${device}`;
+    await sql`UPDATE social_studio_drafts SET version=2 WHERE id=${draft} AND business_id=${business}`;
+    await assert.rejects(()=>resumeBrowserDraft(business,input.id,['facebook:photo']),'changed draft versions cannot resume');
+    await sql`UPDATE social_studio_drafts SET version=1 WHERE id=${draft} AND business_id=${business}`;
+    const second={...input,id:randomUUID()};
+    await enqueueBrowserJob(business,user,second);
+    const next=await claimBrowserJob(business,device,['facebook:photo']);
+    assert.ok(next);
+    await checkpointBrowserJob(business,device,second.id,String(next.lease),'upload_started',['facebook:photo']);
+    await checkpointBrowserJob(business,device,second.id,String(next.lease),'submit_started',['facebook:photo']);
+    await assert.rejects(() => finishBrowserJob(business,device,second.id,String(next.lease),{state:'published',url:'https://evil.example/post'},['facebook:photo']));
+    await assert.rejects(() => finishBrowserJob(business,device,second.id,String(next.lease),{state:'published',url:'https://www.facebook.com/photo/?fbid=invalid'},['facebook:photo']));
+    await assert.rejects(() => finishBrowserJob(business,device,second.id,String(next.lease),{state:'published',url:'https://www.facebook.com/photo/'},['facebook:photo']));
+    await finishBrowserJob(business,device,second.id,String(next.lease),{state:'published',url:'https://www.facebook.com/photo/?fbid=123&private=secret#private'},['facebook:photo']);
+    await assert.rejects(()=>resumeBrowserDraft(business,second.id,['facebook:photo']),'submitted jobs cannot resume');
+    const [saved]=await sql`SELECT state,published_url FROM studio_browser_jobs WHERE id=${second.id}`;
+    assert.equal(saved.state,'published');
+    assert.equal(saved.published_url,'https://www.facebook.com/photo/?fbid=123');
+    const at=new Date(Date.now()+3600_000).toISOString();
+    const local={...input,id:randomUUID(),target:{...input.target,account:'Local Page',scheduledAt:at,zone:'UTC',scheduleMode:'local' as const}};
+    const native={...input,id:randomUUID(),target:{...input.target,account:'Native Page',scheduledAt:at,zone:'UTC',scheduleMode:'native' as const}};
+    await enqueueBrowserJob(business,user,local);
+    await enqueueBrowserJob(business,user,native);
+    const scheduled=await claimBrowserJob(business,device,['facebook:photo']);
+    assert.equal(scheduled?.id,native.id,'native scheduling is claimable before the scheduled time');
+    await checkpointBrowserJob(business,device,native.id,String(scheduled!.lease),'upload_started',['facebook:photo']);
+    await checkpointBrowserJob(business,device,native.id,String(scheduled!.lease),'submit_started',['facebook:photo']);
+    await finishBrowserJob(business,device,native.id,String(scheduled!.lease),{state:'scheduled'},['facebook:photo']);
+    assert.equal(await claimBrowserJob(business,device,['facebook:photo']),null,'desktop scheduling waits until the requested time');
+    await sql`UPDATE studio_browser_jobs SET target=jsonb_set(target,'{scheduledAt}',to_jsonb(${new Date(Date.now()-1000).toISOString()}::text)) WHERE id=${local.id}`;
+    assert.equal((await claimBrowserJob(business,device,['facebook:photo']))?.id,local.id);
+    const expired={...native,id:randomUUID(),target:{...native.target,account:'Expired Page'}};
+    await enqueueBrowserJob(business,user,expired);
+    await sql`UPDATE studio_browser_jobs SET target=jsonb_set(target,'{scheduledAt}',to_jsonb(${new Date(Date.now()-1000).toISOString()}::text)) WHERE id=${expired.id}`;
+    assert.equal(await claimBrowserJob(business,device,['facebook:photo']),null);
+    const [expiredRow]=await sql`SELECT state FROM studio_browser_jobs WHERE id=${expired.id}`;
+    assert.equal(expiredRow.state,'needs_attention');
+  } finally {
+    await sql`DELETE FROM providers WHERE id=${business}`;
+    await sql`DELETE FROM social_studio_assets WHERE id=${asset}`;
+    await sql`DELETE FROM mobile_users WHERE id=${user}`;
+    await sql.end({timeout:5});
+  }
+});

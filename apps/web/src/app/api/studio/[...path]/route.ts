@@ -15,9 +15,16 @@ const routes = [
   ['GET', 'social-inbox/businesses/' + id + '/threads(/' + id + ')?'],
   ['POST', 'social-inbox/businesses/' + id + '/threads/' + id + '/read'],
   ['GET', 'social-inbox/businesses/' + id + '/threads/' + id + '/(reply-options|reply-jobs)'],
-  ['POST', 'social-inbox/businesses/' + id + '/threads/' + id + '/(replies|contact-link)'],
+  ['GET', 'social-inbox/businesses/' + id + '/threads/' + id + '/recipients'],
+  ['POST', 'social-inbox/businesses/' + id + '/threads/' + id + '/(replies|contact-link|reply-suggestion)'],
   ['POST', 'social-inbox/businesses/' + id + '/threads/' + id + '/replies/' + id + '/(public|private)/retry'],
   ['GET', 'businesses/' + id + '/accounts'],
+  ['GET', 'businesses/' + id + '/browser-devices'],
+  ['POST', 'businesses/' + id + '/browser-pairing'],
+  ['POST', 'businesses/' + id + '/browser-devices/' + id + '/unpair'],
+  ['GET', 'businesses/' + id + '/browser-jobs'],
+  ['POST', 'businesses/' + id + '/browser-jobs'],
+  ['POST', 'businesses/' + id + '/browser-jobs/' + id + '/cancel'],
   ['GET', 'businesses/' + id + '/suggestions'],
   ['POST', 'businesses/' + id + '/suggestions'],
   ['GET', 'businesses/' + id + '/publications'],
@@ -43,7 +50,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (!origin) return problem(404, 'Social Studio is unavailable.');
   const path = (await context.params).path.join('/');
   const method = request.method === 'HEAD' ? 'GET' : request.method;
-  const auth = method === 'POST' && ['otp/send', 'otp/verify', 'logout'].includes(path);
+  const auth = method === 'POST' && ['otp/send', 'otp/verify', 'studio-password/login', 'logout'].includes(path);
   if (!auth && !routes.some((route) => method === route.method && route.match.test(path))) {
     return problem(404, 'Unknown Studio route.');
   }
@@ -59,11 +66,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (!token && path === 'businesses') {
     return NextResponse.json({ signedIn: false }, { headers: privateHeaders });
   }
-  if (!token && !path.startsWith('otp/')) return problem(401, 'Sign in to Social Studio.');
+  if (!token && !path.startsWith('otp/') && path !== 'studio-password/login') return problem(401, 'Sign in to Social Studio.');
   const inbox = path === 'social-inbox' || path.startsWith('social-inbox/');
   const url = new URL((auth ? '/auth/mobile/' : inbox ? '/v1/' : '/v1/social-studio/') + path, origin);
   if (inbox) {
-    for (const field of ['accountId', 'provider', 'unread', 'before', 'repliesAfter', 'commentId']) {
+    for (const field of ['accountId', 'provider', 'unread', 'before', 'repliesAfter', 'commentId', 'recipientId', 'q']) {
       const value = request.nextUrl.searchParams.get(field);
       if (value) url.searchParams.set(field, value);
     }
@@ -89,7 +96,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       signal: AbortSignal.timeout(90000),
     };
     const upstream = await fetch(url, init);
-    if (path === 'otp/verify' && upstream.ok) {
+    if ((path === 'otp/verify' || path === 'studio-password/login') && upstream.ok) {
       const result = await upstream.json();
       if (typeof result.token !== 'string' || !result.token) throw new Error();
       response = NextResponse.json({ signedIn: true }, { headers: privateHeaders });

@@ -17,4 +17,6 @@ ios
 android
 **/.env
 **/.env.local
+**/.env.*
+!**/.env.example
 pnpm-debug.log*

@@ -24,7 +24,7 @@ function dailyLimit() {
   return Number.isSafeInteger(count) && count > 0 && count <= 1000 ? count : 20;
 }
 
-async function claimSuggestion(business: string) {
+export async function claimSuggestion(business: string) {
   const [claimed] = await sql`INSERT INTO social_studio_ai_usage (business_id,usage_day,used)
     VALUES (${business},(now() AT TIME ZONE 'UTC')::date,1)
     ON CONFLICT (business_id,usage_day) DO UPDATE SET used=social_studio_ai_usage.used+1

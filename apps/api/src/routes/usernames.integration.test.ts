@@ -41,6 +41,9 @@ describe('username signup, search and rename (PostgreSQL)', { skip: !database },
     app.use('*', usernameSetupGate);
     app.route('/auth', createAuthRoutes({ otpProvider: { verifyOtp: async () => true } as any }));
     app.get('/main', requireAuth, (c: any) => c.json({ ok: true }));
+    app.get('/v1/social-studio/businesses', requireAuth, (c: any) => c.json({ ok: true }));
+    app.get('/v1/social-inbox', requireAuth, (c: any) => c.json({ ok: true }));
+    app.get('/v1/social-studio-other', requireAuth, (c: any) => c.json({ ok: true }));
     const { contentMobileRoutes } = await import('./content.js');
     app.route('/content', contentMobileRoutes);
     for (let index = 0; index < 3; index++) {
@@ -94,6 +97,10 @@ describe('username signup, search and rename (PostgreSQL)', { skip: !database },
     const protectedResult = await call(0, '/main');
     assert.equal(protectedResult.status, 403);
     assert.equal(protectedResult.body.error.code, 'USERNAME_REQUIRED');
+    assert.equal((await call(0, '/v1/social-studio/businesses')).status, 200);
+    assert.equal((await call(0, '/v1/social-inbox')).status, 200);
+    assert.equal((await call(0, '/v1/social-studio-other')).body.error.code, 'USERNAME_REQUIRED');
+    assert.equal((await app.request('/v1/social-studio/businesses')).status, 401);
     assert.equal((await call(0, '/auth/mobile/username', 'PUT', { username: 'admin' })).body.error.code, 'USERNAME_RESERVED');
     assert.equal((await call(0, '/auth/mobile/username', 'PUT', { username: 'a..b' })).status, 400);
     assert.equal((await call(0, '/auth/mobile/username', 'PUT', { username: '@@abc' })).status, 400);

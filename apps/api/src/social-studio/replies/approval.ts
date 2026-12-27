@@ -27,7 +27,7 @@ import { checkPublicReply, publicReplyLimit, PublicReplyError } from './public.j
 import { findPrivateConsent } from './identity.js';
 import { privateChatAvailable, privateReplyAvailable, privateReplyLimit } from './private.js';
 
-type PrivatePin = { consentId: string; customerId: string; name: string; sender: string };
+type PrivatePin = { consentId?: string; customerId: string; name: string; sender: string; selected?: boolean };
 type Pin = {
   fingerprint: string;
   expiresAt: number;
@@ -59,6 +59,13 @@ export async function verifyApprovedAudience(
     const reason = publicLocalIssue(context);
     if (reason || context.name !== payload.sender)
       throw new ApiError(409, 'reply_changed', reason ?? 'The publishing account changed.');
+    return;
+  }
+  if (payload.private?.selected) {
+    const query = tx ?? sql;
+    const [recipient] = await query`SELECT id FROM mobile_users WHERE id=${payload.private.customerId} AND is_active=true`;
+    if (!recipient || context.business_name !== payload.sender || !(await privateChatAvailable(context.business_id, payload.private.customerId)))
+      throw new ApiError(403, 'private_chat_unavailable', 'The selected Knock recipient is unavailable.');
     return;
   }
   const current = await findPrivateConsent(context.business_id, context.comment_id, tx);
@@ -144,6 +151,7 @@ export async function replyOptions(
   business: string,
   thread: string,
   comment: string,
+  recipientId?: string,
 ): Promise<SocialInboxReplyOptions> {
   await requireReplyStaff(actor, business);
   const context = await replyContext(actor, business, thread, comment);
@@ -164,12 +172,19 @@ export async function replyOptions(
           capability: { eligible: false, reason: 'Private Social Inbox replies are off.' },
           pin: null,
         };
+      if (recipientId) {
+        const [recipient] = await sql`SELECT id,display_name FROM mobile_users WHERE id=${recipientId} AND is_active=true`;
+        if (!recipient || !(await privateReplyAvailable(actor.userId, business, recipientId)))
+          return { capability: { eligible: false, reason: 'The selected Knock user cannot receive this message.' }, pin: null };
+        return { capability: { eligible: true, sender: context.business_name, recipient: recipient.display_name, maxLength: privateReplyLimit },
+          pin: { selected: true, customerId: recipientId, name: recipient.display_name, sender: context.business_name } };
+      }
       const consent = await findPrivateConsent(business, comment);
       if (!consent)
         return {
           capability: {
             eligible: false,
-            reason: 'This commenter has not verified their account and opted in to Knock contact.',
+            reason: 'Search for and select a Knock user to message.',
           },
           pin: null,
         };

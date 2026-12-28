@@ -60,6 +60,10 @@ studioBrowserAgentRoutes.post('/jobs/checkpoint', async (c) => {
 });
 studioBrowserAgentRoutes.post('/jobs/finish', async (c) => {
   const device = await credentials(c.req.header('authorization'));
-  const data = jobRequest.extend({ state: z.enum(['published','scheduled','processing','needs_attention','needs_verification']), url: z.string().url().max(2048).optional() }).strict().parse(await c.req.json());
-  return c.json(await finishBrowserJob(device.businessId, device.id, data.id, data.lease, {state:data.state,url:data.url}, browserPermittedActions()));
+  const data = jobRequest.extend({
+    state: z.enum(['published','scheduled','processing','needs_attention','needs_verification']),
+    url: z.string().url().max(2048).optional(),
+    videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/).optional(),
+  }).strict().parse(await c.req.json());
+  return c.json(await finishBrowserJob(device.businessId, device.id, data.id, data.lease, data, browserPermittedActions()));
 });

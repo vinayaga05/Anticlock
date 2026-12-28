@@ -11,8 +11,12 @@ import { createFacebookNativeScheduleAdapter, createFacebookPhotoAdapter, create
 import { createFacebookScheduleEvidence, selectFacebookPhotoTabs, selectFacebookScheduleTabs } from './facebook-schedule-evidence.js';
 import { pollAgent } from './poll-agent.js';
 
-const choice = process.argv[2];
+const [choice, option, ...extra] = process.argv.slice(2);
 if (choice !== 'chrome' && choice !== 'brave' && choice !== 'brave-dedicated') throw new Error('Choose chrome, brave, or brave-dedicated.');
+const monitor = choice === 'brave-dedicated' && option === '--monitor';
+if (extra.length || (option && !monitor && (choice === 'brave-dedicated' || option.startsWith('--')))) {
+  throw new Error('Use start chrome|brave [profile] or start brave-dedicated [--monitor].');
+}
 const file = join(homedir(), '.config', 'knock-social-studio', 'device.json');
 const info = await lstat(file);
 if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) throw new Error('Device credential must be a private regular file.');
@@ -27,16 +31,16 @@ const adapters: Partial<Record<Action, Adapter>> = {};
 async function heartbeat() {
   const response = await fetch(origin + '/v1/studio-browser-agent/heartbeat', {
     method: 'POST', headers: { authorization: 'Bearer ' + token,'content-type':'application/json' },
-    body:JSON.stringify({resumeExisting:true}),redirect: 'error', signal: AbortSignal.timeout(12000),
+    body: JSON.stringify({ resumeExisting: !monitor }), redirect: 'error', signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error('Device is offline or no longer authorized.');
 }
 const dedicated = choice === 'brave-dedicated' ? await launchDedicatedBrave(process.env.KNOCK_BRAVE_EXECUTABLE) : null;
 if (!dedicated) console.log('Choose the tabs to share in the Playwright extension.');
-const browser = dedicated ? null : await connectSharedTabs(choice as 'chrome' | 'brave', process.argv[3], choice === 'brave' ? process.env.KNOCK_BRAVE_EXECUTABLE : undefined,
+const browser = dedicated ? null : await connectSharedTabs(choice as 'chrome' | 'brave', option, choice === 'brave' ? process.env.KNOCK_BRAVE_EXECUTABLE : undefined,
   choice === 'brave' ? process.env.KNOCK_BRAVE_USER_DATA_DIR : undefined);
 const contexts=()=>dedicated ? [dedicated] : browser!.contexts();
-if (dedicated) {
+if (dedicated && !monitor) {
   // These are navigation entry points only. The adapter verifies the Page,
   // the current session, and all destination settings before acting.
   const destinations=['https://www.facebook.com/post/create','https://www.facebook.com/settings?tab=linked_instagram'];
@@ -52,7 +56,7 @@ if (dedicated) {
   }
   console.log('Dedicated Brave profile opened. Sign in directly and keep the Facebook composer and linked Instagram settings tabs open.');
 }
-if (process.env.KNOCK_AGENT_ENABLE_INSTAGRAM_REEL_TEST === 'true') {
+if (!monitor && process.env.KNOCK_AGENT_ENABLE_INSTAGRAM_REEL_TEST === 'true') {
   const instagramTabs=contexts().flatMap((context)=>context.pages()).flatMap((page)=>{
     try {const url=new URL(page.url());return url.hostname === 'www.instagram.com' ? [url.pathname] : [];} catch {return [];}
   });
@@ -110,7 +114,17 @@ if (status!==previousStatus) {console.log(status);previousStatus=status;}
 try {
   let stopped = false;
   if (dedicated) dedicated.on('close',()=>{stopped=true;}); else browser!.on('disconnected', () => { stopped = true; });
-  await pollAgent({heartbeat,stopped:()=>stopped,wait:()=>new Promise((resolve)=>setTimeout(resolve,30_000)),
-    runJobs:async()=>{refreshAdapters();await runOneJob(api,adapters);},
-    connectionChanged:(online)=>console.log(online ? 'Browser agent connected to Knock.' : 'Knock connection unavailable; publishing is paused and the browser remains open.')});
+  await pollAgent({
+    heartbeat,
+    stopped: () => stopped,
+    wait: () => new Promise((resolve) => setTimeout(resolve, 30_000)),
+    runJobs: monitor ? undefined : async () => {
+      refreshAdapters();
+      await runOneJob(api, adapters);
+    },
+    connectionChanged: (online) => {
+      if (online) console.log(monitor ? 'Browser agent online. Publishing paused.' : 'Browser agent connected to Knock.');
+      else console.log('Knock connection unavailable. Publishing paused and the browser remains open.');
+    },
+  });
 } finally { if (dedicated) await dedicated.close().catch(()=>undefined); else await browser!.close().catch(() => undefined); }

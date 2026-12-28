@@ -188,7 +188,9 @@ export async function browserJobMedia(business: string, device: string, id: stri
 }
 
 export async function finishBrowserJob(business: string, device: string, id: string, lease: string,
-  result: { state: 'published' | 'scheduled' | 'processing' | 'needs_attention' | 'needs_verification'; url?: string }, enabled: readonly string[]) {
+  result: { state: 'published' | 'scheduled' | 'processing' | 'needs_attention' | 'needs_verification'; url?: string; videoId?: string }, enabled: readonly string[]) {
+  const videoId = result.videoId ?? null;
+  if (videoId !== null && (result.state !== 'processing' || !/^[A-Za-z0-9_-]{11}$/.test(videoId))) throw changed();
   let url: string | null = null;
   if (result.url) {
     let parsed: URL;
@@ -205,6 +207,7 @@ export async function finishBrowserJob(business: string, device: string, id: str
     url = parsed.toString();
   }
   const [job] = await sql`UPDATE studio_browser_jobs j SET state=${result.state},published_url=${url},
+    processing_video_id=${videoId},processing_check_at=CASE WHEN ${videoId}::text IS NULL THEN NULL ELSE now() END,
     lease_id=NULL,lease_until=NULL,updated_at=now()
     FROM studio_browser_devices device,social_studio_drafts d
     WHERE j.id=${id} AND j.business_id=${business} AND j.state='leased' AND j.lease_id=${lease}
@@ -217,6 +220,7 @@ export async function finishBrowserJob(business: string, device: string, id: str
         OR (${result.state}='needs_verification' AND j.checkpoint<>'not_started'))
       AND (${result.state} <> 'scheduled' OR (j.target->>'scheduledAt' IS NOT NULL AND j.target->>'scheduleMode'='native'))
       AND (${result.state} NOT IN ('published','processing') OR coalesce(j.target->>'scheduleMode','local') <> 'native')
+      AND (${videoId}::text IS NULL OR (j.target->>'platform'='youtube' AND j.target->>'format'='video'))
       AND (${url}::text IS NULL OR
         (j.target->>'platform'='facebook' AND ${url}::text ~ '^https://(www\\.|business\\.)?facebook\\.com/') OR
         (j.target->>'platform'='instagram' AND ${url}::text ~ '^https://www\\.instagram\\.com/') OR

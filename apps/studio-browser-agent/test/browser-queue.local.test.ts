@@ -71,10 +71,10 @@ test('browser review, authenticated routes, PostgreSQL and runner handle Meta ph
         nativeFacebookEnabled={false} saveDraft={async()=>({id:${JSON.stringify(videoDraft)},version:1,updatedAt:'',content,assets})} />);`}});
     const videoBundle=builtVideo.outputFiles[0]!.text;
     const agentComponent=fileURLToPath(new URL('../../web/src/app/studio/BrowserAgent.tsx',import.meta.url));
-    const builtAgent=await build({bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+    const builtAgent=await build({bundle:true,write:false,outdir:'fixture',format:'iife',platform:'browser',jsx:'automatic',stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
       import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserAgent} from ${JSON.stringify(agentComponent)};
       createRoot(document.getElementById('root')!).render(<BrowserAgent business=${JSON.stringify(business)} canManage={true}/>);`}});
-    const agentBundle=builtAgent.outputFiles[0]!.text;
+    const agentBundle=builtAgent.outputFiles.find((file)=>file.path.endsWith('.js'))!.text;
     server=createServer(async(req,res)=>{
       if(req.url === '/bundle.js') {res.writeHead(200,{'content-type':'text/javascript'}).end(bundle);return;}
       if(req.url === '/youtube.js') {res.writeHead(200,{'content-type':'text/javascript'}).end(videoBundle);return;}
@@ -166,15 +166,15 @@ test('browser review, authenticated routes, PostgreSQL and runner handle Meta ph
       await api.checkpoint(pending,'upload_started');await api.finish(pending,{state:'needs_verification'});
       assert.equal((await app.request('/v1/studio-browser-agent/heartbeat',{method:'POST',headers:{authorization:`Bearer ${device.token}`}})).status,200);
       const agentReview=await browser.newPage();await agentReview.goto(url+'agent');
-      await agentReview.getByText('Start the updated browser agent on the original device to review and resume this draft.').waitFor();
-      assert.equal(await agentReview.getByRole('button',{name:'Review existing Facebook draft'}).isEnabled(),false);
+      await agentReview.getByText('Start the updated agent on the original device to resume.').waitFor();
+      assert.equal(await agentReview.getByRole('button',{name:'Review Facebook draft'}).isEnabled(),false);
       assert.equal((await app.request('/v1/studio-browser-agent/heartbeat',{method:'POST',headers:{authorization:`Bearer ${device.token}`,'content-type':'application/json'},body:JSON.stringify({resumeExisting:true})})).status,200);
-      await agentReview.getByRole('button',{name:'Refresh status'}).click();
-      await agentReview.getByRole('button',{name:'Review existing Facebook draft'}).click();
-      await agentReview.getByRole('img',{name:'Reviewed photo for this job'}).waitFor();
-      await agentReview.getByRole('checkbox',{name:/The open Facebook draft has this exact photo/}).check();
-      await agentReview.getByRole('button',{name:'Resume existing draft'}).click();
-      await agentReview.getByText('Waiting for the original device to resume the reviewed draft.',{exact:false}).waitFor();
+      await agentReview.getByRole('button',{name:'Refresh agent status'}).click();
+      await agentReview.getByRole('button',{name:'Review Facebook draft'}).click();
+      await agentReview.getByRole('img',{name:'Photo to match in the Facebook draft'}).waitFor();
+      await agentReview.getByRole('checkbox',{name:'I verified the open draft and its sharing settings.'}).check();
+      await agentReview.getByRole('button',{name:'Resume draft'}).click();
+      await agentReview.getByText('Waiting for the original device to resume the draft.').waitFor();
       const noDownloadApi={claim:api.claim.bind(api),media:async()=>{throw new Error('resume must not download');},renew:api.renew.bind(api),checkpoint:api.checkpoint.bind(api),finish:api.finish.bind(api)};
       await runOneJob(noDownloadApi,{'facebook:photo':async(job)=>{
         const workflow=createFacebookPhotoAdapter(fbComposer,job,fbSettings);
@@ -220,8 +220,9 @@ test('browser review, authenticated routes, PostgreSQL and runner handle Meta ph
         return new Response(videoBytes,{headers:{'content-type':'video/mp4'}});};
       try {await runOneJob(api,{'youtube:video':async(job)=>{const w=createLocalYouTubePrivateAdapter(youtubePage,job,url);
         return {...w,url:()=> 'https://studio.youtube.com/channel/UC1NUWDamUD4IWFKbxkwKyzA'};}});} finally {globalThis.fetch=original;}
-      const youtubeResults=await sql`SELECT state,published_url FROM studio_browser_jobs WHERE business_id=${business} AND draft_id=${videoDraft} ORDER BY created_at`;
-      assert.deepEqual(youtubeResults.map((row)=>[row.state,row.published_url]),[['published','https://youtu.be/JL2pg0IogJU'],['processing',null]]);
+      const youtubeResults=await sql`SELECT state,published_url,processing_video_id FROM studio_browser_jobs WHERE business_id=${business} AND draft_id=${videoDraft} ORDER BY created_at`;
+      assert.deepEqual(youtubeResults.map((row)=>[row.state,row.published_url,row.processing_video_id]),
+        [['published','https://youtu.be/JL2pg0IogJU',null],['processing',null,'JL2pg0IogJU']]);
       // Exercise the opt-in Facebook native schedule from review through the
       // authenticated queue, real PostgreSQL, runner and simulated composer.
       const scheduleReview=await browser.newPage();await scheduleReview.goto(url);

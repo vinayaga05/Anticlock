@@ -73,6 +73,7 @@ import { identityRoutes } from './social-studio/replies/identity-routes.js';
 import { startSocialReplyWorker } from './social-studio/replies/worker.js';
 import { startOAuthCleanup } from './social-studio/oauth/accounts.js';
 import {startPublishingWorker} from './social-studio/publishing/worker.js';
+import { startBrowserYouTubeProcessing } from './social-studio/browser/youtube-processing.js';
 import { startStudioCleanup } from './social-studio/assets.js';
 import { startStudioSuggestionCleanup } from './social-studio/suggestions/generate.js';
 import { messagesRoutes } from './routes/messages.js';
@@ -338,6 +339,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, info => {
   startStudioSuggestionCleanup();
   startOAuthCleanup();
   startPublishingWorker();
+  startBrowserYouTubeProcessing();
   startSocialInboxWorkers();
   startSocialReplyWorker();
   startChatUploadCleanupJob();

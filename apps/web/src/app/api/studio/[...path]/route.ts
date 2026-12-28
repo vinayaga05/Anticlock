@@ -12,6 +12,9 @@ const id = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const routes = [
   ['GET', 'businesses'],
   ['GET', 'social-inbox'],
+  ['GET', 'social-inbox/businesses/' + id + '/(posts|assignment-businesses)'],
+  ['PUT', 'social-inbox/businesses/' + id + '/posts/' + id + '/assignment'],
+  ['GET', 'social-inbox/businesses/' + id + '/posts/' + id + '/media'],
   ['GET', 'social-inbox/businesses/' + id + '/threads(/' + id + ')?'],
   ['POST', 'social-inbox/businesses/' + id + '/threads/' + id + '/read'],
   ['GET', 'social-inbox/businesses/' + id + '/threads/' + id + '/(reply-options|reply-jobs)'],
@@ -25,6 +28,7 @@ const routes = [
   ['GET', 'businesses/' + id + '/browser-jobs'],
   ['POST', 'businesses/' + id + '/browser-jobs'],
   ['POST', 'businesses/' + id + '/browser-jobs/' + id + '/cancel'],
+  ['POST', 'businesses/' + id + '/browser-jobs/' + id + '/reconcile'],
   ['GET', 'businesses/' + id + '/suggestions'],
   ['POST', 'businesses/' + id + '/suggestions'],
   ['GET', 'businesses/' + id + '/publications'],
@@ -70,7 +74,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const inbox = path === 'social-inbox' || path.startsWith('social-inbox/');
   const url = new URL((auth ? '/auth/mobile/' : inbox ? '/v1/' : '/v1/social-studio/') + path, origin);
   if (inbox) {
-    for (const field of ['accountId', 'provider', 'unread', 'before', 'repliesAfter', 'commentId', 'recipientId', 'q']) {
+    for (const field of ['accountId', 'provider', 'postId', 'unread', 'before', 'repliesAfter', 'commentId', 'recipientId', 'q']) {
       const value = request.nextUrl.searchParams.get(field);
       if (value) url.searchParams.set(field, value);
     }
@@ -128,4 +132,4 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   return response;
 }
 
-export { proxy as GET, proxy as PUT, proxy as POST };
+export { proxy as GET, proxy as HEAD, proxy as PUT, proxy as POST };

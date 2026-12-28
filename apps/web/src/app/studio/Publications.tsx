@@ -8,6 +8,7 @@ import {
 } from '@anticlock/contracts/social-studio';
 import { studioRequest, errorText } from './client';
 import { PlatformIcon } from './Platform';
+import { StudioStatus } from './StudioStatus';
 
 const pending = new Set(['scheduled', 'queued', 'processing', 'uploaded', 'submitted']);
 const attention = new Set(['failed', 'review', 'needs_reconnect']);
@@ -97,42 +98,23 @@ export function Publications({ business }: { business: string }) {
   return (
     <section className="paper history">
       <div className="history-heading">
-        <h2>Delivery history</h2>
-        <button className="quiet" disabled={refreshing} onClick={() => void refresh(true)}>
-          <RefreshCw size={16} />
-          Refresh
+        <h2 className="studio-section-title"><CalendarDays size={19} aria-hidden="true" /> Deliveries</h2>
+        <button className="quiet" aria-label="Refresh deliveries" title="Refresh deliveries" disabled={refreshing} onClick={() => void refresh(true)}>
+          <RefreshCw size={18} aria-hidden="true" />
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
       <p role="status">{notice || (refreshing ? 'Loading deliveries…' : '')}</p>
-      {page && !items.length && <p>Posts appear here after you approve them in Composer.</p>}
+      {page && !items.length && <p>No deliveries yet.</p>}
       {items.map((item) => {
-        const published = item.targets.filter((target) => target.state === 'published').length;
-        const waiting = item.targets.filter((target) => pending.has(target.state)).length;
-        const problems = item.targets.filter((target) => attention.has(target.state)).length;
-        const canceled = item.targets.filter((target) => target.state === 'canceled').length;
-        const summary = [
-          published && published + ' published',
-          waiting && waiting + ' in progress',
-          problems && problems + ' need attention',
-          canceled && canceled + ' canceled',
-        ]
-          .filter(Boolean)
-          .join(' · ');
         const scheduled = item.scheduledAt;
         return (
           <article className="publication" key={item.id}>
             <h3>{item.title}</h3>
-            <small>
-              Version {item.version} · {summary}
-            </small>
             <p className="delivery-date">
               <CalendarDays size={15} />
               {(scheduled ? 'Scheduled for ' : 'Approved ') +
-                scheduleTime(scheduled ?? item.approvedAt, item.zone) +
-                ' (' +
-                item.zone +
-                ')'}
+                scheduleTime(scheduled ?? item.approvedAt, item.zone) + ' · ' + item.zone}
             </p>
             <ul className="deliveries">
               {item.targets.map((target) => (
@@ -142,7 +124,12 @@ export function Publications({ business }: { business: string }) {
                     <strong>{target.name}</strong>
                     <small>{studioLabels[target.provider]}</small>
                     {target.detail && <p>{target.detail}</p>}
-                    {target.remoteId && <small>Provider ID {target.remoteId}</small>}
+                    {target.remoteId && (
+                      <details className="studio-disclosure">
+                        <summary>Post details</summary>
+                        <small>ID {target.remoteId}</small>
+                      </details>
+                    )}
                     {target.nativeUrl && (
                       <a href={target.nativeUrl} target="_blank" rel="noreferrer">
                         Open on {studioLabels[target.provider]} <ArrowUpRight size={13} />
@@ -156,7 +143,7 @@ export function Publications({ business }: { business: string }) {
                             disabled={!!working}
                             onClick={() => void change(target, 'cancel')}
                           >
-                            Cancel delivery
+                            Cancel
                           </button>
                         )}
                         {target.canRetry && (
@@ -165,15 +152,22 @@ export function Publications({ business }: { business: string }) {
                             disabled={!!working}
                             onClick={() => void change(target, 'retry')}
                           >
-                            Retry delivery
+                            Retry
                           </button>
                         )}
                       </div>
                     )}
                   </div>
-                  <span className="label" data-attention={attention.has(target.state) || undefined}>
-                    {deliveryLabels[target.state]}
-                  </span>
+                  <StudioStatus
+                    label={deliveryLabels[target.state]}
+                    tone={
+                      target.state === 'published' ? 'success'
+                        : target.state === 'scheduled' ? 'scheduled'
+                        : attention.has(target.state) ? 'warning'
+                        : pending.has(target.state) ? 'progress'
+                        : 'neutral'
+                    }
+                  />
                 </li>
               ))}
             </ul>

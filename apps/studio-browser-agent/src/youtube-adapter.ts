@@ -100,9 +100,10 @@ function makeAdapter(page:Page,job:ClaimedJob,allowed:(url:string)=>boolean):Bro
       try {await success.or(pending).first().waitFor({state:'visible',timeout:90000});}
       catch {return null;}
       guard(); if (!(await channel())) return null;
-      if (!priorProcessingConfirmation && await pending.count() === 1) return {status:'processing'};
+      const videoId=videoUrl.slice('https://youtu.be/'.length);
+      if (!priorProcessingConfirmation && await pending.count() === 1) return {status:'processing',videoId};
       if (priorSuccess || await success.count() !== 1 || !processing) return null;
-      return processing === 'processing' ? {status:'processing'} : {status:'published',url:videoUrl};
+      return processing === 'processing' ? {status:'processing',videoId} : {status:'published',url:videoUrl};
     },
   };
 }

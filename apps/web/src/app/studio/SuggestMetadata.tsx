@@ -225,17 +225,13 @@ export function SuggestMetadata({ base, active, content, assets, onApply }: Prop
 
   return (
     <section className={`paper ${styles.panel}`} aria-labelledby="suggestions-heading">
-      <h2 id="suggestions-heading">
-        <Sparkles size={19} aria-hidden /> AI suggestions
-      </h2>
-      {!open ? (
-        <>
-          <p>Generate English or Tamil metadata from draft content you choose to share.</p>
-          <button className="secondary" type="button" onClick={() => setOpen(true)}>
-            Open AI suggestions
-          </button>
-        </>
-      ) : (
+      <div className="history-heading">
+        <h2 id="suggestions-heading">
+          <Sparkles size={19} aria-hidden /> AI suggestions
+        </h2>
+        {!open && <button className="secondary" type="button" onClick={() => setOpen(true)}>Open</button>}
+      </div>
+      {open && (
         <>
           <p>
             Generate sends the current title and text, any context entered below, and an attachment only if

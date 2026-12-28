@@ -6,11 +6,14 @@ import { socialInboxProviders, socialReplyLanes } from '@anticlock/contracts/soc
 import { ApiError } from '../lib/httpError.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import {
+  listSocialPosts,
   listSocialThreads,
   readSocialThread,
+  readSocialPostMedia,
   socialInboxSummary,
   socialThread,
 } from '../social-studio/inbox/read.js';
+import { assignSocialPost, searchAssignmentBusinesses } from '../social-studio/inbox/assignments.js';
 import { approveReply, replyJobs, replyOptions, retryReply } from '../social-studio/replies/approval.js';
 import { replyContext, replyEnabled, requireReplyStaff } from '../social-studio/replies/access.js';
 import { createContactLink } from '../social-studio/replies/identity.js';
@@ -20,6 +23,7 @@ const uuid = z.string().uuid().toLowerCase();
 const filters = z
   .object({
     accountId: uuid.optional(),
+    postId: uuid.optional(),
     provider: z.enum(socialInboxProviders).optional(),
     unread: z
       .enum(['true', 'false'])
@@ -82,6 +86,31 @@ socialInboxRoutes.use(
 );
 
 socialInboxRoutes.get('/', async (c) => c.json(await socialInboxSummary(c.get('auth').sub)));
+socialInboxRoutes.get('/businesses/:business/posts', async (c) => {
+  const query = filters.pick({ accountId: true, provider: true, before: true }).parse(c.req.query());
+  return c.json(await listSocialPosts(c.get('auth').sub, uuid.parse(c.req.param('business')), query));
+});
+socialInboxRoutes.on(['GET', 'HEAD'], '/businesses/:business/posts/:post/media', async (c) =>
+  readSocialPostMedia(
+    c.get('auth').sub,
+    uuid.parse(c.req.param('business')),
+    uuid.parse(c.req.param('post')),
+    c.req.raw,
+  ),
+);
+socialInboxRoutes.get('/businesses/:business/assignment-businesses', async (c) => {
+  const { q } = z.object({ q: z.string().trim().min(2).max(80) }).strict().parse(c.req.query());
+  return c.json(await searchAssignmentBusinesses(c.get('auth').sub, uuid.parse(c.req.param('business')), q));
+});
+socialInboxRoutes.put('/businesses/:business/posts/:post/assignment', bodyLimit({ maxSize: 1024 }), async (c) => {
+  const { businessId } = z.object({ businessId: uuid.nullable() }).strict().parse(await c.req.json().catch(() => null));
+  return c.json(await assignSocialPost(
+    c.get('auth').sub,
+    uuid.parse(c.req.param('business')),
+    uuid.parse(c.req.param('post')),
+    businessId,
+  ));
+});
 socialInboxRoutes.get('/businesses/:business/threads', async (c) =>
   c.json(
     await listSocialThreads(

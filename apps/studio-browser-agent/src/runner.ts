@@ -1,5 +1,5 @@
 import { withDownloadedAsset } from './asset-download.js';
-import { executeBrowserJob, type ApprovedTarget, type BrowserWorkflow } from './executor.js';
+import { executeBrowserJob, type ApprovedTarget, type BrowserWorkflow, type ExecutionResult } from './executor.js';
 
 export type Action = 'facebook:photo' | 'facebook:video' | 'facebook:reel' | 'instagram:photo' | 'instagram:reel' | 'youtube:video' | 'youtube:community';
 export type ClaimedJob = { id: string; lease: string; checkpoint?: 'not_started' | 'upload_started'; target: ApprovedTarget & { caption: string; title: string }; snapshot: unknown };
@@ -8,9 +8,15 @@ export interface JobApi {
   media(job: ClaimedJob): Promise<{ url: string; mime: 'image/jpeg' | 'image/png' | 'video/mp4'; byteSize: number; checksum: string }>;
   renew(job: ClaimedJob): Promise<void>;
   checkpoint(job: ClaimedJob, phase: 'upload_started' | 'submit_started'): Promise<void>;
-  finish(job: ClaimedJob, result: { state: 'published' | 'scheduled' | 'processing' | 'needs_attention' | 'needs_verification'; url?: string }): Promise<void>;
+  finish(job: ClaimedJob, result: { state: 'published' | 'scheduled' | 'processing' | 'needs_attention' | 'needs_verification'; url?: string; videoId?: string }): Promise<void>;
 }
 export type Adapter = (job: ClaimedJob) => Promise<BrowserWorkflow | null>;
+
+function finishResult(result: ExecutionResult): Parameters<JobApi['finish']>[1] {
+  if (result.status === 'published' && result.url) return { state: result.status, url: result.url };
+  if (result.status === 'processing' && result.videoId) return { state: result.status, videoId: result.videoId };
+  return { state: result.status };
+}
 
 /** One claim at a time; a runner with no verified adapters never claims work. */
 export async function runOneJob(api: JobApi, adapters: Partial<Record<Action, Adapter>>): Promise<boolean> {
@@ -38,7 +44,7 @@ export async function runOneJob(api: JobApi, adapters: Partial<Record<Action, Ad
     if (job.checkpoint==='upload_started') {
       stage='running the browser workflow';
       const result=await execute('');
-      await api.finish(job,{state:result.status,...(result.status==='published' && 'url' in result && result.url ? {url:result.url}:{})});
+      await api.finish(job, finishResult(result));
       return true;
     }
     stage = 'requesting media';
@@ -46,7 +52,7 @@ export async function runOneJob(api: JobApi, adapters: Partial<Record<Action, Ad
     stage = 'downloading media';
     const result = await withDownloadedAsset(asset, async (file) => { stage = 'running the browser workflow'; return execute(file); });
     if (result.status === 'needs_attention' || result.status === 'needs_verification') console.error(`Browser job ${result.status.replace('_', ' ')}: ${result.reason}`);
-    await api.finish(job, { state: result.status, ...(result.status === 'published' && 'url' in result && result.url ? { url: result.url } : {}) });
+    await api.finish(job, finishResult(result));
   } catch {
     console.error(`Browser job stopped while ${stage}.`);
     // If the request failed around a checkpoint, the server's lease recovery is

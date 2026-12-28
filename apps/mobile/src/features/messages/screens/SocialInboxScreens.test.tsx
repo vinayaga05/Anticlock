@@ -1,7 +1,9 @@
 import React from 'react';
 import { FlatList, Text } from 'react-native';
 import Renderer from 'react-test-renderer';
-import type { SocialInboxDetail, SocialInboxSummary } from '@anticlock/contracts/social-inbox';
+import type { SocialInboxDetail, SocialInboxPost, SocialInboxSummary } from '@anticlock/contracts/social-inbox';
+import type { PublishingIdentity } from '@/shared/api/publishingHooks';
+import { InboxScreen } from './InboxScreen';
 import { SocialInboxScreen } from './SocialInboxScreen';
 import { SocialInboxThreadScreen } from './SocialInboxThreadScreen';
 
@@ -10,6 +12,24 @@ const mockAcknowledge = jest.fn();
 const mockInfiniteQuery = jest.fn();
 const mockRefetch = jest.fn();
 const mockInvalidate = jest.fn();
+
+const personal: PublishingIdentity = { id: 'staff', type: 'user', name: 'Staff', avatarUrl: null };
+const marina: PublishingIdentity = { id: 'marina', type: 'provider', name: 'Marina Coffee', avatarUrl: null };
+const shop: PublishingIdentity = { id: 'shop', type: 'provider', name: 'Book Shop', avatarUrl: null };
+let mockProfile = marina;
+const mockSetProfile = jest.fn();
+
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: () => {},
+  useNavigation: () => mockNavigation,
+  useRoute: () => ({ name: 'Inbox' }),
+}));
+jest.mock('@/features/messages/components/KnockChatList', () => ({
+  KnockChatList: ({ socialInboxEntry }: { socialInboxEntry?: React.ReactNode }) => socialInboxEntry,
+}));
+jest.mock('@/shared/publishing/useActiveProfile', () => ({
+  useActiveProfile: () => ({ active: mockProfile, identities: [personal, marina, shop], setActive: mockSetProfile }),
+}));
 
 const mockSummary: SocialInboxSummary = {
   unreadCount: 1,
@@ -59,6 +79,7 @@ jest.mock('../socialInbox', () => ({
   socialPostLink: () => null,
   socialInboxKeys: {
     summary: (user: string) => ['social-inbox', user, 'summary'],
+    posts: (user: string, businessId: string) => ['social-inbox', user, businessId, 'posts'],
     threads: (user: string, businessId: string) => ['social-inbox', user, businessId, 'threads'],
     thread: (user: string, businessId: string, threadId: string) => [
       'social-inbox',
@@ -76,6 +97,7 @@ jest.mock('@/shared/components/PressableScale', () => require('@/test/componentM
 jest.mock('@/shared/components/ScreenContainer', () => ({
   ScreenContainer: ({ children }: React.PropsWithChildren) => children,
 }));
+jest.mock('react-native-video', () => ({ __esModule: true, default: 'Video' }));
 jest.mock('./SocialInboxReplySheet', () => ({
   SocialInboxReplySheet: () => null,
 }));
@@ -85,7 +107,10 @@ jest.mock('@/shared/components/Button', () => {
 });
 jest.mock('@/shared/components/EmptyState', () => {
   const { Text: Label } = require('react-native');
-  return { EmptyState: ({ title }: { title: string }) => <Label>{title}</Label> };
+  return {
+    EmptyState: ({ title, actionLabel, onAction }: { title: string; actionLabel?: string; onAction?: () => void }) =>
+      <><Label>{title}</Label>{actionLabel ? <Label onPress={onAction}>{actionLabel}</Label> : null}</>,
+  };
 });
 
 const date = '2026-12-26T07:00:00Z';
@@ -120,7 +145,7 @@ function detailFixture(): SocialInboxDetail {
   };
 }
 
-const mockNavigation = { navigate: jest.fn() };
+const mockNavigation = { navigate: jest.fn(), canGoBack: () => false };
 let tree: Renderer.ReactTestRenderer;
 const printed = () =>
   tree.root
@@ -129,38 +154,143 @@ const printed = () =>
     .join(' ');
 beforeEach(() => {
   mockActive = false;
+  mockProfile = marina;
   mockDetail = detailFixture();
   mockInfiniteQuery.mockReset();
   jest.clearAllMocks();
 });
 afterEach(() => Renderer.act(() => tree?.unmount()));
 
-test('shows the attributed comment, routes its owner business, and changes query scope when the selected business changes', () => {
-  mockInfiniteQuery.mockReturnValue({
-    isFetchedAfterMount: true,
-    data: { pages: [{ items: [mockDetail], next: null }] },
+const postFixture: SocialInboxPost = {
+  id: 'marina-post',
+  provider: 'facebook',
+  accountId: 'marina-page',
+  accountName: 'Coffee Page',
+  postTitle: 'Fresh roast',
+  postPreview: 'The December roast has arrived.',
+  postUrl: null,
+  publishedAt: date,
+  unreadCount: 0,
+  threadCount: 0,
+  assignedBusinessId: 'marina',
+  assignedBusinessName: 'Marina Coffee',
+  canAssign: false,
+};
+
+test('shows the Social Inbox badge only for the selected business', () => {
+  mockProfile = personal;
+  Renderer.act(() => { tree = Renderer.create(<InboxScreen />); });
+  expect(printed()).not.toContain('Social Inbox');
+
+  mockProfile = shop;
+  Renderer.act(() => tree.update(<InboxScreen />));
+  expect(printed()).toContain('Social Inbox');
+  expect(printed()).not.toContain('1 unread');
+
+  mockProfile = marina;
+  Renderer.act(() => tree.update(<InboxScreen />));
+  const entry = tree.root.findAll(node => node.props.accessibilityLabel === 'Social Inbox, 1 unread')[0];
+  Renderer.act(() => entry.props.onPress());
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('SocialInbox', { businessId: 'marina' });
+});
+
+test('lists posts with no comments, filters by platform, and opens only the selected post comments', () => {
+  mockInfiniteQuery.mockImplementation(({ queryKey, enabled }) => {
+    if (!enabled) return {};
+    const filters = queryKey.at(-1);
+    const items = queryKey.includes('posts')
+      ? [postFixture]
+      : filters.postId === postFixture.id ? [mockDetail] : [];
+    return { isFetchedAfterMount: true, data: { pages: [{ items, next: null }] } };
   });
+  const props = { navigation: mockNavigation as never, route: { params: undefined } as never };
   Renderer.act(() => {
-    tree = Renderer.create(
-      <SocialInboxScreen navigation={mockNavigation as never} route={{ params: undefined } as never} />,
-    );
+    tree = Renderer.create(<SocialInboxScreen {...props} />);
   });
-  expect(printed()).toMatch(/Facebook\s+comment/);
+  expect(printed()).toContain('0 comments');
   expect(printed()).toContain('Sync delayed');
+  expect(printed()).not.toContain('External author');
+  const facebook = tree.root.findAll(node => node.props.label === 'Facebook')[0];
+  Renderer.act(() => facebook.props.onPress());
+  expect(mockInfiniteQuery.mock.calls.some(([options]) =>
+    options.queryKey.includes('posts') && options.queryKey.at(-1).provider === 'facebook',
+  )).toBe(true);
+  const post = tree.root.findAll(node => node.props.accessibilityLabel === 'Facebook. Fresh roast. Coffee Page. 0 comments')[0];
+  Renderer.act(() => post.props.onPress());
   expect(printed()).toContain('External author');
-  const row = tree.root.findAll(
-    node =>
-      typeof node.props.accessibilityLabel === 'string' &&
-      node.props.accessibilityLabel.startsWith('Unread. Facebook comment'),
+  expect(mockInfiniteQuery.mock.lastCall?.[0].queryKey.at(-1).postId).toBe('marina-post');
+  const comment = tree.root.findAll(
+    node => node.props.accessibilityLabel?.startsWith('Unread. Facebook comment'),
   )[0];
-  Renderer.act(() => row.props.onPress());
+  Renderer.act(() => comment.props.onPress());
   expect(mockNavigation.navigate).toHaveBeenCalledWith('SocialInboxThread', {
     businessId: 'marina',
     threadId: 'first-thread',
   });
-  const shop = tree.root.findAll(node => node.props.label === 'Book Shop')[0];
-  Renderer.act(() => shop.props.onPress());
+  mockProfile = shop;
+  Renderer.act(() => tree.update(<SocialInboxScreen {...props} />));
   expect(mockInfiniteQuery.mock.lastCall?.[0].queryKey).toContain('shop');
+  expect(printed()).not.toContain('External author');
+});
+
+test('groups a video once and keeps each platform’s comment query separate', () => {
+  const first = { ...postFixture, contentId: 'shared-video', media: { kind: 'video' as const } };
+  const instagram = {
+    ...first,
+    id: 'instagram-post',
+    provider: 'instagram' as const,
+    accountName: 'Coffee Instagram',
+    threadCount: 3,
+    unreadCount: 2,
+  };
+  mockInfiniteQuery.mockImplementation(({ queryKey, enabled }) => {
+    if (!enabled) return {};
+    const items = queryKey.includes('posts') ? [first, instagram] : [];
+    return { isFetchedAfterMount: true, data: { pages: [{ items, next: null }] } };
+  });
+  Renderer.act(() => {
+    tree = Renderer.create(<SocialInboxScreen navigation={mockNavigation as never} route={{ params: undefined } as never} />);
+  });
+  expect(tree.root.findByType(FlatList).props.data).toHaveLength(1);
+  expect(printed()).toContain('3 comments');
+  expect(printed()).toContain('2 unread');
+  const pickInstagram = tree.root.findAll(node => node.props.accessibilityLabel ===
+    'Instagram. Fresh roast. Coffee Instagram. 3 comments. 2 unread')[0];
+  Renderer.act(() => pickInstagram.props.onPress());
+  expect(printed()).toContain('Instagram comments');
+  expect(mockInfiniteQuery.mock.lastCall?.[0].queryKey.at(-1).postId).toBe('instagram-post');
+  const pickFacebook = tree.root.findAll(node => node.props.accessibilityLabel ===
+    'Facebook. Fresh roast. Coffee Page. 0 comments')[0];
+  Renderer.act(() => pickFacebook.props.onPress());
+  expect(printed()).toContain('Facebook comments');
+  expect(mockInfiniteQuery.mock.lastCall?.[0].queryKey.at(-1).postId).toBe('marina-post');
+});
+
+test('requests a business profile switch before showing a deep-linked thread', () => {
+  mockProfile = personal;
+  mockActive = true;
+  mockDetail = { ...mockDetail, canReply: false };
+  mockInfiniteQuery.mockReturnValue({ isFetchedAfterMount: true, data: { pages: [mockDetail] } });
+  const props = {
+    route: { params: { businessId: 'marina', threadId: 'first-thread' } } as never,
+    navigation: mockNavigation as never,
+  };
+  Renderer.act(() => {
+    tree = Renderer.create(<SocialInboxThreadScreen {...props} />);
+  });
+  expect(printed()).toContain('Switch to Marina Coffee');
+  expect(mockInfiniteQuery.mock.lastCall?.[0].enabled).toBe(false);
+  expect(printed()).not.toContain('When is the next batch?');
+  expect(mockAcknowledge).not.toHaveBeenCalled();
+  const switchProfile = tree.root.findAllByType(Text).find(node => node.props.children === 'Switch to Marina Coffee');
+  Renderer.act(() => switchProfile?.props.onPress());
+  expect(mockSetProfile).toHaveBeenCalledWith(marina);
+
+  mockProfile = marina;
+  Renderer.act(() => tree.update(<SocialInboxThreadScreen {...props} />));
+  expect(printed()).toContain('When is the next batch?');
+  expect(tree.root.findAllByType(Text).some(node => String(node.props.children).startsWith('Reply on '))).toBe(false);
+  expect(mockAcknowledge).toHaveBeenCalledWith({ cursor: '5' });
 });
 
 test('only acknowledges the visible cursor, and withdraws cached comment content when access is lost', () => {

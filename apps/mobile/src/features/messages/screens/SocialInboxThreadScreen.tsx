@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Linking, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import {
   useInfiniteQuery,
   useMutation,
@@ -13,6 +13,8 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import {
   loadSocialThread,
   markSocialThreadRead,
@@ -20,7 +22,6 @@ import {
   socialInboxLostAccess,
   socialInboxRetry,
   socialPlatformName,
-  socialPostLink,
   useSocialInboxScreenRefresh,
   useSocialInboxSummary,
 } from '../socialInbox';
@@ -30,6 +31,7 @@ import {
   socialInboxDate,
 } from './SocialInboxScreen';
 import { SocialInboxReplySheet } from './SocialInboxReplySheet';
+import { SocialPostLink, SocialPostMedia } from './SocialInboxMedia';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SocialInboxThread'>;
 type Comment = Pick<
@@ -40,10 +42,12 @@ type Comment = Pick<
 function CommentCard({
   item,
   parentName,
+  replyPlatform,
   reply,
 }: {
   item: Comment;
   parentName?: string | null;
+  replyPlatform?: string;
   reply?: () => void;
 }) {
   const theme = useTheme();
@@ -58,20 +62,15 @@ function CommentCard({
         },
       ]}
     >
-      <Text
-        style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}
-      >
-        {item.authorName || 'Social platform user'}
-      </Text>
-      <Text
-        style={[
-          theme.typography.caption,
-          { color: theme.colors.textSecondary },
-        ]}
-      >
-        {socialInboxDate(item.createdAt)}
-        {edited ? ' · Edited' : ''}
-      </Text>
+      <View style={styles.commentTop}>
+        <Text style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>
+          {item.authorName || 'Social platform user'}
+        </Text>
+        <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+          {socialInboxDate(item.createdAt)}
+          {edited ? ' · Edited' : ''}
+        </Text>
+      </View>
       {parentName ? (
         <Text
           style={[
@@ -90,9 +89,10 @@ function CommentCard({
       </Text>
       {reply ? (
         <Button
-          title="Reply"
+          title={replyPlatform ? 'Reply on ' + replyPlatform : 'Reply'}
+          icon="messages"
           variant="ghost"
-          accessibilityLabel={'Reply to ' + (item.authorName || 'comment')}
+          accessibilityLabel={'Reply to ' + (item.authorName || 'comment') + (replyPlatform ? ' on ' + replyPlatform : '')}
           onPress={reply}
           style={styles.replyButton}
         />
@@ -106,6 +106,13 @@ export function SocialInboxThreadScreen({ route }: Props) {
   const { user } = useAuth();
   const theme = useTheme();
   const summary = useSocialInboxSummary();
+  const profile = useActiveProfile();
+  const business = summary.data?.businesses.find(item => item.id === businessId);
+  const target = business && profile.identities.find(identity =>
+    identity.id === business.id && identityProfileType(identity) === 'business',
+  );
+  const usingBusiness = Boolean(target && target.id === profile.active?.id &&
+    identityProfileType(profile.active) === 'business');
   const queryClient = useQueryClient();
   const active = useSocialInboxScreenRefresh();
   const attempted = useRef<string | null>(null);
@@ -118,7 +125,7 @@ export function SocialInboxThreadScreen({ route }: Props) {
       loadSocialThread(businessId, threadId, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: page => page.repliesNext,
-    enabled: Boolean(user?.id && user.id !== 'temporary-guest'),
+    enabled: Boolean(usingBusiness && user?.id && user.id !== 'temporary-guest'),
     retry: socialInboxRetry,
     refetchInterval: active ? 30_000 : false,
     refetchOnMount: 'always',
@@ -135,6 +142,9 @@ export function SocialInboxThreadScreen({ route }: Props) {
       void queryClient.invalidateQueries({
         queryKey: socialInboxKeys.threads(user?.id, businessId),
       });
+      queryClient.invalidateQueries({
+        queryKey: socialInboxKeys.posts(user?.id, businessId),
+      });
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: error => {
@@ -143,9 +153,9 @@ export function SocialInboxThreadScreen({ route }: Props) {
       else setReadFailure(true);
     },
   });
-  const blocked = socialInboxLostAccess(query.error);
+  const blocked = socialInboxLostAccess(query.error) || socialInboxLostAccess(summary.error);
   const item =
-    query.isFetchedAfterMount && !blocked ? query.data?.pages[0] : undefined;
+    usingBusiness && query.isFetchedAfterMount && !blocked ? query.data?.pages[0] : undefined;
   const cursor = item?.readCursor;
   const unread = item?.unread;
 
@@ -165,6 +175,31 @@ export function SocialInboxThreadScreen({ route }: Props) {
     unread,
     user?.id,
   ]);
+
+  if (!usingBusiness) {
+    return (
+      <ScreenContainer tabAware={false} edges={['left', 'right', 'bottom']}>
+        {summary.isPending || profile.isLoading ? (
+          <SocialInboxLoading label="Loading Social Inbox…" />
+        ) : target ? (
+          <EmptyState
+            icon="messages"
+            title={target.name + ' Social Inbox'}
+            actionLabel={'Switch to ' + target.name}
+            onAction={() => profile.setActive(target)}
+          />
+        ) : (
+          <EmptyState
+            icon="messages"
+            title="Thread unavailable"
+            description="Check your business access and try again."
+            actionLabel={summary.isError ? 'Retry' : undefined}
+            onAction={() => summary.refetch()}
+          />
+        )}
+      </ScreenContainer>
+    );
+  }
 
   if (!item) {
     return (
@@ -193,14 +228,8 @@ export function SocialInboxThreadScreen({ route }: Props) {
     for (const comment of page.replies)
       if (!replies.has(comment.id)) replies.set(comment.id, comment);
   }
-  const url = socialPostLink(item.provider, item.postUrl);
   const source = socialPlatformName[item.provider];
-  const businessName = summary.data?.businesses.find(
-    business => business.id === businessId,
-  )?.name;
-  const subtitle = businessName
-    ? businessName + ' · ' + item.accountName
-    : item.accountName;
+  const canReply = item.canReply !== false;
 
   return (
     <ScreenContainer
@@ -220,60 +249,33 @@ export function SocialInboxThreadScreen({ route }: Props) {
         }}
         ListHeaderComponent={
           <View style={styles.header}>
-            <View
-              style={[
-                styles.source,
-                { backgroundColor: theme.colors.surfaceSecondary },
-              ]}
-            >
-              <SocialPlatform provider={item.provider} />
-              <Text
-                style={[
-                  theme.typography.bodySmall,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {subtitle}
-              </Text>
-              <Text
-                accessibilityRole="header"
-                style={[
-                  theme.typography.section,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                {item.postTitle || 'Published post'}
-              </Text>
-              {item.postPreview && item.postPreview !== item.postTitle ? (
+            <View style={[styles.source, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              <SocialPostMedia media={item.media} platform={item.provider} postUrl={item.postUrl} active={active} />
+              <View style={styles.sourceDetails}>
                 <Text
-                  selectable
-                  style={[
-                    theme.typography.body,
-                    { color: theme.colors.textPrimary },
-                  ]}
+                  accessibilityRole="header"
+                  numberOfLines={2}
+                  style={[theme.typography.section, { color: theme.colors.textPrimary }]}
                 >
-                  {item.postPreview}
+                  {item.postTitle || 'Published post'}
                 </Text>
-              ) : null}
-              {url ? (
-                <Button
-                  title={'Open on ' + source}
-                  variant="secondary"
-                  onPress={() => {
-                    void Linking.openURL(url).catch(() =>
-                      Alert.alert(
-                        'Could not open ' + source,
-                        'Try opening the post in your browser.',
-                      ),
-                    );
-                  }}
-                />
-              ) : null}
+                <View style={styles.commentTop}>
+                  <SocialPlatform provider={item.provider} comment={false} />
+                  <Text numberOfLines={1} style={[theme.typography.bodySmall, styles.account, { color: theme.colors.textSecondary }]}>
+                    {item.accountName}
+                  </Text>
+                </View>
+                <SocialPostLink provider={item.provider} url={item.postUrl} />
+              </View>
             </View>
+            <Text accessibilityRole="header" style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>
+              {source} comment
+            </Text>
             <CommentCard
               item={{ ...item, updatedAt: item.createdAt }}
+              replyPlatform={source}
               reply={
-                item.rootCommentId
+                canReply && item.rootCommentId
                   ? () => setReplyingTo(item.rootCommentId)
                   : undefined
               }
@@ -309,10 +311,11 @@ export function SocialInboxThreadScreen({ route }: Props) {
         renderItem={({ item: reply }) => (
           <CommentCard
             item={reply}
+            replyPlatform={source}
             parentName={
               reply.parentId ? replies.get(reply.parentId)?.authorName : null
             }
-            reply={() => setReplyingTo(reply.id)}
+            reply={canReply ? () => setReplyingTo(reply.id) : undefined}
           />
         )}
         ListFooterComponent={
@@ -339,7 +342,7 @@ export function SocialInboxThreadScreen({ route }: Props) {
           </>
         }
       />
-      {replyingTo ? (
+      {replyingTo && canReply ? (
         <SocialInboxReplySheet
           key={replyingTo}
           businessId={businessId}
@@ -359,7 +362,10 @@ const styles = StyleSheet.create({
   fill: { flex: 1, paddingBottom: 0 },
   list: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24, gap: 10 },
   header: { gap: 12 },
-  source: { borderRadius: 16, gap: 6, padding: 12 },
+  source: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  sourceDetails: { padding: 12, gap: 6 },
+  commentTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  account: { flexShrink: 1 },
   card: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 4 },
   replyButton: { alignSelf: 'flex-start', paddingHorizontal: 8, minHeight: 44 },
 });

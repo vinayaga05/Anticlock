@@ -45,6 +45,8 @@ If Meta shows **App not active** before returning to Knock, open the app dashboa
 
 The upload and comment scope flags request `https://www.googleapis.com/auth/youtube.upload` and `https://www.googleapis.com/auth/youtube.force-ssl` respectively. Turn on the upload scope for publishing and the broader comment scope for authorized polling. Reconnect the channel after changing the requested scopes. `SOCIAL_STUDIO_YOUTUBE_PUBLISH_ENABLED` controls publishing and `SOCIAL_STUDIO_YOUTUBE_INBOX_ENABLED` controls comment sync.
 
+For Knock staging, register `https://studio-staging.anticlock.online/api/studio/oauth/youtube/callback` as the authorized redirect URI on the staging Web application client. Store the client ID and secret in the staging API environment and set `SOCIAL_STUDIO_YOUTUBE_ENABLED`, `SOCIAL_STUDIO_YOUTUBE_UPLOAD_SCOPE`, and `SOCIAL_STUDIO_YOUTUBE_PUBLISH_ENABLED` to `true`. In Studio, open **Connected Accounts → YouTube**, approve the Google consent, and verify the displayed channel ID before publishing a private staging test. To test scheduling, use **Review & publish → Schedule** and check that Publishing records the YouTube link after the approved time.
+
 ## Configure and roll out
 
 Keep the [existing Studio prerequisites](knock-social-studio.md#configuration). Build the contracts and run `pnpm db:migrate` in the target environment before starting the updated API. The repeatable `social-studio.sql` adds `social_studio_connections` and `social_studio_oauth`. API environment templates are in `apps/api/.env.example` and `.env.production.example`. Production Compose passes these values only to the API.

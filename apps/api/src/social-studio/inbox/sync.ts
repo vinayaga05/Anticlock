@@ -24,6 +24,15 @@ const after = (seconds: number) => new Date(Date.now() + 1000 * seconds).toISOSt
 const errorStatus = (error: unknown) =>
   error instanceof Error && 'status' in error ? Number(error.status) : undefined;
 
+function notifyPostChange(post: Post) {
+  return sql<{ business_id: string }[]>`SELECT business_id FROM social_inbox_assignments WHERE post_id = ${post.id}`
+    .then(([assignment]) => Promise.all([
+      publishContentEvent({ type: 'social-inbox.changed', businessId: post.business_id }),
+      ...(assignment ? [publishContentEvent({ type: 'social-inbox.changed', businessId: assignment.business_id })] : []),
+    ]))
+    .catch(() => console.warn(JSON.stringify({ metric: 'studio_social_inbox_event_failed' })));
+}
+
 export async function processMetaEvent() {
   const providers = enabledInboxProviders().filter((provider) => provider !== 'youtube');
   if (!providers.length) return false;
@@ -80,7 +89,7 @@ export async function processMetaEvent() {
       await tx`UPDATE social_inbox_events SET done=true,lease=NULL WHERE id=${row.id}`;
       return changed;
     });
-    if (changed) void publishContentEvent({ type: 'social-inbox.changed', businessId: post.business_id });
+    if (changed) void notifyPostChange(post);
   } catch (error) {
     const reconnect = errorStatus(error) === 403;
     const seconds =
@@ -196,7 +205,7 @@ export async function pollInboxPost(provider: 'meta' | 'youtube', businessId?: s
         WHERE id=${post.id}`;
       return changed;
     });
-    if (changed) void publishContentEvent({ type: 'social-inbox.changed', businessId: post.business_id });
+    if (changed) void notifyPostChange(post);
   } catch (error) {
     const status = errorStatus(error);
     const reconnect = status === 403 || (error instanceof ApiError && error.code === 'oauth_unavailable');

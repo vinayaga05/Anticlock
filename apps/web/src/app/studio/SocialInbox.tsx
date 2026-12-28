@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, MessageCircle, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Bell, Building2, ChevronRight, Film, ImageIcon, MessageCircle, Play, RefreshCw } from 'lucide-react';
 import {
   socialInboxProviders,
-  socialInboxSources,
   type SocialInboxDetail,
   type SocialInboxPage,
+  type SocialInboxPost,
+  type SocialInboxPostsPage,
   type SocialInboxProvider,
   type SocialInboxSummary,
 } from '@anticlock/contracts/social-inbox';
 import { studioLabels, type StudioBusiness } from '@anticlock/contracts/social-studio';
 import { errorText, studioRequest, StudioError } from './client';
 import { PlatformIcon } from './Platform';
+import { SocialInboxAssign } from './SocialInboxAssign';
 import { SocialInboxReply } from './SocialInboxReply';
+import styles from './socialInbox.module.css';
 
 const inbox = 'social-inbox';
 const syncLabels = {
@@ -96,51 +99,223 @@ function useInboxResource<T>(path: string | null) {
   return { data: current?.data, error: current?.error, refresh };
 }
 
-function Source({ provider }: { provider: SocialInboxProvider }) {
+type PostGroup = { id: string; posts: SocialInboxPost[] };
+
+function groupPosts(posts: SocialInboxPost[]) {
+  const groups = new Map<string, PostGroup>();
+  for (const post of posts) {
+    const id = post.contentId ?? post.id;
+    const group = groups.get(id);
+    if (group) group.posts.push(post);
+    else groups.set(id, { id, posts: [post] });
+  }
+  return [...groups.values()].map((group) => ({
+    ...group,
+    posts: group.posts.sort((left, right) =>
+      socialInboxProviders.indexOf(left.provider) - socialInboxProviders.indexOf(right.provider),
+    ),
+  }));
+}
+
+function previewPost(group: PostGroup) {
+  return group.posts.find((post) => post.media?.thumbnailUrl || post.media?.playbackUrl) ?? group.posts[0];
+}
+
+function inboxMediaUrl(value?: string | null) {
+  const id = '[a-f0-9-]{36}';
+  const route = new RegExp('^/v1/social-inbox/businesses/' + id + '/posts/' + id + '/media$');
+  return value && route.test(value) ? '/api/studio' + value.slice('/v1'.length) : undefined;
+}
+
+function PostMedia({ post, player = false }: { post: SocialInboxPost; player?: boolean }) {
+  const [unavailable, setUnavailable] = useState(false);
+  const video = post.media?.kind === 'video';
+  const thumbnail = inboxMediaUrl(post.media?.thumbnailUrl);
+  const playback = inboxMediaUrl(post.media?.playbackUrl);
+  const original = openOriginal(post.provider, post.postUrl);
+  const Icon = video ? Film : post.media?.kind === 'image' ? ImageIcon : MessageCircle;
+
   return (
-    <span className="inbox-source">
-      <PlatformIcon platform={provider} />
-      {socialInboxSources[provider]}
-    </span>
+    <div className={styles.media} data-player={player || undefined}>
+      {video && playback && !unavailable && (player || !thumbnail) ? (
+        <video
+          src={player ? playback : playback + '#t=0.1'}
+          poster={thumbnail}
+          aria-label={player ? post.postTitle || 'Published video' : undefined}
+          aria-hidden={player ? undefined : true}
+          preload="metadata"
+          playsInline
+          controls={player}
+          muted={!player}
+          onError={() => setUnavailable(true)}
+        />
+      ) : thumbnail && !unavailable ? (
+        <img src={thumbnail} alt="" loading="lazy" onError={() => setUnavailable(true)} />
+      ) : (
+        <div className={styles.mediaFallback}>
+          <Icon size={24} aria-hidden="true" />
+          {player && original && (
+            <a href={original} target="_blank" rel="noopener noreferrer">
+              Open on {studioLabels[post.provider]} <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      )}
+      {video && !player && <span className={styles.playBadge}><Play size={14} aria-hidden="true" /> Video</span>}
+    </div>
+  );
+}
+
+function PlatformActivity({
+  posts,
+  selected,
+  onSelect,
+  catalog = false,
+}: {
+  posts: SocialInboxPost[];
+  selected?: string | null;
+  onSelect: (id: string) => void;
+  catalog?: boolean;
+}) {
+  return (
+    <div className={styles.platforms} role="group" aria-label="Platform activity">
+      {posts.map((post) => {
+        const platform = studioLabels[post.provider];
+        return (
+          <button
+            className={styles.platform}
+            id={catalog ? 'studio-post-' + post.id : undefined}
+            key={post.id}
+            type="button"
+            aria-pressed={post.id === selected}
+            onClick={() => onSelect(post.id)}
+          >
+            <PlatformIcon platform={post.provider} />
+            <span className={styles.platformIdentity}>
+              <strong>{platform}</strong>
+              <small>{post.accountName}</small>
+            </span>
+            <span className={styles.activity}>
+              <span className={styles.activityCount}><MessageCircle size={14} aria-hidden="true" />
+                <span>{post.threadCount} {post.threadCount === 1 ? 'comment' : 'comments'}</span>
+              </span>
+              {post.unreadCount > 0 && (
+                <span className={styles.newActivity}><Bell size={12} aria-hidden="true" />{post.unreadCount} unread</span>
+              )}
+            </span>
+            {!catalog && <ChevronRight size={15} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function MediaCard({
+  group,
+  selected,
+  onSelect,
+}: {
+  group: PostGroup;
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const post = previewPost(group);
+  const first = group.posts[0];
+  const title = first.postTitle || 'Published post';
+  const assigned = first.assignedBusinessName && group.posts.every(
+    (item) => item.assignedBusinessId === first.assignedBusinessId,
+  ) ? first.assignedBusinessName : null;
+  return (
+    <li className={styles.mediaCard} data-selected={group.posts.some((item) => item.id === selected) || undefined}>
+      <button
+        className={styles.previewButton}
+        type="button"
+        aria-label={'Open ' + title}
+        onClick={() => onSelect((group.posts.find((item) => item.unreadCount > 0) ?? first).id)}
+      >
+        <PostMedia key={post.id} post={post} />
+      </button>
+      <div className={styles.cardTitle}>
+        <h3>{title}</h3>
+        {assigned && <small className={styles.business}><Building2 size={13} aria-hidden="true" /> {assigned}</small>}
+      </div>
+      <PlatformActivity posts={group.posts} selected={selected} onSelect={onSelect} catalog />
+    </li>
+  );
+}
+
+function Pagination({
+  cursors,
+  next,
+  onChange,
+  records,
+}: {
+  cursors: string[];
+  next: string | null;
+  onChange: (cursors: string[]) => void;
+  records: 'posts' | 'threads';
+}) {
+  if (!cursors.length && !next) return null;
+  return (
+    <div className="inbox-pagination">
+      {cursors.length > 0 && (
+        <button type="button" className="quiet" onClick={() => onChange(cursors.slice(0, -1))}>
+          Newer {records}
+        </button>
+      )}
+      {next && (
+        <button type="button" className="secondary" onClick={() => onChange([...cursors, next])}>
+          Older {records}
+        </button>
+      )}
+    </div>
   );
 }
 
 export function SocialInbox({ business }: { business: StudioBusiness }) {
   const [provider, setProvider] = useState<SocialInboxProvider | ''>('');
   const [accountId, setAccountId] = useState('');
-  const [unread, setUnread] = useState(false);
   const [before, setBefore] = useState<string[]>([]);
   const [selected, select] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
 
   const summary = useInboxResource<SocialInboxSummary>(inbox);
   const active = summary.data?.businesses.find((item) => item.id === business.id);
   const accounts = (active?.accounts ?? []).filter((account) => !provider || account.provider === provider);
   const account = accounts.find((item) => item.id === accountId);
 
-  const list = inbox + '/businesses/' + business.id + '/threads';
+  const businessPath = inbox + '/businesses/' + business.id;
   const filter = new URLSearchParams();
   if (provider) filter.set('provider', provider);
   if (account) filter.set('accountId', account.id);
-  if (unread) filter.set('unread', 'true');
   if (before.length) filter.set('before', before[before.length - 1]);
-  const threads = useInboxResource<SocialInboxPage>(active ? list + '?' + filter.toString() : null);
-  const refresh = () => {
+  const posts = useInboxResource<SocialInboxPostsPage>(active ? businessPath + '/posts?' + filter.toString() : null);
+  const groups = groupPosts(posts.data?.items ?? []);
+  const group = groups.find((item) => item.posts.some((post) => post.id === selected));
+  const post = group?.posts.find((item) => item.id === selected);
+  const media = group && previewPost(group);
+  const groupId = group?.id;
+  useEffect(() => {
+    if (groupId) detailHeading.current?.focus();
+  }, [groupId]);
+  const refresh = useCallback(() => {
     summary.refresh();
-    threads.refresh();
-  };
-  const read = useCallback(() => {
-    summary.refresh();
-    threads.refresh();
-  }, [summary.refresh, threads.refresh]);
+    posts.refresh();
+  }, [summary.refresh, posts.refresh]);
 
   function back() {
-    const target = selected ? 'studio-comment-' + selected : null;
     select(null);
     window.requestAnimationFrame(() => {
-      const row = target ? document.getElementById(target) : null;
+      const row = selected ? document.getElementById('studio-post-' + selected) : null;
       (row ?? heading.current)?.focus();
     });
+  }
+
+  function changePage(page: string[]) {
+    setBefore(page);
+    select(null);
   }
 
   if (!active) {
@@ -154,25 +329,23 @@ export function SocialInbox({ business }: { business: StudioBusiness }) {
             ? 'No social inbox for this business'
             : 'Loading Social Inbox…'}
         </h2>
-        {summary.error ? <p role="alert">{summary.error}</p> : null}
-        {summary.error || summary.data ? (
+        {summary.error && <p role="alert">{summary.error}</p>}
+        {(summary.error || summary.data) && (
           <button className="quiet" type="button" onClick={refresh}>
             Refresh
           </button>
-        ) : null}
+        )}
       </section>
     );
   }
 
   return (
-    <div className={'studio-social-inbox' + (selected ? ' has-detail' : '')}>
-      <section className="paper inbox-list" aria-label="Comment threads">
+    <div className={'studio-social-inbox ' + styles.layout + (post ? ' has-detail' : '')}>
+      <section className="paper inbox-list" aria-label="Published content">
         <div className="history-heading">
-          <h2 ref={heading} tabIndex={-1}>
-            Comment threads
-          </h2>
-          <button className="quiet" type="button" onClick={refresh}>
-            <RefreshCw size={15} /> Refresh
+          <h2 ref={heading} tabIndex={-1}>Published content</h2>
+          <button className="quiet" type="button" onClick={refresh} aria-label="Refresh posts" title="Refresh posts">
+            <RefreshCw size={17} aria-hidden="true" />
           </button>
         </div>
         <div className="inbox-filters">
@@ -183,15 +356,12 @@ export function SocialInbox({ business }: { business: StudioBusiness }) {
               onChange={(event) => {
                 setProvider(event.target.value as SocialInboxProvider | '');
                 setAccountId('');
-                setBefore([]);
-                select(null);
+                changePage([]);
               }}
             >
               <option value="">All platforms</option>
               {socialInboxProviders.map((value) => (
-                <option key={value} value={value}>
-                  {studioLabels[value]}
-                </option>
+                <option key={value} value={value}>{studioLabels[value]}</option>
               ))}
             </select>
           </label>
@@ -201,32 +371,17 @@ export function SocialInbox({ business }: { business: StudioBusiness }) {
               value={account?.id ?? ''}
               onChange={(event) => {
                 setAccountId(event.target.value);
-                setBefore([]);
-                select(null);
+                changePage([]);
               }}
             >
               <option value="">All accounts</option>
               {accounts.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {studioLabels[item.provider]}
-                </option>
+                <option key={item.id} value={item.id}>{item.name} · {studioLabels[item.provider]}</option>
               ))}
             </select>
           </label>
         </div>
-        <label className="inbox-unread">
-          <input
-            type="checkbox"
-            checked={unread}
-            onChange={(event) => {
-              setUnread(event.target.checked);
-              setBefore([]);
-              select(null);
-            }}
-          />
-          Unread only{active.unreadCount > 0 ? ' (' + active.unreadCount + ')' : ''}
-        </label>
-        {accounts.length ? (
+        {accounts.length > 0 && (
           <details className="inbox-health">
             <summary>Sync status</summary>
             {(account ? [account] : accounts).map((item) => (
@@ -236,90 +391,176 @@ export function SocialInbox({ business }: { business: StudioBusiness }) {
               </p>
             ))}
           </details>
-        ) : null}
-        {threads.error ? <p role="alert">{threads.error}</p> : null}
-        {threads.data ? (
+        )}
+        {posts.error && <p role="alert">{posts.error}</p>}
+        {posts.data ? (
           <>
-            {threads.data.items.length ? (
-              <ul className="inbox-threads">
-                {threads.data.items.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      id={'studio-comment-' + item.id}
-                      type="button"
-                      aria-pressed={selected === item.id}
-                      className="inbox-row"
-                      onClick={() => select(item.id)}
-                    >
-                      <span className="inbox-row-header">
-                        <Source provider={item.provider} />
-                        {item.unread ? <span className="label">Unread</span> : null}
-                      </span>
-                      <strong>{item.authorName || 'Social platform user'}</strong>
-                      <span className="inbox-snippet">{item.text || 'Comment unavailable'}</span>
-                      <small>
-                        {item.accountName} · {item.postTitle || 'Published post'}
-                      </small>
-                      <small>
-                        {dates(item.updatedAt)} · {item.replyCount}{' '}
-                        {item.replyCount === 1 ? 'reply' : 'replies'}
-                      </small>
-                    </button>
-                  </li>
+            {groups.length ? (
+              <ul className={styles.catalog}>
+                {groups.map((item) => (
+                  <MediaCard key={item.id} group={item} selected={selected} onSelect={select} />
                 ))}
               </ul>
-            ) : (
-              <p>{unread ? 'No unread comments' : 'No comments on tracked posts yet'}</p>
-            )}
-            {before.length || threads.data.next ? (
-              <div className="inbox-pagination">
-                {before.length ? (
-                  <button type="button" className="quiet" onClick={() => setBefore(before.slice(0, -1))}>
-                    Newer threads
-                  </button>
-                ) : null}
-                {threads.data.next ? (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => setBefore([...before, threads.data!.next!])}
-                  >
-                    Older threads
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            ) : <p>No published posts</p>}
+            <Pagination cursors={before} next={posts.data.next} onChange={changePage} records="posts" />
           </>
-        ) : !threads.error ? (
-          <p role="status">Loading comments…</p>
-        ) : null}
+        ) : !posts.error && <p role="status">Loading posts…</p>}
       </section>
+      {post && group && media ? (
+        <section className={'paper inbox-detail ' + styles.workspace} aria-label="Publication activity">
+          <div className="history-heading">
+            <h2 ref={detailHeading} tabIndex={-1}>{group.posts[0].postTitle || 'Published post'}</h2>
+            <button className="quiet" type="button" onClick={back}>
+              <ArrowLeft size={15} aria-hidden="true" /> Posts
+            </button>
+          </div>
+          <PostMedia key={media.id} post={media} player />
+          <PlatformActivity posts={group.posts} selected={post.id} onSelect={select} />
+          <PostComments
+            key={post.id}
+            post={post}
+            businessPath={businessPath}
+            onChange={refresh}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function PostComments({
+  post,
+  businessPath,
+  onChange,
+}: {
+  post: SocialInboxPost;
+  businessPath: string;
+  onChange: () => void;
+}) {
+  const [unread, setUnread] = useState(false);
+  const [before, setBefore] = useState<string[]>([]);
+  const [selected, select] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const assignButton = useRef<HTMLButtonElement>(null);
+  const list = businessPath + '/threads';
+  const query = new URLSearchParams({ postId: post.id });
+  if (unread) query.set('unread', 'true');
+  if (before.length) query.set('before', before[before.length - 1]);
+  const threads = useInboxResource<SocialInboxPage>(list + '?' + query);
+  const original = openOriginal(post.provider, post.postUrl);
+  const read = useCallback(() => {
+    onChange();
+    threads.refresh();
+  }, [onChange, threads.refresh]);
+
+  function backToComments() {
+    select(null);
+    window.requestAnimationFrame(() => {
+      const row = selected ? document.getElementById('studio-comment-' + selected) : null;
+      (row ?? heading.current)?.focus();
+    });
+  }
+
+  const platform = studioLabels[post.provider];
+
+  return (
+    <section className={styles.comments} aria-label={platform + ' activity'}>
+      <div className={styles.commentsHeading}>
+        <div>
+          <h3 ref={heading} tabIndex={-1}>{platform} comments</h3>
+          <small>{post.accountName}</small>
+        </div>
+        {original && (
+          <a className={styles.original} href={original} target="_blank" rel="noopener noreferrer">
+            Open on {platform} <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+        )}
+      </div>
       {selected ? (
         <Thread
           key={selected}
           path={list + '/' + selected}
-          business={business.name}
-          back={back}
+          back={backToComments}
           onRead={read}
         />
       ) : (
-        <section className="paper empty inbox-preview">
-          <MessageCircle size={26} aria-hidden="true" />
-          <h2>Choose a comment thread</h2>
-        </section>
+        <>
+          {(post.assignedBusinessName || post.canAssign) && (
+            <div className={styles.assignment}>
+              <span className={styles.business}>
+                <Building2 size={16} aria-hidden="true" /> {post.assignedBusinessName || 'Unassigned'}
+              </span>
+              {post.canAssign && (
+                <button className="quiet" type="button" ref={assignButton} onClick={() => setAssigning(true)}>
+                  {post.assignedBusinessId ? 'Change business' : 'Assign business'}
+                </button>
+              )}
+            </div>
+          )}
+          <label className="inbox-unread">
+            <input
+              type="checkbox"
+              checked={unread}
+              onChange={(event) => {
+                setUnread(event.target.checked);
+                setBefore([]);
+              }}
+            />
+            Unread only{post.unreadCount > 0 ? ' (' + post.unreadCount + ')' : ''}
+          </label>
+          {threads.error && <p role="alert">{threads.error}</p>}
+          {threads.data ? (
+            <>
+              {threads.data.items.length ? (
+                <ul className="inbox-threads">
+                  {threads.data.items.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        id={'studio-comment-' + item.id}
+                        type="button"
+                        className={styles.commentRow}
+                        onClick={() => select(item.id)}
+                      >
+                        <span className="inbox-row-header">
+                          <strong>{item.authorName || 'Social platform user'}</strong>
+                          {item.unread && <span className="label">Unread</span>}
+                        </span>
+                        <span className="inbox-snippet">{item.text || 'Comment unavailable'}</span>
+                        <small>
+                          {item.replyCount > 0 ? item.replyCount + (item.replyCount === 1 ? ' reply · ' : ' replies · ') : ''}{dates(item.updatedAt)}
+                        </small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>{unread ? 'No unread comments' : 'No comments yet'}</p>}
+              <Pagination cursors={before} next={threads.data.next} onChange={setBefore} records="threads" />
+            </>
+          ) : !threads.error && <p role="status">Loading comments…</p>}
+          {assigning && post.canAssign && (
+            <SocialInboxAssign
+              businessPath={businessPath}
+              post={post}
+              close={() => {
+                setAssigning(false);
+                window.requestAnimationFrame(() => assignButton.current?.focus());
+              }}
+              onSaved={onChange}
+            />
+          )}
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
 function Thread({
   path,
-  business,
   back,
   onRead,
 }: {
   path: string;
-  business: string;
   back: () => void;
   onRead: () => void;
 }) {
@@ -371,46 +612,34 @@ function Thread({
   }, [cursor, earlier.length, first.error, first.refresh, onRead, path, retry, unread, visible]);
 
   const replies = earlier.length ? page.data : item;
-  const original = item ? openOriginal(item.provider, item.postUrl) : null;
   return (
-    <section className="paper inbox-detail" aria-label="Selected comment thread">
+    <section className={styles.thread} aria-label="Selected comment">
       <div className="history-heading">
         <h2 tabIndex={-1} ref={heading}>
-          Comment thread
+          Comment
         </h2>
         <button className="quiet" type="button" onClick={back}>
-          <ArrowLeft size={15} /> Threads
+          <ArrowLeft size={15} aria-hidden="true" /> Comments
         </button>
       </div>
       {first.error ? <p role="alert">{first.error}</p> : null}
       {!item && !first.error ? <p role="status">Loading thread…</p> : null}
       {item ? (
         <>
-          <div className="inbox-original">
-            <Source provider={item.provider} />
-            <small>
-              {business} · {item.accountName}
-            </small>
-            <h3>{item.postTitle || 'Published post'}</h3>
-            {item.postPreview && item.postPreview !== item.postTitle ? <p>{item.postPreview}</p> : null}
-            {original ? (
-              <a href={original} target="_blank" rel="noopener noreferrer">
-                Open on {studioLabels[item.provider]} <ArrowUpRight size={14} aria-hidden="true" />
-              </a>
-            ) : null}
-          </div>
           <article className="inbox-comment">
-            <strong>{item.authorName || 'Social platform user'}</strong>
-            <small>{dates(item.createdAt)}</small>
+            <div className={styles.commentMeta}>
+              <strong>{item.authorName || 'Social platform user'}</strong>
+              <small>{dates(item.createdAt)}</small>
+            </div>
             <p>{item.text || 'Comment unavailable'}</p>
-            {item.rootCommentId ? (
+            {item.canReply !== false && item.rootCommentId ? (
               <button
                 className="quiet"
                 type="button"
                 aria-label={'Reply to ' + (item.authorName || 'original comment')}
                 onClick={() => setReplyingTo(item.rootCommentId)}
               >
-                Reply
+                Reply on {studioLabels[item.provider]}
               </button>
             ) : null}
           </article>
@@ -429,7 +658,7 @@ function Thread({
               </button>
             </>
           ) : null}
-          <h3>Replies</h3>
+          {!!replies?.replies.length && <h3 className={styles.repliesHeading}>Replies</h3>}
           {page.error ? <p role="alert">{page.error}</p> : null}
           {replies ? (
             <>
@@ -442,19 +671,19 @@ function Thread({
                       {Date.parse(reply.updatedAt) > Date.parse(reply.createdAt) ? ' · Edited' : ''}
                     </small>
                     <p>{reply.text || 'Comment unavailable'}</p>
-                    <button
-                      className="quiet"
-                      type="button"
-                      aria-label={'Reply to ' + (reply.authorName || 'comment')}
-                      onClick={() => setReplyingTo(reply.id)}
-                    >
-                      Reply
-                    </button>
+                    {item.canReply !== false && (
+                      <button
+                        className="quiet"
+                        type="button"
+                        aria-label={'Reply to ' + (reply.authorName || 'comment')}
+                        onClick={() => setReplyingTo(reply.id)}
+                      >
+                        Reply on {studioLabels[item.provider]}
+                      </button>
+                    )}
                   </article>
                 ))
-              ) : (
-                <p>No replies yet</p>
-              )}
+              ) : null}
               {earlier.length || replies.repliesNext ? (
                 <div className="inbox-pagination">
                   {earlier.length ? (
@@ -477,7 +706,7 @@ function Thread({
           ) : !page.error ? (
             <p role="status">Loading replies…</p>
           ) : null}
-          {replyingTo ? (
+          {item.canReply !== false && replyingTo ? (
             <SocialInboxReply
               key={replyingTo}
               commentId={replyingTo}

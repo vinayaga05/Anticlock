@@ -19,6 +19,7 @@ import { suggestStudioMetadata } from '../social-studio/suggestions/generate.js'
 import { studioSuggestionProviderStatus } from '../social-studio/suggestions/provider.js';
 import { listDevices, newPairing, unpairDevice } from '../social-studio/browser/devices.js';
 import { browserJobInput, browserPermittedActions, cancelBrowserJob, enqueueBrowserJob, listBrowserJobs, resumeBrowserDraft } from '../social-studio/browser/jobs.js';
+import { reconcileBrowserJob } from '../social-studio/browser/reconcile.js';
 
 import {
   listAccounts,
@@ -128,6 +129,15 @@ studio.post('/businesses/:business/browser-jobs/:job/resume', bodyLimit({maxSize
   if (!c.get('manager')) throw new ApiError(403,'forbidden','Business owner or admin access required.');
   z.object({reviewed:z.literal(true)}).strict().parse(await c.req.json());
   return c.json(await resumeBrowserDraft(c.req.param('business'),uuid.parse(c.req.param('job')),browserPermittedActions()));
+});
+
+studio.post('/businesses/:business/browser-jobs/:job/reconcile', bodyLimit({ maxSize: 4096 }), async (c) => {
+  if (process.env.SOCIAL_STUDIO_BROWSER_JOBS_ENABLED !== 'true')
+    throw new ApiError(404, 'unavailable', 'Browser jobs are unavailable.');
+  if (!c.get('manager')) throw new ApiError(403, 'forbidden', 'Business owner or admin access required.');
+  const input = z.object({ url: z.string().trim().url().max(2048), reviewed: z.literal(true) }).strict()
+    .parse(await c.req.json().catch(() => null));
+  return c.json(await reconcileBrowserJob(c.req.param('business'), uuid.parse(c.req.param('job')), c.get('actor').sub, input.url));
 });
 
 studio.get('/businesses/:business/drafts', async (c) =>

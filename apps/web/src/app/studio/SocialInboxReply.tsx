@@ -10,6 +10,8 @@ import {
 } from '@anticlock/contracts/social-inbox';
 import { studioLabels } from '@anticlock/contracts/social-studio';
 import { errorText, studioRequest, StudioError } from './client';
+import { PlatformIcon } from './Platform';
+import styles from './socialInbox.module.css';
 
 type Lane = SocialInboxReplyLane;
 type Mode = Lane | 'both';
@@ -118,6 +120,7 @@ export function SocialInboxReply({
       if (!mounted.current) return;
       setOptions(result);
       setJobs(result.jobs);
+      setMode((previous) => previous ?? (result.public.eligible ? 'public' : null));
     } catch (cause) {
       if (!mounted.current) return;
       if (lostAccess(cause)) clearUnavailable();
@@ -219,7 +222,7 @@ export function SocialInboxReply({
     setSuggestion('');
     setPrivateText('');
     setMode(null);
-    setStatus('Reply request recorded.');
+    setStatus('Reply queued.');
     onChange();
   }
 
@@ -322,7 +325,12 @@ export function SocialInboxReply({
         )
       ) : (
         <>
-          <blockquote className="inbox-comment reply-original">
+          <div className={styles.replyPlatform}>
+            <PlatformIcon platform={provider} />
+            <span>{platform}</span>
+            {options.public.sender && <small>{options.public.sender}</small>}
+          </div>
+          <blockquote className={'inbox-comment reply-original ' + styles.replyOriginal}>
             <strong>{options.original.authorName || 'Social platform user'}</strong>
             <p>{options.original.text}</p>
           </blockquote>
@@ -370,7 +378,8 @@ export function SocialInboxReply({
             </div>
           ) : (
             <>
-              <div>
+              <details className={styles.recipientSearch}>
+                <summary>Choose a Knock recipient</summary>
                 <label>
                   Find a Knock user
                   <input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} placeholder="Name or username" />
@@ -385,10 +394,10 @@ export function SocialInboxReply({
                     {recipients.map((user) => <option key={user.id} value={user.id}>{user.name}{user.handle ? ' (@' + user.handle + ')' : ''}</option>)}
                   </select>
                 </label>}
-                {recipientId && <small>Selected user may not be the social commenter. Confirm their identity before sending.</small>}
-              </div>
-              <fieldset className="reply-routes">
-                <legend>Where to reply</legend>
+                {recipientId && <small>Confirm the recipient’s identity before sending.</small>}
+              </details>
+              <fieldset className={'reply-routes ' + styles.replyRoutes}>
+                <legend>Destination</legend>
                 {[
                   ['public', 'Public on ' + platform],
                   ['private', 'Private in Knock'],
@@ -417,8 +426,8 @@ export function SocialInboxReply({
               {!options.public.eligible && options.public.reason ? (
                 <p>Public reply · {options.public.reason}</p>
               ) : null}
-              {!options.private.eligible && options.private.reason ? (
-                <p>Private message · {options.private.reason}</p>
+              {!options.private.eligible && options.private.reason && (recipientId || !options.public.eligible) ? (
+                <p>{options.private.reason}</p>
               ) : null}
               {showPublic && options.public.eligible ? (
                 <div>
@@ -433,9 +442,8 @@ export function SocialInboxReply({
                     />
                   </label>
                   <small id="studio-public-reply-note">
-                    Keep order and contact details in a private Knock message.
+                    Keep contact and order details private.
                   </small>
-                  <p><small>Generate a draft with AI using this comment. Review it before sending.</small></p>
                   <button type="button" className="quiet" disabled={busy} onClick={suggestReply}>
                     {busy ? 'Working…' : 'Suggest a reply with AI'}
                   </button>

@@ -103,15 +103,27 @@ function safeDate(value: string | null, fallback: string) {
   return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : fallback;
 }
 
-async function queueNotice(tx: TransactionSql, post: Post, threadId: string, revision: string) {
-  const metadata = { kind: 'social-inbox-thread', businessId: post.business_id, threadId, revision };
+const notificationTitles = {
+  facebook: 'New Facebook comment',
+  instagram: 'New Instagram comment',
+  youtube: 'New YouTube comment',
+} satisfies Record<SocialInboxProvider, string>;
+
+async function queueNotice(tx: TransactionSql, post: Post, threadId: string, revision: string, postedAt: string) {
+  const [assignment] = await tx<{ business_id: string; assigned_at: Date | string }[]>`
+    SELECT business_id, assigned_at FROM social_inbox_assignments WHERE post_id = ${post.id}`;
+  if (assignment && Date.parse(postedAt) < new Date(assignment.assigned_at).getTime()) return;
+  const business = assignment?.business_id ?? post.business_id;
+  const metadata = { kind: 'social-inbox-thread', businessId: business, threadId, revision };
   await tx`INSERT INTO notifications (mobile_user_id,type,title,body,data,push_delivery)
-    SELECT DISTINCT m.mobile_user_id,'social_comment','New social comment','Open Knock Messages to view Social Inbox.',
+    SELECT DISTINCT m.mobile_user_id,'social_comment',${notificationTitles[post.provider]},'Open Knock Messages to view Social Inbox.',
       ${JSON.stringify(metadata)}::jsonb,'{"status":"queued"}'::jsonb
     FROM provider_memberships m JOIN mobile_users u ON u.id=m.mobile_user_id AND u.is_active
-    WHERE m.provider_id=${post.business_id} AND m.role IN ('owner','admin','content_creator')
+    JOIN providers b ON b.id = m.provider_id AND b.status = 'active'
+    WHERE m.provider_id=${business} AND m.role IN ('owner','admin','content_creator')
       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.mobile_user_id=m.mobile_user_id
-        AND n.type='social_comment' AND n.data->>'threadId'=${threadId} AND n.read_at IS NULL
+        AND n.type='social_comment' AND n.data->>'threadId'=${threadId}
+        AND n.data->>'businessId'=${business} AND n.read_at IS NULL
         AND n.created_at>now()-interval '2 minutes')`;
 }
 
@@ -223,7 +235,7 @@ export async function applyComments(
       if (notify && Date.parse(postedAt) > Date.now() - 86400000) {
         const [visible] = await tx`SELECT 1 FROM social_inbox_comments
           WHERE post_id=${post.id} AND external_id=${thread.root_external_id} AND NOT deleted`;
-        if (visible) await queueNotice(tx, post, threadId!, thread.revision);
+        if (visible) await queueNotice(tx, post, threadId!, thread.revision, postedAt);
       }
     }
   }

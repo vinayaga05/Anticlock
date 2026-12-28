@@ -21,6 +21,29 @@ export type SocialInboxBusiness = {
   unreadCount: number;
 };
 export type SocialInboxSummary = { businesses: SocialInboxBusiness[]; unreadCount: number };
+export type SocialInboxMedia = {
+  kind: 'video' | 'image';
+  thumbnailUrl: string | null;
+  playbackUrl: string | null;
+};
+export type SocialInboxPost = {
+  contentId?: string;
+  media?: SocialInboxMedia | null;
+  id: string;
+  provider: SocialInboxProvider;
+  accountId: string;
+  accountName: string;
+  postTitle: string;
+  postPreview: string;
+  postUrl: string | null;
+  publishedAt: string | null;
+  threadCount: number;
+  unreadCount: number;
+  assignedBusinessId: string | null;
+  assignedBusinessName: string | null;
+  canAssign: boolean;
+};
+export type SocialInboxPostsPage = { items: SocialInboxPost[]; next: string | null };
 export type SocialInboxComment = {
   id: string;
   parentId: string | null;
@@ -47,6 +70,8 @@ export type SocialInboxThread = {
 };
 export type SocialInboxDetail = SocialInboxThread & {
   rootCommentId: string;
+  media?: SocialInboxMedia | null;
+  canReply?: boolean;
   replies: SocialInboxComment[];
   repliesNext: string | null;
 };

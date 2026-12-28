@@ -21,6 +21,7 @@ import {
   type SocialInboxReplySubmit,
 } from '@anticlock/contracts/social-inbox';
 import { ApiError, apiClient } from '@/shared/api/client';
+import { AppIcon } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -366,7 +367,7 @@ export function SocialInboxReplySheet({
                   <Text style={headings}>
                     {options.original.authorName || 'Social platform user'}
                   </Text>
-                  <Text selectable style={[theme.typography.body, primaryText]}>
+                  <Text selectable numberOfLines={3} style={[theme.typography.body, primaryText]}>
                     {options.original.text}
                   </Text>
                 </View>
@@ -464,9 +465,19 @@ export function SocialInboxReplySheet({
                             },
                           ]}
                         >
-                          <Text style={disabled ? detail : headings}>
+                          <AppIcon
+                            name={route === 'private' ? 'lock' : route === 'both' ? 'messages' : 'globe'}
+                            color={disabled ? theme.colors.textSecondary : theme.colors.primary}
+                            size={18}
+                          />
+                          <Text style={[styles.routeLabel, ...(disabled ? detail : headings)]}>
                             {label}
                           </Text>
+                          <AppIcon
+                            name={mode === route ? 'check-circle' : 'chevron-right'}
+                            color={mode === route ? theme.colors.primary : theme.colors.textSecondary}
+                            size={16}
+                          />
                         </Pressable>
                       );
                     })}
@@ -492,8 +503,7 @@ export function SocialInboxReplySheet({
                           value={publicText}
                         />
                         <Text style={detail}>
-                          Keep order and contact details in a private Knock
-                          message.
+                          Visible to anyone who can view this post.
                         </Text>
                       </View>
                     ) : null}
@@ -639,11 +649,14 @@ const styles = StyleSheet.create({
   },
   route: {
     paddingHorizontal: 12,
-    minHeight: 44,
-    justifyContent: 'center',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
     borderWidth: 1,
     borderRadius: 12,
   },
+  routeLabel: { flex: 1, minWidth: 0 },
   input: {
     minHeight: 80,
     textAlignVertical: 'top',

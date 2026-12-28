@@ -8,6 +8,7 @@ import { useAuth } from '@/shared/context/AuthProvider';
 import type {
   SocialInboxDetail,
   SocialInboxPage,
+  SocialInboxPostsPage,
   SocialInboxProvider,
   SocialInboxSummary,
 } from '@anticlock/contracts/social-inbox';
@@ -17,6 +18,8 @@ const path = '/v1/social-inbox';
 export const socialInboxKeys = {
   root: ['social-inbox'] as const,
   summary: (userId?: string) => [...socialInboxKeys.root, userId, 'summary'] as const,
+  posts: (userId: string | undefined, businessId: string) =>
+    [...socialInboxKeys.root, userId, 'business', businessId, 'posts'] as const,
   threads: (userId: string | undefined, businessId: string) =>
     [...socialInboxKeys.root, userId, 'business', businessId, 'threads'] as const,
   thread: (userId: string | undefined, businessId: string, threadId: string) =>
@@ -68,22 +71,42 @@ export function useSocialInboxScreenRefresh() {
   return focused && foreground;
 }
 
-type Filters = { provider?: SocialInboxProvider; accountId?: string; unread?: boolean };
-const threads = (businessId: string) => `${path}/businesses/${encodeURIComponent(businessId)}/threads`;
+type PostFilters = { provider?: SocialInboxProvider; accountId?: string };
+type ThreadFilters = PostFilters & { postId?: string; unread?: boolean };
+const business = (businessId: string) => `${path}/businesses/${encodeURIComponent(businessId)}`;
+const threads = (businessId: string) => business(businessId) + '/threads';
 const thread = (businessId: string, threadId: string) =>
   `${threads(businessId)}/${encodeURIComponent(threadId)}`;
 
-export function loadSocialThreads(
-  businessId: string,
-  filters: Filters,
-  before: string | null,
-  signal: AbortSignal,
-) {
+function listParams(filters: PostFilters, before: string | null) {
   const params = new URLSearchParams();
   if (filters.provider) params.set('provider', filters.provider);
   if (filters.accountId) params.set('accountId', filters.accountId);
-  if (filters.unread) params.set('unread', 'true');
   if (before) params.set('before', before);
+  return params;
+}
+
+export function loadSocialPosts(
+  businessId: string,
+  filters: PostFilters,
+  before: string | null,
+  signal: AbortSignal,
+) {
+  const query = listParams(filters, before).toString();
+  return apiClient.get<SocialInboxPostsPage>(business(businessId) + '/posts' + (query ? '?' + query : ''), {
+    signal,
+  });
+}
+
+export function loadSocialThreads(
+  businessId: string,
+  filters: ThreadFilters,
+  before: string | null,
+  signal: AbortSignal,
+) {
+  const params = listParams(filters, before);
+  if (filters.postId) params.set('postId', filters.postId);
+  if (filters.unread) params.set('unread', 'true');
   const query = params.toString();
   return apiClient.get<SocialInboxPage>(threads(businessId) + (query ? '?' + query : ''), { signal });
 }

@@ -1,3 +1,4 @@
+import { Clock3, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   approvalSchema,
@@ -156,7 +157,7 @@ export function PublishReview({
         }}
       >
         <h2 ref={heading} tabIndex={-1} id="review-heading">
-          Review publication
+          Review post
         </h2>
         <p>
           {business.name} · Draft version {draft.version}
@@ -214,7 +215,7 @@ export function PublishReview({
           ))}
           {draft.assets.length > 0 && (
             <section className={styles.reviewMedia} aria-labelledby="review-media">
-              <h3 id="review-media">Media for these destinations</h3>
+              <h3 id="review-media">Media</h3>
               <div className="gallery">
                 {draft.assets.map((asset, index) =>
                   asset.mime === 'video/mp4' ? (
@@ -309,7 +310,7 @@ export function PublishReview({
                     disabled={!validTime}
                     onChange={(event) => setScheduleConsent(event.target.checked)}
                   />
-                  I authorize Knock to publish this revision to the selected accounts at the scheduled time.
+                  Publish this version to the selected accounts at this time.
                 </label>
               </>
             )}
@@ -338,9 +339,10 @@ export function PublishReview({
         {failure && <p role="alert">{failure}</p>}
         <div className={styles.footer}>
           <button type="button" className="secondary" disabled={busy} onClick={onClose}>
-            Back to editor
+            Back
           </button>
           <button type="submit" className="primary" disabled={!allowed || busy}>
+            {mode === 'schedule' ? <Clock3 size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
             {busy ? 'Saving approval…' : label}
           </button>
         </div>

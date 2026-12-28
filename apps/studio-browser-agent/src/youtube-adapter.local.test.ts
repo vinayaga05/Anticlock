@@ -41,7 +41,7 @@ for (const processing of [false, true]) test(`private YouTube upload verifies ${
     const result=await executeBrowserJob({target:job.target,file,workflow:{...workflow,url:()=> 'https://studio.youtube.com/channel/UC1NUWDamUD4IWFKbxkwKyzA'},
       permissionVerified:async()=>true,stillAuthorized:async()=>true,checkpoint:async(phase)=>{phases.push(phase);}});
     assert.deepEqual(phases,['upload_started','submit_started']);
-    assert.deepEqual(result,processing ? {status:'processing'} : {status:'published',url:'https://youtu.be/JL2pg0IogJU'});
+    assert.deepEqual(result,processing ? {status:'processing',videoId:'JL2pg0IogJU'} : {status:'published',url:'https://youtu.be/JL2pg0IogJU'});
     assert.equal(await page.locator('#clicks').textContent(),'1');
     const wrong={...job,target:{...job.target,accountId:'UC0000000000000000000000'}};
     const incorrect=createLocalYouTubePrivateAdapter(page,wrong,url);let checkpoints=0;

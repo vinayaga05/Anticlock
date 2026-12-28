@@ -15,6 +15,7 @@ import {
   Plus,
   Monitor,
   UsersRound,
+  FolderOpen,
 } from 'lucide-react';
 import {
   studioLabels,
@@ -264,6 +265,13 @@ const sections = {
   'Browser Agent': Monitor,
 };
 type Section = keyof typeof sections;
+const navLabels: Record<Section, string> = {
+  Composer: 'Composer',
+  Publishing: 'Publishing',
+  'Social Inbox': 'Inbox',
+  'Connected Accounts': 'Accounts',
+  'Browser Agent': 'Browser Agent',
+};
 
 function Workspace({ businesses, logout }: { businesses: StudioBusiness[]; logout: () => void }) {
   // This component mounts only after the authenticated client-side business lookup.
@@ -353,8 +361,8 @@ function Workspace({ businesses, logout }: { businesses: StudioBusiness[]; logou
                   window.scrollTo(0, 0);
                 }}
               >
-                <Icon size={17} />
-                {key}
+                <Icon size={18} aria-hidden="true" />
+                <span>{navLabels[key]}</span>
               </button>
             );
           })}
@@ -362,7 +370,7 @@ function Workspace({ businesses, logout }: { businesses: StudioBusiness[]; logou
       </header>
       <div className="shell workspace" key={business.id}>
         <div className="heading">
-          <h1>{section === 'Composer' ? (draft ? 'Edit draft' : 'Create post') : section}</h1>
+          <h1>{section === 'Composer' ? (draft ? 'Edit draft' : 'Create post') : navLabels[section]}</h1>
           {(section !== 'Composer' || dirty || draft) && (
             <button className="secondary" disabled={busy} onClick={() => open()}>
               <Plus size={17} />
@@ -377,6 +385,10 @@ function Workspace({ businesses, logout }: { businesses: StudioBusiness[]; logou
             business={business}
             initial={draft}
             onSave={setDraft}
+            onManageAccounts={() => {
+              show('Connected Accounts');
+              window.scrollTo(0, 0);
+            }}
             onPublished={() => {
               show('Publishing');
               window.scrollTo(0, 0);
@@ -457,14 +469,13 @@ function Library({ business, open }: { business: string; open: (draft?: StudioDr
   }
   return (
     <section className="paper">
-      <h2>Saved drafts</h2>
-      <p>Open a saved draft to edit it or review its destinations.</p>
+      <h2><FolderOpen size={19} aria-hidden="true" /> Drafts</h2>
       {rows.map((row) => (
         <button className="draft" disabled={busy} key={row.id} onClick={() => void edit(row.id)}>
           <span>
             <strong>{row.title}</strong>
             <small>
-              Version {row.version} · {new Date(row.updatedAt).toLocaleString()}
+              {new Date(row.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
             </small>
           </span>
           <span className="networks">

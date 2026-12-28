@@ -20,14 +20,17 @@ test('runner downloads the approved bytes, checkpoints, and records a verified r
     media:async()=>({url:'https://example.r2.cloudflarestorage.com/video',mime:'video/mp4',byteSize:bytes.length,
       checksum:createHash('sha256').update(bytes).digest('hex')}),
     renew:async()=>{}, checkpoint:async (_job,phase)=>{calls.push(phase);},
-    finish:async (_job,result)=>{calls.push(result.state); assert.equal(result.url,undefined);},
+    finish:async (_job,result)=>{
+      calls.push(result.state);
+      assert.deepEqual(result,{state:'processing',videoId:'JL2pg0IogJU'});
+    },
   };
   const workflow: BrowserWorkflow = {
     url:()=> 'https://studio.youtube.com/',
     inspect:async()=>({...job.target,crossPostDisabled:true}),
     upload:async (path)=>{localPath=path; assert.deepEqual(await readFile(path),bytes); calls.push('upload');},
     fill:async()=>{calls.push('fill');}, submit:async()=>{calls.push('submit');},
-    result:async()=>({status:'processing',url:'https://www.youtube.com/watch?v=test'}),
+    result:async()=>({status:'processing',videoId:'JL2pg0IogJU'}),
   };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async()=>new Response(bytes,{headers:{'content-type':'video/mp4'}});

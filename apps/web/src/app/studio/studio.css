@@ -159,10 +159,11 @@
   .studio .bar {flex-wrap: wrap; gap: 10px; padding: 13px 0}
   .studio .switcher {order: 3; width: 100%}
   .studio .logout {margin-left: auto}
-  .studio nav {display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding-bottom: 12px}
-  .studio nav button {border: 0; font-size: 13px; padding: 7px 5px; gap: 6px; border-radius: 9px}
+  .studio nav {justify-content: flex-start; gap: 4px 8px; padding-bottom: 10px}
+  .studio nav button {border: 0; font-size: 13px; padding: 7px 9px; gap: 6px; border-radius: 9px}
   .studio nav button[aria-current] {background: var(--mint)}
   .studio .actions p {font-size: 13px}
+  .studio .actions .shell button {padding-inline: 9px}
   .studio .primary {padding-inline: 14px}
   .studio .pair {grid-template-columns: minmax(0,1fr); gap: 0}
   .studio .draft {flex-wrap: wrap; justify-content: space-between; gap: 8px}
@@ -173,17 +174,66 @@
   .studio .center {margin-inline: 16px}
 }
 
-.studio .connection-panel {max-width: 920px; margin-inline: auto}
-.studio .provider-row {margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line)}
-.studio .provider-heading {display: flex; align-items: flex-start; gap: 15px}
-.studio .provider-heading > div {flex: 1; min-width: 0}
-.studio .provider-heading h3 {font-size: 17px}
-.studio .provider-heading p, .studio .provider-heading small {margin-top: 4px}
-.studio .provider-heading a {text-decoration: underline; color: var(--action)}
-.studio .provider-heading :is(button,.label) {flex-shrink: 0}
-.studio .linked-account, .studio .connection-review {padding: 18px; margin-top: 16px; background: var(--soft); border-radius: 14px; min-width: 0}
-.studio .linked-account {margin-left: 44px}
-.studio .linked-account details {font-size: 13px; padding-top: 10px; margin-top: 12px}
+.studio .connection-panel > :is(p, fieldset, button) {margin-bottom: 16px}
+.studio .connection-panel > [role=status]:empty {display: none}
+.studio .provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.studio .provider-heading {display: flex; align-items: center; gap: 9px; flex-wrap: wrap}
+.studio .provider-heading h3 {font-size: 17px; margin: 0; flex: 1}
+.studio .provider-heading button {padding-inline: 9px}
+.studio .provider-empty {min-height: 46px; display: flex; align-items: center}
+.studio .linked-account, .studio .connection-review {padding: 16px; margin-top: 14px; background: var(--soft); border-radius: 12px; min-width: 0}
+.studio .linked-account > small {margin-top: 6px}
+.studio .studio-disclosure {font-size: 13px; padding-top: 8px; margin-top: 10px; color: var(--muted)}
+.studio .studio-disclosure > :is(p, small, ul) {margin-top: 6px}
+.studio .studio-disclosure ul {padding-inline-start: 18px}
+.studio .studio-disclosure a {text-decoration: underline; color: var(--action)}
+.studio .studio-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: #e8eef4;
+  color: #344963;
+  font-size: 12px;
+  font-weight: 600;
+}
+.studio .studio-status[data-tone=success] {background: #e2f5ed; color: #145a44}
+.studio .studio-status[data-tone=warning] {background: #fff0e2; color: #873b16}
+.studio .studio-status:is([data-tone=scheduled],[data-tone=progress]) {background: #e7f0ff; color: #264b86}
+.studio details.studio-more {position: relative; margin: 0; padding: 0; border: 0}
+.studio .studio-more > summary {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  list-style: none;
+}
+.studio .studio-more > summary::-webkit-details-marker {display: none}
+.studio .studio-more[open] > summary {background: var(--mint)}
+.studio .studio-more-panel {
+  position: absolute;
+  inset: auto auto calc(100% + 8px) 0;
+  width: max-content;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #09235b22;
+  padding: 4px;
+  z-index: 1;
+}
+.studio .actions .shell > div:last-child {justify-content: flex-end; margin-inline-start: auto}
+.studio .studio-device {border-top: 1px solid var(--line); margin-top: 12px; padding-block: 10px}
+@media (max-width: 600px) {
+  .studio .actions .shell > div:last-child {margin-inline-start: 0; justify-content: flex-start}
+}
 .studio .connection-review {border: 1px solid var(--action); background: var(--surface)}
 .studio .connection-review legend {font-weight: 700; padding-inline: 6px}
 .studio .connection-choice {display: flex; align-items: flex-start; gap: 12px; cursor: pointer}
@@ -193,16 +243,17 @@
 .studio button.danger {color: var(--danger)}
 @media(max-width:640px){
   .studio .heading button {flex-shrink: 0; padding-inline: 10px; white-space: nowrap}
-  .studio .provider-heading {display: grid; grid-template-columns: 29px 1fr; gap: 10px}
-  .studio .provider-heading :is(button,.label) {grid-column: 2; justify-self: start; margin-left: 0}
-  .studio .linked-account {margin-left: 0}
   .studio .linked-account, .studio .connection-review {padding: 12px}
   .studio .connection-actions {gap: 4px}
 }
 
 .studio .publishing-library {display: grid; gap: 20px}
+@media (min-width: 851px) {
+  .studio .publishing-library {grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); align-items: start}
+}
 .studio .history-heading {display: flex; justify-content: space-between; align-items: center; gap: 8px}
 .studio .history [role=status]:empty {display: none}
+.studio .publication:first-of-type {margin-top: 8px}
 .studio .publication {padding-block: 18px; border-top: 1px solid var(--line)}
 .studio .publication h3 {font-size: 18px; margin-bottom: 5px}
 .studio .delivery-date {display: flex; align-items: center; gap: 8px}
@@ -211,11 +262,10 @@
 .studio .deliveries li {display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: start; background: var(--soft); border-radius: 12px; padding: 12px}
 .studio .delivery-account a {color: var(--action); text-decoration: underline; display: inline-flex; align-items: center; gap: 4px}
 .studio .delivery-account p {margin-block: 5px}
-.studio .deliveries .label[data-attention] {background: #fff0ef; color: var(--danger)}
 .studio .deliveries .connection-actions {margin-top: 8px}
 @media(max-width: 480px) {
   .studio .deliveries li {grid-template-columns: auto minmax(0,1fr); gap: 8px}
-  .studio .deliveries .label {grid-column: 2; justify-self: start; margin-left: 0}
+  .studio .deliveries .studio-status {grid-column: 2; justify-self: start; margin-left: 0}
 }
 
 .studio .studio-social-inbox {display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:18px;align-items:start}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Hono } from 'hono';
@@ -23,6 +23,11 @@ test(
       SOCIAL_STUDIO_FACEBOOK_PUBLISH_ENABLED: 'true',
       SOCIAL_STUDIO_INSTAGRAM_ENABLED: 'true',
       SOCIAL_STUDIO_INSTAGRAM_PUBLISH_ENABLED: 'true',
+      SOCIAL_STUDIO_YOUTUBE_ENABLED: 'true',
+      SOCIAL_STUDIO_YOUTUBE_UPLOAD_SCOPE: 'true',
+      SOCIAL_STUDIO_YOUTUBE_PUBLISH_ENABLED: 'true',
+      SOCIAL_STUDIO_GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com',
+      SOCIAL_STUDIO_GOOGLE_CLIENT_SECRET: 'fixture-google-client-secret',
       SOCIAL_STUDIO_TOKEN_KEY: randomBytes(32).toString('hex'),
       SOCIAL_STUDIO_WEB_ORIGIN: 'https://studio.example',
       SOCIAL_STUDIO_META_APP_ID: '123',
@@ -94,6 +99,12 @@ test(
     const instagramCaption = 'Approved Instagram caption';
     const instagramUrl = 'https://www.instagram.com/p/fixture-post/';
     const instagramCalls: string[] = [];
+    const youtubeScopes = ['openid', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/youtube.upload'];
+    const youtubeAccount = { id: randomUUID(), externalId: 'UCfixturechannel', name: 'Test channel', provider: 'youtube' as const };
+    const video = Buffer.from('fixture bytes for the YouTube resumable transport');
+    const youtubeCalls: string[] = [];
+    const youtubeVideoId = 'knockTest01';
+    const youtubeUpload = 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=fixture-session';
     const image = await readFile(new URL('../../../../assets/brand/knock-app-icon.jpg', import.meta.url));
     let uploadedKey: string | undefined;
     let containerReady = false;
@@ -114,6 +125,42 @@ test(
     t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
       const url = new URL(input);
       const path = url.pathname.split('/').slice(2);
+      if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
+        assert.equal((init.body as URLSearchParams).get('refresh_token'), 'fixture-youtube-refresh');
+        return Response.json({ access_token: 'fixture-youtube-access', expires_in: 3600, scope: youtubeScopes.join(' ') });
+      }
+      if (url.hostname === 'openidconnect.googleapis.com' && url.pathname === '/v1/userinfo')
+        return Response.json({ sub: 'fixture-youtube-owner' });
+      if (url.hostname === 'youtube.googleapis.com' && url.pathname === '/youtube/v3/channels') {
+        assert.equal(url.searchParams.get('mine'), 'true');
+        return Response.json({ items: [{ id: youtubeAccount.externalId, snippet: { title: youtubeAccount.name } }] });
+      }
+      if (url.origin === 'https://www.googleapis.com' && url.pathname === '/upload/youtube/v3/videos') {
+        const headers = new Headers(init.headers);
+        assert.equal(headers.get('authorization'), 'Bearer fixture-youtube-access');
+        if (init.method === 'POST') {
+          youtubeCalls.push('start');
+          assert.equal(url.searchParams.get('notifySubscribers'), 'false');
+          assert.equal(url.searchParams.get('uploadType'), 'resumable');
+          assert.deepEqual(JSON.parse(String(init.body)).status, { privacyStatus: 'private', selfDeclaredMadeForKids: false });
+          return new Response(null, { headers: { location: youtubeUpload } });
+        }
+        assert.equal(url.href, youtubeUpload);
+        assert.equal(init.method, 'PUT');
+        if (headers.get('content-range') === `bytes */${video.length}`) {
+          youtubeCalls.push('probe');
+          return new Response(null, { status: 308 });
+        }
+        youtubeCalls.push('upload');
+        assert.equal(headers.get('content-range'), `bytes 0-${video.length - 1}/${video.length}`);
+        assert.deepEqual(Buffer.from(init.body as Uint8Array), video);
+        return Response.json({ id: youtubeVideoId });
+      }
+      if (url.hostname === 'youtube.googleapis.com' && url.pathname === '/youtube/v3/videos') {
+        youtubeCalls.push('verify');
+        assert.equal(url.searchParams.get('id'), youtubeVideoId);
+        return Response.json({ items: [{ id: youtubeVideoId, snippet: { channelId: youtubeAccount.externalId }, status: { privacyStatus: 'private', uploadStatus: 'processed' } }] });
+      }
       if (url.hostname !== 'graph.facebook.com') {
         violations.push(url.hostname);
         throw new Error();
@@ -438,6 +485,51 @@ test(
       assert.deepEqual(instagramCalls, ['create container', 'check container', 'check container', 'publish container', 'verify published media']);
       const browserJobs = await sql`SELECT id FROM studio_browser_jobs WHERE business_id=${business}`;
       assert.equal(browserJobs.length, 0);
+    });
+    await t.test('scheduled private YouTube upload waits for its due time and confirms the correct channel', async () => {
+      const youtubeConfig = configured('youtube');
+      const ciphertext = seal(['connection', business, youtubeAccount.id, youtubeConfig.binding, youtubeAccount.externalId].join('/'), {
+        access: 'fixture-youtube-access', refresh: 'fixture-youtube-refresh', principal: 'fixture-youtube-owner',
+      });
+      await sql`INSERT INTO social_studio_connections (id,business_id,provider,external_id,name,scopes,tasks,grant_fingerprint,credentials,config_id,connected_by)
+        VALUES (${youtubeAccount.id},${business},'youtube',${youtubeAccount.externalId},${youtubeAccount.name},${youtubeScopes},${[]},'youtube-fixture',${ciphertext},${youtubeConfig.binding},${user})`;
+      const assetId = randomUUID();
+      await sql`INSERT INTO social_studio_assets (id,business_id,storage,object_key,mime,byte_size,checksum,width,height,duration_ms,ready)
+        VALUES (${assetId},${business},'r2',${'fixture/' + assetId},'video/mp4',${video.length},${createHash('sha256').update(video).digest('hex')},1080,1920,8000,true)`;
+      t.mock.method(R2ObjectStorageProvider.prototype, 'getObjectBuffer', async () => video);
+      const saved = await request('drafts/' + randomUUID(), 'PUT', {
+        version: 0, assetIds: [assetId],
+        content: { title: 'Scheduled YouTube fixture', text: 'Upload after the approved time', plans: [
+          { platform: 'youtube', format: 'Video', visibility: 'private', madeForKids: false, category: '22', tags: '' },
+        ] },
+      });
+      assert.equal(saved.status, 200, await saved.clone().text());
+      const draft = (await saved.json()) as { id: string; version: number };
+      const approval = {
+        id: randomUUID(), draftId: draft.id, version: draft.version, targets: [youtubeAccount], zone: 'Asia/Kolkata',
+        scheduledAt: new Date(Date.now() + 60_000).toISOString(), scheduleConsent: true, confirmed: true,
+      };
+      assert.notEqual((await request('publications', 'POST', { ...approval, youtubeConsent: false })).status, 202);
+      const accepted = await request('publications', 'POST', { ...approval, youtubeConsent: true });
+      assert.equal(accepted.status, 202, await accepted.clone().text());
+      const getTarget = async () => {
+        const entry = ((await submissions()) as StudioPublication[]).find(({ id }) => id === approval.id);
+        assert.ok(entry);
+        return entry.targets[0];
+      };
+      assert.equal((await getTarget()).state, 'scheduled');
+      assert.equal(await runDelivery(business), false);
+      assert.deepEqual(youtubeCalls, []);
+      await sql`UPDATE social_studio_targets SET next_at=now() WHERE revision_id=${approval.id}`;
+      for (const state of ['processing', 'uploaded', 'published']) {
+        assert.equal(await runDelivery(business), true);
+        assert.equal((await getTarget()).state, state);
+      }
+      const final = await getTarget();
+      assert.equal(final.remoteId, youtubeVideoId);
+      assert.equal(final.nativeUrl, 'https://www.youtube.com/watch?v=' + youtubeVideoId);
+      assert.deepEqual(youtubeCalls, ['start', 'probe', 'upload', 'verify']);
+      assert.equal((await sql`SELECT 1 FROM studio_browser_jobs WHERE business_id=${business}`).length, 0);
     });
     assert.deepEqual(violations, []);
   },

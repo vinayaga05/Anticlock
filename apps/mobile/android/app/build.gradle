@@ -191,10 +191,16 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
                 outputDirectory.get().asFile.deleteDir()
                 gmpAppId.get().asFile.delete()
             } else if (!isRelease && configFile.isFile()) {
-                def projectId = new groovy.json.JsonSlurper().parse(configFile).project_info?.project_id
+                def firebaseConfig = new groovy.json.JsonSlurper().parse(configFile)
+                def projectId = firebaseConfig.project_info?.project_id
                 def productionProjects = ["gen-lang-client-0632349067", "anticlock-ba9db"]
-                if (!projectId || productionProjects.contains(projectId)) {
-                    throw new GradleException("Use a nonproduction Firebase project in ${configFile.name} for ${name}.")
+                def sharedStagingProject = variant.buildType == "staging" &&
+                    projectId == "gen-lang-client-0632349067" &&
+                    firebaseConfig.client?.any {
+                        it.client_info?.android_client_info?.package_name == "com.anticlock.app.staging"
+                    }
+                if (!projectId || (productionProjects.contains(projectId) && !sharedStagingProject)) {
+                    throw new GradleException("Use the approved Firebase configuration for ${name}.")
                 }
             }
         }

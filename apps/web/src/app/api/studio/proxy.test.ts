@@ -159,3 +159,93 @@ test('Studio forwards only scoped Social Inbox routes with the authenticated ses
   assert.equal((await POST(new NextRequest(base+read,{method:'POST',headers}),ctx(read))).status,200);
   assert.equal(fetcher.mock.callCount(),2);
 });
+
+test('Studio proxies browser job reconciliation only as an authenticated same-origin write', async (t) => {
+  const previous = process.env.SOCIAL_STUDIO_API_URL;
+  process.env.SOCIAL_STUDIO_API_URL = 'https://api.example';
+  t.after(() => {
+    if (previous === undefined) delete process.env.SOCIAL_STUDIO_API_URL;
+    else process.env.SOCIAL_STUDIO_API_URL = previous;
+  });
+
+  const job = 'businesses/00000000-0000-4000-8000-000000000001/browser-jobs/00000000-0000-4000-8000-000000000002';
+  const path = job + '/reconcile';
+  const url = 'https://www.facebook.com/photo/?fbid=123';
+  const result = { state: 'published', publishedUrl: url };
+  const evidence = { url, reviewed: true };
+  const attempts: { url: string; authorization: string | null; body: unknown }[] = [];
+  t.mock.method(globalThis, 'fetch', async (target: URL, init: RequestInit) => {
+    attempts.push({
+      url: String(target),
+      authorization: new Headers(init.headers).get('authorization'),
+      body: await new Response(init.body).json(),
+    });
+    return Response.json(result);
+  });
+  function submit(endpoint: string, headers: Record<string, string>) {
+    return POST(new NextRequest(base + endpoint, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(evidence),
+    }), ctx(endpoint));
+  }
+
+  const headers = { cookie: 'knock_studio=test', 'x-knock-studio': '1', 'sec-fetch-site': 'same-origin' };
+  assert.equal((await GET(new NextRequest(base + path, { headers }), ctx(path))).status, 404);
+  assert.equal((await submit(path, { ...headers, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await submit(path, { ...headers, cookie: '' })).status, 401);
+  assert.equal((await submit(job + '/retry', headers)).status, 404);
+  const response = await submit(path, headers);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), result);
+  assert.deepEqual(attempts, [{ url: 'https://api.example/v1/social-studio/' + path, authorization: 'Bearer test', body: evidence }]);
+});
+
+test('Studio scopes the post catalog, thread filter, and business assignment proxy routes', async (t) => {
+  const prior = process.env.SOCIAL_STUDIO_API_URL;
+  process.env.SOCIAL_STUDIO_API_URL = 'https://api.example';
+  t.after(() => {
+    if (prior === undefined) delete process.env.SOCIAL_STUDIO_API_URL;
+    else process.env.SOCIAL_STUDIO_API_URL = prior;
+  });
+
+  const sourceBusiness = '00000000-0000-4000-8000-000000000001';
+  const post = '00000000-0000-4000-8000-000000000002';
+  const businessId = '00000000-0000-4000-8000-000000000003';
+  const path = 'social-inbox/businesses/' + sourceBusiness;
+  const headers = { cookie: 'knock_studio=test', 'x-knock-studio': '1' };
+  const attempted: { url: string; method?: string; body?: unknown }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const body = init.body ? await new Response(init.body).json() : undefined;
+    attempted.push({ url: String(url), method: init.method, body });
+    return Response.json({ businessId });
+  });
+
+  async function get(endpoint: string, filters: string) {
+    return GET(new NextRequest(base + endpoint + filters, { headers }), ctx(endpoint));
+  }
+
+  const assignment = path + '/posts/' + post + '/assignment';
+  const write = (inputHeaders: Record<string, string>) => new NextRequest(base + assignment, {
+    method: 'PUT',
+    body: JSON.stringify({ businessId }),
+    headers: { ...inputHeaders, 'content-type': 'application/json' },
+  });
+
+  assert.equal((await get(path + '/posts', '?provider=instagram&discard=1')).status, 200);
+  assert.equal((await get(path + '/threads', '?postId=' + post)).status, 200);
+  assert.equal((await get(path + '/assignment-businesses', '?q=Shiva')).status, 200);
+  const media = path + '/posts/' + post + '/media';
+  assert.equal((await GET(new NextRequest(base + media), ctx(media))).status, 401);
+  assert.equal((await get(media, '')).status, 200);
+  assert.equal((await PUT(write({ cookie: headers.cookie }), ctx(assignment))).status, 403);
+  assert.equal((await PUT(write({ ...headers, 'sec-fetch-site': 'cross-site' }), ctx(assignment))).status, 403);
+  assert.equal((await PUT(write(headers), ctx(assignment))).status, 200);
+  assert.deepEqual(attempted, [
+    { url: 'https://api.example/v1/' + path + '/posts?provider=instagram', method: 'GET', body: undefined },
+    { url: 'https://api.example/v1/' + path + '/threads?postId=' + post, method: 'GET', body: undefined },
+    { url: 'https://api.example/v1/' + path + '/assignment-businesses?q=Shiva', method: 'GET', body: undefined },
+    { url: 'https://api.example/v1/' + media, method: 'GET', body: undefined },
+    { url: 'https://api.example/v1/' + assignment, method: 'PUT', body: { businessId } },
+  ]);
+});

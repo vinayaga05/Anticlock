@@ -7,6 +7,8 @@ import { KnockChatList } from '@/features/messages/components/KnockChatList';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { identityProfileType } from '@/shared/publishing/publisherSelection';
+import { useActiveProfile } from '@/shared/publishing/useActiveProfile';
 import { useSocialInboxSummary } from '../socialInbox';
 
 export function InboxScreen() {
@@ -18,14 +20,18 @@ export function InboxScreen() {
   const params = route.name === 'Inbox' ? route.params : undefined;
   const isStackScreen = route.name === 'Inbox';
   const theme = useTheme();
+  const { active } = useActiveProfile();
   const { data: social } = useSocialInboxSummary();
-  const unread = social?.unreadCount ?? 0;
-  const socialInboxEntry = !params?.sharePayload && Boolean(social?.businesses.length) ? (
+  const business = active && identityProfileType(active) === 'business'
+    ? social?.businesses.find(item => item.id === active.id)
+    : undefined;
+  const unread = business?.unreadCount ?? 0;
+  const socialInboxEntry = !params?.sharePayload && business ? (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={unread ? 'Social Inbox, ' + unread + ' unread threads' : 'Social Inbox'}
+      accessibilityLabel={unread ? 'Social Inbox, ' + unread + ' unread' : 'Social Inbox'}
       style={[styles.socialEntry, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
-      onPress={() => navigation.navigate('SocialInbox')}
+      onPress={() => navigation.navigate('SocialInbox', { businessId: business.id })}
     >
       <AppIcon name="messages" size={20} color={theme.colors.primary} />
       <View style={styles.socialText}>

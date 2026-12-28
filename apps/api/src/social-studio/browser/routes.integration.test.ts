@@ -68,6 +68,9 @@ test('authenticated studio and device routes pair, queue, lease and finish a rev
     const retryJob=(await retryClaim.json() as {job:{id:string;lease:string}}).job;assert.equal(retryJob.id,retryId);
     assert.equal((await call('/v1/studio-browser-agent/jobs/checkpoint','POST',device.token,{id:retryId,lease:retryJob.lease,checkpoint:'upload_started'})).status,200);
     assert.equal((await call('/v1/studio-browser-agent/jobs/finish','POST',device.token,{id:retryId,lease:retryJob.lease,state:'needs_verification'})).status,200);
+    assert.equal((await call(base+`/browser-jobs/${retryId}/reconcile`,'POST',token,{
+      reviewed:true,url:'https://www.facebook.com/photo/?fbid=123',
+    })).status,409,'an upload checkpoint alone does not establish that this job submitted a post');
     assert.equal((await call(base+`/browser-jobs/${retryId}/resume`,'POST',undefined,{reviewed:true})).status,401);
     assert.equal((await call(base+`/browser-jobs/${retryId}/resume`,'POST',token,{reviewed:false})).status,400);
     assert.equal((await call('/v1/studio-browser-agent/heartbeat','POST',device.token)).status,200);
@@ -83,9 +86,61 @@ test('authenticated studio and device routes pair, queue, lease and finish a rev
     assert.equal((await call('/v1/studio-browser-agent/jobs/checkpoint','POST',device.token,{id:retryId,lease:resumedJob.lease,checkpoint:'submit_started'})).status,200);
     assert.equal((await call(base+`/browser-jobs/${retryId}/resume`,'POST',token,{reviewed:true})).status,409);
     assert.equal((await call('/v1/studio-browser-agent/jobs/finish','POST',device.token,{id:retryId,lease:resumedJob.lease,state:'published',url:'https://www.facebook.com/photo/?fbid=123'})).status,200);
+    const uncertainId = randomUUID();
+    assert.equal((await call(base+'/browser-jobs','POST',token,{...input,id:uncertainId})).status,200);
+    const uncertain = await call('/v1/studio-browser-agent/jobs/claim','POST',device.token,{supported:['facebook:photo']});
+    const {job:uncertainJob} = (await uncertain.json()) as {job:{id:string;lease:string}};
+    assert.equal(uncertainJob.id, uncertainId);
+    for (const checkpoint of ['upload_started','submit_started']) {
+      assert.equal((await call('/v1/studio-browser-agent/jobs/checkpoint','POST',device.token,{
+        id:uncertainId,lease:uncertainJob.lease,checkpoint,
+      })).status,200);
+    }
+    const evidence = {reviewed:true,url:'https://www.facebook.com/photo/?fbid=300&set=a.1'};
+    const reconcile = base+`/browser-jobs/${uncertainId}/reconcile`;
+    assert.equal((await call(reconcile,'POST',token,evidence)).status,409,'a leased job cannot be reconciled');
+    assert.equal((await call('/v1/studio-browser-agent/jobs/finish','POST',device.token,{
+      id:uncertainId,lease:uncertainJob.lease,state:'needs_verification',
+    })).status,200);
+    assert.equal((await call(reconcile,'POST',undefined,evidence)).status,401);
+    assert.equal((await call(reconcile,'POST',token,{...evidence,reviewed:false})).status,400);
+    assert.equal((await call(reconcile,'POST',token,{...evidence,url:'https://youtu.be/FR_OpF-AWbs'})).status,400);
+    await sql`UPDATE provider_memberships SET role='content_creator' WHERE provider_id=${business} AND mobile_user_id=${user}`;
+    assert.equal((await call(reconcile,'POST',token,evidence)).status,403);
+    await sql`UPDATE provider_memberships SET role='owner' WHERE provider_id=${business} AND mobile_user_id=${user}`;
+    const reconciled = await call(reconcile,'POST',token,evidence);
+    assert.equal(reconciled.status,200);
+    const expectedResult = {state:'published',publishedUrl:'https://www.facebook.com/photo/?fbid=300'};
+    assert.deepEqual(await reconciled.json(),expectedResult);
+    assert.deepEqual(await (await call(reconcile,'POST',token,evidence)).json(),expectedResult);
+    assert.equal((await call(reconcile,'POST',token,{...evidence,url:'https://www.facebook.com/photo/?fbid=301'})).status,409);
+    const audits = await sql`SELECT actor_id,metadata FROM audit_logs
+      WHERE entity_id=${uncertainId} AND action='social_studio.browser_job_reconciled'`;
+    assert.deepEqual(audits.map(row=>({actor:row.actor_id,metadata:row.metadata})),[{
+      actor:user,metadata:{businessId:business,platform:'facebook',previousState:'needs_verification',publishedUrl:expectedResult.publishedUrl},
+    }]);
+    const processingId = randomUUID();
+    await sql`INSERT INTO studio_browser_jobs(id,business_id,draft_id,draft_version,created_by,request_hash,target,snapshot,
+      state,checkpoint,processing_video_id)
+      SELECT ${processingId},business_id,draft_id,draft_version,created_by,request_hash,
+        target || '{"platform":"youtube","format":"video","visibility":"private"}'::jsonb,snapshot,
+        'processing','submit_started','vNuXzUpVot4'
+      FROM studio_browser_jobs WHERE id=${uncertainId}`;
+    const reconcileProcessing = base+`/browser-jobs/${processingId}/reconcile`;
+    assert.equal((await call(reconcileProcessing,'POST',token,{
+      reviewed:true,url:'https://youtu.be/FR_OpF-AWbs',
+    })).status,409,'a known processing job can only accept its original video ID');
+    const processingResult = await call(reconcileProcessing,'POST',token,{
+      reviewed:true,url:'https://youtu.be/vNuXzUpVot4',
+    });
+    assert.equal(processingResult.status,200);
+    assert.deepEqual(await processingResult.json(),{state:'published',publishedUrl:'https://www.youtube.com/watch?v=vNuXzUpVot4'});
+    const claimAfterReconciliation = await call('/v1/studio-browser-agent/jobs/claim','POST',device.token,{supported:['facebook:photo']});
+    assert.deepEqual(await claimAfterReconciliation.json(),{job:null});
     assert.equal((await call(base+'/browser-devices/'+device.id+'/unpair','POST',token)).status,200);
     assert.equal((await call('/v1/studio-browser-agent/heartbeat','POST',device.token)).status,403);
   } finally {
+    await sql`DELETE FROM audit_logs WHERE actor_id=${user} AND action='social_studio.browser_job_reconciled'`;
     await sql`DELETE FROM providers WHERE id=${business}`;
     await sql`DELETE FROM social_studio_assets WHERE id=${asset}`;
     await sql`DELETE FROM mobile_users WHERE id=${user}`;

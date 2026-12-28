@@ -107,3 +107,11 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER social_inbox_remove_notice AFTER DELETE ON social_inbox_threads
   FOR EACH ROW EXECUTE FUNCTION social_inbox_remove_notice();
+
+CREATE TABLE IF NOT EXISTS social_inbox_assignments (
+  post_id uuid PRIMARY KEY REFERENCES social_inbox_posts(id) ON DELETE CASCADE,
+  business_id uuid NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+  assigned_by uuid REFERENCES mobile_users(id) ON DELETE SET NULL,
+  assigned_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS social_inbox_assignments_business ON social_inbox_assignments(business_id, post_id);

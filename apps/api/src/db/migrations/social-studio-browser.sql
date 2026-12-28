@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS studio_browser_jobs (
   UNIQUE (business_id,id)
 );
 CREATE INDEX IF NOT EXISTS studio_browser_job_queue ON studio_browser_jobs(business_id,created_at) WHERE state IN ('queued','leased');
+ALTER TABLE studio_browser_jobs ADD COLUMN IF NOT EXISTS processing_video_id text CHECK (processing_video_id ~ '^[A-Za-z0-9_-]{11}$');
+ALTER TABLE studio_browser_jobs ADD COLUMN IF NOT EXISTS processing_check_at timestamptz;
+CREATE INDEX IF NOT EXISTS studio_browser_processing_due ON studio_browser_jobs(processing_check_at)
+  WHERE state='processing' AND processing_video_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS studio_browser_job_assets (
   business_id uuid NOT NULL,
   job_id uuid NOT NULL,

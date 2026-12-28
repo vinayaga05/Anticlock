@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CloudUpload, Eye, FileVideo, ImagePlus, RotateCcw, Save, X } from 'lucide-react';
+import { Check, CloudUpload, Ellipsis, Eye, FilePenLine, FileVideo, ImagePlus, Link2, Monitor, RotateCcw, Save, Send, X } from 'lucide-react';
 import {
   appendStudioHashtags,
   effectiveStudioKeywords,
@@ -34,6 +34,7 @@ type Props = {
   initial?: StudioDraft;
   onSave: (draft: StudioDraft) => void;
   onPublished: () => void;
+  onManageAccounts: () => void;
   active?: boolean;
   dirty: boolean;
   setDirty: (dirty: boolean) => void;
@@ -46,6 +47,7 @@ export function Composer({
   initial,
   onSave,
   onPublished,
+  onManageAccounts,
   active = true,
   dirty,
   setDirty,
@@ -90,11 +92,13 @@ export function Composer({
     content,
     assets,
   };
-  const destinations = (accounts?.accounts ?? []).map((account) => {
+  const destinations = (accounts?.accounts ?? []).filter((account) =>
+    content.plans.some((plan) => plan.platform === account.provider),
+  ).map((account) => {
     const preview = publishingPreview(draft, account.provider);
     const issue =
       account.status === 'needs_reconnect'
-        ? 'Reconnect in Connected Accounts.'
+        ? 'Reconnect in Accounts.'
         : account.status === 'paused'
         ? 'This connection is paused.'
         : account.publishIssue ?? (!preview ? 'Choose a format for this platform above.' : null);
@@ -224,7 +228,7 @@ export function Composer({
       <div className="columns">
         <fieldset disabled={busy} className="editor">
           <section className="paper">
-            <h2>Shared content</h2>
+            <h2><FilePenLine size={19} aria-hidden="true" /> Content</h2>
             <label>
               Title <span className="hint">Optional</span>
               <input
@@ -383,8 +387,7 @@ export function Composer({
             )}
           </section>
           <section className="paper">
-            <h2>Platform previews</h2>
-            <p>Choose a format and customize the copy for each platform.</p>
+            <h2><Monitor size={19} aria-hidden="true" /> Platforms</h2>
             <div className="choices">
               {studioPlatforms.map((platform) => {
                 const selected = content.plans.find((plan) => plan.platform === platform);
@@ -393,7 +396,12 @@ export function Composer({
                     key={platform}
                     aria-pressed={!!selected}
                     onClick={() => {
-                      if (selected) removedPlans.current.set(platform, selected);
+                      if (selected) {
+                        removedPlans.current.set(platform, selected);
+                        setSelected((previous) => previous.filter((id) =>
+                          !accounts?.accounts.some((account) => account.id === id && account.provider === platform)
+                        ));
+                      }
                       change({
                         plans: selected
                           ? content.plans.filter((p) => p.platform !== platform)
@@ -426,7 +434,7 @@ export function Composer({
           </section>
           <SuggestMetadata base={base} active={active} content={content} assets={assets} onApply={change} />
           <section className="paper" aria-labelledby="destination-heading">
-            <h2 id="destination-heading">Destinations</h2>
+            <h2 id="destination-heading"><Send size={19} aria-hidden="true" /> Post to</h2>
             {accountsLoading ? (
               <p role="status">Loading connected accounts…</p>
             ) : accountsError ? (
@@ -436,13 +444,18 @@ export function Composer({
                   Refresh accounts
                 </button>
               </>
+            ) : !accounts?.accounts.length ? (
+              <button type="button" className="quiet" onClick={onManageAccounts}>
+                <Link2 size={16} aria-hidden="true" /> Connect accounts
+              </button>
+            ) : !content.plans.length ? (
+              <p>Select a platform first.</p>
             ) : !destinations.length ? (
-              <p>
-                Add a Facebook Page, Instagram professional account or YouTube channel in Connected Accounts.
-              </p>
+              <button type="button" className="quiet" onClick={onManageAccounts}>
+                <Link2 size={16} aria-hidden="true" /> Connect an account
+              </button>
             ) : (
               <>
-                <p>Choose up to 20 connected accounts for this draft.</p>
                 {destinations.map(({ account, issue, preview, problems }) => {
                   const checked = selected.includes(account.id);
                   return (
@@ -515,14 +528,24 @@ export function Composer({
                     ? 'Unsaved changes'
                     : initial
                     ? 'Saved · Version ' + initial.version
-                    : 'Private to your business team')}
+                    : '')}
               </p>
             )}
           </div>
           <div className={styles.controls}>
-            <button type="button" className="secondary" disabled={busy} onClick={() => setBrowserHandoff(true)}>
-              Publish with Browser
-            </button>
+            <details className="studio-more">
+              <summary className="secondary" aria-label="More publishing options" title="More publishing options">
+                <Ellipsis size={20} aria-hidden="true" />
+              </summary>
+              <div className="studio-more-panel">
+                <button type="button" className="quiet" disabled={busy} onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  setBrowserHandoff(true);
+                }}>
+                  <Monitor size={16} aria-hidden="true" /> Publish with browser
+                </button>
+              </div>
+            </details>
             {conflict ? (
               <button className="secondary" disabled={busy || !canSave} onClick={() => void save(true)}>
                 Save a copy
@@ -538,7 +561,7 @@ export function Composer({
             )}
             {chosen.length > 0 && (
               <button className="primary" disabled={!canReview} onClick={() => void openReview()}>
-                Review &amp; publish
+                <Send size={17} aria-hidden="true" /> Review &amp; publish
               </button>
             )}
           </div>

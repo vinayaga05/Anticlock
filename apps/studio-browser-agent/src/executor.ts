@@ -9,7 +9,9 @@ export type ApprovedTarget = {
   scheduleMode?: 'local' | 'native' | null;
 };
 export type VisibleSettings = ApprovedTarget & { crossPostDisabled: boolean | null };
-export type VerifiedResult = { status: 'published' | 'scheduled' | 'processing'; url?: string };
+export type VerifiedResult =
+  | { status: 'published' | 'scheduled'; url?: string }
+  | { status: 'processing'; videoId?: string };
 export interface BrowserWorkflow {
   url(): string;
   inspect(stage: 'upload' | 'submit'): Promise<VisibleSettings>;
@@ -71,7 +73,7 @@ export async function executeBrowserJob(input: {
     const result = await input.workflow.result();
     if (!result) return { status: 'needs_verification', reason: 'Check the platform for the result before retrying.' };
     if ((result.status === 'scheduled') !== nativeSchedule) return { status: 'needs_verification', reason: 'The platform result differs from the reviewed schedule.' };
-    if (result.url) {
+    if ('url' in result && result.url) {
       let url: URL;
       try { url = new URL(result.url); } catch { return { status: result.status }; }
       const hosts = input.target.platform === 'facebook' ? ['www.facebook.com','facebook.com','business.facebook.com']

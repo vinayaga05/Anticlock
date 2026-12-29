@@ -38,6 +38,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   InterestOnboarding: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
+  LocalDirectory: undefined;
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
   BusinessBooking: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search' | 'profile' };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };

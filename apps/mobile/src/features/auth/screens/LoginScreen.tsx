@@ -14,6 +14,7 @@ import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/Keybo
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Ellipse, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Button } from '@/shared/components/Button';
+import { BRAND_LOGO } from '@/shared/assets/brand';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { TelemetrySettings } from '@/shared/analytics/TelemetrySettings';
 import {
@@ -245,7 +246,7 @@ export function LoginScreen() {
             </Pressable>
           ) : null}
           <Image
-            source={require('@/shared/assets/brand/knock-icon.png')}
+            source={BRAND_LOGO}
             style={styles.brandIcon}
             accessibilityLabel="Knock app icon"
           />

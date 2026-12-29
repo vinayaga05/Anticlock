@@ -1,5 +1,6 @@
 export {};
 let mockScriptURL: string | undefined;
+let mockTurboScriptURL: string | undefined;
 let mockPlatform = 'ios';
 let mockBuildInfo: {staging: boolean; stagingApiOrigin?: string} | undefined;
 jest.mock('react-native', () => ({
@@ -8,10 +9,22 @@ jest.mock('react-native', () => ({
     get KnockBuildInfo() { return mockBuildInfo; },
   },
   Platform: { get OS() { return mockPlatform; } },
+  TurboModuleRegistry: {
+    get: (name: string) => name === 'SourceCode'
+      ? { getConstants: () => ({ scriptURL: mockTurboScriptURL }) }
+      : null,
+  },
 }));
-function load(debug: boolean, url?: string, platform = 'ios', buildInfo?: typeof mockBuildInfo) {
+function load(
+  debug: boolean,
+  url?: string,
+  platform = 'ios',
+  buildInfo?: typeof mockBuildInfo,
+  turboUrl?: string,
+) {
   jest.resetModules();
   mockScriptURL = url;
+  mockTurboScriptURL = turboUrl;
   mockPlatform = platform;
   mockBuildInfo = buildInfo;
   Object.defineProperty(global, '__DEV__', { value: debug, configurable: true, writable: true });
@@ -35,6 +48,14 @@ test('release runtime always uses production, even with a development server URL
   const config = load(false, 'http://localhost:8082/index.bundle?dev=false');
   expect(config.getApiBaseUrl()).toBe('https://api.anticlock.online');
   expect(config.APP_ENVIRONMENT).toBe('production');
+});
+test('bridgeless Android resolves the Metro URL through the SourceCode TurboModule', () => {
+  const config = load(
+    true, undefined, 'android', undefined, 'http://127.0.0.1:8082/index.bundle?dev=true',
+  );
+  expect(config.APP_ENVIRONMENT).toBe('development');
+  expect(config.getApiBaseUrl()).toBe('http://10.0.2.2:4000');
+  expect(config.scopedStorageId('anticlock-storage')).toBe('anticlock-storage.development');
 });
 test('staging release uses the configured HTTPS origin and isolated storage', () => {
   const config = load(false, undefined, 'ios', {

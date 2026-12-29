@@ -68,7 +68,7 @@ jest.mock('@/shared/components/SearchBar', () => ({ SearchBar: () => null }));
 jest.mock('@/shared/components/SectionHeader', () => ({
   SectionHeader: () => null,
 }));
-jest.mock('@/shared/components/Card', () => ({ Card: () => null }));
+jest.mock('@/shared/components/Card', () => ({ Card: 'needs-card' }));
 jest.mock('@/shared/components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('@/shared/components/FilterPills', () => ({
   FilterPills: 'filter-pills',
@@ -115,6 +115,7 @@ test('renders the live provider and banner data and filters it without changing 
     );
   try {
     expect(providers()).toEqual(['onsite', 'remote']);
+    expect(tree.root.findAllByProps({ children: 'Local directory' })).toHaveLength(0);
     expect(tree.root.findByType('promo-row' as any).props.banners).toEqual([
       {
         id: 'cms',

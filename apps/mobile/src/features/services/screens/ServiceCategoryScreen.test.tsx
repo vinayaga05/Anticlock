@@ -19,6 +19,20 @@ jest.mock('@/features/business-profile/businessLocation', () => ({
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
 let mockSearchQuery = '';
+let mockDirectoryListings: any[] = [];
+jest.mock('@/shared/api/localDirectory', () => ({
+  useLocalDirectory: (filters: unknown, enabled: boolean) => ({
+    data: enabled ? { pages: [{ data: mockDirectoryListings }] } : undefined,
+    hasNextPage: false,
+  }),
+}));
+jest.mock('@/shared/hooks/useDebouncedValue', () => ({
+  useDebouncedValue: (value: string) => value,
+}));
+jest.mock('@/features/needs/screens/LocalDirectoryScreen', () => ({
+  ListingCard: (props: any) => require('react').createElement('directory-doctor', props),
+  ListingDetails: (props: any) => require('react').createElement('directory-details', props),
+}));
 const mockRefetchService = jest.fn();
 let mockServiceAd: { id: string; title: string; imageUrl: string } | null;
 jest.mock('@/shared/api/serviceDetail', () => ({
@@ -72,6 +86,9 @@ jest.mock('@/shared/components/SectionHeader', () => ({
 jest.mock('@/shared/components/FilterPills', () => ({
   FilterPills: (props: any) => require('react').createElement('filter-pills', props),
 }));
+jest.mock('@/shared/components/Button', () => ({
+  Button: (props: any) => require('react').createElement('directory-button', props),
+}));
 jest.mock('@/features/services/components/ServiceCategoryGrid', () => ({
   ServiceCategoryGrid: (props: any) =>
     require('react').createElement('specialty-grid', props),
@@ -93,6 +110,7 @@ beforeEach(() => {
   mockCategoryId = 'health.doctors';
   mockProviders = [];
   mockSearchQuery = '';
+  mockDirectoryListings = [];
   mockServiceAd = null;
   mockRefetchService.mockClear();
   mockMarketplaceUsesApi = true;
@@ -108,6 +126,15 @@ function render() {
     tree = Renderer.create(<ServiceCategoryScreen />);
   });
 }
+test('shows published directory doctors in Doctors and opens their details', () => {
+  mockDirectoryListings = [{ id: 'practice-1', name: 'Dr Example', kind: 'practice' }];
+  render();
+  const doctor = tree.root.findByType('directory-doctor' as any);
+  expect(doctor.props.listing.name).toBe('Dr Example');
+  expect(tree.root.findAllByType('empty-state' as any)).toHaveLength(0);
+  Renderer.act(() => doctor.props.onPress());
+  expect(tree.root.findByType('directory-details' as any).props.listing.id).toBe('practice-1');
+});
 test('Doctors skips specialties and shows real provider cards with normal search and near-you filters', () => {
   mockProviders = [
     {

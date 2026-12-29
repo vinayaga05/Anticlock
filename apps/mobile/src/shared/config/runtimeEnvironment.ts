@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, Platform, TurboModuleRegistry, type TurboModule } from 'react-native';
 import {
   developmentApiOrigin,
   environmentStorageId,
@@ -7,7 +7,14 @@ import {
   stagingApiOrigin,
 } from './appEnvironment';
 
-const scriptURL = NativeModules.SourceCode?.scriptURL as string | undefined;
+interface SourceCodeModule extends TurboModule {
+  getConstants(): { scriptURL?: string };
+}
+
+const scriptURL = __DEV__
+  ? (NativeModules.SourceCode?.scriptURL as string | undefined) ??
+    TurboModuleRegistry?.get<SourceCodeModule>('SourceCode')?.getConstants().scriptURL
+  : undefined;
 const stagingBuild = NativeModules.KnockBuildInfo?.staging === true;
 export const APP_ENVIRONMENT = stagingBuild ? 'staging' : resolveAppEnvironment(__DEV__, scriptURL);
 export const DEVELOPMENT_API_ORIGIN = developmentApiOrigin(

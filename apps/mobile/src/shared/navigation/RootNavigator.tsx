@@ -40,6 +40,7 @@ import { isApiEnabled } from '@/shared/api/config';
 import { useMyInterestsQuery } from '@/features/interests/hooks/useInterestPreferences';
 import { InterestSelectionScreen } from '@/features/interests/screens/InterestSelectionScreen';
 import { SearchScreen } from '@/features/booking/screens/SearchScreen';
+import { LocalDirectoryScreen } from '@/features/needs/screens/LocalDirectoryScreen';
 import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
 import { useIncomingReferralLinks } from '@/features/referrals/incomingReferral';
 import { referralCodeFromUrl } from '@/features/referrals/referralCode';
@@ -293,6 +294,11 @@ export function RootNavigator() {
               name="Search"
               component={SearchScreen}
               options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="LocalDirectory"
+              component={LocalDirectoryScreen}
+              options={{ title: 'Local directory' }}
             />
             <Stack.Screen
               name="Profile"

@@ -42,6 +42,10 @@ import { CourseCard } from '@/features/services/components/CourseCard';
 import { ProductCard } from '@/features/services/components/ProductCard';
 import { ServiceCategoryGrid } from '@/features/services/components/ServiceCategoryGrid';
 import { RootStackParamList } from '@/shared/navigation/types';
+import { useLocalDirectory, type DirectoryListing } from '@/shared/api/localDirectory';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { ListingCard, ListingDetails } from '@/features/needs/screens/LocalDirectoryScreen';
+import { Button } from '@/shared/components/Button';
 
 function matchesQuery(query: string, ...values: Array<string | undefined>) {
   return !query || values.some(value => value?.toLowerCase().includes(query));
@@ -102,6 +106,14 @@ export function ServiceCategoryScreen() {
   const courses = marketplaceUsesApi ? [] : getCoursesForCategory(categoryId);
   const products = marketplaceUsesApi ? [] : getProductsForCategory(categoryId);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const directoryQuery = useDebouncedValue(searchQuery.trim(), 250);
+  const directoryEnabled = categoryId === 'health.doctors' && !serverFilters &&
+    !filters.availability && !filters.verified;
+  const directory = useLocalDirectory({ kind: 'practice', q: directoryQuery }, directoryEnabled);
+  const directoryListings = directoryEnabled && directoryQuery === searchQuery.trim()
+    ? directory.data?.pages.flatMap(page => page.data) ?? []
+    : [];
+  const [selectedDoctor, setSelectedDoctor] = useState<DirectoryListing>();
   const childCategories = getChildCategories(categoryId);
   const filteredChildCategories = useMemo(
     () =>
@@ -485,7 +497,8 @@ export function ServiceCategoryScreen() {
           onAction={() => { void providersQuery.refetch(); if (checkingToday) void availability.refetch(); }} />
       ) : loadingResults && filteredProviders.length === 0 ? (
         <Text style={{color:theme.colors.textSecondary}}>{checkingToday ? 'Checking available times…' : 'Loading providers…'}</Text>
-      ) : filteredProviders.length === 0 ? (
+      ) : filteredProviders.length === 0 && directoryListings.length === 0 &&
+          !(directoryEnabled && (directory.isPending || directory.isError)) ? (
         <EmptyState
           icon="search"
           title={
@@ -503,9 +516,29 @@ export function ServiceCategoryScreen() {
               : undefined
           }
         />
-      ) : (
+      ) : filteredProviders.length ? (
         renderProviders(filteredProviders)
-      )}
+      ) : null}
+      {directoryEnabled && directory.isPending && directoryListings.length === 0 ? (
+        <Text style={{ color: theme.colors.textSecondary }}>Loading directory doctors…</Text>
+      ) : null}
+      {directoryEnabled && directoryListings.map(listing => (
+        <ListingCard key={listing.id} listing={listing} onPress={() => setSelectedDoctor(listing)} />
+      ))}
+      {directoryEnabled && directory.hasNextPage ? (
+        <Button
+          title={directory.isFetchingNextPage ? 'Loading…' : directory.isFetchNextPageError ? 'Retry loading more' : 'Load more doctors'}
+          disabled={directory.isFetchingNextPage}
+          onPress={() => void directory.fetchNextPage()}
+        />
+      ) : null}
+      {directoryEnabled && directory.isError && !directory.data ? (
+        <EmptyState title="Could not load directory doctors" actionLabel="Retry"
+          onAction={() => void directory.refetch()} />
+      ) : null}
+      {selectedDoctor ? (
+        <ListingDetails listing={selectedDoctor} onClose={() => setSelectedDoctor(undefined)} />
+      ) : null}
     </Shell>
   );
 }

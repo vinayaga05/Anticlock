@@ -32,8 +32,13 @@ export function ProviderCard({
   const theme = useTheme();
   const [failedPreview, setFailedPreview] = useState<string>();
   const price = provider.serviceDetails
-    ? pilotServicePriceLabel(provider.serviceDetails, provider.priceFrom ?? null)
-    : provider.priceFrom != null ? `From Rs ${provider.priceFrom}` : null;
+    ? pilotServicePriceLabel(
+        provider.serviceDetails,
+        provider.priceFrom ?? null,
+      )
+    : provider.priceFrom != null
+    ? `From Rs ${provider.priceFrom}`
+    : null;
   const handlePreviewReady = useCallback(
     () => onPreviewReady?.(provider.id),
     [onPreviewReady, provider.id],
@@ -61,10 +66,13 @@ export function ProviderCard({
     />
   );
 
-  const content = (
-    <>
-      <View style={styles.row}>
-        {provider.introVideoUrl && provider.introVideoUrl !== failedPreview ? (
+  return (
+    <ProviderCardLayout
+      name={provider.name}
+      health={health}
+      onPress={onPress}
+      media={
+        provider.introVideoUrl && provider.introVideoUrl !== failedPreview ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Play ${provider.name} video`}
@@ -77,83 +85,128 @@ export function ProviderCard({
           </Pressable>
         ) : (
           media
-        )}
-        <View style={{ flex: 1, gap: 4 }}>
-          <View style={styles.nameRow}>
-            <Text
-              style={[
-                theme.typography.body,
-                {
-                  color: health ? healthTheme.navy : theme.colors.textPrimary,
-                  fontWeight: '700',
-                  flex: 1,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {provider.name}
-            </Text>
-            {provider.verified ? (
-              <AppIcon
-                name="check-circle"
-                accessibilityLabel={provider.reviewStatus === 'approved' ? 'Admin Approved' : undefined}
-                size={16}
-                color={health ? healthTheme.sky : theme.colors.primary}
-              />
-            ) : null}
-          </View>
+        )
+      }
+      trailing={
+        provider.verified ? (
+          <AppIcon
+            name="check-circle"
+            accessibilityLabel={
+              provider.reviewStatus === 'approved'
+                ? 'Admin Approved'
+                : undefined
+            }
+            size={16}
+            color={health ? healthTheme.sky : theme.colors.primary}
+          />
+        ) : null
+      }
+    >
+      <Text
+        style={[
+          theme.typography.caption,
+          {
+            color: health ? healthTheme.textMuted : theme.colors.textSecondary,
+          },
+        ]}
+      >
+        {provider.subtitle ?? provider.type}
+      </Text>
+      {provider.reviewStatus === 'pending_review' ? (
+        <Text
+          style={[
+            theme.typography.caption,
+            {
+              color: health
+                ? healthTheme.textMuted
+                : theme.colors.textSecondary,
+            },
+          ]}
+        >
+          Pending admin review
+        </Text>
+      ) : null}
+      <View style={styles.meta}>
+        <AppIcon name="star" size={13} color={theme.colors.warning} />
+        <Text
+          style={[
+            theme.typography.caption,
+            {
+              color: health
+                ? healthTheme.textMuted
+                : theme.colors.textSecondary,
+            },
+          ]}
+        >
+          {provider.reviewCount > 0 ? provider.rating : 'New'}
+          {provider.location.area || provider.location.city
+            ? ` · ${provider.location.area || provider.location.city}`
+            : ''}
+          {provider.location.distanceKm != null
+            ? ` · ${provider.location.distanceKm.toFixed(1)} km`
+            : ''}
+        </Text>
+      </View>
+      {price ? (
+        <Text
+          style={[
+            theme.typography.bodySmall,
+            {
+              color: health ? healthTheme.navy : theme.colors.primary,
+              fontWeight: '700',
+            },
+          ]}
+        >
+          {price}
+        </Text>
+      ) : null}
+    </ProviderCardLayout>
+  );
+}
+
+// Directory entries share the provider layout without claiming a marketplace identity.
+export function ProviderCardLayout({
+  name,
+  media,
+  health,
+  onPress,
+  accessibilityLabel,
+  nameLines = 1,
+  trailing,
+  children,
+}: React.PropsWithChildren<{
+  name: string;
+  media: React.ReactNode;
+  health: boolean;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+  nameLines?: number;
+  trailing?: React.ReactNode;
+}>) {
+  const theme = useTheme();
+  const content = (
+    <View style={styles.row}>
+      {media}
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={styles.nameRow}>
           <Text
             style={[
-              theme.typography.caption,
+              theme.typography.body,
               {
-                color: health
-                  ? healthTheme.textMuted
-                  : theme.colors.textSecondary,
+                color: health ? healthTheme.navy : theme.colors.textPrimary,
+                fontWeight: '700',
+                flex: 1,
               },
             ]}
+            numberOfLines={nameLines}
           >
-            {provider.subtitle ?? provider.type}
+            {name}
           </Text>
-          {provider.reviewStatus === 'pending_review' ? (
-            <Text style={[theme.typography.caption, { color: health ? healthTheme.textMuted : theme.colors.textSecondary }]}>
-              Pending admin review
-            </Text>
-          ) : null}
-          <View style={styles.meta}>
-            <AppIcon name="star" size={13} color={theme.colors.warning} />
-            <Text
-              style={[
-                theme.typography.caption,
-                {
-                  color: health
-                    ? healthTheme.textMuted
-                    : theme.colors.textSecondary,
-                },
-              ]}
-            >
-              {provider.reviewCount > 0 ? provider.rating : 'New'}
-              {provider.location.area || provider.location.city
-                ? ` · ${provider.location.area || provider.location.city}`
-                : ''}
-              {provider.location.distanceKm != null ? ` · ${provider.location.distanceKm.toFixed(1)} km` : ''}
-            </Text>
-          </View>
-          {price ? (
-            <Text
-              style={[
-                theme.typography.bodySmall,
-                {
-                  color: health ? healthTheme.navy : theme.colors.primary,
-                  fontWeight: '700',
-                },
-              ]}
-            >
-              {price}
-            </Text>
-          ) : null}
+          {trailing}
         </View>
+        {children}
       </View>
-    </>
+    </View>
   );
 
   let card;
@@ -172,7 +225,7 @@ export function ProviderCard({
     card = onPress ? (
       <PressableScale
         onPress={onPress}
-        accessibilityLabel={`Open ${provider.name} profile`}
+        accessibilityLabel={accessibilityLabel ?? `Open ${name} profile`}
       >
         {surface}
       </PressableScale>

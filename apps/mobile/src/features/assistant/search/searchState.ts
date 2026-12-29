@@ -6,6 +6,8 @@ export type SearchFilters = {
   treeId?: string;
   q?: string;
   areaLabel?: string;
+  district?: string;
+  ward?: string;
   nearby?: boolean;
   radiusKm?: number;
   intent?: string;
@@ -87,6 +89,8 @@ export function searchSummary(report: SearchReport): string {
     return 'That filter isn’t available on this screen.';
   const labels = [
     report.filters.areaLabel,
+    report.filters.district,
+    report.filters.ward ? `ward ${report.filters.ward}` : undefined,
     report.filters.nearby ? report.filters.radiusKm ? `within ${report.filters.radiusKm} km` : 'nearby' : undefined,
     report.filters.mode,
     report.filters.availability === 'today'

@@ -1,8 +1,65 @@
 import React from 'react';
-import { FlatList, Linking, Text, TextInput } from 'react-native';
+import {
+  FlatList,
+  Linking,
+  Modal,
+  ScrollView,
+  Text,
+  TextInput,
+} from 'react-native';
 import Renderer from 'react-test-renderer';
 import type { DirectoryListing } from '@/shared/api/localDirectory';
 import { LocalDirectoryScreen } from './LocalDirectoryScreen';
+import { DirectoryDoctorProfileScreen } from './DirectoryDoctorProfileScreen';
+import { DirectoryDoctorCard } from '../components/DirectoryDoctorCard';
+import { ProviderCardLayout } from '@/features/services/components/ProviderCard';
+import { BusinessProfileHeader } from '@/features/business-profile/components/BusinessProfileHeader';
+
+const mockNavigate = jest.fn();
+const mockGoBack = jest.fn();
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('@/test/componentMocks').safeAreaModule,
+);
+jest.mock('@/shared/components/Glass', () => ({ Glass: 'glass' }));
+jest.mock('@/shared/components/GlassSurface', () => ({
+  GlassBackdrop: () => null,
+}));
+jest.mock('@/shared/components/ScrollToTop', () => ({
+  ScrollView: require('react-native').ScrollView,
+}));
+jest.mock('@/features/services/components/ProviderCardMedia', () => ({
+  ProviderCardMedia: () => null,
+}));
+jest.mock('react-native-svg', () => {
+  const View = require('react-native').View;
+  return {
+    __esModule: true,
+    default: View,
+    Circle: View,
+    Defs: View,
+    LinearGradient: View,
+    Path: View,
+    Rect: View,
+    Stop: View,
+  };
+});
+
+function profile(listing: DirectoryListing) {
+  return (
+    <DirectoryDoctorProfileScreen
+      route={{
+        name: 'DirectoryDoctorProfile',
+        key: 'directory-profile',
+        params: { listing },
+      }}
+      navigation={{ goBack: mockGoBack } as any}
+    />
+  );
+}
 
 const mockListings: DirectoryListing[] = [
   {
@@ -118,6 +175,80 @@ test('shows the directory without a Doctors filter when practices are unavailabl
   }
 });
 
+test.each(['Chennai', 'Not specified'])(
+  'uses the provider layout without treating a Gazette district (%s) as a clinic',
+  district => {
+    const listing = {
+      ...mockListings[0],
+      sourceName: 'Tamil Nadu Government Gazette',
+      sourceUrl:
+        'https://www.stationeryprinting.tn.gov.in/gazette/example.pdf#page=10',
+      name: 'A EXAMPLE KUMAR',
+      subcategory: 'TNMC 123456 · M.B.B.S., MEDICAL UNIVERSITY 2023',
+      district,
+      rating: null,
+      reviewCount: null,
+      address: null,
+      license: 'Official Gazette',
+      sourceLinks: [],
+    };
+    Renderer.act(() => {
+      tree.update(
+        <DirectoryDoctorCard listing={listing} onPress={jest.fn()} />,
+      );
+    });
+    const card = tree.root.findByType(ProviderCardLayout);
+    expect(card.props.health).toBe(true);
+    expect(card.props.name).toBe('A Example Kumar');
+    expect(card.props.accessibilityLabel).toContain('Unverified');
+    const text = () =>
+      tree.root.findAllByType(Text).map(node => node.props.children);
+    expect(text()).toEqual(
+      expect.arrayContaining([
+        'Unverified',
+        'TNMC 123456 · MBBS',
+        district === 'Not specified'
+          ? 'Registered district not specified'
+          : 'Registered district: Chennai',
+      ]),
+    );
+    Renderer.act(() => tree.update(profile(listing)));
+    const header = tree.root.findByType(BusinessProfileHeader);
+    expect(header.props.variant).toBe('directory');
+    expect(header.props.location).toBe('');
+    expect(text()).toEqual(
+      expect.arrayContaining([
+        'Unverified',
+        'TNMC 123456',
+        'M.B.B.S., MEDICAL UNIVERSITY 2023',
+        'Registered address district',
+        district,
+        'Historical Gazette registration. Current registration and practice details have not been verified.',
+        'Tamil Nadu Government Gazette',
+      ]),
+    );
+    for (const label of [
+      'Practice contact',
+      'New on Knock',
+      'Book now',
+      'Admin Approved',
+      'Pending admin review',
+      'Customer rating',
+    ]) {
+      expect(text()).not.toContain(label);
+    }
+    expect(
+      tree.root.findAllByProps({ accessibilityLabel: 'Save business' }),
+    ).toHaveLength(0);
+    Renderer.act(() =>
+      tree.root
+        .findAllByProps({ accessibilityLabel: 'Back' })[0]
+        .props.onPress(),
+    );
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('filters and pages the database directory by service and location', () => {
   Renderer.act(() =>
     tree.root
@@ -151,10 +282,32 @@ test('filters and pages the database directory by service and location', () => {
 
 test('opens contact actions and separate licensed sources without showing a booking action', () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-  const listingCard = tree.root
-    .findAllByType('directory-card' as any)
-    .find(node => node.props.onPress)!;
+  const listingCard = tree.root.findByType(DirectoryDoctorCard);
   Renderer.act(() => listingCard.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('DirectoryDoctorProfile', {
+    listing: mockListings[0],
+  });
+  Renderer.act(() => tree.update(profile(mockListings[0])));
+  expect(
+    tree.root
+      .findAllByType(Text)
+      .filter(
+        node => node.props.accessibilityLabel === 'Unverified doctor listing',
+      ),
+  ).toHaveLength(1);
+  expect(tree.root.findByType(BusinessProfileHeader).props.location).toBe(
+    'Velachery, Chennai',
+  );
+  expect(
+    tree.root.findAllByType(Text).map(node => node.props.children),
+  ).toEqual(
+    expect.arrayContaining([
+      'Ward 179',
+      'Test health centre',
+      '4.5 / 5 (1 review)',
+      '© OpenStreetMap contributors',
+    ]),
+  );
   const clickable = (label: string) =>
     tree.root.findAll(
       node => node.props.accessibilityLabel === label && !!node.props.onPress,
@@ -178,4 +331,71 @@ test('opens contact actions and separate licensed sources without showing a book
       'https://api.example.com/v1/local-directory?license=ODbL-1.0&limit=50&offset=0',
     ],
   ]);
+});
+
+test('keeps a back action while scrolling and only opens directions for mapped practices', () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const listing = { ...mockListings[0], latitude: 12.95, longitude: 80.2 };
+  const actions = (label: string) =>
+    tree.root.findAllByProps({ accessibilityLabel: label });
+  Renderer.act(() =>
+    tree.update(
+      profile({ ...listing, sourceName: 'Tamil Nadu Government Gazette' }),
+    ),
+  );
+  expect(actions('Get directions')).toHaveLength(0);
+  Renderer.act(() => tree.update(profile(mockListings[0])));
+  expect(actions('Get directions')).toHaveLength(0);
+  Renderer.act(() => tree.update(profile(listing)));
+  Renderer.act(() => actions('Get directions')[0].props.onPress());
+  expect(open).toHaveBeenCalledWith(
+    'https://www.google.com/maps/dir/?api=1&destination=12.95%2C80.2',
+  );
+  Renderer.act(() =>
+    tree.root.findByType(ScrollView).props.onScroll({
+      nativeEvent: { contentOffset: { y: 52 } },
+    }),
+  );
+  expect(tree.root.findByType(BusinessProfileHeader).props.compact).toBe(true);
+  Renderer.act(() => actions('Back')[0].props.onPress());
+  expect(mockGoBack).toHaveBeenCalledTimes(1);
+});
+
+test('business listings retain their own details without doctor badges', () => {
+  const rows = [
+    { ...mockListings[0], kind: 'business' as const, name: 'Example shop' },
+  ];
+  mockReadDirectory.mockReturnValueOnce({
+    data: { pages: [{ data: rows }] },
+    isRefetching: false,
+    isFetchingNextPage: false,
+    hasNextPage: false,
+    fetchNextPage: mockFetchNextPage,
+  });
+  Renderer.act(() => tree.update(<LocalDirectoryScreen />));
+  const card = tree.root
+    .findAllByType('directory-card' as any)
+    .find(node => node.props.onPress)!;
+  Renderer.act(() => card.props.onPress());
+  const text = tree.root
+    .findByType(Modal)
+    .findAllByType(Text)
+    .map(node => node.props.children);
+  expect(text).toContain('Business contact');
+  expect(text).not.toContain('Unverified');
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+test('shows a mapped TNMC hospital affiliation with a caution and ward details', () => {
+  const row = {
+    ...mockListings[0], name: 'A EXAMPLE KUMAR',
+    subcategory: 'TNMC 123456 · M.B.B.S., MEDICAL UNIVERSITY 2023',
+    sourceName: 'Published hospital clinical affiliation (roster 2026-03) · OpenStreetMap contributors',
+  };
+  Renderer.act(() => tree.update(profile(row)));
+  const text = tree.root.findAllByType(Text).map(node => node.props.children);
+  expect(text).toContain('Affiliated hospital');
+  expect(text).toContain('Published hospital clinical affiliation. Confirm the doctor’s current department and outpatient availability with the hospital before visiting.');
+  expect(tree.root.findByType(BusinessProfileHeader).props.name).toBe('A Example Kumar');
+  expect(text).toContain('Unverified');
 });

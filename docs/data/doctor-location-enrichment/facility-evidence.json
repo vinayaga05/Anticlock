@@ -1,0 +1,154 @@
+{
+  "Karpaga Vinayaga Hospital": {
+    "name": "Karpaga Vinayaga Medical College Hospital",
+    "address": "Near Indian Oil Corpn, Chinna Kollambakkam, Gst Road",
+    "district": "Chengalpattu",
+    "latitude": 12.59309,
+    "longitude": 79.911265,
+    "sourceUrl": "https://www.openstreetmap.org/node/7257518666",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/node/7257518666",
+      "https://yashveeeeeeer.github.io/india-geodata/datasets/admin-panchayats/",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "Village panchayat polygon"
+  },
+  "ESIC Medical College and Hospital": {
+    "name": "ESIC Medical College and PGIMSR",
+    "address": "ESIC MEDICAL BLOCK, ESIC MEDICAL COLLEGE &amp; PGIMSR, Ashok Pillar Main Rd, Chennai, 600078",
+    "district": "Chennai",
+    "latitude": 13.03425403,
+    "longitude": 80.20693847,
+    "sourceUrl": "https://explore.overturemaps.org/?mode=inspect&layers=place&feature=places.place.60cd7324-81f1-4438-b2b9-51427e5ef110#17/13.034254/80.206938",
+    "sourceName": "Overture Maps Foundation • Meta",
+    "sourceLinks": [
+      "https://explore.overturemaps.org/?mode=inspect&layers=place&feature=places.place.60cd7324-81f1-4438-b2b9-51427e5ef110#17/13.034254/80.206938",
+      "https://bharatlas.com/view/wards_chennai",
+      "https://explore.overturemaps.org/?mode=inspect&feature=places.place.60cd7324-81f1-4438-b2b9-51427e5ef110#17/13.034252/80.206932",
+      "https://docs.overturemaps.org/attribution/#places"
+    ],
+    "license": "CDLA-Permissive-2.0",
+    "ward": "138",
+    "wardCode": "2003",
+    "locationEvidence": "Ward polygon, 2026-05-26"
+  },
+  "Tagore Medical College and Hospital": {
+    "name": "Tagore Medical College Hospital",
+    "address": "Melakottayur, Rathnamangalam",
+    "district": "Chengalpattu",
+    "latitude": 12.8601332,
+    "longitude": 80.1358744,
+    "sourceUrl": "https://www.openstreetmap.org/node/7257289060",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/node/7257289060",
+      "https://github.com/datta07/INDIAN-SHAPEFILES/tree/master/STATES/TAMIL%20NADU",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "District boundary match"
+  },
+  "Sree Balaji Medical College and Hospital": {
+    "name": "Sree Balaji Medical College And Hospital",
+    "address": "Works, Road, Chromepet",
+    "district": "Chengalpattu",
+    "latitude": 12.9546067,
+    "longitude": 80.13815376204909,
+    "sourceUrl": "https://www.openstreetmap.org/way/180145742",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/way/180145742",
+      "https://github.com/datta07/INDIAN-SHAPEFILES/tree/master/STATES/TAMIL%20NADU",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "District boundary match"
+  },
+  "ACS Medical College and Hospital": {
+    "name": "ACS Medical College And Hospital",
+    "address": null,
+    "district": "Thiruvallur",
+    "latitude": 13.0575206,
+    "longitude": 80.127824,
+    "sourceUrl": "https://www.openstreetmap.org/node/1833926660",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/node/1833926660",
+      "https://github.com/datta07/INDIAN-SHAPEFILES/tree/master/STATES/TAMIL%20NADU",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "District boundary match"
+  },
+  "Sri Lalithambigai Medical College and Hospital": {
+    "name": "Sri Lalithambigai Medical College and Hospital",
+    "address": "Poonamallee High Rd, Chennai, 600095",
+    "district": "Thiruvallur",
+    "latitude": 13.06561985,
+    "longitude": 80.16024932,
+    "sourceUrl": "https://explore.overturemaps.org/?mode=inspect&layers=place&feature=places.place.8b0d2a6f-da78-4fa5-bfe8-946f7b63daaa#17/13.065620/80.160249",
+    "sourceName": "Overture Maps Foundation • Meta",
+    "sourceLinks": [
+      "https://explore.overturemaps.org/?mode=inspect&layers=place&feature=places.place.8b0d2a6f-da78-4fa5-bfe8-946f7b63daaa#17/13.065620/80.160249",
+      "https://yashveeeeeeer.github.io/india-geodata/datasets/admin-panchayats/",
+      "https://explore.overturemaps.org/?mode=inspect&feature=places.place.8b0d2a6f-da78-4fa5-bfe8-946f7b63daaa#17/13.065619/80.160248",
+      "https://docs.overturemaps.org/attribution/#places"
+    ],
+    "license": "CDLA-Permissive-2.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "Village panchayat polygon"
+  },
+  "Velammal Medical College Hospital": {
+    "name": "Velammal Medical College",
+    "address": null,
+    "district": "Madurai",
+    "latitude": 9.889259299999999,
+    "longitude": 78.15010184449538,
+    "sourceUrl": "https://www.openstreetmap.org/way/726142746",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/way/726142746",
+      "https://bharatlas.com/view/wards_madurai",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": "89",
+    "wardCode": "3042207",
+    "locationEvidence": "Ward polygon, 2024"
+  },
+  "Dhanalakshmi Srinivasan Medical College and Hospital": {
+    "name": "Dhanalakshmi Srinivasan Medical College & Hospital",
+    "address": "Nh-45, National Highway, Siruvachur, Trichy Chennai Main Road, Perambalur",
+    "district": "Perambalur",
+    "latitude": 11.197506149999999,
+    "longitude": 78.87294452832465,
+    "sourceUrl": "https://www.openstreetmap.org/way/1000546403",
+    "sourceName": "OpenStreetMap contributors",
+    "sourceLinks": [
+      "https://www.openstreetmap.org/way/1000546403",
+      "https://yashveeeeeeer.github.io/india-geodata/datasets/admin-panchayats/",
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/"
+    ],
+    "license": "ODbL-1.0",
+    "ward": null,
+    "wardCode": null,
+    "locationEvidence": "Village panchayat polygon"
+  }
+}

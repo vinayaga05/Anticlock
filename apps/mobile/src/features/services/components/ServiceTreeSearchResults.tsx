@@ -1,3 +1,4 @@
+import { useDoctorPreview } from '@/features/needs/components/DoctorSearchPreview';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
@@ -45,6 +46,7 @@ export function ServiceTreeSearchResults({
   const normalizedQuery = query.trim().toLowerCase();
   const debouncedQuery = useDebouncedValue(normalizedQuery, 250);
   const treeId = categories[0]?.treeId;
+  const doctors = useDoctorPreview(debouncedQuery, marketplaceUsesApi && normalizedQuery === debouncedQuery && treeId === 'health');
   const providersQuery = useMarketplaceProvidersQuery(
     { q: debouncedQuery, treeId, limit: 20 },
     { enabled: marketplaceUsesApi && Boolean(debouncedQuery) },
@@ -127,18 +129,22 @@ export function ServiceTreeSearchResults({
   }, [apiProviders, categories, normalizedQuery]);
 
   const resultCount =
+    doctors.rows.length +
     results.categories.length +
     results.providers.length +
     results.events.length +
     results.courses.length +
     results.products.length;
 
-  if (waitingForProviders && !resultCount) {
+  if ((waitingForProviders || doctors.loading) && !resultCount) {
     return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
   }
   if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
     return <EmptyState title="Could not search providers" actionLabel="Retry"
       onAction={() => { void providersQuery.refetch(); }} />;
+  }
+  if (doctors.error && !resultCount) {
+    return <EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />;
   }
   if (!resultCount) {
     return (
@@ -158,7 +164,7 @@ export function ServiceTreeSearchResults({
           { color: theme.colors.textSecondary },
         ]}
       >
-        {resultCount} result{resultCount === 1 ? '' : 's'} in this category
+        {resultCount}{doctors.more ? '+' : ''} result{resultCount === 1 ? '' : 's'} in this category
       </Text>
 
       {results.categories.length ? (
@@ -195,6 +201,8 @@ export function ServiceTreeSearchResults({
           ))}
         </View>
       ) : null}
+
+      {doctors.preview}
 
       {results.events.length ? (
         <View style={{ gap: 10 }}>

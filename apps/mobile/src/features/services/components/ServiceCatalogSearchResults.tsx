@@ -1,3 +1,4 @@
+import { useDoctorPreview } from '@/features/needs/components/DoctorSearchPreview';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
@@ -30,6 +31,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
   const normalizedQuery = query.trim();
   const debouncedQuery = useDebouncedValue(normalizedQuery, 250);
   const catalog = searchCatalog(normalizedQuery);
+  const doctors = useDoctorPreview(debouncedQuery, marketplaceUsesApi && normalizedQuery === debouncedQuery);
   const providersQuery = useMarketplaceProvidersQuery(
     { q: debouncedQuery, limit: 10 },
     { enabled: Boolean(debouncedQuery) },
@@ -44,6 +46,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     products: [],
   } : catalog);
   const resultCount =
+    doctors.rows.length +
     results.categories.length +
     results.providers.length +
     results.events.length +
@@ -51,16 +54,17 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     results.products.length;
 
   useSearchTelemetry('needs', normalizedQuery, normalizedQuery !== debouncedQuery ||
-    waitingForProviders || (marketplaceUsesApi && providersQuery.isPaused),
+    waitingForProviders || doctors.loading || (marketplaceUsesApi && providersQuery.isPaused),
     marketplaceUsesApi && providersQuery.isError, resultCount);
 
   useGenieScreen({
     domain:'needs',filters:{q:normalizedQuery || undefined},
-    status:normalizedQuery !== debouncedQuery || providersQuery.isFetching ? 'loading' : providersQuery.error ? 'error' : 'ready',
-    partial:(providersQuery.data?.length ?? 0) === 10,
+    status:normalizedQuery !== debouncedQuery || providersQuery.isFetching || doctors.loading ? 'loading' : providersQuery.error ? 'error' : 'ready',
+    partial:doctors.more || (providersQuery.data?.length ?? 0) === 10,
     rows:[
       ...results.categories.map(c=>({id:c.id,name:c.name,open:()=>navigation.navigate('ServiceCategory',{treeId:c.treeId,categoryId:c.id})})),
       ...results.providers.map(p=>({id:p.id,name:p.name,detail:p.subtitle,open:()=>navigateToProvider(navigation,p.id,p.matchedCategoryId ?? p.categoryIds[0],'needs')})),
+      ...doctors.rows.map(({id, name, detail, open})=>({id, name, detail, open})),
       ...results.events.map(e=>({id:e.id,name:e.title,open:()=>navigation.navigate('EventDetail',{eventId:e.id})})),
       ...results.courses.map(c=>({id:c.id,name:c.title,open:()=>navigation.navigate('CourseDetail',{courseId:c.id})})),
       ...results.products.map(p=>({id:p.id,name:p.name,open:()=>navigation.navigate('ProductDetail',{productId:p.id})})),
@@ -68,7 +72,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
   }, next=>onGenieQuery?.(next.q ?? ''),Boolean(onGenieQuery));
   if (!normalizedQuery) return null;
 
-  if (waitingForProviders && !resultCount) {
+  if ((waitingForProviders || doctors.loading) && !resultCount) {
     return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
   }
   if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
@@ -76,6 +80,9 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
       onAction={() => { void providersQuery.refetch(); }} />;
   }
 
+  if (doctors.error && !resultCount) {
+    return <EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />;
+  }
   if (!resultCount) {
     return (
       <EmptyState
@@ -94,7 +101,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
           { color: theme.colors.textSecondary },
         ]}
       >
-        {resultCount} result{resultCount === 1 ? '' : 's'} for “
+        {resultCount}{doctors.more ? '+' : ''} result{resultCount === 1 ? '' : 's'} for “
         {normalizedQuery}”
       </Text>
 
@@ -132,6 +139,8 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
           ))}
         </View>
       ) : null}
+
+      {doctors.preview}
 
       {results.events.length ? (
         <View style={{ gap: 10 }}>

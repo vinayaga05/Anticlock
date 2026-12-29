@@ -14,6 +14,8 @@ export function SearchFilterChips({
   const { colors, radius } = useTheme();
   const entries: [keyof SearchFilters, string | undefined][] = [
     ['areaLabel', filters.areaLabel],
+    ['district', filters.district],
+    ['ward', filters.ward ? `Ward ${filters.ward}` : undefined],
     ['nearby', filters.nearby ? `Within ${filters.radiusKm ?? 25} km` : undefined],
     ['mode', filters.mode === 'home' ? 'Home visit' : filters.mode === 'online' ? 'Online' : filters.mode === 'center' ? 'At centre' : undefined],
     ['intent', filters.intent],

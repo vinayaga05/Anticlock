@@ -77,3 +77,30 @@ export function useLocalDirectory(filters: DirectoryFilters, enabled = true) {
     staleTime: 60_000,
   });
 }
+
+// The mapped practices are a separate, small category. Fetch all pages before
+// ranking so clinics late in the alphabet can still be the nearest result.
+// Registration records stay paginated on the server. GPS stays on the device.
+export function useMappedDoctorPractices(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: ['local-directory', 'mapped-doctors'],
+    staleTime: 5 * 60_000,
+    queryFn: async ({ signal }) => {
+      const rows: DirectoryListing[] = [];
+      let offset = 0;
+      while (true) {
+        const page = await apiRequest<DirectoryPage>(
+          `/v1/local-directory?kind=practice&category=Doctors&limit=50&offset=${offset}`,
+          { signal },
+        );
+        rows.push(...page.data);
+        if (page.nextOffset == null) return rows;
+        if (page.nextOffset <= offset || !page.data.length) {
+          throw new Error('Invalid doctor directory page');
+        }
+        offset = page.nextOffset;
+      }
+    },
+  });
+}

@@ -5,7 +5,6 @@ import { PhotoViewer } from '@/shared/components/PhotoViewer';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messagingUnavailableReason } from '@/features/messages/profileMessaging';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -58,6 +57,14 @@ import { createOrGetChannel } from '@/shared/api/messagesClient';
 import { useProfileClipReelsQuery } from '@/shared/api/hooks';
 import { ApiError, getApiToken } from '@/shared/api/client';
 import type { RootStackParamList } from '@/shared/navigation/types';
+import {
+  CompactProfileBar,
+  ProfileAction as Action,
+  ProfileSection as Section,
+  profileColors as colorsFor,
+  profileStyles,
+  type ProfileColors as Colors,
+} from '../components/ProfileLayout';
 import { BusinessProfileHeader } from '../components/BusinessProfileHeader';
 import {
   BusinessMediaViewer,
@@ -103,36 +110,6 @@ const REPORT_REASONS = [
   { id: 'safety', label: 'Safety concern' },
   { id: 'other', label: 'Something else' },
 ];
-type Colors = {
-  background: string;
-  surface: string;
-  ink: string;
-  muted: string;
-  line: string;
-  soft: string;
-  error: string;
-};
-function colorsFor(dark: boolean): Colors {
-  return dark
-    ? {
-        background: '#101713',
-        surface: '#19211C',
-        ink: '#F8F2E7',
-        muted: '#B3BEB6',
-        line: '#344139',
-        soft: '#222D25',
-        error: '#FFB8BA',
-      }
-    : {
-        background: '#F4F2EB',
-        surface: '#FFFDF9',
-        ink: '#253029',
-        muted: '#68746C',
-        line: '#E2E5DD',
-        soft: '#EBEEE7',
-        error: '#AE3445',
-      };
-}
 function hoursLabel(value: string | null) {
   if (!value) return null;
   const [hour, minute] = value.split(':').map(Number);
@@ -153,123 +130,6 @@ function operatingLabel(
   }[value];
 }
 
-function Action({
-  label,
-  icon,
-  onPress,
-  brand,
-  colors,
-  primary = false,
-  disabled = false,
-  pending = false,
-}: {
-  label: string;
-  icon: IconName;
-  onPress: () => void;
-  brand: BusinessBrand;
-  colors: Colors;
-  primary?: boolean;
-  disabled?: boolean;
-  pending?: boolean;
-}) {
-  return (
-    <PressableScale
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || pending }}
-      disabled={disabled || pending}
-      onPress={onPress}
-      style={[
-        styles.action,
-        {
-          backgroundColor: primary ? brand.button : undefined,
-          opacity: disabled ? 0.5 : 1,
-        },
-      ]}
-    >
-      {primary ? null : <GlassBackdrop variant="floating" radius={glassTokens.radius.control} />}
-      {pending ? (
-        <ActivityIndicator
-          size="small"
-          color={primary ? '#FFFFFF' : brand.accent}
-        />
-      ) : (
-        <AppIcon
-          name={icon}
-          size={17}
-          color={primary ? '#FFFFFF' : brand.accent}
-        />
-      )}
-      <Text
-        style={[
-          styles.actionLabel,
-          { color: primary ? '#FFFFFF' : colors.ink },
-        ]}
-      >
-        {label}
-      </Text>
-    </PressableScale>
-  );
-}
-function Section({
-  number,
-  title,
-  copy,
-  children,
-  colors,
-  action,
-  onAction,
-  onLayout,
-}: React.PropsWithChildren<{
-  number: string;
-  title: string;
-  copy?: string;
-  colors: Colors;
-  action?: string;
-  onAction?: () => void;
-  onLayout?: (y: number) => void;
-}>) {
-  return (
-    <View
-      onLayout={event => onLayout?.(event.nativeEvent.layout.y)}
-      style={[
-        styles.section,
-        { backgroundColor: colors.surface, borderColor: colors.line },
-      ]}
-    >
-      <View style={styles.sectionHeading}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionIndex, { color: colors.muted }]}>
-            {number} / THE DETAILS
-          </Text>
-          <Text
-            accessibilityRole="header"
-            style={[styles.sectionTitle, { color: colors.ink }]}
-          >
-            {title}
-          </Text>
-          {copy ? (
-            <Text style={[styles.sectionCopy, { color: colors.muted }]}>
-              {copy}
-            </Text>
-          ) : null}
-        </View>
-        {action && onAction ? (
-          <PressableScale
-            accessibilityLabel={action}
-            onPress={onAction}
-            style={styles.sectionLink}
-          >
-            <Text style={[styles.linkText, { color: colors.ink }]}>
-              {action}
-            </Text>
-            <AppIcon name="chevron-right" size={15} color={colors.ink} />
-          </PressableScale>
-        ) : null}
-      </View>
-      {children}
-    </View>
-  );
-}
 function Empty({
   icon,
   title,
@@ -1050,7 +910,7 @@ export function BusinessProfileScreen() {
           ))}
         </ScrollView>
         <View
-          style={styles.sections}
+          style={profileStyles.sections}
           onLayout={event => {
             anchors.current._sections = event.nativeEvent.layout.y;
           }}
@@ -1825,42 +1685,13 @@ export function BusinessProfileScreen() {
         </View>
       </ScrollView>
       {compactHeader ? (
-        <View
-          testID="business-compact-header"
-          style={[
-            styles.compactBar,
-            {
-              paddingTop: insets.top + 5,
-            },
-          ]}
-        >
-          <GlassBackdrop variant="floating" radius={0} />
-          <PressableScale
-            accessibilityLabel="Back"
-            onPress={goBack}
-            style={styles.menuClose}
-          >
-            <AppIcon name="back" size={23} color={colors.ink} />
-          </PressableScale>
-          <Text
-            numberOfLines={1}
-            style={{
-              flex: 1,
-              color: colors.ink,
-              fontWeight: '600',
-              fontSize: 14,
-            }}
-          >
-            {business.name}
-          </Text>
-          <PressableScale
-            accessibilityLabel="More business options"
-            onPress={() => setMore(true)}
-            style={styles.menuClose}
-          >
-            <AppIcon name="more" size={22} color={colors.ink} />
-          </PressableScale>
-        </View>
+        <CompactProfileBar
+          name={business.name}
+          ink={colors.ink}
+          topInset={insets.top}
+          onBack={goBack}
+          onMore={() => setMore(true)}
+        />
       ) : null}
       <View
         testID="business-booking-footer"
@@ -2012,7 +1843,7 @@ export function BusinessProfileScreen() {
           >
             <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} squareBottom />
             <View style={styles.menuHeading}>
-              <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+              <Text style={[profileStyles.sectionTitle, { color: colors.ink }]}>
                 {reporting ? 'Report business' : business.name}
               </Text>
               <PressableScale
@@ -2252,36 +2083,12 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     textAlign: 'center',
   },
-  compactBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 12,
-    paddingBottom: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
   social: {
     paddingHorizontal: 24,
     flexDirection: 'row',
     gap: 10,
     paddingBottom: 20,
   },
-  action: {
-    minHeight: 46,
-    minWidth: 100,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: glassTokens.radius.control,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    flexShrink: 1,
-  },
-  actionLabel: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   stats: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 12, padding: 12 },
   stat: { flex: 1, alignItems: 'center', gap: 5 },
   statValue: { fontSize: 19, fontWeight: '600' },
@@ -2342,34 +2149,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   jumpText: { fontSize: 12, fontWeight: '600' },
-  sections: { paddingHorizontal: 20, gap: 16 },
-  section: {
-    padding: 20,
-    borderRadius: 25,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 18,
-  },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  sectionIndex: {
-    fontSize: 8,
-    fontWeight: '600',
-    letterSpacing: 1.6,
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    letterSpacing: -0.4,
-  },
-  sectionCopy: { marginTop: 6, fontSize: 12, lineHeight: 19 },
-  sectionLink: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  linkText: { fontSize: 11, fontWeight: '600' },
   empty: { borderRadius: 18, padding: 20, alignItems: 'center', gap: 10 },
   emptyIcon: {
     height: 46,

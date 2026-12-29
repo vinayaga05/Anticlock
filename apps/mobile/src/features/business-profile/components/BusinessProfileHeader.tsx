@@ -1,7 +1,14 @@
 import { ProviderCardMedia } from '@/features/services/components/ProviderCardMedia';
 import React, { useEffect, useState } from 'react';
 import type { BusinessProfile } from '@anticlock/contracts';
-import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -17,8 +24,10 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { glassTokens } from '@/shared/theme/glassTokens';
 import { businessInitials, type BusinessBrand } from '../businessProfileModel';
 
-type Props = {
+type HeaderProps = {
   liveBadge?: React.ReactNode;
+  onCover?: () => void;
+  onLogo?: () => void;
   name: string;
   category: string;
   tagline: string | null;
@@ -28,24 +37,35 @@ type Props = {
   coverUrl: string | null;
   logoUrl: string | null;
   brand: BusinessBrand;
-  reviewStatus: BusinessProfile['reviewStatus'];
   location: string;
   distance: string | null;
   rating: number | null;
   reviewCount: number;
-  status: string;
-  hours: string | null;
-  statusOpen: boolean;
   topInset: number;
-  saved: boolean;
-  saving: boolean;
   onBack: () => void;
-  onShare: () => void;
-  onSave: () => void;
-  onMore: () => void;
-  onCover?: () => void;
-  onLogo?: () => void;
 };
+
+type Props = HeaderProps &
+  (
+    | {
+        variant?: 'business';
+        reviewStatus: BusinessProfile['reviewStatus'];
+        status: string;
+        hours: string | null;
+        statusOpen: boolean;
+        saved: boolean;
+        saving: boolean;
+        onShare: () => void;
+        onSave: () => void;
+        onMore: () => void;
+      }
+    | {
+        variant: 'directory';
+        compact: boolean;
+        initials: string;
+        badge: React.ReactNode;
+      }
+  );
 
 function HeaderButton({
   icon,
@@ -85,6 +105,7 @@ function HeaderButton({
 export function BusinessProfileHeader(props: Props) {
   const theme = useTheme();
   const dark = theme.mode === 'dark';
+  const directory = props.variant === 'directory';
   const [logoFailed, setLogoFailed] = useState(false);
   useEffect(() => setLogoFailed(false), [props.logoUrl]);
   const surface = dark ? '#171D20' : '#FFFDF9';
@@ -97,7 +118,10 @@ export function BusinessProfileHeader(props: Props) {
       <View
         style={[
           styles.cover,
-          { height: 276 + props.topInset, backgroundColor: props.brand.deep },
+          {
+            height: (directory ? 164 : 276) + props.topInset,
+            backgroundColor: props.brand.deep,
+          },
         ]}
       >
         <ProviderCardMedia
@@ -141,7 +165,11 @@ export function BusinessProfileHeader(props: Props) {
                   <Stop offset="1" stopColor={props.brand.deep} />
                 </LinearGradient>
               </Defs>
-              <Rect width="400" height="320" fill="url(#businessFallbackCover)" />
+              <Rect
+                width="400"
+                height="320"
+                fill="url(#businessFallbackCover)"
+              />
               <Circle
                 cx="330"
                 cy="80"
@@ -182,36 +210,53 @@ export function BusinessProfileHeader(props: Props) {
           </Defs>
           <Rect width="100%" height="100%" fill="url(#businessCoverShade)" />
         </Svg>
-        <View
-          pointerEvents="box-none"
-          style={[styles.topBar, { paddingTop: props.topInset + 8 }]}
-        >
-          <HeaderButton icon="back" label="Back" onPress={props.onBack} />
-          <View pointerEvents="box-none" style={styles.topActions}>
-            <HeaderButton
-              icon="share"
-              label="Share business profile"
-              onPress={props.onShare}
-            />
-            <HeaderButton
-              icon="bookmark"
-              label={props.saved ? 'Unsave business' : 'Save business'}
-              onPress={props.onSave}
-              disabled={props.saving}
-              active={props.saved}
-            />
-            <HeaderButton
-              icon="more"
-              label="More business options"
-              onPress={props.onMore}
-            />
-          </View>
-        </View>
-        <View pointerEvents="none" style={styles.coverCaption}>
-          <Text style={styles.coverEyebrow}>THE BUSINESS EDIT</Text>
-          <View style={styles.coverRule} />
-          <Text style={styles.coverCopy}>Discover the people behind the craft.</Text>
-        </View>
+        {directory && props.compact ? null : (
+          <>
+            <View
+              pointerEvents="box-none"
+              style={[styles.topBar, { paddingTop: props.topInset + 8 }]}
+            >
+              <HeaderButton icon="back" label="Back" onPress={props.onBack} />
+              {directory ? null : (
+                <View pointerEvents="box-none" style={styles.topActions}>
+                  <HeaderButton
+                    icon="share"
+                    label="Share business profile"
+                    onPress={props.onShare}
+                  />
+                  <HeaderButton
+                    icon="bookmark"
+                    label={props.saved ? 'Unsave business' : 'Save business'}
+                    onPress={props.onSave}
+                    disabled={props.saving}
+                    active={props.saved}
+                  />
+                  <HeaderButton
+                    icon="more"
+                    label="More business options"
+                    onPress={props.onMore}
+                  />
+                </View>
+              )}
+            </View>
+            <View pointerEvents="none" style={styles.coverCaption}>
+              {directory ? (
+                <View style={styles.doctorCaption}>
+                  <AppIcon name="doctor" size={18} color={props.brand.light} />
+                  <Text style={styles.coverEyebrow}>DOCTOR PROFILE</Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.coverEyebrow}>THE BUSINESS EDIT</Text>
+                  <View style={styles.coverRule} />
+                  <Text style={styles.coverCopy}>
+                    Discover the people behind the craft.
+                  </Text>
+                </>
+              )}
+            </View>
+          </>
+        )}
         {props.coverUrl && !props.introVideoUrl ? (
           <View
             pointerEvents="none"
@@ -219,7 +264,10 @@ export function BusinessProfileHeader(props: Props) {
             importantForAccessibility="no-hide-descendants"
             style={styles.coverExpand}
           >
-            <GlassBackdrop variant="media" radius={glassTokens.radius.control} />
+            <GlassBackdrop
+              variant="media"
+              radius={glassTokens.radius.control}
+            />
             <AppIcon name="images" size={16} color="#FFFFFF" />
           </View>
         ) : null}
@@ -250,19 +298,25 @@ export function BusinessProfileHeader(props: Props) {
                 ]}
               >
                 <Text style={[styles.initials, { color: props.brand.accent }]}>
-                  {businessInitials(props.name)}
+                  {directory ? props.initials : businessInitials(props.name)}
                 </Text>
               </View>
             )}
           </LogoFrame>
-          {props.reviewStatus ? (
-            <View style={[styles.approved, { backgroundColor: props.brand.soft }]}>
+          {directory ? (
+            <View style={styles.directoryBadge}>{props.badge}</View>
+          ) : props.reviewStatus ? (
+            <View
+              style={[styles.approved, { backgroundColor: props.brand.soft }]}
+            >
               <AppIcon
                 name={props.reviewStatus === 'approved' ? 'verified' : 'clock'}
                 size={14}
                 color={props.brand.accent}
               />
-              <Text style={[styles.approvedText, { color: props.brand.accent }]}>
+              <Text
+                style={[styles.approvedText, { color: props.brand.accent }]}
+              >
                 {props.reviewStatus === 'approved'
                   ? 'Admin Approved'
                   : 'Pending admin review'}
@@ -277,53 +331,65 @@ export function BusinessProfileHeader(props: Props) {
           {props.name}
         </Text>
         {props.tagline ? (
-          <Text style={[styles.tagline, { color: muted }]}>{props.tagline}</Text>
-        ) : null}
-        <View style={styles.facts}>
-          {props.reviewCount > 0 && props.rating !== null ? (
-            <View style={styles.fact}>
-              <AppIcon name="star" size={14} color={props.brand.accent} />
-              <Text style={[styles.factStrong, { color: ink }]}>
-                {props.rating.toFixed(1)}
-              </Text>
-              <Text style={[styles.factText, { color: muted }]}>
-                ({props.reviewCount})
-              </Text>
-            </View>
-          ) : null}
-          {props.location ? (
-            <View style={[styles.fact, { flexShrink: 1 }]}>
-              <AppIcon name="location" size={14} color={muted} />
-              <Text style={[styles.factText, { color: muted, flexShrink: 1 }]}>
-                {props.location}
-                {props.distance ? ` · ${props.distance}` : ''}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <View style={styles.hours}>
-          <View
-            style={[
-              styles.statusDot,
-              { backgroundColor: props.statusOpen ? '#3C8A64' : muted },
-            ]}
-          />
-          <Text
-            style={[
-              styles.status,
-              {
-                color: props.statusOpen ? (dark ? '#94D6AD' : '#34634B') : muted,
-              },
-            ]}
-          >
-            {props.status}
+          <Text style={[styles.tagline, { color: muted }]}>
+            {props.tagline}
           </Text>
-          {props.hours ? (
-            <Text style={[styles.factText, { color: muted, flexShrink: 1 }]}>
-              {props.hours}
+        ) : null}
+        {!directory || props.location || props.reviewCount > 0 ? (
+          <View style={styles.facts}>
+            {props.reviewCount > 0 && props.rating !== null ? (
+              <View style={styles.fact}>
+                <AppIcon name="star" size={14} color={props.brand.accent} />
+                <Text style={[styles.factStrong, { color: ink }]}>
+                  {props.rating.toFixed(1)}
+                </Text>
+                <Text style={[styles.factText, { color: muted }]}>
+                  ({props.reviewCount})
+                </Text>
+              </View>
+            ) : null}
+            {props.location ? (
+              <View style={[styles.fact, { flexShrink: 1 }]}>
+                <AppIcon name="location" size={14} color={muted} />
+                <Text
+                  style={[styles.factText, { color: muted, flexShrink: 1 }]}
+                >
+                  {props.location}
+                  {props.distance ? ` · ${props.distance}` : ''}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {directory ? null : (
+          <View style={styles.hours}>
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: props.statusOpen ? '#3C8A64' : muted },
+              ]}
+            />
+            <Text
+              style={[
+                styles.status,
+                {
+                  color: props.statusOpen
+                    ? dark
+                      ? '#94D6AD'
+                      : '#34634B'
+                    : muted,
+                },
+              ]}
+            >
+              {props.status}
             </Text>
-          ) : null}
-        </View>
+            {props.hours ? (
+              <Text style={[styles.factText, { color: muted, flexShrink: 1 }]}>
+                {props.hours}
+              </Text>
+            ) : null}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -350,6 +416,7 @@ const styles = StyleSheet.create({
     right: 60,
     gap: 9,
   },
+  doctorCaption: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   coverEyebrow: {
     color: '#F9F2E2',
     fontSize: 10,
@@ -388,6 +455,7 @@ const styles = StyleSheet.create({
   logo: { width: 82, height: 82, borderRadius: 21 },
   logoFallback: { alignItems: 'center', justifyContent: 'center' },
   initials: { fontSize: 28, fontWeight: '600', letterSpacing: -1 },
+  directoryBadge: { marginTop: 34, flexShrink: 1 },
   approved: {
     flexDirection: 'row',
     alignItems: 'center',

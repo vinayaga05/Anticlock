@@ -135,7 +135,7 @@ export function ProviderCardMedia({
       style={
         detail
           ? StyleSheet.absoluteFill
-          : [styles.media, { backgroundColor: theme.colors.primarySoft }]
+          : [providerThumbnailStyle, { backgroundColor: theme.colors.primarySoft }]
       }
     >
       {placeholder ?? (
@@ -264,3 +264,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#0008',
   },
 });
+
+export const providerThumbnailStyle = styles.media;

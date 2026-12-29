@@ -40,6 +40,7 @@ import { isApiEnabled } from '@/shared/api/config';
 import { useMyInterestsQuery } from '@/features/interests/hooks/useInterestPreferences';
 import { InterestSelectionScreen } from '@/features/interests/screens/InterestSelectionScreen';
 import { SearchScreen } from '@/features/booking/screens/SearchScreen';
+import { DirectoryDoctorProfileScreen } from '@/features/needs/screens/DirectoryDoctorProfileScreen';
 import { LocalDirectoryScreen } from '@/features/needs/screens/LocalDirectoryScreen';
 import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
 import { useIncomingReferralLinks } from '@/features/referrals/incomingReferral';
@@ -305,6 +306,11 @@ export function RootNavigator() {
               component={ProfileRouteScreen}
               options={{ headerShown: false }}
             />
+            <Stack.Screen
+              name="DirectoryDoctorProfile"
+              component={DirectoryDoctorProfileScreen}
+              options={{ headerShown: false }}
+            />
             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} options={{ headerShown: false }} />
             <Stack.Screen name="ProfileConnections" component={ProfileConnectionsScreen} options={{ headerShown: false }} />
             <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsScreenTitle(route.params.surface) })} />
@@ -431,12 +437,12 @@ export function RootNavigator() {
             <Stack.Screen
               name="ServiceTree"
               component={ServiceTreeScreen}
-              options={{ title: 'Services' }}
+              options={{ title: 'Services', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }}
             />
             <Stack.Screen
               name="ServiceCategory"
               component={ServiceCategoryScreen}
-              options={{ title: 'Category' }}
+              options={{ title: 'Category', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }}
             />
             <Stack.Screen
               name="UniversalDetail"

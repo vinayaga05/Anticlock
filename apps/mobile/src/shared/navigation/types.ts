@@ -1,3 +1,4 @@
+import type { DirectoryListing } from '@/shared/api/localDirectory';
 import type { ReelItem } from '@/shared/types';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { ChatRichPayload, FollowSuggestionsSurface, GroupProfile } from '@anticlock/contracts';
@@ -39,6 +40,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
   LocalDirectory: undefined;
+  DirectoryDoctorProfile: { listing: DirectoryListing; distanceKm?: number };
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
   BusinessBooking: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search' | 'profile' };
   BusinessManage: { providerId: string; section?: 'profile' | 'services' | 'analytics' };

@@ -1,3 +1,4 @@
+jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('@/features/assistant/search/SearchFilterChips', () => ({ SearchFilterChips: () => null }));
 jest.mock('@/features/assistant/search/providerSearch', () => ({
   filterProviderResults: (providers: unknown[]) => providers,
@@ -13,6 +14,10 @@ import { getAllCategories } from '@/shared/data/services';
 import { getCatalogSnapshot, setCatalogSnapshot } from '@/shared/data/services/catalogState';
 const mockNavigate = jest.fn();
 const mockGetPosition = jest.fn();
+const mockPlace = jest.fn();
+jest.mock('@/features/provider-onboarding/utils/placeSearch', () => ({
+  searchPlace: (area:string) => mockPlace(area),
+}));
 jest.mock('@/features/business-profile/businessLocation', () => ({
   locateBusinessViewer: () => mockGetPosition(),
 }));
@@ -20,18 +25,23 @@ let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
 let mockSearchQuery = '';
 let mockDirectoryListings: any[] = [];
+const mockRefetchDoctors = jest.fn();
+let mockMapped: any[] = [];
+const mockDirectoryParams = jest.fn();
 jest.mock('@/shared/api/localDirectory', () => ({
+  useMappedDoctorPractices: (enabled: boolean) => ({ data: enabled ? mockMapped : undefined, refetch: jest.fn() }),
   useLocalDirectory: (filters: unknown, enabled: boolean) => ({
+    input: mockDirectoryParams(filters, enabled),
     data: enabled ? { pages: [{ data: mockDirectoryListings }] } : undefined,
     hasNextPage: false,
+    refetch: mockRefetchDoctors,
   }),
 }));
 jest.mock('@/shared/hooks/useDebouncedValue', () => ({
   useDebouncedValue: (value: string) => value,
 }));
-jest.mock('@/features/needs/screens/LocalDirectoryScreen', () => ({
-  ListingCard: (props: any) => require('react').createElement('directory-doctor', props),
-  ListingDetails: (props: any) => require('react').createElement('directory-details', props),
+jest.mock('@/features/needs/components/DirectoryDoctorCard', () => ({
+  DirectoryDoctorCard: (props: any) => require('react').createElement('directory-doctor', props),
 }));
 const mockRefetchService = jest.fn();
 let mockServiceAd: { id: string; title: string; imageUrl: string } | null;
@@ -111,8 +121,12 @@ beforeEach(() => {
   mockProviders = [];
   mockSearchQuery = '';
   mockDirectoryListings = [];
+  mockMapped = [];
+  mockGetPosition.mockReset().mockReturnValue(new Promise(() => {}));
+  mockPlace.mockReset().mockReturnValue(new Promise(() => {}));
   mockServiceAd = null;
   mockRefetchService.mockClear();
+  mockRefetchDoctors.mockClear();
   mockMarketplaceUsesApi = true;
   mockNavigate.mockClear();
 });
@@ -133,7 +147,11 @@ test('shows published directory doctors in Doctors and opens their details', () 
   expect(doctor.props.listing.name).toBe('Dr Example');
   expect(tree.root.findAllByType('empty-state' as any)).toHaveLength(0);
   Renderer.act(() => doctor.props.onPress());
-  expect(tree.root.findByType('directory-details' as any).props.listing.id).toBe('practice-1');
+  expect(mockNavigate).toHaveBeenCalledWith('DirectoryDoctorProfile', {
+    listing: mockDirectoryListings[0],
+  });
+  Renderer.act(() => tree.root.findByType(RefreshControl).props.onRefresh());
+  expect(mockRefetchDoctors).toHaveBeenCalledTimes(1);
 });
 test('Doctors skips specialties and shows real provider cards with normal search and near-you filters', () => {
   mockProviders = [
@@ -164,14 +182,15 @@ test('Doctors skips specialties and shows real provider cards with normal search
     categoryId: 'health.doctors',
   });
 });
-test('applies a PIN without accessing GPS and limits the next search to the selected radius', async () => {
+test('applies a PIN without another GPS request and limits the next search to the selected radius', async () => {
   render();
   const showLocation=()=>Renderer.act(()=>tree.root.findByType('filter-pills' as any).props.onChange('near'));
   showLocation();
   const field=()=>tree.root.findByProps({accessibilityLabel:'City, area or PIN'});
   Renderer.act(()=>field().props.onChangeText('605001'));
   Renderer.act(()=>field().props.onSubmitEditing());
-  expect(mockGetPosition).not.toHaveBeenCalled();
+  expect(mockGetPosition).toHaveBeenCalledTimes(1);
+  expect(mockPlace).toHaveBeenCalledWith('605001, India');
   expect(useMarketplaceProvidersQuery).toHaveBeenLastCalledWith(expect.objectContaining({
     discovery:expect.objectContaining({areaLabel:'605001',sort:'relevance'}),
   }));
@@ -314,4 +333,56 @@ test('collapses the ad slot when the banner image cannot load', () => {
   const image = tree.root.findAllByType(Image).find(node => node.props.accessibilityLabel === 'Live banner');
   Renderer.act(() => image!.props.onError());
   expect(tree.root.findAllByProps({ testID: 'service-ad' })).toHaveLength(0);
+});
+
+test('Doctors requests the current location, sorts across both sources and applies district and ward with a name', async () => {
+  mockGetPosition.mockResolvedValueOnce({latitude:13.038, longitude:80.26});
+  mockSearchQuery='Dr Test';
+  mockProviders=[{id:'p',name:'Test',type:'doctor',location:{latitude:13.91,longitude:80.26}}];
+  mockMapped=[{id:'mapped',name:'Dr Test',district:'Chennai',category:'Doctors',ward:'123',latitude:13.038,longitude:80.261}];
+  mockDirectoryListings=[{id:'registration',name:'Test',district:'Chennai',category:'TNMC registration record'}];
+  await Renderer.act(async () => {tree = Renderer.create(<ServiceCategoryScreen />);});
+  const cards = () => tree.root.findAll(node=>['provider-card','directory-doctor'].includes(node.type as string));
+  expect(cards().map(card=>card.props.provider?.id || card.props.listing.id)).toEqual(['mapped','p','registration']);
+  Renderer.act(()=>tree.root.findByType('filter-pills' as any).props.onChange('district'));
+  Renderer.act(()=>tree.root.findByProps({accessibilityLabel:'District'}).props.onChangeText('chennai'));
+  Renderer.act(()=>tree.root.findByProps({accessibilityLabel:'Ward number or LGD code'}).props.onChangeText('0123'));
+  Renderer.act(()=>tree.root.findByProps({title:'Apply filters'}).props.onPress());
+  expect(mockDirectoryParams).toHaveBeenLastCalledWith({kind:'practice',q:'Test',district:'Chennai',ward:'123'},true);
+  expect(cards().map(card=>card.props.listing.id)).toEqual(['mapped']);
+});
+
+test('waits for GPS before first ranking and keeps a manually chosen city when a ward is applied', async () => {
+  let resolvePosition!: (point: {latitude: number; longitude: number}) => void;
+  mockGetPosition.mockReturnValueOnce(new Promise(resolve => {resolvePosition=resolve;}));
+  mockMapped = [13.04, 13.06].map((latitude, i) => ({
+    id: String(i), name: 'Doctor ' + i, category: 'Doctors', district: 'Chennai',
+    latitude, longitude: 80.26, ward: String(123 + i),
+  }));
+  const ids = () => tree.root.findAllByType('directory-doctor' as any).map(node => node.props.listing.id);
+  const select = (id: string) => Renderer.act(() => tree.root.findByType('filter-pills' as any).props.onChange(id));
+  render();
+  expect(ids()).toEqual([]);
+  await Renderer.act(async () => resolvePosition({latitude:13.06, longitude:80.26}));
+  expect(ids()).toEqual(['1','0']);
+  mockPlace.mockResolvedValueOnce({latitude:13.04, longitude:80.26});
+  select('near');
+  const input = () => tree.root.findByProps({accessibilityLabel:'City, area or PIN'});
+  Renderer.act(() => input().props.onChangeText('Chennai'));
+  await Renderer.act(async () => input().props.onSubmitEditing());
+  expect(ids()).toEqual(['0','1']);
+  select('district');
+  expect(tree.root.findByProps({accessibilityLabel:'District'}).props.value).toBe('Chennai');
+  Renderer.act(() => tree.root.findByProps({accessibilityLabel:'Ward number or LGD code'}).props.onChangeText('123'));
+  Renderer.act(() => tree.root.findByProps({title:'Apply filters'}).props.onPress());
+  expect(ids()).toEqual(['0']);
+  expect(tree.root.findByType('directory-doctor' as any).props.distanceKm).toBe(0);
+  expect(mockGetPosition).toHaveBeenCalledTimes(1);
+});
+
+test('location permission denial leaves searchable entries available without distance', async () => {
+  mockGetPosition.mockRejectedValueOnce(new Error('denied'));
+  mockMapped = [{id:'clinic', name:'Dr Test',category:'Doctors', latitude:13.038,longitude:80.261}];
+  await Renderer.act(async () => {tree = Renderer.create(<ServiceCategoryScreen />);});
+  expect(tree.root.findByType('directory-doctor' as any).props.distanceKm).toBeUndefined();
 });

@@ -170,15 +170,9 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
               <DirectoryRating listing={listing} />
             </ProfileSection>
           ) : null}
-          <ProfileSection
-            number={listing.rating != null ? '03' : '02'}
-            title="Sources and licenses"
-            colors={colors}
-          >
-            <View style={styles.fact}>
-              <DirectorySources listing={listing} />
-            </View>
-          </ProfileSection>
+          <View style={styles.fact}>
+            <DirectorySources listing={listing} />
+          </View>
         </View>
       </ScrollView>
       {compact ? (

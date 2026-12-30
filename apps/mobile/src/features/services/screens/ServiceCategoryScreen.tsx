@@ -2,6 +2,7 @@ import { areaTitle,useServiceArea } from '@/features/needs/useServiceArea';
 import { MapToggle,ProviderMap } from '@/features/needs/components/ProviderMap';
 import { DirectoryResults } from '@/features/needs/components/ServiceDirectorySection';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+import type { MarketplaceProvider } from '@/shared/data/services/serviceTypes';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Keyboard, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -46,7 +47,7 @@ import { ProductCard } from '@/features/services/components/ProductCard';
 import { ServiceCategoryGrid } from '@/features/services/components/ServiceCategoryGrid';
 import { RootStackParamList } from '@/shared/navigation/types';
 import { usePlaceOrigin, useDoctorSearch } from '@/features/needs/useDoctorSearch';
-import { districtName, doctorQuery, rankDoctors, withDoctorWard, practiceSpecialty, type DoctorRow } from '@/features/needs/doctorSearch';
+import { districtName, doctorQuery, rankDoctors, practiceSpecialty, type DoctorRow } from '@/features/needs/doctorSearch';
 import { DoctorAreaFilter } from '@/features/needs/components/DoctorAreaFilter';
 import { businessDistance,businessDistanceKm,validPoint } from '@/features/business-profile/businessProfileModel';
 import { DirectoryDoctorCard } from '@/features/needs/components/DirectoryDoctorCard';
@@ -58,11 +59,29 @@ function matchesQuery(query: string, ...values: Array<string | undefined>) {
   return !query || values.some(value => value?.toLowerCase().includes(query));
 }
 
+function providerTypes(provider: MarketplaceProvider) {
+  return (provider.categoryIds ?? [])
+    .filter(id => id.startsWith('health.doctors.'))
+    .map(id => getCategory(id)?.name.toLowerCase())
+    .filter((name): name is string => !!name);
+}
+
 export function ServiceCategoryScreen() {
+  const route = useRoute<RouteProp<RootStackParamList, 'ServiceCategory'>>();
+  const { categoryId, q, areaLabel, sort } = route.params;
+  // A second deep link can reuse the current screen with a new search.
+  return (
+    <ServiceCategoryResults
+      key={JSON.stringify([categoryId, q, areaLabel, sort])}
+      route={route}
+    />
+  );
+}
+
+function ServiceCategoryResults({ route }: { route: RouteProp<RootStackParamList, 'ServiceCategory'> }) {
   useCatalogSnapshot();
   const theme = useTheme();
   const navigation = useNavigation<any>();
-  const route = useRoute<RouteProp<RootStackParamList, 'ServiceCategory'>>();
   const {
     categoryId,
     treeId: routeTreeId,
@@ -225,11 +244,6 @@ export function ServiceCategoryScreen() {
     [filters.availability, candidates, availability.data],
   );
   const specialties = new Set(childCategories.map(c => c.name.toLowerCase()));
-  const providerTypes = (p: (typeof providers)[number]) =>
-    (p.categoryIds ?? [])
-      .filter(id => id.startsWith('health.doctors.'))
-      .map(id => getCategory(id)?.name.toLowerCase())
-      .filter((name): name is string => !!name);
   if (isDoctors) {
     directory.mapped.forEach(row => {
       const type = practiceSpecialty(row);
@@ -597,7 +611,7 @@ export function ServiceCategoryScreen() {
         pills={[{id:'',label:'All specialists'},...Array.from(specialties).sort().map(id=>({id,label:id.charAt(0).toUpperCase()+id.slice(1)}))]}/>}
       {editDistrict && <DoctorAreaFilter
         current={{...area,district:filters.district??districtName(filters.areaLabel)}}
-        extra={directory.mapped.map(withDoctorWard)}
+        extra={isDoctors ? directory.mapped : undefined}
         onClose={()=>setEditDistrict(false)}
         onCurrent={()=>{clearManualArea();location.current();setEditDistrict(false);}}
         onApply={choice=>{

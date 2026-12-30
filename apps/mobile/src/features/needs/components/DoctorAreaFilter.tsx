@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Keyboard,
   ScrollView,
@@ -16,6 +16,9 @@ import {
 import { districtName, districts, mappedWard } from '../doctorSearch';
 import type { ServiceArea } from '../useServiceArea';
 import { validPoint } from '@/features/business-profile/businessProfileModel';
+
+const pageSize = 30;
+const areaNames = new Intl.Collator('en', { numeric: true });
 
 export function areaOptions(rows: AreaRecord[], district: string) {
   const options = new Map<string, ServiceArea>();
@@ -48,8 +51,9 @@ export function areaOptions(rows: AreaRecord[], district: string) {
         add(locality, { locality });
     }
   }
-  return Array.from(options).sort(([a], [b]) =>
-    a.localeCompare(b, 'en', { numeric: true }),
+  return Array.from(options).sort(
+    ([a, first], [b, second]) =>
+      Number(!!second.ward) - Number(!!first.ward) || areaNames.compare(a, b),
   );
 }
 
@@ -58,7 +62,7 @@ export function DoctorAreaFilter({
   onApply,
   onClose,
   onCurrent,
-  extra = [],
+  extra,
   children,
 }: {
   current: ServiceArea;
@@ -71,17 +75,37 @@ export function DoctorAreaFilter({
   const { colors, typography, spacing, radius } = useTheme();
   const [district, setDistrict] = useState(current.district ?? '');
   const [term, setTerm] = useState('');
+  const [page, setPage] = useState(0);
   const selected = districtName(district);
   const areas = useDirectoryAreas(selected);
-  const options = selected
-    ? areaOptions(
-        [
-          ...(areas.data ?? []),
-          ...extra.filter(row => districtName(row.district) === selected),
-        ],
-        selected,
+  // Chennai has thousands of localities. Search the complete district, but
+  // keep the number of native controls inside the nested scroll view bounded.
+  const options = useMemo(() => {
+    if (!selected) return [];
+    const rows = extra?.filter(row => districtName(row.district) === selected);
+    return areaOptions([...(areas.data ?? []), ...(rows ?? [])], selected);
+  }, [areas.data, extra, selected]);
+  const number = term
+    .trim()
+    .replace(/^(ward|lgd)\s*/i, '')
+    .replace(/^0+(?=\d)/, '');
+  const exact = /^[1-9]\d*$/.test(number)
+    ? options.find(
+        ([, area]) => area.ward === number || area.wardLabel === number,
       )
-    : [];
+    : undefined;
+  const matches = useMemo(() => {
+    const query = term.trim().toLowerCase();
+    if (!query) return options;
+    const results = options.filter(
+      option => option !== exact && option[0].toLowerCase().includes(query),
+    );
+    return exact ? [exact, ...results] : results;
+  }, [term, options, exact]);
+  const changeTerm = (value: string) => {
+    setTerm(value);
+    setPage(0);
+  };
   const apply = (area: ServiceArea) => {
     Keyboard.dismiss();
     onApply(area);
@@ -110,10 +134,6 @@ export function DoctorAreaFilter({
       </Text>
     </Pressable>
   );
-  const number = term
-    .trim()
-    .replace(/^(ward|lgd)\s*/i, '')
-    .replace(/^0+(?=\d)/, '');
   return (
     <View
       style={{
@@ -137,7 +157,7 @@ export function DoctorAreaFilter({
         maxLength={100}
         onChangeText={value => {
           setDistrict(value);
-          setTerm('');
+          changeTerm('');
         }}
       />
       {!selected ? (
@@ -160,7 +180,7 @@ export function DoctorAreaFilter({
             {item('All ' + selected, () => apply({ district: selected }))}
             {item('Change district', () => {
               setDistrict('');
-              setTerm('');
+              changeTerm('');
             })}
           </View>
           <TextInput
@@ -170,7 +190,7 @@ export function DoctorAreaFilter({
             accessibilityLabel="Ward number or LGD code"
             value={term}
             maxLength={100}
-            onChangeText={setTerm}
+            onChangeText={changeTerm}
           />
           {areas.isFetching ? (
             <Text style={{ color: colors.textSecondary }}>Loading areas…</Text>
@@ -183,27 +203,29 @@ export function DoctorAreaFilter({
             />
           )}
           <ScrollView
+            key={JSON.stringify([selected, term, page])}
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             style={{ maxHeight: 200 }}
           >
-            {options
-              .filter(([label]) =>
-                label.toLowerCase().includes(term.trim().toLowerCase()),
-              )
+            {matches
+              .slice(page * pageSize, (page + 1) * pageSize)
               .map(([label, choice]) => item(label, () => apply(choice)))}
           </ScrollView>
+          {matches.length > pageSize && (
+            <View
+              style={{ flexDirection: 'row', justifyContent: 'space-between' }}
+            >
+              {page > 0 && item('Previous areas', () => setPage(page - 1))}
+              {(page + 1) * pageSize < matches.length &&
+                item('More areas', () => setPage(page + 1))}
+            </View>
+          )}
           {/^[1-9]\d*$/.test(number) && (
             <Button
               title="Apply filters"
               onPress={() =>
-                apply(
-                  options.find(
-                    ([label, a]) =>
-                      a.ward === number ||
-                      label.split(' · ')[0] === 'Ward ' + number,
-                  )?.[1] ?? { district: selected, ward: number },
-                )
+                apply(exact?.[1] ?? { district: selected, ward: number })
               }
             />
           )}

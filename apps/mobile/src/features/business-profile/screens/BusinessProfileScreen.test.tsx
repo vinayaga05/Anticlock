@@ -25,6 +25,7 @@ const mockBlock = jest.fn();
 const mockReport = jest.fn();
 let mockRouteId = mockBusinessId;
 let mockCategoryId: string | undefined;
+let mockDiscoverySurface: 'needs' | 'search' | undefined;
 let mockCurrentUser = mockCustomerId;
 let mockActive = {
   id: mockCustomerId,
@@ -49,7 +50,7 @@ jest.mock('@react-navigation/native', () => ({
     goBack: mockBack,
     canGoBack: () => true,
   }),
-  useRoute: () => ({ params: { providerId: mockRouteId, categoryId: mockCategoryId } }),
+  useRoute: () => ({ params: { providerId: mockRouteId, categoryId: mockCategoryId, discoverySurface: mockDiscoverySurface } }),
   useFocusEffect: jest.fn(),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -188,6 +189,7 @@ const press = async (label: string) => {
 beforeEach(() => {
   mockRouteId = mockBusinessId;
   mockCategoryId = undefined;
+  mockDiscoverySurface = undefined;
   mockCurrentUser = mockCustomerId;
   mockActive = { id: mockCustomerId, type: 'user', name: 'Customer' };
   mockBusiness = businessFixture();
@@ -386,6 +388,22 @@ test('approved products and events use their exact detail destinations', async (
   expect(mockNavigate).toHaveBeenLastCalledWith('EventDetail', {
     eventId: 'event-1',
   });
+});
+test('Needs hides both catalogs and product creation while keeping service management', () => {
+  mockDiscoverySurface = 'needs';
+  mockBusiness = businessFixture({
+    viewer: {
+      ...mockBusiness.viewer, role: 'owner', isOwner: true,
+      canManage: true, canEditServices: true, canPublish: true,
+    },
+    products: [{ id: 'mat', name: 'Movement mat', price: 1200, inventory: 3, imageUrl: null }],
+    merchantProducts: [{ name: 'Box', url: 'https://merchant.example/box', checkedAt: '2026-12-30' }],
+  });
+  render();
+  expect(renderedText()).not.toMatch(/Online products|Movement mat|merchant site|Approved products/);
+  expect(actions('Add Product')).toHaveLength(0);
+  expect(actions('View Movement mat')).toHaveLength(0);
+  expect(actions('Manage services').length).toBeGreaterThan(0);
 });
 test('shows a matched online catalog separately from bookings and seller checkout', () => {
   mockBusiness = businessFixture({

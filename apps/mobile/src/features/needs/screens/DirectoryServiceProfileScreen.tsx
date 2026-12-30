@@ -1,8 +1,6 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useDirectoryGoogle } from '@/features/services/components/ProviderGoogle';
 import { GoogleRating } from '@/shared/components/GoogleRating';
-import { MerchantProduct } from '@/features/shop/components/MerchantProduct';
-import { shopWebsite } from '@/features/shop/shopPresentation';
 import { ProviderPin } from '../components/ProviderMap';
 import React, { useState } from 'react';
 import { Linking, Alert, Text, View, StatusBar } from 'react-native';
@@ -62,10 +60,6 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
       listing.latitude != null &&
       listing.longitude != null,
   );
-  const products =
-    listing?.merchantProducts?.filter(p =>
-      shopWebsite(p.url)?.startsWith('https://'),
-    ) ?? [];
   if (!listing)
     return (
       <ScreenContainer>
@@ -160,18 +154,8 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
           onBack={navigation.goBack}
         />
         <View style={[profileStyles.sections, { paddingTop: 16 }]}>
-          {products.length > 0 && (
-            <ProfileSection number="01" title="Online products" colors={colors}>
-              {products.map(product => (
-                <MerchantProduct key={product.url} product={product} />
-              ))}
-              <Text style={[theme.typography.caption, { color: colors.muted }]}>
-                Confirm current prices and branch stock with the merchant.
-              </Text>
-            </ProfileSection>
-          )}
           <ProfileSection
-            number={products.length ? '02' : '01'}
+            number="01"
             title="Provider details"
             colors={colors}
           >
@@ -231,7 +215,7 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
           </ProfileSection>
           {listing.rating != null && (
             <ProfileSection
-              number={products.length ? '03' : '02'}
+              number="02"
               title="Customer rating"
               colors={colors}
             >

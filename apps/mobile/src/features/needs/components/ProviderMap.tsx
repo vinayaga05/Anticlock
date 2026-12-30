@@ -110,9 +110,15 @@ export function ProviderMap({
           key={JSON.stringify(region)}
           accessibilityLabel={accessibilityLabel ?? (profile ? 'Provider location' : 'Service map')}
           provider={PROVIDER_GOOGLE}
-          initialRegion={region}
+          initialRegion={profile ? undefined : region}
+          initialCamera={profile ? {
+            center: pins[0].coordinate,
+            zoom: 15,
+            heading: 0,
+            pitch: 0,
+            altitude: 1200,
+          } : undefined}
           style={StyleSheet.absoluteFill}
-          liteMode={profile}
           scrollEnabled={!profile}
           zoomEnabled={!profile}
           toolbarEnabled={false}

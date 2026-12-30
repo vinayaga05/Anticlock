@@ -27,6 +27,7 @@ jest.mock('@/features/business-profile/businessLocation', () => ({
 let mockCategoryId = 'health.doctors';
 let mockProviders: any[] = [];
 let mockSearchQuery = '';
+let mockRouteQuery: string | undefined;
 let mockDirectoryListings: any[] = [];
 const mockRefetchDoctors = jest.fn();
 let mockMapped: any[] = [];
@@ -59,7 +60,7 @@ let mockMarketplaceUsesApi = true;
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, setOptions: jest.fn() }),
   useRoute: () => ({
-    params: { treeId: 'health', categoryId: mockCategoryId },
+    params: { treeId: 'health', categoryId: mockCategoryId, q: mockRouteQuery },
   }),
 }));
 jest.mock(
@@ -67,10 +68,9 @@ jest.mock(
   () => require('@/test/componentMocks').themeModule,
 );
 jest.mock('@/shared/hooks/useSearchScrollRestoration', () => ({
-  useSearchScrollRestoration: () => ({
-    searchQuery: mockSearchQuery,
-    onChangeText: jest.fn(),
-  }),
+  useSearchScrollRestoration: (initial: string) =>
+    jest.requireActual('@/shared/hooks/useSearchScrollRestoration')
+      .useSearchScrollRestoration(initial || mockSearchQuery),
 }));
 jest.mock('@/shared/api/marketplaceHooks', () => ({
   isMarketplaceProviderId: () => true,
@@ -123,6 +123,7 @@ beforeEach(() => {
   mockCategoryId = 'health.doctors';
   mockProviders = [];
   mockSearchQuery = '';
+  mockRouteQuery = undefined;
   mockDirectoryListings = [];
   mockMapped = [];
   mockGetPosition.mockReset().mockReturnValue(new Promise(() => {}));
@@ -143,6 +144,19 @@ function render() {
     tree = Renderer.create(<ServiceCategoryScreen />);
   });
 }
+test('a new service link replaces the previous category search on the same screen', () => {
+  mockCategoryId = 'rooms.cake_sweet_stall';
+  mockRouteQuery = 'Adyar';
+  render();
+  const search = () => tree.root.findByType('search-input' as any).props;
+  expect(search().value).toBe('Adyar');
+  Renderer.act(() => search().onChangeText('Local edit'));
+  expect(search().value).toBe('Local edit');
+  mockCategoryId = 'rooms.hotel';
+  mockRouteQuery = 'Taj';
+  Renderer.act(() => tree.update(<ServiceCategoryScreen />));
+  expect(search().value).toBe('Taj');
+});
 test('shows published directory doctors in Doctors and opens their details', () => {
   mockDirectoryListings = [{ id: 'practice-1', name: 'Dr Example', kind: 'practice' }];
   render();

@@ -20,6 +20,7 @@ const mockReverse = jest.fn(),
   mockNear = jest.fn(),
   mockFilters = jest.fn();
 let mockResult: any;
+let mockAreas: object[] = [];
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
@@ -50,6 +51,7 @@ jest.mock('@/features/business-profile/businessLocation', () => ({
 jest.mock('@/shared/api/serviceDirectory', () => ({
   useDirectoryAreas: () => ({
     data: [
+      ...mockAreas,
       { ward: '138', latitude: 13, longitude: 80 },
       { ward: '139' },
       { searchArea: 'Adyar', latitude: 13.1, longitude: 80.2 },
@@ -71,13 +73,12 @@ const fixture = (id: string, type: string, name: string) => ({
 });
 beforeEach(() => {
   jest.clearAllMocks();
-  mockReverse
-    .mockReset()
-    .mockResolvedValue({
-      state: 'Tamil Nadu',
-      district: 'Chennai',
-      area: 'Adyar',
-    });
+  mockAreas = [];
+  mockReverse.mockReset().mockResolvedValue({
+    state: 'Tamil Nadu',
+    district: 'Chennai',
+    area: 'Adyar',
+  });
   mockNear.mockReset().mockReturnValue(new Promise(() => {}));
   mockResult = {
     data: {
@@ -174,6 +175,35 @@ test('selects a district then changes ward, locality and district scope', () => 
       locality: undefined,
       radiusKm: undefined,
     }),
+  );
+});
+test('pages large districts and searches all localities and numeric wards', () => {
+  mockAreas = [
+    ...Array.from({ length: 200 }, (_, i) => ({
+      ward: String(i + 1),
+      wardCode: String(i + 1000),
+    })),
+    ...Array.from({ length: 5600 }, (_, i) => ({ searchArea: 'Street ' + i })),
+  ];
+  render();
+  press('Location');
+  pick('Chennai');
+  expect(text()).toContain('Ward 1 · 1000');
+  expect(text()).not.toContain('Ward 31 · 1030');
+  pick('More areas');
+  expect(text()).toContain('Ward 31 · 1030');
+  const search = (term: string) =>
+    Renderer.act(() =>
+      tree.root
+        .findByProps({ accessibilityLabel: 'Ward number or LGD code' })
+        .props.onChangeText(term),
+    );
+  search('Street 5599');
+  expect(text()).toContain('Street 5599');
+  search('054');
+  pick('Ward 54 · 1053');
+  expect(mockFilters).toHaveBeenLastCalledWith(
+    expect.objectContaining({ district: 'Chennai', ward: '1053' }),
   );
 });
 test('denied GPS preserves browsing and current location retries with a district filter', async () => {

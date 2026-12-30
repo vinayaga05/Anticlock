@@ -180,7 +180,7 @@ test('shows recorded hours and a pin at the supplied coordinates', () => {
   expect(tree.root.findAllByProps({ label: 'Get directions' })).toHaveLength(0);
 });
 
-test('shows a matched Google branch and dated merchant images and amounts without inventing missing prices', () => {
+test('Needs keeps Google details and skips the shop catalog even when supplied', () => {
   mockGoogle = {
     rating: 4,
     userRatingCount: 4900,
@@ -200,12 +200,6 @@ test('shows a matched Google branch and dated merchant images and amounts withou
           imageUrl: 'https://merchant.test/photo.jpg',
           price: { paise: 20476, variant: '250 g', observedOn: '2026-12-30' },
         },
-        {
-          name: 'Mysore pak',
-          url: 'https://merchant.test/regular',
-          unavailableOn: '2026-12-30',
-        },
-        { name: 'Invalid merchant', url: 'javascript:bad' },
       ],
     },
   };
@@ -214,13 +208,16 @@ test('shows a matched Google branch and dated merchant images and amounts withou
   expect(header.props.directoryPhoto).toBe(mockGoogle.photo);
   expect(header.props.googleRating.props.google).toBe(mockGoogle);
   expect(header.props.rating).toBeNull();
-  expect(text()).toContain('₹204.76');
-  expect(text()).toContain('250 g');
-  expect(text()).toContain('Unavailable online');
-  expect(text()).not.toContain('Invalid merchant');
-  const image = tree.root.findAll(
+  expect(text()).not.toMatch(/Mysore pak|₹204\.76|merchant site|branch stock/);
+  expect(tree.root.findAll(
     n => n.props.source?.uri === 'https://merchant.test/photo.jpg',
-  )[0];
-  Renderer.act(() => image.props.onError());
-  expect(text()).toContain('₹204.76');
+  )).toHaveLength(0);
+  expect(tree.root.findByType('map-marker' as any).props.coordinate).toEqual({
+    latitude: 11,
+    longitude: 78,
+  });
+  expect(tree.root.findByType('native-map' as any).props.initialCamera).toMatchObject({
+    center: { latitude: 11, longitude: 78 },
+    zoom: 15,
+  });
 });

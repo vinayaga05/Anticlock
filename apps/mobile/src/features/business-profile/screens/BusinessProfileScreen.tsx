@@ -206,6 +206,7 @@ export function BusinessProfileScreen() {
   const reviewsQuery = useBusinessReviewsQuery(providerId, viewer);
   const business = query.data;
   const discoverySurface = route.params.discoverySurface ?? 'profile';
+  const showProducts = discoverySurface !== 'needs';
   const viewedService = useRef<string | undefined>(undefined);
   useFocusEffect(React.useCallback(() => {
     if (query.isError || !business?.services.some(service => service.available) ||
@@ -850,7 +851,7 @@ export function BusinessProfileScreen() {
                   {
                     label: 'Add Product',
                     icon: 'shopping-bag',
-                    show: business.viewer.canPublish,
+                    show: showProducts && business.viewer.canPublish,
                     action: () =>
                       navigation.navigate('CreateExploreProduct', {
                         publisherProfileId: providerId,
@@ -1564,7 +1565,7 @@ export function BusinessProfileScreen() {
               />
             ) : null}
           </Section> : null}
-          {business.merchantProducts?.length ? (
+          {showProducts && business.merchantProducts?.length ? (
             <Section number="08" title="Online products" colors={colors}>
               {business.merchantProducts.map(product => (
                 <MerchantProduct key={product.url} product={product} />
@@ -1574,7 +1575,7 @@ export function BusinessProfileScreen() {
               </Text>
             </Section>
           ) : null}
-          {business.products.length ? (
+          {showProducts && business.products.length ? (
             <Section
               number="08"
               title="Curated by the business."

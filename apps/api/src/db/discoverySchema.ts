@@ -9,6 +9,7 @@ export async function applyDiscoverySchema() {
     'doctor-import',
     'local-directory',
     'local-directory-reference',
+    'local-directory-services',
     ...rows.map((row) => `discovery-${row.extname}`),
   ];
   const scripts = await Promise.all(

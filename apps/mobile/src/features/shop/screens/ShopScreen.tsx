@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Keyboard,
   Platform,
   RefreshControl,
@@ -23,11 +24,9 @@ import { isApiEnabled } from '@/shared/api';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
 import { EmptyState } from '@/shared/components/EmptyState';
-import { GlassSurface } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
-import { ScrollView } from '@/shared/components/ScrollToTop';
 import { SearchBar } from '@/shared/components/SearchBar';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useTabBarBottomInset } from '@/shared/navigation/tabBarInset';
@@ -36,13 +35,19 @@ import type {
   RootStackParamList,
 } from '@/shared/navigation/types';
 import { useCartStore } from '@/shared/store/cartStore';
-import { ShopCard } from '../components/ShopDiscoveryCards';
+import {
+  PopularCategories,
+  ShopCategoryPicker,
+} from '../components/ShopCategories';
+import { gold, ink, useShopColors } from '../shopPresentation';
+import { ShopDirectory } from '../components/ShopDirectory';
 import { ShopLocationPicker } from '../components/ShopLocationPicker';
 import {
   loadShopArea,
   saveShopArea,
   shopAreaLabel,
   useShopDiscovery,
+  useShopDirectory,
   useShopProfile,
   useShopSearch,
   type ShopArea,
@@ -50,6 +55,7 @@ import {
 
 export function ShopScreen() {
   const theme = useTheme();
+  const colors = useShopColors();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<MainTabParamList, 'Shop'>>();
@@ -69,6 +75,42 @@ export function ShopScreen() {
   useEffect(() => {
     if (route.params?.q !== undefined) setQuery(route.params.q);
   }, [route.params?.q]);
+  const [directoryFilter, setDirectoryFilter] = useState('');
+  const [choosingCategory, setChoosingCategory] = useState(false);
+  const home = !query.trim() && !directoryFilter;
+  const selectCategory = (category: string) => {
+    Keyboard.dismiss();
+    setChoosingCategory(false);
+    setDirectoryFilter(category);
+  };
+  const resetBrowse = useCallback(() => {
+    Keyboard.dismiss();
+    setQuery('');
+    setDirectoryFilter('');
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (home || Platform.OS !== 'android') return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        resetBrowse();
+        return true;
+      });
+      return () => back.remove();
+    }, [home, resetBrowse]),
+  );
+  const directory = useShopDirectory(
+    area,
+    search,
+    directoryFilter,
+    !searchPending,
+  );
+  const total = directory.data?.pages[0]?.total;
+  const entries =
+    isApiEnabled && !searchPending
+      ? directory.data?.pages.flatMap(page => page.entries) ?? []
+      : [];
+  // Directory category names are not seller product UUIDs. Keep unrelated sellers out of filtered listings.
+  const showSellers = isApiEnabled && !searchPending && !directoryFilter;
   const discovery = useShopDiscovery(
     {
       ...area,
@@ -77,32 +119,37 @@ export function ShopScreen() {
       limit: 40,
     },
     viewer,
-    isApiEnabled && !searchPending,
+    showSellers,
   );
   // Older cached mixed-discovery responses have no explicit seller type.
   // They must not populate this screen while the server/app is being upgraded.
   const shops = useMemo(
     () =>
-      isApiEnabled && !searchPending
+      showSellers
         ? (discovery.data?.pages[0]?.shops ?? []).filter(
             shop => shop.businessType === 'ECOMMERCE_SELLER',
           )
         : [],
-    [discovery.data, searchPending],
+    [discovery.data, showSellers],
   );
+  const { refetch: refetchSellers } = discovery;
+  const { refetch: refetchDirectory } = directory;
   const refresh = useCallback(async () => {
     if (!isApiEnabled) return;
     setRefreshing(true);
     try {
-      await discovery.refetch();
+      await Promise.all([
+        !directoryFilter && refetchSellers(),
+        refetchDirectory(),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [discovery.refetch]);
+  }, [refetchSellers, refetchDirectory, directoryFilter]);
   useFocusEffect(
     useCallback(() => {
-      if (isApiEnabled && !searchPending) void discovery.refetch();
-    }, [discovery.refetch, searchPending]),
+      if (showSellers) refetchSellers();
+    }, [refetchSellers, showSellers]),
   );
   const openShop = (id: string) => {
     Keyboard.dismiss();
@@ -116,14 +163,26 @@ export function ShopScreen() {
     setArea(next);
     setPickingArea(false);
   };
-  const loading = isApiEnabled && (searchPending || discovery.isLoading);
-  useSearchTelemetry('shop', isApiEnabled ? query.trim() : '', loading || discovery.isPaused,
-    discovery.isError, shops.length);
+  const loading =
+    isApiEnabled &&
+    (searchPending || (!directoryFilter && discovery.isLoading));
+  useSearchTelemetry(
+    'shop',
+    isApiEnabled ? query.trim() : '',
+    loading || directory.isLoading || discovery.isPaused,
+    (!directoryFilter && discovery.isError) || directory.isError,
+    shops.length + entries.length,
+  );
   useGenieScreen(
     {
       domain: 'shop',
       filters: { q: query.trim() || undefined },
-      status: loading ? 'loading' : discovery.error ? 'error' : 'ready',
+      status:
+        loading || directory.isLoading
+          ? 'loading'
+          : (showSellers && discovery.error) || directory.error
+          ? 'error'
+          : 'ready',
       partial: false,
       rows: shops.map(shop => ({
         id: shop.id,
@@ -136,55 +195,84 @@ export function ShopScreen() {
     true,
     route.key,
   );
+  const sellers = (
+    <View style={styles.sellers}>
+      {loading ? (
+        <ActivityIndicator
+          accessibilityLabel="Loading shops"
+          color={theme.colors.primary}
+        />
+      ) : !directoryFilter && discovery.error && isApiEnabled ? (
+        <View>
+          <Text
+            accessibilityRole="alert"
+            style={{ color: theme.colors.textSecondary }}
+          >
+            {entries.length
+              ? 'Registered sellers unavailable.'
+              : 'Could not load shops.'}
+          </Text>
+          <Button title="Retry" variant="secondary" onPress={refresh} />
+        </View>
+      ) : shops.length ||
+        directoryFilter ||
+        entries.length ||
+        (isApiEnabled && (directory.isLoading || directory.isError)) ? null : (
+        <EmptyState
+          icon="store"
+          title={search ? 'No matching shops' : 'No shops yet'}
+          description={
+            search ? 'Try another search or location.' : 'Try another location.'
+          }
+        />
+      )}
+    </View>
+  );
   return (
     <ScreenContainer
       padded={false}
       edges={['left', 'right']}
       contentStyle={{
-        flex: 1,
-        paddingBottom: 0,
+        ...styles.body,
+        backgroundColor: home ? colors.warm : colors.surface,
         paddingTop:
           Platform.OS === 'android'
             ? Math.max(top, StatusBar.currentHeight ?? 0)
             : top,
       }}
     >
-      <GlassSurface
-        variant="floating"
-        radius={18}
-        style={styles.header}
-        testID="shop-app-header"
-      >
+      <View style={styles.header} testID="shop-app-header">
+        {!home && (
+          <IconButton
+            name="back"
+            variant="plain"
+            accessibilityLabel="Back to all shops"
+            onPress={resetBrowse}
+          />
+        )}
         <PressableScale
           accessibilityLabel={`Shop location, ${location}`}
           onPress={() => setPickingArea(true)}
           style={styles.location}
         >
-          <AppIcon name="map-pin" size={21} color={theme.colors.primary} />
-          <View style={styles.flex}>
-            <Text
-              style={[
-                theme.typography.caption,
-                { color: theme.colors.textSecondary },
-              ]}
-            >
-              Shop location
+          <AppIcon
+            name="map-pin"
+            size={21}
+            color={colors.accent}
+            strokeWidth={2.4}
+          />
+          <View style={styles.locationLabel}>
+            <Text style={[styles.eyebrow, { color: colors.secondary }]}>
+              YOUR AREA
             </Text>
             <Text
               numberOfLines={2}
-              style={[
-                theme.typography.bodySmall,
-                { color: theme.colors.textPrimary, fontWeight: '700' },
-              ]}
+              style={[styles.locationText, { color: colors.text }]}
             >
               {location}
             </Text>
           </View>
-          <AppIcon
-            name="chevron-down"
-            size={16}
-            color={theme.colors.textSecondary}
-          />
+          <AppIcon name="chevron-down" size={16} color={colors.secondary} />
         </PressableScale>
         <IconButton
           name="bookmark"
@@ -216,86 +304,81 @@ export function ShopScreen() {
               pointerEvents="none"
               importantForAccessibility="no-hide-descendants"
               accessibilityElementsHidden
-              style={[styles.badge, { backgroundColor: theme.colors.primary }]}
+              style={[styles.badge, { backgroundColor: gold }]}
             >
-              <Text
-                style={{
-                  color: theme.colors.textInverse,
-                  fontSize: 10,
-                  fontWeight: '800',
-                }}
-              >
-                {count > 99 ? '99+' : count}
-              </Text>
+              <Text style={styles.badgeText}>{count > 99 ? '99+' : count}</Text>
             </View>
           ) : null}
         </View>
-      </GlassSurface>
+      </View>
+      {home && (
+        <Text
+          accessibilityRole="header"
+          style={[styles.headline, { color: colors.text }]}
+        >
+          Explore{' '}
+          <Text style={{ color: colors.accent }}>
+            {isApiEnabled && total ? total.toLocaleString('en-IN') : 'local'}
+          </Text>{' '}
+          {total === 1 ? 'shop' : 'shops'}
+        </Text>
+      )}
       <View style={styles.search}>
         <SearchBar
           placeholder="Search shops or products"
           emphasized={false}
+          barStyle={{
+            ...styles.searchField,
+            backgroundColor: colors.surface,
+            borderColor: home ? colors.accent : colors.line,
+          }}
+          iconColor={home ? colors.accent : colors.secondary}
           value={query}
           onChangeText={value => setQuery(value.slice(0, 100))}
         />
       </View>
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={{
-          padding: 16,
-          paddingBottom: bottomInset,
-          gap: 12,
-        }}
-        contentInsetAdjustmentBehavior="never"
-        keyboardShouldPersistTaps="handled"
+      <ShopDirectory
+        key={home ? 'home' : 'results'}
+        enabled={isApiEnabled && !searchPending}
+        search={search}
+        mapsArea={
+          area.latitude != null
+            ? 'near me'
+            : shopAreaLabel(area) || 'Tamil Nadu'
+        }
+        query={directory}
+        entries={entries}
+        sellers={loading || discovery.error ? [] : shops}
+        onSeller={openShop}
+        filter={directoryFilter}
+        onFilter={selectCategory}
+        onCategories={() => setChoosingCategory(true)}
+        bottomInset={bottomInset}
         refreshControl={
           isApiEnabled ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void refresh()}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
           ) : undefined
         }
-      >
-        {loading ? (
-          <ActivityIndicator
-            accessibilityLabel="Loading shops"
-            color={theme.colors.primary}
-          />
-        ) : discovery.error && isApiEnabled ? (
-          <View>
-            <Text
-              accessibilityRole="alert"
-              style={{ color: theme.colors.textSecondary }}
-            >
-              Could not load shops.
-            </Text>
-            <Button
-              title="Retry"
-              variant="secondary"
-              onPress={() => void refresh()}
-            />
-          </View>
-        ) : shops.length ? (
-          shops.map(shop => (
-            <ShopCard
-              key={shop.id}
-              shop={shop}
-              onPress={() => openShop(shop.id)}
-            />
-          ))
-        ) : (
-          <EmptyState
-            icon="store"
-            title={search ? 'No matching shops' : 'No shops yet'}
-            description={
-              search
-                ? 'Try another search or location.'
-                : 'Shops will appear here once e-commerce sellers are added and approved.'
-            }
-          />
-        )}
-      </ScrollView>
+        header={
+          <>
+            {home && isApiEnabled && (
+              <View
+                style={[styles.categories, { backgroundColor: colors.warm }]}
+              >
+                <PopularCategories onFilter={selectCategory} />
+              </View>
+            )}
+            {sellers}
+          </>
+        }
+      />
+      {choosingCategory && (
+        <ShopCategoryPicker
+          filter={directoryFilter}
+          onFilter={selectCategory}
+          close={() => setChoosingCategory(false)}
+        />
+      )}
       {pickingArea ? (
         <ShopLocationPicker
           current={area}
@@ -308,13 +391,13 @@ export function ShopScreen() {
   );
 }
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
+  body: { flex: 1, paddingBottom: 0 },
+  badgeText: { color: ink, fontSize: 10, fontWeight: '800' },
+  searchField: { borderRadius: 28, borderWidth: 1.5 },
+  sellers: { gap: 12 },
   header: {
     minHeight: 54,
-    marginHorizontal: 12,
-    marginTop: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    marginHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -323,11 +406,28 @@ const styles = StyleSheet.create({
     gap: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 46,
-    paddingHorizontal: 4,
-    paddingVertical: 4,
+    minHeight: 48,
+    paddingHorizontal: 6,
   },
-  search: { paddingHorizontal: 12, paddingTop: 8 },
+  locationLabel: { flexShrink: 1 },
+  locationText: { fontSize: 15, fontWeight: '800' },
+  eyebrow: { fontSize: 10, letterSpacing: 1.2, fontWeight: '700' },
+  headline: {
+    marginTop: 8,
+    marginHorizontal: 18,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -1,
+    fontWeight: '900',
+  },
+  search: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14 },
+  categories: {
+    marginHorizontal: -14,
+    paddingBottom: 16,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    marginBottom: 10,
+  },
   badge: {
     position: 'absolute',
     minWidth: 17,

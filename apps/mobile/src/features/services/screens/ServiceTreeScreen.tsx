@@ -1,3 +1,4 @@
+import { ServiceDirectorySection } from '@/features/needs/components/ServiceDirectorySection';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import React, { useLayoutEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -90,6 +91,7 @@ export function ServiceTreeScreen() {
       ) : (
         <ServiceCategoryGrid categories={categories} treeId={tree.id} compact />
       )}
+      <ServiceDirectorySection key={treeId} treeId={treeId} q={searchQuery} />
     </>
   );
 

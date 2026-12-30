@@ -1,9 +1,12 @@
-import React, { useEffect, useState, type ReactNode } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import type { ShopDiscoveryShop } from '@anticlock/contracts';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { ShopAction, ShopListing, ShopHeading } from './ShopVisuals';
+import { useSellerGoogle } from '../useSellerGoogle';
+import { useShopColors } from '../shopPresentation';
 import { shopAreaLabel, shopHours } from '../shopDiscovery';
 
 export function ShopSection({
@@ -21,16 +24,9 @@ export function ShopSection({
   return (
     <View style={styles.section}>
       <View style={styles.sectionTitle}>
-        <Text
-          accessibilityRole="header"
-          style={[
-            theme.typography.section,
-            styles.flex,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
-          {title}
-        </Text>
+        <View style={styles.flex}>
+          <ShopHeading>{title}</ShopHeading>
+        </View>
         {action && onAction ? (
           <PressableScale
             accessibilityLabel={`${action} ${title.toLowerCase()}`}
@@ -40,7 +36,8 @@ export function ShopSection({
             <Text
               style={[
                 theme.typography.bodySmall,
-                { color: theme.colors.primary, fontWeight: '700' },
+                styles.title,
+                { color: theme.colors.primary },
               ]}
             >
               {action}
@@ -60,15 +57,16 @@ export function ShopSection({
 
 export function ShopCard({
   shop,
+  live = false,
   onPress,
 }: {
+  live?: boolean;
   shop: Pick<ShopDiscoveryShop, 'id' | 'name' | 'imageUrl' | 'area' | 'city'> &
     Partial<ShopDiscoveryShop>;
   onPress: () => void;
 }) {
-  const theme = useTheme();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [shop.imageUrl]);
+  const colors = useShopColors();
+  const google = useSellerGoogle(shop.id, live, !!shop.imageUrl);
   const hours = shopHours(shop.openingTime, shop.closingTime);
   const distance =
     shop.distanceKm != null && Number.isFinite(shop.distanceKm)
@@ -78,88 +76,37 @@ export function ShopCard({
     city: shop.city ?? undefined,
     area: shop.area ?? undefined,
   });
+  const place = [locality, distance].filter(Boolean).join(' · ');
   return (
-    <PressableScale
+    <ShopListing
+      name={shop.name}
+      image={shop.imageUrl}
+      google={google}
+      locality={place}
+      label={['Open ' + shop.name, place].filter(Boolean).join(', ')}
       onPress={onPress}
-      style={[
-        styles.shop,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.borderSoft,
-        },
-      ]}
-    >
-      {shop.imageUrl && !failed ? (
-        <Image
-          accessible={false}
-          source={{ uri: shop.imageUrl }}
-          onError={() => setFailed(true)}
-          style={styles.shopPhoto}
-          resizeMode="cover"
+      actions={
+        <ShopAction
+          icon="store"
+          title="Visit shop"
+          label={'Visit ' + shop.name}
+          onPress={onPress}
         />
-      ) : (
-        <View
-          style={[
-            styles.shopPhoto,
-            styles.placeIcon,
-            { backgroundColor: theme.colors.surfaceMuted },
-          ]}
-        >
-          <AppIcon name="store" size={28} color={theme.colors.primary} />
+      }
+    >
+      {shop.rating && shop.rating.count > 0 && (
+        <View style={styles.rating}>
+          {shop.rating.average != null && (
+            <Text style={styles.stars}>{shop.rating.average.toFixed(1)} ★</Text>
+          )}
+          <Text style={{ color: colors.secondary }}>
+            Knock · {shop.rating.count}{' '}
+            {shop.rating.count === 1 ? 'review' : 'reviews'}
+          </Text>
         </View>
       )}
-      <View style={styles.shopDetails}>
-        <Text
-          style={[
-            theme.typography.body,
-            styles.title,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
-          {shop.name}
-        </Text>
-        {locality || distance ? (
-          <Text
-            style={[
-              theme.typography.bodySmall,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {[locality, distance].filter(Boolean).join(' · ')}
-          </Text>
-        ) : null}
-        {shop.rating ? (
-          <Text
-            style={[
-              theme.typography.bodySmall,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {shop.rating.average != null && shop.rating.count > 0
-              ? `${shop.rating.average.toFixed(1)} ★ · `
-              : ''}
-            {shop.rating.count === 1
-              ? '1 review'
-              : `${shop.rating.count} reviews`}
-          </Text>
-        ) : null}
-        {hours ? (
-          <Text
-            style={[
-              theme.typography.caption,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {hours}
-          </Text>
-        ) : null}
-      </View>
-      <AppIcon
-        name="chevron-right"
-        size={18}
-        color={theme.colors.textSecondary}
-      />
-    </PressableScale>
+      {hours && <Text style={{ color: colors.secondary }}>{hours}</Text>}
+    </ShopListing>
   );
 }
 
@@ -228,17 +175,21 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   title: { fontWeight: '700' },
-  shop: {
+  rating: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 8,
+    gap: 6,
   },
-  shopPhoto: { width: 76, height: 76, borderRadius: 12 },
-  placeIcon: { alignItems: 'center', justifyContent: 'center' },
-  shopDetails: { flex: 1, gap: 2, paddingVertical: 2 },
+  stars: {
+    fontWeight: '700',
+    color: '#FFF',
+    backgroundColor: '#09784A',
+    borderRadius: 6,
+    overflow: 'hidden',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
   result: {
     flexDirection: 'row',
     alignItems: 'center',

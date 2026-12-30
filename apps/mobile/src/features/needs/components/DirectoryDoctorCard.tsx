@@ -1,4 +1,7 @@
 import React from 'react';
+import type { ShopGoogleDetails } from '@anticlock/contracts';
+import { GoogleRating } from '@/shared/components/GoogleRating';
+import { LiveDirectoryCard } from '@/features/services/components/ProviderGoogle';
 import { StyleSheet, Text, View } from 'react-native';
 import { businessDistance } from '@/features/business-profile/businessProfileModel';
 import { ProviderCardLayout } from '@/features/services/components/ProviderCard';
@@ -25,6 +28,17 @@ export function UnverifiedBadge({ dark = false }: { dark?: boolean }) {
   );
 }
 
+export function mappedPractice(listing: DirectoryListing) {
+  return (
+    listing.kind === 'practice' &&
+    listing.latitude != null &&
+    listing.longitude != null &&
+    /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(
+      listing.sourceUrl,
+    )
+  );
+}
+
 export function DirectoryDoctorCard({
   listing,
   distanceKm,
@@ -44,7 +58,7 @@ export function DirectoryDoctorCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  return (
+  const card = (google?: ShopGoogleDetails | null) => (
     <ProviderCardLayout
       health
       name={name}
@@ -92,6 +106,7 @@ export function DirectoryDoctorCard({
           </Text>
         </View>
       ) : null}
+      <GoogleRating google={google} color={healthTheme.navy} />
       <View style={styles.footer}>
         <UnverifiedBadge />
         {distance && (
@@ -104,11 +119,17 @@ export function DirectoryDoctorCard({
             <AppIcon name="star" size={13} color={theme.colors.warning} />
             <Text style={[theme.typography.caption, styles.metadata]}>
               {listing.rating.toFixed(1)}
+              {listing.reviewCount != null ? ` (${listing.reviewCount})` : ''}
             </Text>
           </View>
         ) : null}
       </View>
     </ProviderCardLayout>
+  );
+  return mappedPractice(listing) ? (
+    <LiveDirectoryCard id={listing.id}>{card}</LiveDirectoryCard>
+  ) : (
+    card()
   );
 }
 

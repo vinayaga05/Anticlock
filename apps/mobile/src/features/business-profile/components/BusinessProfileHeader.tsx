@@ -1,6 +1,6 @@
 import { ProviderCardMedia } from '@/features/services/components/ProviderCardMedia';
 import React, { useEffect, useState } from 'react';
-import type { BusinessProfile } from '@anticlock/contracts';
+import type { BusinessProfile, ShopGoogleDetails } from '@anticlock/contracts';
 import {
   Image,
   Platform,
@@ -26,6 +26,8 @@ import { businessInitials, type BusinessBrand } from '../businessProfileModel';
 
 type HeaderProps = {
   liveBadge?: React.ReactNode;
+  directoryPhoto?: ShopGoogleDetails['photo'];
+  googleRating?: React.ReactNode;
   onCover?: () => void;
   onLogo?: () => void;
   name: string;
@@ -61,6 +63,7 @@ type Props = HeaderProps &
       }
     | {
         variant: 'directory';
+        directoryKind?: 'doctor' | 'service';
         compact: boolean;
         initials: string;
         badge: React.ReactNode;
@@ -131,6 +134,7 @@ export function BusinessProfileHeader(props: Props) {
             props.coverUrl,
             props.logoUrl,
           ].join(':')}
+          directoryPhoto={props.directoryPhoto}
           detail
           active={props.mediaActive ?? true}
           visible={props.mediaActive ?? true}
@@ -242,8 +246,8 @@ export function BusinessProfileHeader(props: Props) {
             <View pointerEvents="none" style={styles.coverCaption}>
               {directory ? (
                 <View style={styles.doctorCaption}>
-                  <AppIcon name="doctor" size={18} color={props.brand.light} />
-                  <Text style={styles.coverEyebrow}>DOCTOR PROFILE</Text>
+                  <AppIcon name={props.directoryKind === 'service' ? 'store' : 'doctor'} size={18} color={props.brand.light} />
+                  <Text style={styles.coverEyebrow}>{props.directoryKind === 'service' ? 'PROVIDER PROFILE' : 'DOCTOR PROFILE'}</Text>
                 </View>
               ) : (
                 <>
@@ -335,6 +339,7 @@ export function BusinessProfileHeader(props: Props) {
             {props.tagline}
           </Text>
         ) : null}
+        {props.googleRating}
         {!directory || props.location || props.reviewCount > 0 ? (
           <View style={styles.facts}>
             {props.reviewCount > 0 && props.rating !== null ? (

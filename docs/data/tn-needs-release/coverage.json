@@ -1,0 +1,1703 @@
+[
+  {
+    "id": "rooms.hotel",
+    "name": "Hotels & Resorts",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 1038,
+    "districts": {
+      "Ariyalur": 1,
+      "Chengalpattu": 65,
+      "Chennai": 176,
+      "Coimbatore": 98,
+      "Cuddalore": 14,
+      "Dharmapuri": 1,
+      "Dindigul": 52,
+      "Erode": 16,
+      "Kallakurichi": 1,
+      "Kanchipuram": 43,
+      "Kanniyakumari": 58,
+      "Karur": 26,
+      "Krishnagiri": 16,
+      "Madurai": 75,
+      "Mayiladuthurai": 13,
+      "Nagapattinam": 7,
+      "Namakkal": 10,
+      "Pudukkottai": 6,
+      "Ramanathapuram": 11,
+      "Ranipet": 5,
+      "Salem": 24,
+      "Sivaganga": 15,
+      "Tenkasi": 1,
+      "Thanjavur": 46,
+      "The Nilgiris": 114,
+      "Theni": 2,
+      "Thiruvallur": 1,
+      "Thiruvarur": 2,
+      "Tiruchirappalli": 40,
+      "Tirunelveli": 10,
+      "Tirupathur": 4,
+      "Tiruppur": 10,
+      "Tiruvannamalai": 23,
+      "Tuticorin": 9,
+      "Vellore": 10,
+      "Villupuram": 23,
+      "Virudhunagar": 10
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.lodge",
+    "name": "Mansion & Lodge",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.veg_restaurant",
+    "name": "Veg Restaurants",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 99,
+    "districts": {
+      "Ariyalur": 1,
+      "Chengalpattu": 6,
+      "Chennai": 27,
+      "Coimbatore": 17,
+      "Cuddalore": 2,
+      "Dharmapuri": 1,
+      "Erode": 1,
+      "Kallakurichi": 1,
+      "Kanchipuram": 4,
+      "Kanniyakumari": 4,
+      "Karur": 1,
+      "Krishnagiri": 8,
+      "Madurai": 1,
+      "Mayiladuthurai": 1,
+      "Pudukkottai": 1,
+      "Salem": 2,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 6,
+      "Tirunelveli": 2,
+      "Tiruppur": 1,
+      "Tiruvannamalai": 2,
+      "Tuticorin": 5,
+      "Villupuram": 3,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.non_veg_restaurant",
+    "name": "Non-Veg Restaurants",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 55,
+    "districts": {
+      "Chengalpattu": 7,
+      "Chennai": 9,
+      "Coimbatore": 6,
+      "Dindigul": 2,
+      "Erode": 1,
+      "Kanniyakumari": 2,
+      "Krishnagiri": 3,
+      "Madurai": 1,
+      "Mayiladuthurai": 1,
+      "Perambalur": 1,
+      "Ramanathapuram": 2,
+      "Salem": 2,
+      "Thanjavur": 2,
+      "The Nilgiris": 1,
+      "Thiruvallur": 4,
+      "Thiruvarur": 1,
+      "Tiruchirappalli": 4,
+      "Tiruvannamalai": 2,
+      "Tuticorin": 2,
+      "Virudhunagar": 2
+    },
+    "note": "Only explicit dietary tags qualify. Restaurants with unknown diet are unclassified here."
+  },
+  {
+    "id": "rooms.fast_food",
+    "name": "Pizza, Burger & Fast Food",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 555,
+    "districts": {
+      "Chengalpattu": 72,
+      "Chennai": 230,
+      "Coimbatore": 93,
+      "Cuddalore": 5,
+      "Dharmapuri": 1,
+      "Dindigul": 8,
+      "Kanchipuram": 26,
+      "Kanniyakumari": 2,
+      "Karur": 2,
+      "Krishnagiri": 8,
+      "Madurai": 15,
+      "Mayiladuthurai": 2,
+      "Nagapattinam": 1,
+      "Ranipet": 2,
+      "Salem": 5,
+      "Sivaganga": 4,
+      "Thanjavur": 5,
+      "The Nilgiris": 16,
+      "Thiruvallur": 10,
+      "Thiruvarur": 2,
+      "Tiruchirappalli": 7,
+      "Tirunelveli": 2,
+      "Tiruppur": 3,
+      "Tuticorin": 2,
+      "Vellore": 15,
+      "Villupuram": 14,
+      "Virudhunagar": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.cloud_kitchen",
+    "name": "Cloud Kitchen",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.food_truck",
+    "name": "Food Truck",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.cafe_juice_bar",
+    "name": "Café & Juice Bar",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 611,
+    "districts": {
+      "Chengalpattu": 65,
+      "Chennai": 165,
+      "Coimbatore": 76,
+      "Cuddalore": 3,
+      "Dharmapuri": 5,
+      "Dindigul": 20,
+      "Erode": 7,
+      "Kallakurichi": 2,
+      "Kanchipuram": 30,
+      "Kanniyakumari": 5,
+      "Karur": 2,
+      "Krishnagiri": 7,
+      "Madurai": 17,
+      "Nagapattinam": 1,
+      "Namakkal": 5,
+      "Perambalur": 3,
+      "Pudukkottai": 2,
+      "Ramanathapuram": 2,
+      "Ranipet": 5,
+      "Salem": 12,
+      "Sivaganga": 3,
+      "Tenkasi": 2,
+      "Thanjavur": 17,
+      "The Nilgiris": 33,
+      "Theni": 8,
+      "Thiruvallur": 5,
+      "Thiruvarur": 1,
+      "Tiruchirappalli": 30,
+      "Tirunelveli": 4,
+      "Tirupathur": 2,
+      "Tiruppur": 4,
+      "Tiruvannamalai": 10,
+      "Tuticorin": 4,
+      "Vellore": 12,
+      "Villupuram": 38,
+      "Virudhunagar": 4
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.cake_sweet_stall",
+    "name": "Cake & Sweet Stall",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 153,
+    "districts": {
+      "Chengalpattu": 10,
+      "Chennai": 60,
+      "Coimbatore": 27,
+      "Cuddalore": 2,
+      "Dharmapuri": 1,
+      "Dindigul": 4,
+      "Erode": 1,
+      "Kanchipuram": 4,
+      "Karur": 1,
+      "Krishnagiri": 1,
+      "Madurai": 4,
+      "Namakkal": 1,
+      "Perambalur": 1,
+      "Salem": 2,
+      "Thanjavur": 1,
+      "The Nilgiris": 15,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 7,
+      "Tirupathur": 1,
+      "Tiruppur": 1,
+      "Tuticorin": 2,
+      "Villupuram": 3,
+      "Virudhunagar": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.doctors",
+    "name": "Hospital & Doctors",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "Existing doctor pipeline preserved"
+  },
+  {
+    "id": "health.special_educator",
+    "name": "Special Educator",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.physiotherapist",
+    "name": "Physiotherapy",
+    "tree": "health",
+    "status": "published",
+    "records": 8,
+    "districts": {
+      "Chennai": 2,
+      "Coimbatore": 2,
+      "Kanchipuram": 1,
+      "Ranipet": 2,
+      "Tiruchirappalli": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.nursing",
+    "name": "Nursing Service",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.pharmacy",
+    "name": "Pharmacy",
+    "tree": "health",
+    "status": "published",
+    "records": 650,
+    "districts": {
+      "Chengalpattu": 52,
+      "Chennai": 182,
+      "Coimbatore": 70,
+      "Cuddalore": 37,
+      "Dharmapuri": 1,
+      "Dindigul": 14,
+      "Erode": 8,
+      "Kallakurichi": 1,
+      "Kanchipuram": 33,
+      "Kanniyakumari": 19,
+      "Karur": 1,
+      "Krishnagiri": 21,
+      "Madurai": 16,
+      "Namakkal": 2,
+      "Pudukkottai": 1,
+      "Ranipet": 4,
+      "Salem": 10,
+      "Sivaganga": 15,
+      "Tenkasi": 1,
+      "Thanjavur": 21,
+      "The Nilgiris": 8,
+      "Thiruvallur": 3,
+      "Thiruvarur": 6,
+      "Tiruchirappalli": 24,
+      "Tirunelveli": 16,
+      "Tirupathur": 1,
+      "Tiruppur": 6,
+      "Tiruvannamalai": 2,
+      "Tuticorin": 51,
+      "Vellore": 5,
+      "Villupuram": 11,
+      "Virudhunagar": 8
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.laboratory",
+    "name": "Lab Tests & Diagnostics",
+    "tree": "health",
+    "status": "published",
+    "records": 49,
+    "districts": {
+      "Chengalpattu": 3,
+      "Chennai": 19,
+      "Coimbatore": 3,
+      "Cuddalore": 2,
+      "Dindigul": 1,
+      "Kanchipuram": 5,
+      "Kanniyakumari": 1,
+      "Madurai": 2,
+      "Sivaganga": 1,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 2,
+      "Tirunelveli": 3,
+      "Tiruppur": 3,
+      "Tuticorin": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.scan",
+    "name": "Scan / CT / MRI",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.medical_transport",
+    "name": "Medical Transport",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.hospitals",
+    "name": "Hospitals",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.doctors.general_physician",
+    "name": "General Physician",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.doctors.dentist",
+    "name": "Dental Care",
+    "tree": "health",
+    "status": "published",
+    "records": 9,
+    "districts": {
+      "Chengalpattu": 2,
+      "Chennai": 1,
+      "Coimbatore": 1,
+      "Krishnagiri": 1,
+      "Mayiladuthurai": 1,
+      "Tirunelveli": 2,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.doctors.dermatologist",
+    "name": "Dermatologist",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.doctors.pediatrician",
+    "name": "Pediatrician",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.gym",
+    "name": "Gym & Personal Training",
+    "tree": "fitness",
+    "status": "published",
+    "records": 78,
+    "districts": {
+      "Chengalpattu": 9,
+      "Chennai": 21,
+      "Coimbatore": 20,
+      "Cuddalore": 1,
+      "Dindigul": 2,
+      "Kanchipuram": 2,
+      "Kanniyakumari": 3,
+      "Madurai": 1,
+      "Namakkal": 1,
+      "Salem": 2,
+      "Sivaganga": 1,
+      "The Nilgiris": 2,
+      "Thiruvallur": 2,
+      "Tiruchirappalli": 5,
+      "Tiruppur": 1,
+      "Villupuram": 1,
+      "Virudhunagar": 4
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.personal_trainer",
+    "name": "Personal Trainer / Online",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.aerobics_zumba",
+    "name": "Aerobics & Dance Fitness",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.yoga",
+    "name": "Yoga & Meditation",
+    "tree": "fitness",
+    "status": "published",
+    "records": 6,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 1,
+      "Coimbatore": 2,
+      "Dindigul": 1,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.womens",
+    "name": "Women's Fitness",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.sports_fitness",
+    "name": "Fitness Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.bodybuilding",
+    "name": "Bodybuilding",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.crossfit",
+    "name": "CrossFit / Functional Exercise",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.geriatric",
+    "name": "Geriatric / Old Age Fitness",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.athletics",
+    "name": "Athletics",
+    "tree": "sports",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.outdoor",
+    "name": "Outdoor Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.traditional",
+    "name": "Traditional Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 3,
+    "districts": {
+      "Chennai": 1,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.water",
+    "name": "Water Sports",
+    "tree": "sports",
+    "status": "draft",
+    "records": 21,
+    "districts": {
+      "Chengalpattu": 4,
+      "Chennai": 6,
+      "Coimbatore": 1,
+      "Kanniyakumari": 1,
+      "Krishnagiri": 1,
+      "Madurai": 3,
+      "Thanjavur": 2,
+      "Tiruchirappalli": 2,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.indoor",
+    "name": "Indoor Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 3,
+    "districts": {
+      "Chengalpattu": 1,
+      "Kanniyakumari": 1,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.table",
+    "name": "Table Sports",
+    "tree": "sports",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.mma",
+    "name": "Karate & Martial Arts",
+    "tree": "sports",
+    "status": "published",
+    "records": 6,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 1,
+      "Coimbatore": 2,
+      "Erode": 1,
+      "Thiruvallur": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.archery",
+    "name": "Archery / Shooting",
+    "tree": "sports",
+    "status": "draft",
+    "records": 3,
+    "districts": {
+      "Erode": 1,
+      "Madurai": 1,
+      "Tuticorin": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.kids",
+    "name": "Kids Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.alternate_medicine",
+    "name": "Siddha, Ayurveda & Traditional Medicine",
+    "tree": "wellness",
+    "status": "published",
+    "records": 8,
+    "districts": {
+      "Chengalpattu": 3,
+      "Erode": 2,
+      "Kanniyakumari": 1,
+      "Krishnagiri": 1,
+      "Salem": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "wellness.nutrition_clinical",
+    "name": "Nutrition & Diet",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.nutrition_sports",
+    "name": "Sports Nutrition & Diet Planning",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.psychologist",
+    "name": "Psychological Counselling",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.reiki",
+    "name": "Holistic & Energy Healing",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.spiritual",
+    "name": "Spiritual Advice & Meditation",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.life_coach",
+    "name": "Life Coach",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.motivation",
+    "name": "Motivation Coach",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.acupuncture",
+    "name": "Acupuncture & Reflexology",
+    "tree": "wellness",
+    "status": "published",
+    "records": 5,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 3,
+      "Ranipet": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "tours.trekking",
+    "name": "Trekking",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.cycling",
+    "name": "Cycling",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.marathon",
+    "name": "Marathon",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.devotional",
+    "name": "Devotional Festivals & Celebrations",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No current festival listing feed established."
+  },
+  {
+    "id": "tours.adventure",
+    "name": "Adventure Trips",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.india",
+    "name": "Tour Packages & Travel Planning",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.abroad",
+    "name": "Tours Outside India",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.party",
+    "name": "Party & Festivals",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No current events feed with reusable event dates/tickets established."
+  },
+  {
+    "id": "tours.transport",
+    "name": "Group Travel & Vehicle Rentals",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 6,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 2,
+      "Erode": 1,
+      "The Nilgiris": 1,
+      "Tiruppur": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.parlour_female",
+    "name": "Beauty & Skin Care",
+    "tree": "fitness",
+    "status": "published",
+    "records": 66,
+    "districts": {
+      "Chengalpattu": 8,
+      "Chennai": 29,
+      "Coimbatore": 9,
+      "Cuddalore": 4,
+      "Kanchipuram": 1,
+      "Krishnagiri": 1,
+      "Sivaganga": 4,
+      "Thanjavur": 1,
+      "The Nilgiris": 1,
+      "Thiruvarur": 1,
+      "Tiruchirappalli": 6,
+      "Villupuram": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.salon_male",
+    "name": "Hair Care & Styling",
+    "tree": "fitness",
+    "status": "published",
+    "records": 171,
+    "districts": {
+      "Chengalpattu": 26,
+      "Chennai": 59,
+      "Coimbatore": 19,
+      "Cuddalore": 4,
+      "Dharmapuri": 1,
+      "Dindigul": 5,
+      "Kanchipuram": 9,
+      "Kanniyakumari": 4,
+      "Madurai": 8,
+      "Ranipet": 1,
+      "Salem": 1,
+      "Sivaganga": 5,
+      "Tenkasi": 1,
+      "Thanjavur": 2,
+      "Thiruvallur": 3,
+      "Thiruvarur": 1,
+      "Tiruchirappalli": 10,
+      "Tirunelveli": 1,
+      "Tiruppur": 3,
+      "Vellore": 4,
+      "Virudhunagar": 4
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.cosmetology",
+    "name": "Cosmetology",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.fashion_show",
+    "name": "Fashion Show",
+    "tree": "beauty_spa",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.makeup",
+    "name": "Makeup & Bridal Services",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.massage",
+    "name": "Spa & Body Massage",
+    "tree": "fitness",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Chengalpattu": 1,
+      "Salem": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.reflexology",
+    "name": "Reflexology",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.tattoo",
+    "name": "Tattoo & Grooming",
+    "tree": "fitness",
+    "status": "published",
+    "records": 6,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 1,
+      "Coimbatore": 1,
+      "Kanniyakumari": 1,
+      "Madurai": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.piercing",
+    "name": "Piercing",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.health_fitness",
+    "name": "Health & Fitness",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.school_tuition",
+    "name": "School Tuition & Home Tuition",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.music",
+    "name": "Music & Dance Classes",
+    "tree": "course_training",
+    "status": "published",
+    "records": 7,
+    "districts": {
+      "Chengalpattu": 2,
+      "Chennai": 4,
+      "Krishnagiri": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "course.homemade",
+    "name": "Home Made Products",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.ai",
+    "name": "AI Courses",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.language",
+    "name": "Spoken English & Language Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 7,
+    "districts": {
+      "Chennai": 2,
+      "Coimbatore": 1,
+      "Krishnagiri": 1,
+      "Namakkal": 1,
+      "Tirunelveli": 1,
+      "Villupuram": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "course.design",
+    "name": "Professional Skill Development",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.social",
+    "name": "Social Media",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.app_dev",
+    "name": "Computer & IT Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Ranipet": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.electrician",
+    "name": "Electrician, AC & Appliance Repair",
+    "tree": "home_services",
+    "status": "published",
+    "records": 5,
+    "districts": {
+      "Salem": 1,
+      "Sivaganga": 1,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 1,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.plumber",
+    "name": "Plumbing & Carpenter",
+    "tree": "home_services",
+    "status": "published",
+    "records": 6,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 1,
+      "Sivaganga": 1,
+      "Thanjavur": 1,
+      "Villupuram": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.carpenter",
+    "name": "Carpenter",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 5,
+    "districts": {
+      "Chengalpattu": 1,
+      "Sivaganga": 1,
+      "Thanjavur": 1,
+      "Villupuram": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.cleaning",
+    "name": "Home Cleaning & Cooking",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.ac",
+    "name": "AC Mechanic",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.driver",
+    "name": "Security & Call Driver",
+    "tree": "home_services",
+    "status": "published",
+    "records": 10,
+    "districts": {
+      "Chennai": 1,
+      "Coimbatore": 5,
+      "Salem": 3,
+      "Villupuram": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.interior",
+    "name": "Painting & Renovation",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.civil",
+    "name": "Civil Work",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.agriculture",
+    "name": "Agriculture Work",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.sports",
+    "name": "Sports",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.health",
+    "name": "Health",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.fitness",
+    "name": "Fitness",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.beauty",
+    "name": "Beauty & Spa",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.garments",
+    "name": "Garments",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.property",
+    "name": "Rent & Properties",
+    "tree": "home_services",
+    "status": "published",
+    "records": 21,
+    "districts": {
+      "Chengalpattu": 10,
+      "Chennai": 3,
+      "Coimbatore": 1,
+      "Dindigul": 1,
+      "Kanchipuram": 1,
+      "Madurai": 1,
+      "Thanjavur": 1,
+      "The Nilgiris": 1,
+      "Vellore": 1,
+      "Villupuram": 1
+    },
+    "note": "Property businesses only. No current rental availability, price or property advert inferred."
+  },
+  {
+    "id": "ecom.kitchen",
+    "name": "Kitchen Appliances",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.games",
+    "name": "Games & Toys",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.electronics",
+    "name": "Electronics and Gadgets",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.jobs",
+    "name": "Job Opportunities",
+    "tree": "home_services",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Kanniyakumari": 1
+    },
+    "note": "Employment agency providers only. No licensed, current job-vacancy feed fetched."
+  },
+  {
+    "id": "home.automotive",
+    "name": "Automobile Sales & Services",
+    "tree": "home_services",
+    "status": "published",
+    "records": 246,
+    "districts": {
+      "Chengalpattu": 12,
+      "Chennai": 57,
+      "Coimbatore": 56,
+      "Cuddalore": 2,
+      "Dharmapuri": 2,
+      "Dindigul": 7,
+      "Erode": 3,
+      "Kanchipuram": 21,
+      "Kanniyakumari": 2,
+      "Karur": 1,
+      "Krishnagiri": 9,
+      "Madurai": 6,
+      "Salem": 10,
+      "Sivaganga": 3,
+      "Thanjavur": 3,
+      "The Nilgiris": 8,
+      "Thiruvallur": 3,
+      "Thiruvarur": 1,
+      "Tiruchirappalli": 9,
+      "Tirunelveli": 12,
+      "Tiruppur": 10,
+      "Vellore": 2,
+      "Villupuram": 7
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.body_wellness",
+    "name": "Body Wellness & Slimming",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.competitive_exams",
+    "name": "Competitive Exam Coaching",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.sports_coaching",
+    "name": "Sports Coaching",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.online_certifications",
+    "name": "Online Courses & Certification",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No provider course availability or certification feed established."
+  },
+  {
+    "id": "course.career_guidance",
+    "name": "Career Guidance & Job Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.facility_booking",
+    "name": "Sports Ground & Facility Booking",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.professionals",
+    "name": "Sports Professionals & Manpower",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.photography",
+    "name": "Event Photography & Videography",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.venues",
+    "name": "Exhibition & Event Venue Booking",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.event_management",
+    "name": "Event Planning & Management",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.entertainment",
+    "name": "DJ, Music & Entertainment Services",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.homeopathy_unani",
+    "name": "Homeopathy & Unani Medicine",
+    "tree": "wellness",
+    "status": "published",
+    "records": 5,
+    "districts": {
+      "Chengalpattu": 1,
+      "Chennai": 2,
+      "Tuticorin": 1,
+      "Villupuram": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "wellness.naturopathy",
+    "name": "Naturopathy & Massage Therapy",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.varma_cupping",
+    "name": "Varma & Cupping Therapy",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.mental_wellness",
+    "name": "Mental Wellness & Stress Management",
+    "tree": "wellness",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Chennai": 1,
+      "Sivaganga": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.e_sevai",
+    "name": "e-Sevai & Government Certificates",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.documents",
+    "name": "Stamp Papers, Xerox & Print",
+    "tree": "local_services",
+    "status": "published",
+    "records": 85,
+    "districts": {
+      "Chengalpattu": 9,
+      "Chennai": 30,
+      "Coimbatore": 14,
+      "Erode": 1,
+      "Kanchipuram": 1,
+      "Kanniyakumari": 4,
+      "Karur": 1,
+      "Madurai": 2,
+      "Sivaganga": 7,
+      "The Nilgiris": 2,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 3,
+      "Tirunelveli": 2,
+      "Vellore": 6,
+      "Villupuram": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.payments",
+    "name": "Money Transfer & Payments",
+    "tree": "local_services",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Coimbatore": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.finance",
+    "name": "Small Finance & Jewel Loan",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.insurance",
+    "name": "Insurance & Mutual Funds",
+    "tree": "local_services",
+    "status": "published",
+    "records": 49,
+    "districts": {
+      "Chengalpattu": 2,
+      "Chennai": 21,
+      "Coimbatore": 5,
+      "Cuddalore": 1,
+      "Dharmapuri": 1,
+      "Dindigul": 1,
+      "Kanniyakumari": 1,
+      "Krishnagiri": 1,
+      "Madurai": 5,
+      "Namakkal": 1,
+      "Ranipet": 1,
+      "Sivaganga": 1,
+      "The Nilgiris": 1,
+      "Thiruvallur": 1,
+      "Tiruchirappalli": 1,
+      "Tirunelveli": 3,
+      "Tiruppur": 1,
+      "Virudhunagar": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.banner_printing",
+    "name": "Flex & Banner Printing",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.signage",
+    "name": "ID Cards & Board Printing",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.devices",
+    "name": "Mobile & Laptop",
+    "tree": "local_services",
+    "status": "published",
+    "records": 288,
+    "districts": {
+      "Chengalpattu": 31,
+      "Chennai": 93,
+      "Coimbatore": 48,
+      "Cuddalore": 2,
+      "Dharmapuri": 2,
+      "Dindigul": 3,
+      "Erode": 1,
+      "Kanchipuram": 7,
+      "Kanniyakumari": 11,
+      "Karur": 1,
+      "Krishnagiri": 1,
+      "Madurai": 7,
+      "Namakkal": 2,
+      "Ranipet": 2,
+      "Salem": 7,
+      "Sivaganga": 10,
+      "Thanjavur": 3,
+      "The Nilgiris": 3,
+      "Theni": 1,
+      "Thiruvallur": 1,
+      "Thiruvarur": 2,
+      "Tiruchirappalli": 26,
+      "Tirunelveli": 2,
+      "Tirupathur": 2,
+      "Tiruppur": 3,
+      "Tiruvannamalai": 3,
+      "Tuticorin": 1,
+      "Vellore": 1,
+      "Villupuram": 9,
+      "Virudhunagar": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.solar_cctv",
+    "name": "Solar Panels & CCTV",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.clinic",
+    "name": "Clinic",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.food",
+    "name": "Food",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.love",
+    "name": "Love",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.devotional",
+    "name": "Devotional",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.motivation",
+    "name": "Motivation",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.story",
+    "name": "Story",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.cinema_shows",
+    "name": "Cinema & Shows",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 390,
+    "districts": {
+      "Ariyalur": 1,
+      "Chengalpattu": 20,
+      "Chennai": 79,
+      "Coimbatore": 31,
+      "Cuddalore": 12,
+      "Dharmapuri": 3,
+      "Dindigul": 12,
+      "Erode": 14,
+      "Kallakurichi": 3,
+      "Kanchipuram": 14,
+      "Kanniyakumari": 3,
+      "Karur": 4,
+      "Krishnagiri": 15,
+      "Madurai": 16,
+      "Mayiladuthurai": 1,
+      "Namakkal": 24,
+      "Pudukkottai": 1,
+      "Ramanathapuram": 2,
+      "Ranipet": 2,
+      "Salem": 19,
+      "Sivaganga": 5,
+      "Tenkasi": 3,
+      "Thanjavur": 14,
+      "The Nilgiris": 4,
+      "Theni": 1,
+      "Thiruvallur": 11,
+      "Tiruchirappalli": 15,
+      "Tirunelveli": 10,
+      "Tirupathur": 1,
+      "Tiruppur": 15,
+      "Tiruvannamalai": 2,
+      "Tuticorin": 3,
+      "Vellore": 5,
+      "Villupuram": 8,
+      "Virudhunagar": 17
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "entertainment.dance_singing",
+    "name": "Dance & Singing",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.comedy",
+    "name": "Comedy",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.ai_video",
+    "name": "AI Video",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  }
+]

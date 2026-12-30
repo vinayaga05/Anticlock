@@ -1,0 +1,58 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/datta07/INDIAN-SHAPEFILES/master/STATES/TAMIL%20NADU/TAMIL%20NADU_DISTRICTS.geojson",
+    "file": "districts.geojson",
+    "retrievedAt": "2026-12-29T16:26:07.817022+00:00",
+    "sha256": "73a342b27aadd1381d1a8f282ff9e1dbfa1da437c71cbb833764aafa53d513c8",
+    "bytes": 8855348,
+    "ok": true
+  },
+  {
+    "url": "https://api.anticlock.online/v1/catalog/categories",
+    "file": "taxonomy-live.json",
+    "retrievedAt": "2026-12-29T16:27:24.892083+00:00",
+    "sha256": "bdb2df204092ab80c78047439af90c22d329eba7fda79ecf8ee89a3932789c31",
+    "bytes": 21733,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "craft-office.json",
+    "retrievedAt": "2026-12-29T16:29:11.662213+00:00",
+    "sha256": "3881dffd5baaa3ea541982e5ffff5c2f69094558dc9e2d4223a7848773f48364",
+    "bytes": 1088165,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "shops-food.json",
+    "retrievedAt": "2026-12-29T16:29:16.932231+00:00",
+    "sha256": "84eda6cfcca409cfdfd9c071e19392195caf52c35e3f8ff5caa4e43633a7721c",
+    "bytes": 3791905,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "sports-health.json",
+    "retrievedAt": "2026-12-29T16:29:29.613217+00:00",
+    "sha256": "522b55f55ac7a93515b466536806aae50a15a496a0ceb75d6a773b2264c27b9f",
+    "bytes": 601397,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "travel-stays.json",
+    "retrievedAt": "2026-12-29T16:29:34.361757+00:00",
+    "sha256": "763f6fd4d4c0013da0e34b45be8bf27452c4e53cec94a141774656f7c214c64c",
+    "bytes": 906385,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "specialties-training.json",
+    "retrievedAt": "2026-12-29T16:44:21.945037+00:00",
+    "sha256": "c3d94b3ae08a02daf459f74c72a45c16e6f98a5d6e8d4b9dfcd69e6fdfb1da44",
+    "bytes": 356552,
+    "ok": true
+  }
+]

@@ -40,6 +40,7 @@ import { isApiEnabled } from '@/shared/api/config';
 import { useMyInterestsQuery } from '@/features/interests/hooks/useInterestPreferences';
 import { InterestSelectionScreen } from '@/features/interests/screens/InterestSelectionScreen';
 import { SearchScreen } from '@/features/booking/screens/SearchScreen';
+import { DirectoryServiceProfileScreen } from '@/features/needs/screens/DirectoryServiceProfileScreen';
 import { DirectoryDoctorProfileScreen } from '@/features/needs/screens/DirectoryDoctorProfileScreen';
 import { LocalDirectoryScreen } from '@/features/needs/screens/LocalDirectoryScreen';
 import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
@@ -311,6 +312,7 @@ export function RootNavigator() {
               component={DirectoryDoctorProfileScreen}
               options={{ headerShown: false }}
             />
+            <Stack.Screen name="DirectoryServiceProfile" component={DirectoryServiceProfileScreen} options={{ headerShown: false }} />
             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} options={{ headerShown: false }} />
             <Stack.Screen name="ProfileConnections" component={ProfileConnectionsScreen} options={{ headerShown: false }} />
             <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsScreenTitle(route.params.surface) })} />

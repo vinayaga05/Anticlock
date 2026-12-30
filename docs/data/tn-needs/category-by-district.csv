@@ -1,0 +1,131 @@
+Category ID,Category,Status,Ariyalur,Chengalpattu,Chennai,Coimbatore,Cuddalore,Dharmapuri,Dindigul,Erode,Kallakurichi,Kanchipuram,Kanniyakumari,Karur,Krishnagiri,Madurai,Mayiladuthurai,Nagapattinam,Namakkal,Perambalur,Pudukkottai,Ramanathapuram,Ranipet,Salem,Sivaganga,Tenkasi,Thanjavur,The Nilgiris,Theni,Thiruvallur,Thiruvarur,Tiruchirappalli,Tirunelveli,Tirupathur,Tiruppur,Tiruvannamalai,Tuticorin,Vellore,Villupuram,Virudhunagar,Total
+rooms.hotel,Hotels & Resorts,published,1,66,178,100,15,1,54,16,2,43,58,27,18,77,13,7,10,0,6,12,5,24,17,1,47,116,3,1,2,40,13,5,10,24,11,11,25,14,1073
+rooms.lodge,Mansion & Lodge,published,0,128,102,101,5,3,20,13,0,23,51,0,2,30,3,8,14,0,1,2,1,8,9,1,28,43,0,6,0,32,9,4,2,10,5,9,36,0,709
+rooms.veg_restaurant,Veg Restaurants,published,1,6,27,17,2,1,0,1,1,4,4,1,8,1,1,0,0,0,1,0,0,2,0,0,0,0,0,1,0,6,2,0,1,2,5,0,3,1,99
+rooms.non_veg_restaurant,Non-Veg Restaurants,published,0,7,9,6,0,0,2,1,0,0,2,0,3,1,1,0,0,1,0,2,0,2,0,0,2,1,0,4,1,4,0,0,0,2,2,0,0,2,55
+rooms.fast_food,"Pizza, Burger & Fast Food",published,0,72,230,93,5,1,8,0,0,26,2,2,8,15,2,1,0,0,0,0,2,5,4,0,5,16,0,10,2,7,2,0,3,0,2,15,14,3,555
+rooms.cloud_kitchen,Cloud Kitchen,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+rooms.food_truck,Food Truck,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+rooms.cafe_juice_bar,Café & Juice Bar,published,0,65,165,76,3,5,20,7,2,30,5,2,7,17,0,1,5,3,2,2,5,12,3,2,17,33,8,5,1,30,4,2,4,10,4,12,38,4,611
+rooms.cake_sweet_stall,Cake & Sweet Stall,published,1,38,127,98,11,4,17,7,0,22,18,13,7,18,3,0,12,1,2,2,5,10,11,1,13,22,0,6,4,35,7,1,10,3,7,4,7,17,564
+health.doctors,Hospital & Doctors,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.special_educator,Special Educator,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.physiotherapist,Physiotherapy,published,0,0,2,2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,8
+health.nursing,Nursing Service,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.pharmacy,Pharmacy,published,0,52,182,70,37,1,14,8,1,33,19,1,21,16,0,0,2,0,1,0,4,10,15,1,21,8,0,3,6,24,16,1,6,2,51,5,11,8,650
+health.laboratory,Lab Tests & Diagnostics,published,0,3,20,4,2,0,2,0,0,5,1,0,0,2,0,0,0,0,0,0,0,0,1,0,0,0,0,2,0,2,3,0,3,0,3,1,0,0,54
+health.scan,Scan / CT / MRI,draft,0,0,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,5
+health.medical_transport,Medical Transport,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.hospitals,Hospitals,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.doctors.general_physician,General Physician,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.doctors.dentist,Dental Care,published,0,2,1,1,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,1,9
+health.doctors.dermatologist,Dermatologist,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.doctors.pediatrician,Pediatrician,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fitness.gym,Gym & Personal Training,published,0,9,21,20,1,0,2,0,0,2,3,0,0,1,0,0,1,0,0,0,0,2,1,0,0,2,0,2,0,5,0,0,1,0,0,0,1,4,78
+fitness.personal_trainer,Personal Trainer / Online,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fitness.aerobics_zumba,Aerobics & Dance Fitness,published,0,0,3,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5
+fitness.yoga,Yoga & Meditation,published,0,1,1,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,6
+fitness.womens,Women's Fitness,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fitness.sports_fitness,Fitness Sports,published,0,2,4,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,1,10
+fitness.bodybuilding,Bodybuilding,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fitness.crossfit,CrossFit / Functional Exercise,draft,0,5,5,3,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,2,0,0,0,0,0,0,0,19
+fitness.geriatric,Geriatric / Old Age Fitness,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+sports.athletics,Athletics,draft,0,0,0,3,2,0,0,2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,1,0,0,0,0,0,1,0,0,12
+sports.outdoor,Outdoor Sports,published,0,23,33,43,13,1,2,12,0,18,5,0,0,5,0,0,3,0,0,0,0,7,0,0,10,5,0,10,4,9,5,0,8,0,4,10,2,8,240
+sports.traditional,Traditional Sports,published,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,3
+sports.water,Water Sports,draft,0,4,6,1,0,0,0,0,0,0,1,0,1,3,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,1,21
+sports.indoor,Indoor Sports,published,0,12,9,4,1,0,1,0,0,3,1,0,0,0,0,0,0,0,0,0,0,0,1,0,2,0,0,3,1,1,3,0,1,0,0,1,1,1,46
+sports.table,Table Sports,draft,0,1,1,2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,2,0,0,0,0,0,0,0,8
+sports.mma,Karate & Martial Arts,published,0,1,1,2,0,0,0,1,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,8
+sports.archery,Archery / Shooting,draft,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,3
+sports.kids,Kids Sports,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.alternate_medicine,"Siddha, Ayurveda & Traditional Medicine",published,0,2,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4
+wellness.nutrition_clinical,Nutrition & Diet,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.nutrition_sports,Sports Nutrition & Diet Planning,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.psychologist,Psychological Counselling,published,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2
+wellness.reiki,Holistic & Energy Healing,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.spiritual,Spiritual Advice & Meditation,published,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+wellness.life_coach,Life Coach,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.motivation,Motivation Coach,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.acupuncture,Acupuncture & Reflexology,published,0,1,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5
+tours.trekking,Trekking,draft,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,3
+tours.cycling,Cycling,draft,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,2
+tours.marathon,Marathon,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.devotional,Devotional Festivals & Celebrations,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.adventure,Adventure Trips,published,0,1,1,4,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,0,2,0,0,1,2,0,16
+tours.india,Tour Packages & Travel Planning,published,0,4,21,5,1,1,1,0,0,0,12,2,0,0,1,0,1,0,0,0,0,5,7,1,1,0,0,0,1,6,0,0,0,1,1,0,2,0,74
+tours.abroad,Tours Outside India,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.party,Party & Festivals,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.transport,Group Travel & Vehicle Rentals,published,0,5,8,4,2,0,0,1,1,4,0,0,0,1,0,0,1,0,0,0,0,14,0,0,2,8,1,1,2,0,0,0,3,2,0,0,4,0,64
+beauty.parlour_female,Beauty & Skin Care,published,0,8,29,9,4,0,0,0,0,1,0,0,1,0,0,0,0,0,0,0,0,0,4,0,1,1,0,0,1,6,0,0,0,0,0,0,1,0,66
+beauty.salon_male,Hair Care & Styling,published,0,26,59,19,4,1,5,0,0,9,4,0,0,8,0,0,0,0,0,0,1,1,5,1,2,0,0,3,1,10,1,0,3,0,0,4,0,4,171
+beauty.cosmetology,Cosmetology,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+beauty.fashion_show,Fashion Show,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+beauty.makeup,Makeup & Bridal Services,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+beauty.massage,Spa & Body Massage,published,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2
+beauty.reflexology,Reflexology,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+beauty.tattoo,Tattoo & Grooming,published,0,1,1,1,0,0,0,0,0,0,1,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6
+beauty.piercing,Piercing,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.health_fitness,Health & Fitness,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.school_tuition,School Tuition & Home Tuition,published,0,0,4,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,6
+course.music,Music & Dance Classes,published,0,2,7,0,0,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12
+course.homemade,Home Made Products,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.ai,AI Courses,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.language,Spoken English & Language Training,published,0,0,2,1,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,7
+course.design,Professional Skill Development,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.social,Social Media,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.app_dev,Computer & IT Training,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+home.electrician,"Electrician, AC & Appliance Repair",published,0,3,8,2,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,2,0,1,0,0,0,0,0,0,1,1,21
+home.plumber,Plumbing & Carpenter,published,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,2,0,6
+home.carpenter,Carpenter,draft,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,2,0,5
+home.cleaning,Home Cleaning & Cooking,published,0,2,1,2,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,8
+home.ac,AC Mechanic,draft,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+home.driver,Security & Call Driver,published,0,0,1,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,10
+home.interior,Painting & Renovation,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+home.civil,Civil Work,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+home.agriculture,Agriculture Work,published,0,7,6,3,0,1,3,0,0,1,0,1,1,1,0,0,5,0,0,0,0,1,0,0,0,1,2,2,0,3,0,0,2,0,0,1,3,2,46
+ecom.sports,Sports,draft,0,16,32,6,0,0,1,2,0,8,0,0,1,3,0,0,0,0,0,0,1,1,1,0,4,2,0,0,0,7,0,0,1,0,0,0,0,1,87
+ecom.health,Health,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ecom.fitness,Fitness,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ecom.beauty,Beauty & Spa,draft,0,8,29,9,4,0,0,0,0,1,0,0,1,0,0,0,0,0,0,0,0,0,4,0,1,1,0,0,1,6,0,0,0,0,0,0,1,0,66
+ecom.garments,Garments,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ecom.property,Rent & Properties,published,0,10,3,1,0,0,1,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,1,1,0,21
+ecom.kitchen,Kitchen Appliances,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ecom.games,Games & Toys,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ecom.electronics,Electronics and Gadgets,draft,0,54,144,67,4,5,7,6,0,14,14,2,3,13,0,0,4,0,0,0,3,9,14,0,6,5,1,2,4,38,3,2,8,3,1,3,11,6,456
+home.jobs,Job Opportunities,published,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+home.automotive,Automobile Sales & Services,published,0,16,93,82,6,4,7,4,0,26,3,3,21,9,0,0,0,0,0,0,3,13,9,0,6,8,0,3,2,16,16,0,12,0,8,3,8,6,387
+fitness.body_wellness,Body Wellness & Slimming,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.competitive_exams,Competitive Exam Coaching,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.sports_coaching,Sports Coaching,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.online_certifications,Online Courses & Certification,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+course.career_guidance,Career Guidance & Job Training,published,0,17,33,16,10,1,6,6,1,1,2,0,55,9,0,2,16,0,7,3,2,11,28,6,5,8,0,8,2,14,1,1,8,1,6,8,29,8,331
+sports.facility_booking,Sports Ground & Facility Booking,published,2,51,91,85,24,1,7,20,0,30,8,2,3,18,0,0,11,0,3,2,0,16,1,0,20,14,0,18,6,17,11,1,11,0,12,15,9,23,532
+sports.professionals,Sports Professionals & Manpower,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.photography,Event Photography & Videography,published,0,1,6,1,1,0,0,0,0,0,2,0,0,2,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,3,0,0,0,0,0,0,0,0,17
+tours.venues,Exhibition & Event Venue Booking,published,2,43,71,52,14,4,10,11,0,26,17,9,3,24,1,1,8,0,1,1,0,20,25,2,14,1,0,8,2,12,5,1,10,2,10,6,19,6,441
+tours.event_management,Event Planning & Management,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+tours.entertainment,"DJ, Music & Entertainment Services",published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.homeopathy_unani,Homeopathy & Unani Medicine,published,0,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,5
+wellness.naturopathy,Naturopathy & Massage Therapy,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.varma_cupping,Varma & Cupping Therapy,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+wellness.mental_wellness,Mental Wellness & Stress Management,published,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2
+services.e_sevai,e-Sevai & Government Certificates,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+services.documents,"Stamp Papers, Xerox & Print",published,0,17,98,18,1,0,0,1,0,1,4,1,0,4,0,0,0,0,1,0,1,3,9,0,1,2,0,1,5,8,3,0,0,0,0,7,7,3,196
+services.payments,Money Transfer & Payments,published,0,1,3,2,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,8
+services.finance,Small Finance & Jewel Loan,published,0,5,13,9,2,0,1,0,0,3,1,0,1,2,0,0,1,0,0,0,0,1,3,0,0,2,0,0,0,5,1,1,0,0,1,0,3,0,55
+services.insurance,Insurance & Mutual Funds,published,0,2,22,5,1,1,1,0,0,0,1,0,1,5,0,0,2,0,0,0,1,0,1,0,0,1,0,1,0,1,3,1,1,0,0,0,0,1,52
+services.banner_printing,Flex & Banner Printing,published,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+services.signage,ID Cards & Board Printing,published,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1
+services.devices,Mobile & Laptop,published,0,54,144,67,4,5,7,6,0,14,14,2,3,13,0,0,4,0,0,0,3,9,14,0,6,5,1,2,4,38,3,2,8,3,1,3,11,6,456
+services.solar_cctv,Solar Panels & CCTV,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+health.clinic,Clinic,draft,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.food,Food,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.love,Love,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.devotional,Devotional,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.motivation,Motivation,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.story,Story,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.cinema_shows,Cinema & Shows,published,1,20,79,31,12,3,12,14,3,14,3,4,15,16,1,0,24,0,1,2,2,19,5,3,14,4,1,11,0,15,10,1,15,2,3,5,8,17,390
+entertainment.dance_singing,Dance & Singing,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.comedy,Comedy,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+entertainment.ai_video,AI Video,published,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0

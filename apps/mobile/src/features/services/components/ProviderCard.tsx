@@ -6,6 +6,7 @@ import { Card } from '@/shared/components/Card';
 import { Glass } from '@/shared/components/Glass';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { MarketplaceRating } from './ProviderGoogle';
 import { ProviderCardMedia } from './ProviderCardMedia';
 import { healthTheme } from '@/shared/theme/healthTheme';
 import { pilotServicePriceLabel } from '@/features/business-profile/components/PilotServicePresentation';
@@ -126,6 +127,9 @@ export function ProviderCard({
           Pending admin review
         </Text>
       ) : null}
+      {visible && provider.verified && (
+        <MarketplaceRating id={provider.id} color={health ? healthTheme.navy : undefined} />
+      )}
       <View style={styles.meta}>
         <AppIcon name="star" size={13} color={theme.colors.warning} />
         <Text
@@ -138,7 +142,9 @@ export function ProviderCard({
             },
           ]}
         >
-          {provider.reviewCount > 0 ? provider.rating : 'New'}
+          {provider.reviewCount > 0
+            ? `${provider.rating} (${provider.reviewCount.toLocaleString('en-IN')}) · Knock`
+            : 'New on Knock'}
           {provider.location.area || provider.location.city
             ? ` · ${provider.location.area || provider.location.city}`
             : ''}

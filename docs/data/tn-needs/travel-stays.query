@@ -1,0 +1,1 @@
+[out:json][timeout:120];area["ISO3166-2"="IN-TN"]->.tn;(nwr(area.tn)["name"]["tourism"~"^(hotel|motel|hostel|guest_house|resort|camp_site|chalet|apartment)$"];nwr(area.tn)["name"]["amenity"~"^(taxi|car_rental|cinema|theatre|arts_centre)$"];);out center meta;

@@ -21,6 +21,8 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'people', label: 'People & Providers', icon: 'users', items: [
       { href: '/providers', label: 'Providers', permission: 'provider.read' },
       { href: '/business-review', label: 'Business Review', permission: 'provider.read' },
+      { href: '/doctors', label: 'Doctors', permission: 'provider.read' },
+      { href: '/service-directory', label: 'Service directory', permission: 'provider.read' },
       { href: '/provider-discovery', label: 'Provider Discovery', permission: 'provider.read' },
       { href: '/app-users', label: 'App users', permission: 'users.read' },
     ],
@@ -53,6 +55,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'shop', label: 'Shop & Promotions', icon: 'shopping-bag', items: [
       { href: '/shop/products', label: 'Products', permission: 'catalog.read' },
       { href: '/shop/catalog', label: 'Shop catalog', permission: 'catalog.read' },
+      { href: '/shop/directory', label: 'Shop directory', permission: 'catalog.read' },
       { href: '/shop/local', label: 'Local Shop', permission: 'catalog.read' },
       { href: '/shop/orders', label: 'Orders', permission: 'orders.manage' },
       { href: '/influencers', label: 'Influencers', anyOf: ['catalog.read', 'orders.manage', 'influencers.identity_review'] },

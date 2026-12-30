@@ -1,0 +1,49 @@
+{
+  "raw": 7533,
+  "accepted": 7517,
+  "excluded": {
+    "inactive or invalid shop tag": 6,
+    "no unique district match": 6,
+    "missing or placeholder name": 2,
+    "same name, shop tag and exact point": 2
+  },
+  "duplicates": [
+    {
+      "retained": "https://www.openstreetmap.org/node/12430781598",
+      "skipped": "https://www.openstreetmap.org/node/12430135875"
+    },
+    {
+      "retained": "https://www.openstreetmap.org/node/7159648944",
+      "skipped": "https://www.openstreetmap.org/node/7159665304"
+    }
+  ],
+  "districts": 38,
+  "categories": 183,
+  "fields": {
+    "address": 1363,
+    "phone": 587,
+    "email": 103,
+    "website": 308,
+    "openingHours": 782,
+    "ward": 0,
+    "locality": 25,
+    "tamilName": 323,
+    "approximate": 682
+  },
+  "boundarySha256": "73a342b27aadd1381d1a8f282ff9e1dbfa1da437c71cbb833764aafa53d513c8",
+  "source": {
+    "timestamp_osm_base": "2026-12-30T00:12:05Z",
+    "timestamp_areas_base": "2026-12-30T00:12:05Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "requests": [
+    {
+      "url": "https://overpass-api.de/api/interpreter",
+      "file": "shops.json",
+      "retrievedAt": "2026-12-30T00:13:07.781844+00:00",
+      "sha256": "6358f720e4b76ac8124606eb6f00a0fc68f8ffe187a9d0ed11f3a80ee8e838ac",
+      "bytes": 2701322,
+      "ok": true
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+[out:json][timeout:120];area["ISO3166-2"="IN-TN"]->.tn;(nwr(area.tn)["name"]["sport"];nwr(area.tn)["name"]["healthcare:speciality"];nwr(area.tn)["name"]["training"];nwr(area.tn)["name"]["beauty"];);out center meta;

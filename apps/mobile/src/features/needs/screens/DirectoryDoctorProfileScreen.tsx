@@ -1,7 +1,6 @@
+import { ProviderPin } from '../components/ProviderMap';
 import React, { useState } from 'react';
 import {
-  Alert,
-  Linking,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,11 +12,9 @@ import { BusinessProfileHeader } from '@/features/business-profile/components/Bu
 import {
   businessBrand,
   businessDistance,
-  directionsUrl,
 } from '@/features/business-profile/businessProfileModel';
 import {
   CompactProfileBar,
-  ProfileAction,
   ProfileSection,
   profileColors,
   profileStyles,
@@ -27,7 +24,10 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { healthTheme } from '@/shared/theme/healthTheme';
-import { UnverifiedBadge } from '../components/DirectoryDoctorCard';
+import { GoogleRating } from '@/shared/components/GoogleRating';
+import { useDirectoryGoogle } from '@/features/services/components/ProviderGoogle';
+import { useIsFocused } from '@react-navigation/native';
+import { mappedPractice, UnverifiedBadge } from '../components/DirectoryDoctorCard';
 import {
   DirectoryContacts,
   DirectoryRating,
@@ -43,6 +43,8 @@ type Props = NativeStackScreenProps<
 /** A directory record has no marketplace account, booking calendar or social actions. */
 export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
   const { listing } = route.params;
+  const focused = useIsFocused();
+  const google = useDirectoryGoogle(listing.id, focused && mappedPractice(listing));
   const hospitalAffiliation = listing.sourceName.startsWith('Published hospital clinical affiliation');
   const theme = useTheme();
   const dark = theme.mode === 'dark';
@@ -75,12 +77,6 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
         ['Ward details', ward],
       ];
   // Only a mapped practice can supply a destination. A registered district never can.
-  const directions = gazette
-    ? null
-    : directionsUrl({
-        latitude: listing.latitude,
-        longitude: listing.longitude,
-      });
   const hasContact = !gazette && Boolean(listing.phone || listing.email);
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -108,6 +104,7 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
           logoUrl={null}
           location={gazette ? '' : location}
           distance={businessDistance(route.params.distanceKm)}
+          googleRating={<GoogleRating google={google} color={colors.ink} />}
           rating={listing.rating}
           reviewCount={listing.reviewCount ?? 0}
           topInset={insets.top}
@@ -156,22 +153,7 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
                 </View>
               ) : null,
             )}
-            {directions ? (
-              <ProfileAction
-                label="Get directions"
-                icon="location"
-                brand={brand}
-                colors={colors}
-                onPress={() => {
-                  void Linking.openURL(directions).catch(() =>
-                    Alert.alert(
-                      'Could not open directions',
-                      'Please try again.',
-                    ),
-                  );
-                }}
-              />
-            ) : null}
+            {!gazette && <ProviderPin name={name} location={listing}/>}
             {hasContact ? (
               <View>
                 <Text

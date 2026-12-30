@@ -1,3 +1,5 @@
+jest.mock('react-native-maps',()=>({__esModule:true,default:'native-map',Marker:'map-marker',PROVIDER_GOOGLE:'google'}));
+jest.mock('@/shared/api/serviceDirectory', () => ({ useDirectoryAreas:()=>({data:[]}), useServiceDirectory: () => ({data: {pages: [{data: [], total: 0}]}}) }));
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
 jest.mock('@/features/assistant/search/SearchFilterChips', () => ({ SearchFilterChips: () => null }));
 jest.mock('@/features/assistant/search/providerSearch', () => ({
@@ -16,6 +18,7 @@ const mockNavigate = jest.fn();
 const mockGetPosition = jest.fn();
 const mockPlace = jest.fn();
 jest.mock('@/features/provider-onboarding/utils/placeSearch', () => ({
+  reversePlace:async()=>({state:'Tamil Nadu',district:'Chennai'}),
   searchPlace: (area:string) => mockPlace(area),
 }));
 jest.mock('@/features/business-profile/businessLocation', () => ({
@@ -171,7 +174,7 @@ test('Doctors skips specialties and shows real provider cards with normal search
   expect(tree.root.findByType('search-input' as any).props.placeholder).toBe(
     'Search Hospital & Doctors',
   );
-  expect(tree.root.findByType('filter-pills' as any).props.activeId).toBe(
+  expect(tree.root.findAllByType('filter-pills' as any)[0].props.activeId).toBe(
     'near',
   );
   const card = tree.root.findByType('provider-card' as any);
@@ -184,8 +187,9 @@ test('Doctors skips specialties and shows real provider cards with normal search
 });
 test('applies a PIN without another GPS request and limits the next search to the selected radius', async () => {
   render();
-  const showLocation=()=>Renderer.act(()=>tree.root.findByType('filter-pills' as any).props.onChange('near'));
+  const showLocation=()=>Renderer.act(()=>tree.root.findAllByType('filter-pills' as any)[0].props.onChange('near'));
   showLocation();
+  Renderer.act(()=>tree.root.findByProps({title:'City, PIN or radius'}).props.onPress());
   const field=()=>tree.root.findByProps({accessibilityLabel:'City, area or PIN'});
   Renderer.act(()=>field().props.onChangeText('605001'));
   Renderer.act(()=>field().props.onSubmitEditing());
@@ -195,9 +199,10 @@ test('applies a PIN without another GPS request and limits the next search to th
     discovery:expect.objectContaining({areaLabel:'605001',sort:'relevance'}),
   }));
   showLocation();
+  Renderer.act(()=>tree.root.findByProps({title:'City, PIN or radius'}).props.onPress());
   const point={latitude:11.93,longitude:79.83};
   mockGetPosition.mockResolvedValueOnce(point);
-  Renderer.act(()=>tree.root.findAllByType('filter-pills' as any)[1].props.onChange('10'));
+  Renderer.act(()=>tree.root.findAllByType('filter-pills' as any).slice(-1)[0].props.onChange('10'));
   const share=tree.root.findAllByProps({accessibilityRole:'button'}).find(el=>el.props.children?.props?.children==='Share location and search');
   await Renderer.act(async()=>{await share!.props.onPress();});
   expect(useMarketplaceProvidersQuery).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -267,7 +272,7 @@ test.each(getAllCategories())('opens the published service $id', category => {
   expect(tree.root.findByType('search-input' as any).props.placeholder)
     .toContain(category.name);
   if (category.treeId === 'entertainment') {
-    expect(tree.root.findByType('filter-pills' as any).props.accent).toBe('#E11D48');
+    expect(tree.root.findAllByType('filter-pills' as any)[0].props.accent).toBe('#E11D48');
   }
 });
 
@@ -283,7 +288,7 @@ test('uses the catalog accent for a newly published service tree', () => {
   });
   mockCategoryId = 'custom-services.first';
   render();
-  expect(tree.root.findByType('filter-pills' as any).props.accent).toBe('#654321');
+  expect(tree.root.findAllByType('filter-pills' as any)[0].props.accent).toBe('#654321');
 });
 
 test.each(['event_booking', 'product_purchase', 'course_enrollment', 'property_enquiry'])(
@@ -344,7 +349,7 @@ test('Doctors requests the current location, sorts across both sources and appli
   await Renderer.act(async () => {tree = Renderer.create(<ServiceCategoryScreen />);});
   const cards = () => tree.root.findAll(node=>['provider-card','directory-doctor'].includes(node.type as string));
   expect(cards().map(card=>card.props.provider?.id || card.props.listing.id)).toEqual(['mapped','p','registration']);
-  Renderer.act(()=>tree.root.findByType('filter-pills' as any).props.onChange('district'));
+  Renderer.act(()=>tree.root.findAllByType('filter-pills' as any)[0].props.onChange('near'));
   Renderer.act(()=>tree.root.findByProps({accessibilityLabel:'District'}).props.onChangeText('chennai'));
   Renderer.act(()=>tree.root.findByProps({accessibilityLabel:'Ward number or LGD code'}).props.onChangeText('0123'));
   Renderer.act(()=>tree.root.findByProps({title:'Apply filters'}).props.onPress());
@@ -360,18 +365,19 @@ test('waits for GPS before first ranking and keeps a manually chosen city when a
     latitude, longitude: 80.26, ward: String(123 + i),
   }));
   const ids = () => tree.root.findAllByType('directory-doctor' as any).map(node => node.props.listing.id);
-  const select = (id: string) => Renderer.act(() => tree.root.findByType('filter-pills' as any).props.onChange(id));
+  const select = (id: string) => Renderer.act(() => tree.root.findAllByType('filter-pills' as any)[0].props.onChange(id));
   render();
   expect(ids()).toEqual([]);
   await Renderer.act(async () => resolvePosition({latitude:13.06, longitude:80.26}));
   expect(ids()).toEqual(['1','0']);
   mockPlace.mockResolvedValueOnce({latitude:13.04, longitude:80.26});
   select('near');
+  Renderer.act(()=>tree.root.findByProps({title:'City, PIN or radius'}).props.onPress());
   const input = () => tree.root.findByProps({accessibilityLabel:'City, area or PIN'});
   Renderer.act(() => input().props.onChangeText('Chennai'));
   await Renderer.act(async () => input().props.onSubmitEditing());
   expect(ids()).toEqual(['0','1']);
-  select('district');
+  select('near');
   expect(tree.root.findByProps({accessibilityLabel:'District'}).props.value).toBe('Chennai');
   Renderer.act(() => tree.root.findByProps({accessibilityLabel:'Ward number or LGD code'}).props.onChangeText('123'));
   Renderer.act(() => tree.root.findByProps({title:'Apply filters'}).props.onPress());
@@ -385,4 +391,41 @@ test('location permission denial leaves searchable entries available without dis
   mockMapped = [{id:'clinic', name:'Dr Test',category:'Doctors', latitude:13.038,longitude:80.261}];
   await Renderer.act(async () => {tree = Renderer.create(<ServiceCategoryScreen />);});
   expect(tree.root.findByType('directory-doctor' as any).props.distanceKm).toBeUndefined();
+});
+
+test('specialist filter uses practice types and opens the same card from a marker', () => {
+  mockGetPosition.mockReturnValue(new Promise(() => {}));
+  mockSearchQuery = 'Dr';
+  mockMapped = ['dentist', 'cardiology'].map((subcategory, i) => ({
+    id: String(i),
+    category: 'Doctors',
+    name: 'Dr ' + i,
+    subcategory,
+    latitude: 13 + i,
+    longitude: 80,
+    district: 'Chennai',
+  }));
+  render();
+  const options = tree.root.findAllByType('filter-pills' as any)[1];
+  Renderer.act(() => options.props.onChange('cardiology'));
+  expect(tree.root.findByType('directory-doctor' as any).props.listing.id).toBe(
+    '1',
+  );
+  Renderer.act(() =>
+    tree.root.findByProps({ accessibilityLabel: 'Show map' }).props.onPress(),
+  );
+  expect(tree.root.findAllByType('directory-doctor' as any)).toHaveLength(0);
+  Renderer.act(() =>
+    tree.root
+      .findByType('map-marker' as any)
+      .props.onPress({ stopPropagation: jest.fn() }),
+  );
+  expect(tree.root.findByType('directory-doctor' as any).props.listing.id).toBe(
+    '1',
+  );
+});
+test('plumber has no specialist selector', () => {
+  mockCategoryId = 'home.plumber';
+  render();
+  expect(tree.root.findAllByType('filter-pills' as any)).toHaveLength(1);
 });

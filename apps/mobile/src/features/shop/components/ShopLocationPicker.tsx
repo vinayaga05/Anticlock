@@ -167,7 +167,7 @@ export function ShopLocationPicker({
           {current.latitude != null
             ? row('Stop using my location', () => select({}))
             : null}
-          {districts.map(name => row(name, () => select({ city: name }), `district:${name}`))}
+          {districts.map(name => row(name, () => select({ city: name, district: name }), `district:${name}`))}
           {localities.filter(item => !districts.some(name =>
             !item.area && name.toLowerCase() === item.city?.toLowerCase(),
           )).map(item =>

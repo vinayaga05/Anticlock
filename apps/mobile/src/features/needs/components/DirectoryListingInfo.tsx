@@ -51,11 +51,11 @@ type Props = { listing: DirectoryListing };
 export function DirectoryContacts({ listing }: Props) {
   const theme = useTheme();
   const numbers = (listing.phone ?? '')
-    .split('|')
+    .split(/[|;]/)
     .map(value => value.trim())
     .filter(Boolean);
   const emails = (listing.email ?? '')
-    .split('|')
+    .split(/[|;]/)
     .map(value => value.trim())
     .filter(Boolean);
   return (
@@ -153,7 +153,12 @@ export function DirectorySources({ listing }: Props) {
         />
       ))}
       {listing.license ? <LicenseLink license={listing.license} /> : null}
-      {listing.license === 'ODbL-1.0' ? (
+      {listing.license === 'ODbL-1.0' && 'serviceCategoryIds' in listing ? (
+        <DetailLink
+          label="Download the ODbL service directory"
+          url="https://admin.anticlock.online/directory-data/tn-needs/index.html"
+        />
+      ) : listing.license === 'ODbL-1.0' ? (
         <DetailLink
           label="ODbL listings export"
           url={`${getApiBaseUrl()}/v1/local-directory?license=ODbL-1.0&limit=50&offset=0`}

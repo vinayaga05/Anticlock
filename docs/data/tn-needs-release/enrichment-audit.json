@@ -1,0 +1,14 @@
+{
+  "images": 1,
+  "rejectedImages": [
+    {
+      "record": "tn-needs-osm:node/1472619297",
+      "file": "File:Bollard RS Puram.jpg",
+      "reason": "Traffic bollard photo is unrelated to the business."
+    }
+  ],
+  "ratings": {
+    "matched": 0,
+    "status": "The bounded public Mangrove dump request yielded no usable export. No aggregate inferred. Google Places not called: no spending authorized and bulk persistence is restricted."
+  }
+}

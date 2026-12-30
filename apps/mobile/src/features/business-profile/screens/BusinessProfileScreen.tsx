@@ -1,3 +1,5 @@
+import { MerchantProduct } from '@/features/shop/components/MerchantProduct';
+import { MarketplaceRating } from '@/features/services/components/ProviderGoogle';
 import { track } from '@/shared/analytics';
 import { OpenLiveBadge } from '@/features/live/LiveChrome';
 import { useLiveDiscovery } from '@/features/live/liveApi';
@@ -78,11 +80,11 @@ import {
 } from '../components/PilotServicePresentation';
 import {
   businessBrand,
+  validPoint,
   businessDistance,
   businessDistanceKm,
   businessPrice,
   businessProfileLink,
-  directionsUrl,
   type BusinessBrand,
 } from '../businessProfileModel';
 import { locateBusinessViewer } from '../businessLocation';
@@ -608,7 +610,6 @@ export function BusinessProfileScreen() {
   const locationLabel = [business.location.area, business.location.city]
     .filter(Boolean)
     .join(', ');
-  const directions = directionsUrl(business.location);
   const hours =
     business.availability.openingTime && business.availability.closingTime
       ? `${hoursLabel(business.availability.openingTime)} – ${hoursLabel(
@@ -647,8 +648,7 @@ export function BusinessProfileScreen() {
     identities.find(identity => identityProfileType(identity) === 'personal') ??
     null;
   const clipItems = (clips.data ?? []).slice(0, 6);
-  const hasCoordinates =
-    business.location.latitude !== null && business.location.longitude !== null;
+  const hasCoordinates = validPoint(business.location);
   const jump = (key: string) =>
     scroll.current?.scrollTo({
       y: Math.max(
@@ -710,6 +710,7 @@ export function BusinessProfileScreen() {
           reviewStatus={business.reviewStatus ?? (business.verified ? 'approved' : undefined)}
           location={locationLabel}
           distance={distance}
+          googleRating={business.verified ? <MarketplaceRating id={business.id} detail color={colors.ink} /> : null}
           rating={business.rating.average}
           reviewCount={business.rating.count}
           status={operatingLabel(business.availability.operatingStatus)}
@@ -1180,6 +1181,16 @@ export function BusinessProfileScreen() {
                 </Text>
               </PressableScale>
             ) : null}
+            {business.contact?.phone ? (
+              <Text selectable style={[styles.bodySmall, {color: colors.ink}]}>
+                {business.contact.phone}
+              </Text>
+            ) : null}
+            {business.contact?.email ? (
+              <Text selectable style={[styles.bodySmall, {color: colors.ink}]}>
+                {business.contact.email}
+              </Text>
+            ) : null}
             {business.yearsInBusiness !== null ? (
               <View style={[styles.aboutFact, { borderColor: colors.line }]}>
                 <AppIcon name="briefcase" size={18} color={brand.accent} />
@@ -1552,18 +1563,17 @@ export function BusinessProfileScreen() {
                 pending={locating}
               />
             ) : null}
-            {directions ? (
-              <Action
-                label="Get directions"
-                icon="location"
-                onPress={() => {
-                  void Linking.openURL(directions).catch(showError);
-                }}
-                brand={brand}
-                colors={colors}
-              />
-            ) : null}
           </Section> : null}
+          {business.merchantProducts?.length ? (
+            <Section number="08" title="Online products" colors={colors}>
+              {business.merchantProducts.map(product => (
+                <MerchantProduct key={product.url} product={product} />
+              ))}
+              <Text style={[theme.typography.caption, { color: colors.muted }]}>
+                Confirm current prices and branch stock with the merchant.
+              </Text>
+            </Section>
+          ) : null}
           {business.products.length ? (
             <Section
               number="08"
@@ -1620,7 +1630,7 @@ export function BusinessProfileScreen() {
                       {product.name}
                     </Text>
                     <Text style={[styles.bodySmall, { color: colors.muted }]}>
-                      {businessPrice(product.price)}
+                      {businessPrice(product.price / 100)}
                     </Text>
                   </PressableScale>
                 ))}

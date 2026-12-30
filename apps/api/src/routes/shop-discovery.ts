@@ -7,7 +7,7 @@ import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import { businessProfileService } from '../provider/BusinessProfileService.js';
 import { discoverShops, getPublicStorefront, listShopLocalities } from '../shop/ShopDiscoveryService.js';
 
-import { listShopDirectory } from '../shop/ShopDirectoryService.js';
+import { publicShopDirectoryRoutes } from './shop-directory.js';
 
 const viewerFields = {
   viewerProfileId: z.string().uuid().optional(),
@@ -77,12 +77,4 @@ shopDiscoveryRoutes.get('/localities', requireAuth, async c => {
   }
 });
 
-shopDiscoveryRoutes.get('/directory', async c => {
-  try {
-    const query = discoveryQuery.parse(c.req.query());
-    return c.json({ entries: await listShopDirectory(query) });
-  } catch (error) {
-    const { body, status } = httpError(error, 'shop-directory');
-    return c.json(body, status);
-  }
-});
+shopDiscoveryRoutes.route('/directory', publicShopDirectoryRoutes);

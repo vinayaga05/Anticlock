@@ -377,6 +377,7 @@ test('approved products and events use their exact detail destinations', async (
     ],
   });
   render();
+  expect(renderedText()).toContain('₹12');
   await press('View Movement mat');
   expect(mockNavigate).toHaveBeenLastCalledWith('ProductDetail', {
     productId: 'product-1',
@@ -385,6 +386,19 @@ test('approved products and events use their exact detail destinations', async (
   expect(mockNavigate).toHaveBeenLastCalledWith('EventDetail', {
     eventId: 'event-1',
   });
+});
+test('shows a matched online catalog separately from bookings and seller checkout', () => {
+  mockBusiness = businessFixture({
+    merchantProducts: [{
+      name: 'Box', url: 'https://merchant.example/box',
+      checkedAt: '2026-12-30', price: { paise: 20476, variant: '250 g', observedOn: '2026-12-30' },
+    }],
+  });
+  render();
+  expect(renderedText()).toContain('Online products');
+  expect(renderedText()).toContain('₹204.76');
+  expect(renderedText()).toContain('View on merchant site');
+  expect(actions('View Box')).toHaveLength(0);
 });
 test('Clips start with this provider and category exploration stays explicit', async () => {
   mockClips = [{ id: 'clip-1', caption: 'Practice with us', posterUrl: '' }];
@@ -614,4 +628,14 @@ test('cover and scrolled toolbar keep navigation and status text legible', () =>
 test.each(['followers', 'following'])('opens the business %s list', async direction => {
   render(); await press(`View ${direction}`);
   expect(mockNavigate).toHaveBeenCalledWith('ProfileConnections', expect.objectContaining({ profileId: mockBusinessId, profileType: 'business', direction }));
+});
+
+test('shows published business contacts alongside the embedded location', () => {
+  mockBusiness = businessFixture({
+    contact: { phone: '+91 12345 67890', email: 'business@example.org', website: null },
+  });
+  render();
+  expect(renderedText()).toContain('business@example.org');
+  expect(renderedText()).toContain('+91 12345 67890');
+  expect(actions('Get directions')).toHaveLength(0);
 });

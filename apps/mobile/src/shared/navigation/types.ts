@@ -40,6 +40,7 @@ export type RootStackParamList = SharedSettingsRoutes & {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Search: undefined;
   LocalDirectory: undefined;
+  DirectoryServiceProfile: { id: string };
   DirectoryDoctorProfile: { listing: DirectoryListing; distanceKm?: number };
   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
   BusinessBooking: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search' | 'profile' };

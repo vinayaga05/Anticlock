@@ -1,0 +1,1 @@
+[out:json][timeout:120];area["ISO3166-2"="IN-TN"]->.tn;nwr(area.tn)["shop"][~"^name(:en|:ta)?$"~"."];out center meta;

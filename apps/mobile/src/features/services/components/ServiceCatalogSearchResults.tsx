@@ -1,3 +1,4 @@
+import { ServiceDirectorySection } from '@/features/needs/components/ServiceDirectorySection';
 import { useDoctorPreview } from '@/features/needs/components/DoctorSearchPreview';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
@@ -71,29 +72,22 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     ],
   }, next=>onGenieQuery?.(next.q ?? ''),Boolean(onGenieQuery));
   if (!normalizedQuery) return null;
+  const withDirectory = (content: React.ReactNode) => <View style={{gap:12}}>{content}<ServiceDirectorySection q={debouncedQuery} /></View>;
 
   if ((waitingForProviders || doctors.loading) && !resultCount) {
-    return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
+    return withDirectory(<Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>);
   }
   if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
-    return <EmptyState title="Could not search providers" actionLabel="Retry"
-      onAction={() => { void providersQuery.refetch(); }} />;
+    return withDirectory(<EmptyState title="Could not search providers" actionLabel="Retry"
+      onAction={() => { void providersQuery.refetch(); }} />);
   }
 
   if (doctors.error && !resultCount) {
-    return <EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />;
+    return withDirectory(<EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />);
   }
-  if (!resultCount) {
-    return (
-      <EmptyState
-        icon="search"
-        title="No services found"
-        description={`No services match “${normalizedQuery}”.`}
-      />
-    );
-  }
+  if (!resultCount) return withDirectory(null);
 
-  return (
+  return withDirectory(
     <View style={{ gap: 12 }}>
       <Text
         style={[
@@ -101,7 +95,7 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
           { color: theme.colors.textSecondary },
         ]}
       >
-        {resultCount}{doctors.more ? '+' : ''} result{resultCount === 1 ? '' : 's'} for “
+        {resultCount}{doctors.more ? '+' : ''} catalog result{resultCount === 1 ? '' : 's'} for “
         {normalizedQuery}”
       </Text>
 

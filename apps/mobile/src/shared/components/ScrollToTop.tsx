@@ -15,6 +15,7 @@ import {
   type ScrollViewProps,
 } from 'react-native';
 import { MainTabHorizontalScrollView, MainTabVerticalScrollBoundary } from '@/shared/navigation/MainTabGestures';
+import { ScrollVisibility, useScrollVisibility } from './ScrollVisibility';
 import { ScrollToTopButton } from './ScrollToTopButton';
 
 // Only the outer vertical viewport owns the floating control. Horizontal
@@ -99,6 +100,7 @@ export const ScrollView = forwardRef<NativeScrollView, ScrollViewProps>(
       props.scrollEnabled !== false;
     const scroll = useRef<NativeScrollView | null>(null);
     const control = useScrollToTop({ ...props, enabled });
+    const visibility = useScrollVisibility();
     const ScrollComponent = props.horizontal ? MainTabHorizontalScrollView : NativeScrollView;
     const scrollView = (
       <ScrollComponent
@@ -112,12 +114,22 @@ export const ScrollView = forwardRef<NativeScrollView, ScrollViewProps>(
           [forwardedRef],
         )}
         scrollEventThrottle={props.scrollEventThrottle ?? 16}
-        onScroll={control.onScroll}
+        onScroll={event => {
+          control.onScroll(event);
+          visibility.notify();
+        }}
         onLayout={control.onLayout}
-        onContentSizeChange={control.onContentSizeChange}
+        onContentSizeChange={(width, height) => {
+          control.onContentSizeChange(width, height);
+          visibility.notify();
+        }}
       >
         <InsideScrollingContent.Provider value={parentScrolls || enabled}>
-          {props.children}
+          {enabled ? (
+            <ScrollVisibility.Provider value={visibility.listeners}>
+              {props.children}
+            </ScrollVisibility.Provider>
+          ) : props.children}
         </InsideScrollingContent.Provider>
       </ScrollComponent>
     );

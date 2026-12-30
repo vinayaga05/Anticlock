@@ -9,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import type { ShopGoogleDetails } from '@anticlock/contracts';
 import { useIsFocused } from '@react-navigation/native';
 import Video, { ViewType } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -17,6 +18,7 @@ import { useProviderImageResolver } from './useProviderImageResolver';
 
 /** Silent list preview; the parent card owns the media tap action. */
 export function ProviderCardMedia({
+  directoryPhoto,
   detail = false,
   visible = true,
   placeholder,
@@ -30,6 +32,7 @@ export function ProviderCardMedia({
   onPreviewReady,
   onPreviewFailed,
 }: {
+  directoryPhoto?: ShopGoogleDetails['photo'];
   detail?: boolean;
   visible?: boolean;
   placeholder?: React.ReactNode;
@@ -50,8 +53,8 @@ export function ProviderCardMedia({
   const [readySession, setReadySession] = useState<number | null>(null);
   const {
     video: videoUrl,
-    resolvedUrl: poster,
-    place,
+    resolvedUrl,
+    place: providerPlace,
     onVideoError,
     onImageError,
   } = useProviderImageResolver(
@@ -61,6 +64,11 @@ export function ProviderCardMedia({
     requestedVideo,
     visible && focused && appActive,
   );
+  const [failedPhoto, setFailedPhoto] = useState<string>();
+  const live = !resolvedUrl && directoryPhoto?.src.startsWith('https://') &&
+    directoryPhoto.src !== failedPhoto ? directoryPhoto : null;
+  const poster = resolvedUrl ?? live?.src;
+  const place = providerPlace ?? live;
   const playing = Boolean(videoUrl && visible && active && focused && appActive);
   useEffect(() => {
     if (requestedVideo && !videoUrl) onPreviewFailed?.(requestedVideo);
@@ -184,7 +192,7 @@ export function ProviderCardMedia({
           source={place ? { uri: poster, cache: 'reload' } : { uri: poster }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
-          onError={onImageError}
+          onError={live ? () => setFailedPhoto(live.src) : onImageError}
         />
       ) : null}
       {poster && !place && !playing && onImagePress ? (

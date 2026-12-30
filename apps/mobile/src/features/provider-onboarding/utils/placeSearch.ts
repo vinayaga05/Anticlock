@@ -92,7 +92,7 @@ export function formatCoordinates(point: MapPoint) {
   return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
 }
 
-export type BusinessPlace = MapPoint & { address: string; city?: string; area?: string; pincode?: string };
+export type BusinessPlace = MapPoint & { address: string; district?: string; state?: string; city?: string; area?: string; pincode?: string };
 type GeocodeResult = { formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } }; address_components?: Array<{ long_name?: string; types?: string[] }> };
 
 async function geocode(params: string): Promise<BusinessPlace[]> {
@@ -108,7 +108,7 @@ async function geocode(params: string): Promise<BusinessPlace[]> {
       const latitude = result.geometry?.location?.lat, longitude = result.geometry?.location?.lng;
       if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
       const component = (...types: string[]) => result.address_components?.find(item => types.some(type => item.types?.includes(type)))?.long_name;
-      return [{ latitude, longitude, address: result.formatted_address ?? '', city: component('locality', 'administrative_area_level_2'), area: component('sublocality_level_1', 'sublocality'), pincode: component('postal_code') }];
+      return [{ latitude, longitude, address: result.formatted_address ?? '', state: component('administrative_area_level_1'), district: component('administrative_area_level_3') ?? component('administrative_area_level_2'), city: component('locality', 'administrative_area_level_2'), area: component('sublocality_level_1', 'sublocality'), pincode: component('postal_code') }];
     }).slice(0, 5);
   } finally { clearTimeout(timer); }
 }

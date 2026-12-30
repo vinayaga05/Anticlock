@@ -111,6 +111,24 @@ export function businessProfileLink(providerId: string) {
   return `https://anticlock.online/business/${encodeURIComponent(providerId)}`;
 }
 
+export type BusinessCoordinates = {
+  latitude?: number | null;
+  longitude?: number | null;
+};
+export function validPoint(
+  value: BusinessCoordinates,
+): value is { latitude: number; longitude: number } {
+  const { latitude, longitude } = value;
+  return (
+    typeof latitude === 'number' &&
+    Number.isFinite(latitude) &&
+    Math.abs(latitude) <= 90 &&
+    typeof longitude === 'number' &&
+    Number.isFinite(longitude) &&
+    Math.abs(longitude) <= 180
+  );
+}
+
 export function directionsUrl(location: {
   latitude: number | null;
   longitude: number | null;
@@ -118,13 +136,7 @@ export function directionsUrl(location: {
   city?: string | null;
 }) {
   const { latitude, longitude } = location;
-  const coordinates =
-    typeof latitude === 'number' &&
-    Number.isFinite(latitude) &&
-    Math.abs(latitude) <= 90 &&
-    typeof longitude === 'number' &&
-    Number.isFinite(longitude) &&
-    Math.abs(longitude) <= 180;
+  const coordinates = validPoint(location);
   const destination = coordinates
     ? `${latitude},${longitude}`
     : [location.address, location.city].filter(Boolean).join(', ');

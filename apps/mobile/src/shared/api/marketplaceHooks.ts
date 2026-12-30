@@ -205,7 +205,7 @@ export type ProviderGoogleReviews = {
   }>;
 };
 
-// Request current Google content only while a real provider detail is open.
+// Visible provider cards and profiles share a single live Google response.
 export function useProviderGoogleReviews(providerId: string | undefined) {
   return useQuery({
     queryKey: ['provider-place-reviews', providerId],

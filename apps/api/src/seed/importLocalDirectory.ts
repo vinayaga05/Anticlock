@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import postgres, { type TransactionSql } from 'postgres';
 import { z } from 'zod';
+import { DirectoryDetailsSchema } from '@anticlock/contracts';
 
 const field = (max: number) => z.string().trim().min(1).max(max);
 const optional = (max: number) => field(max).nullish();
@@ -18,6 +19,8 @@ const webUrl = z.string().trim().max(2000).url().refine((value) => {
 
 const entrySchema = z.object({
   externalKey: field(300),
+  serviceCategoryIds: z.array(field(150)).max(40).optional(),
+  details: DirectoryDetailsSchema.nullish(),
   kind: z.enum(['business', 'practice']),
   name: field(250),
   category: field(250),
@@ -60,6 +63,7 @@ type Entry = z.infer<typeof entrySchema>;
 
 function toDatabase(entry: Entry) {
   return {
+    service_category_ids: entry.serviceCategoryIds ?? [], details: entry.details,
     external_key: entry.externalKey, kind: entry.kind, name: entry.name,
     category: entry.category, subcategory: entry.subcategory, district: entry.district,
     district_code: entry.districtCode, local_body: entry.localBody, ward: entry.ward,
@@ -77,27 +81,31 @@ function toDatabase(entry: Entry) {
 
 const ratingColumns = ['rating', 'review_count', 'rating_source_url', 'rating_source_name', 'rating_license'];
 
-async function upsert(tx: TransactionSql, entries: Entry[], replaceRating: boolean) {
+async function upsertBatch(tx: TransactionSql, entries: Entry[], replaceRating: boolean) {
   if (!entries.length) return 0;
-  const ignoreColumns = ['id', 'updated_at', 'searchable', ...(replaceRating ? [] : ratingColumns)];
+  const ignoreColumns = ['id', 'updated_at', 'searchable', ...(replaceRating ? [] : ratingColumns),
+    ...(!entries.some(e => e.serviceCategoryIds !== undefined) ? ['service_category_ids'] : []),
+    ...(!entries.some(e => e.details != null) ? ['details'] : [])];
   const [result] = await tx<{ changed: number }[]>`
     WITH incoming AS (
       SELECT * FROM jsonb_populate_recordset(NULL::local_directory_listings, ${tx.json(entries.map(toDatabase))})
     ), stored AS (
       INSERT INTO local_directory_listings AS current (
-        external_key, kind, name, category, subcategory, district, district_code,
+        service_category_ids, details, external_key, kind, name, category, subcategory, district, district_code,
         local_body, ward, ward_code, search_area, location_evidence, address, phone, email,
         latitude, longitude, source_url, source_name, source_links, license, source_observed_at,
         registration_number, registration_council, rating, review_count, rating_source_url,
         rating_source_name, rating_license, publishable
       )
-      SELECT external_key, kind, name, category, subcategory, district, district_code,
+      SELECT service_category_ids, details, external_key, kind, name, category, subcategory, district, district_code,
         local_body, ward, ward_code, search_area, location_evidence, address, phone, email,
         latitude, longitude, source_url, source_name, source_links, license, source_observed_at,
         registration_number, registration_council, rating, review_count, rating_source_url,
         rating_source_name, rating_license, publishable
       FROM incoming
       ON CONFLICT (external_key) DO UPDATE SET
+        service_category_ids = CASE WHEN ${entries.some(e => e.serviceCategoryIds !== undefined)} THEN excluded.service_category_ids ELSE current.service_category_ids END,
+        details = CASE WHEN excluded.details IS NOT NULL THEN excluded.details ELSE current.details END,
         kind = excluded.kind, name = excluded.name, category = excluded.category,
         subcategory = excluded.subcategory, district = excluded.district, district_code = excluded.district_code,
         local_body = excluded.local_body, ward = excluded.ward, ward_code = excluded.ward_code,
@@ -121,11 +129,23 @@ async function upsert(tx: TransactionSql, entries: Entry[], replaceRating: boole
   return result.changed;
 }
 
+// Keep optional field semantics per record even in a mixed legacy/service batch.
+async function upsert(tx: TransactionSql, entries: Entry[], replaceRating: boolean) {
+  const groups = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const key = String(entry.serviceCategoryIds !== undefined) + ':' + String(entry.details != null);
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  let changed = 0;
+  for (const rows of groups.values()) changed += await upsertBatch(tx, rows, replaceRating);
+  return changed;
+}
+
 const batchSize = 1000;
 
 class ImportError extends Error {}
 
-async function processFile(path: string, tx?: TransactionSql) {
+async function processFile(path: string, tx?: TransactionSql, firstServiceImport = false) {
   const stream = createReadStream(path, { encoding: 'utf8' });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const keys = new Set<string>();
@@ -158,6 +178,15 @@ async function processFile(path: string, tx?: TransactionSql) {
         throw new ImportError(`Line ${lineNumber}: ${issue.path.join('.') || 'record'}: ${issue.message}`);
       }
       const entry = parsed.data;
+      if (firstServiceImport && (
+        !/^tn-needs-osm:(node|way|relation)\/\d+$/.test(entry.externalKey) ||
+        entry.kind !== 'business' || !entry.publishable || !entry.details ||
+        !entry.serviceCategoryIds?.length || entry.license !== 'ODbL-1.0' ||
+        entry.sourceName !== 'OpenStreetMap contributors' ||
+        entry.sourceUrl !== 'https://www.openstreetmap.org/' + entry.externalKey.split(':')[1] ||
+        entry.observedAt !== entry.details.retrievedAt || !entry.details.sourceUpdatedAt ||
+        entry.rating != null || entry.registrationNumber || entry.registrationCouncil
+      )) throw new ImportError(`Line ${lineNumber}: outside the approved service snapshot.`);
       if (keys.has(entry.externalKey)) throw new ImportError(`Line ${lineNumber}: duplicate externalKey.`);
       keys.add(entry.externalKey);
       report.records++;
@@ -172,6 +201,8 @@ async function processFile(path: string, tx?: TransactionSql) {
     }
     if (!report.records) throw new ImportError('The input file contains no directory records.');
     await writeBatch();
+    if (tx && firstServiceImport && report.changed !== report.records)
+      throw new ImportError('First import must insert the entire snapshot.');
     if (tx) report.unchanged = report.records - report.changed;
     return report;
   } finally {
@@ -181,10 +212,10 @@ async function processFile(path: string, tx?: TransactionSql) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { file: { type: 'string' }, apply: { type: 'boolean' } } });
+  const { values } = parseArgs({ options: { file: { type: 'string' }, apply: { type: 'boolean' }, 'first-service-import': { type: 'boolean' } } });
   if (!values.file) throw new ImportError('Usage: importLocalDirectory --file <listings.jsonl> [--apply]');
   if (!values.apply) {
-    const { changed: _changed, unchanged: _unchanged, ...validation } = await processFile(values.file);
+    const { changed: _changed, unchanged: _unchanged, ...validation } = await processFile(values.file, undefined, values['first-service-import']);
     console.log(JSON.stringify({ dryRun: true, ...validation }));
     return;
   }
@@ -196,7 +227,13 @@ async function main() {
     const report = await connection.begin(async (tx) => {
       await tx`SET LOCAL lock_timeout = '5s'`;
       await tx`SELECT pg_advisory_xact_lock(hashtext('local-directory-import'))`;
-      return processFile(path, tx);
+      if (values['first-service-import']) {
+        await tx`LOCK TABLE local_directory_listings IN SHARE ROW EXCLUSIVE MODE`;
+        const [existing] = await tx`SELECT EXISTS (SELECT 1 FROM local_directory_listings
+          WHERE external_key LIKE 'tn-needs-osm:%' OR cardinality(service_category_ids)>0) AS present`;
+        if (existing.present) throw new ImportError('Existing service data found. First import aborted.');
+      }
+      return processFile(path, tx, values['first-service-import']);
     });
     console.log(JSON.stringify({ dryRun: false, ...report }));
   } finally {

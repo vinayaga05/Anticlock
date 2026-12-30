@@ -105,3 +105,21 @@ test('normalizes common district spellings and optional titles', () => {
   expect(districtName('Tirupattur')).toBe('Tirupathur');
   expect(doctorQuery(' Dr. Aarthi P ')).toBe('Aarthi P');
 });
+
+test('ward includes nearby mapped practices and excludes other districts and distant points', () => {
+  const mapped = [
+    clinic,
+    { ...clinic, id: 'close', latitude: 13.04, ward: '124' },
+    { ...clinic, id: 'far', latitude: 13.2, ward: '125' },
+    { ...clinic, id: 'outside', district: 'Salem' },
+  ];
+  const rows = matchingDoctors(
+    mapped,
+    [registration],
+    '',
+    { district: 'Chennai', ward: '123', radiusKm: 2 },
+    origin,
+  );
+  expect(rows.map(row => row.id)).toEqual(['clinic', 'close']);
+  expect(rows[1].ward).toBe('124');
+});

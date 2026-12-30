@@ -87,7 +87,11 @@ export function doctorQuery(query: string) {
     .slice(0, 150);
 }
 
-function geographyFor(row: DirectoryListing) {
+type GeographyRow = Pick<
+  DirectoryListing,
+  'latitude' | 'longitude' | 'ward' | 'wardCode'
+> & { sourceUrl?: string | null };
+function geographyFor(row: GeographyRow) {
   if (!row.sourceUrl?.startsWith('https://www.openstreetmap.org/')) return;
   const key = row.sourceUrl.slice('https://www.openstreetmap.org/'.length);
   const point = points[key];
@@ -95,20 +99,25 @@ function geographyFor(row: DirectoryListing) {
     return point;
 }
 
-export function withDoctorWard(row: DirectoryListing): DirectoryListing {
-  if (row.ward || row.wardCode) return row;
+export function mappedWard(row: GeographyRow) {
+  if (row.ward || row.wardCode) return;
   const point = geographyFor(row);
-  if (
-    !point?.ward ||
-    !point.code ||
-    point.boundary == null ||
-    point.lgd == null
-  )
-    return row;
+  if (point?.ward && point.code && point.boundary != null && point.lgd != null)
+    return {
+      ward: point.ward,
+      wardCode: point.code,
+      boundary: point.boundary,
+      lgd: point.lgd,
+    };
+}
+
+export function withDoctorWard(row: DirectoryListing): DirectoryListing {
+  const point = mappedWard(row);
+  if (!point) return row;
   return {
     ...row,
     ward: point.ward,
-    wardCode: point.code,
+    wardCode: point.wardCode,
     sourceLinks: [
       ...new Set([
         ...(row.sourceLinks ?? []),
@@ -183,12 +192,19 @@ export function matchingDoctors(
     if (found.has(entry.id)) continue;
     const row = withDoctorWard(entry);
     if (district && districtName(row.district) !== district) continue;
-    if (
-      filters.ward &&
-      row.ward !== filters.ward &&
-      row.wardCode !== filters.ward
-    )
-      continue;
+    if (filters.ward || filters.locality) {
+      const exact = filters.ward
+        ? row.ward === filters.ward || row.wardCode === filters.ward
+        : [row.searchArea, row.localBody].some(
+            value => value?.toLowerCase() === filters.locality?.toLowerCase(),
+          );
+      if (
+        !exact &&
+        (!filters.radiusKm ||
+          (distanceFrom(origin, row) ?? Infinity) > filters.radiusKm)
+      )
+        continue;
+    }
     if (
       filters.nearby &&
       (distanceFrom(origin, row) ?? Infinity) > (filters.radiusKm ?? 25)
@@ -222,4 +238,16 @@ export function matchingDoctors(
     found.set(row.id, row);
   }
   return [...found.values()];
+}
+
+// Registration numbers and qualifications are not specialties.
+export function practiceSpecialty(row: DirectoryListing) {
+  const value = row.subcategory?.trim();
+  if (
+    !value ||
+    /^(tnmc\b|doctor[s]?$|clinic$|hospital$)/i.test(value) ||
+    row.sourceName === 'Tamil Nadu Government Gazette'
+  )
+    return;
+  return value.replace(/_/g, ' ').toLowerCase();
 }

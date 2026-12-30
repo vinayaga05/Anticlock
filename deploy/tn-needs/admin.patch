@@ -1,0 +1,926 @@
+--- a/apps/admin/src/app/service-directory/[id]/page.tsx
++++ b/apps/admin/src/app/service-directory/[id]/page.tsx
+@@ -0,0 +1,190 @@
++"use client";
++import Link from "next/link";
++import { useParams, useSearchParams } from "next/navigation";
++import { useQuery } from "@tanstack/react-query";
++import {
++  directoryRecordLabel,
++  directoryAvailabilityNote,
++  type ServiceDirectoryRecord,
++} from "@anticlock/contracts";
++import { AdminShell } from "@/components/AdminShell";
++import { apiFetch } from "@/lib/api";
++import { useAuth } from "@/lib/auth";
++import styles from "../directory.module.css";
++function Source({ url, label }: { url?: string | null; label?: string }) {
++  try {
++    const u = new URL(url ?? "");
++    if (["http:", "https:"].includes(u.protocol) && !u.username && !u.password)
++      return (
++        <a href={u.href} target="_blank" rel="noopener noreferrer">
++          {label ?? url}
++        </a>
++      );
++  } catch {}
++  return <>{url ?? "Not recorded"}</>;
++}
++export default function Page() {
++  return (
++    <AdminShell>
++      <Record />
++    </AdminShell>
++  );
++}
++function Record() {
++  const { id } = useParams<{ id: string }>(),
++    params = useSearchParams(),
++    { hasPermission } = useAuth(),
++    read = hasPermission("provider.read");
++  const back = params.get("returnTo") ?? "",
++    target =
++      back === "/service-directory" || back.startsWith("/service-directory?")
++        ? back
++        : "/service-directory";
++  const query = useQuery({
++    queryKey: ["admin", "service-directory", "detail", id],
++    enabled: read,
++    queryFn: ({ signal }) =>
++      apiFetch<ServiceDirectoryRecord>(
++        "/admin/service-directory/" + encodeURIComponent(id),
++        { signal }
++      ),
++  });
++  const r = query.data,
++    d = r?.details;
++  const values = r
++    ? [
++        ["Record type", directoryRecordLabel(d)],
++        ["Category as mapped", r.category],
++        ["Service category IDs", r.serviceCategoryIds.join(", ")],
++        ["Availability", "Unknown"],
++        ["Address", r.address],
++        ["District", r.district],
++        ["District LGD", r.districtCode],
++        ["Local body", r.localBody],
++        ["Locality", r.searchArea],
++        ["Ward", r.ward],
++        ["Ward LGD code", r.wardCode],
++        ["Latitude", r.latitude],
++        ["Longitude", r.longitude],
++        ["Location evidence", r.locationEvidence],
++        ["Public work phone", r.phone],
++        ["Public email", r.email],
++        ["Website", <Source key="website" url={d?.website} />],
++        ["Opening hours as sourced", d?.openingHours],
++        ["Cuisine as sourced", d?.cuisine],
++        ["Dietary tags as sourced", d?.dietary],
++        ["Wheelchair access as sourced", d?.wheelchair],
++        [
++          "Customer rating",
++          r.rating == null ? "Not sourced" : r.rating + " / 5",
++        ],
++        ["Review count", r.reviewCount],
++        [
++          "Rating source",
++          <Source
++            key="rating"
++            url={r.ratingSourceUrl}
++            label={r.ratingSourceName ?? undefined}
++          />,
++        ],
++        ["Rating license", r.ratingLicense],
++        [
++          "Source",
++          <Source key="source" url={r.sourceUrl} label={r.sourceName} />,
++        ],
++        ["License", r.license],
++        ["Retrieved", d?.retrievedAt],
++        ["Source last edited", d?.sourceUpdatedAt],
++        [
++          "Source check / survey dates",
++          d?.sourceDates ? JSON.stringify(d.sourceDates) : null,
++        ],
++        ["Database updated", r.updatedAt],
++        ["Record ID", r.id],
++        ["Permanent source key", r.externalKey],
++      ]
++    : [];
++  return (
++    <div className={styles.workspace}>
++      <Link className="btn secondary" href={target}>
++        Back to service directory
++      </Link>
++      {!read ? (
++        <p role="alert">You don’t have permission to view service records.</p>
++      ) : query.isPending ? (
++        <p>Loading record…</p>
++      ) : query.isError ? (
++        <p role="alert">
++          Could not load this record.{" "}
++          <button className="btn" onClick={() => void query.refetch()}>
++            Retry record
++          </button>
++        </p>
++      ) : (
++        r && (
++          <>
++            <h1 className="page-title">{r.name}</h1>
++            <span className="badge" data-tone="warning">
++              Unverified
++            </span>
++            <p className="notice">
++              {directoryAvailabilityNote(d)} Source edit and retrieval dates do
++              not confirm current availability.
++            </p>
++            <section className={"card " + styles.section}>
++              <h2>Provider, location and provenance</h2>
++              <dl className={styles.fields}>
++                {values.map(([label, value]) => (
++                  <div key={String(label)} style={{ display: "contents" }}>
++                    <dt>{label}</dt>
++                    <dd>{value ?? "Not recorded"}</dd>
++                  </div>
++                ))}
++              </dl>
++            </section>
++            <section className={"card " + styles.section}>
++              <h2>Source evidence and related image</h2>
++              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
++                {JSON.stringify(d?.classificationEvidence ?? {}, null, 2)}
++              </pre>
++              {d?.image ? (
++                <>
++                  <img
++                    src={d.image.url}
++                    alt={d.image.caption}
++                    style={{
++                      maxWidth: "100%",
++                      maxHeight: 360,
++                      objectFit: "contain",
++                    }}
++                  />
++                  <p>
++                    {d.image.caption} · {d.image.author} ·{" "}
++                    <Source url={d.image.licenseUrl} label={d.image.license} />{" "}
++                    · <Source url={d.image.sourceUrl} label="Photo source" />
++                  </p>
++                </>
++              ) : (
++                <p>No licensed, relevant photo sourced.</p>
++              )}
++              <ul>
++                {r.sourceLinks.map((url) => (
++                  <li key={url}>
++                    <Source url={url} />
++                  </li>
++                ))}
++              </ul>
++              <p>
++                © OpenStreetMap contributors ·{" "}
++                <Source
++                  url="https://www.openstreetmap.org/copyright"
++                  label="ODbL and attribution"
++                />
++              </p>
++            </section>
++          </>
++        )
++      )}
++    </div>
++  );
++}
+diff --git a/apps/admin/src/app/service-directory/directory.module.css b/apps/admin/src/app/service-directory/directory.module.css
+new file mode 100644
+--- /dev/null
++++ b/apps/admin/src/app/service-directory/directory.module.css
+@@ -0,0 +1,39 @@
++.workspace { max-width: 1440px; margin: 0 auto; min-width: 0; }
++.heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
++.heading p { margin: 8px 0 0; }
++.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
++.stat { padding: 18px; }
++.stat strong { display: block; font-size: 26px; letter-spacing: -.5px; margin-bottom: 5px; }
++.filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
++.filters label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; min-width: 0; }
++.filters input, .filters select { min-width: 0; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
++.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
++.results { margin-top: 20px; }
++.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
++.toolbar h2 { margin: 0; font-size: 18px; }
++.table { min-width: 850px; }
++.table th { white-space: nowrap; }
++.table td { overflow-wrap: anywhere; max-width: 320px; }
++.sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
++.name { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
++.badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
++.pagination { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
++.sections { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
++.section { min-width: 0; }
++.section h2 { font-size: 18px; margin: 0 0 16px; }
++.fields { display: grid; grid-template-columns: minmax(110px, .6fr) minmax(0, 1fr); gap: 12px 16px; margin: 0; }
++.fields dt { color: var(--muted); font-size: 13px; }
++.fields dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; }
++.sources { padding-left: 20px; margin-bottom: 0; }
++.sources li { margin: 10px 0; overflow-wrap: anywhere; }
++.state { padding: 24px 0; }
++@media(max-width: 1000px) {
++  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .sections { grid-template-columns: minmax(0, 1fr); }
++}
++@media(max-width: 560px) {
++  .filters { grid-template-columns: minmax(0, 1fr); }
++  .fields { grid-template-columns: minmax(0, 1fr); gap: 5px; }
++  .fields dd { margin-bottom: 12px; }
++}
+diff --git a/apps/admin/src/app/service-directory/page.tsx b/apps/admin/src/app/service-directory/page.tsx
+new file mode 100644
+--- /dev/null
++++ b/apps/admin/src/app/service-directory/page.tsx
+@@ -0,0 +1,359 @@
++"use client";
++import { Suspense, type FormEvent } from "react";
++import Link from "next/link";
++import { useRouter, useSearchParams } from "next/navigation";
++import { useQuery } from "@tanstack/react-query";
++import {
++  directoryRecordLabel,
++  type ServiceDirectoryPage,
++  type ServiceDirectoryOptions,
++} from "@anticlock/contracts";
++import { AdminShell } from "@/components/AdminShell";
++import { apiFetch } from "@/lib/api";
++import { useAuth } from "@/lib/auth";
++import styles from "./directory.module.css";
++const keys = [
++  "q",
++  "district",
++  "ward",
++  "categoryId",
++  "visibility",
++  "location",
++] as const;
++export default function Page() {
++  return (
++    <AdminShell>
++      <Suspense fallback={<p>Loading directory…</p>}>
++        <Directory />
++      </Suspense>
++    </AdminShell>
++  );
++}
++function Directory() {
++  const { hasPermission } = useAuth(),
++    read = hasPermission("provider.read"),
++    params = useSearchParams(),
++    router = useRouter();
++  const raw = Number(params.get("offset") ?? 0),
++    offset = Number.isSafeInteger(raw) && raw >= 0 && raw <= 1000000 ? raw : 0;
++  const query = new URLSearchParams({
++    offset: String(offset),
++    limit: "25",
++    visibility: params.get("visibility") || "all",
++  });
++  for (const key of keys) {
++    const value = params.get(key);
++    if (value) query.set(key, value);
++  }
++  const options = useQuery({
++    queryKey: ["admin", "service-directory", "options"],
++    enabled: read,
++    queryFn: ({ signal }) =>
++      apiFetch<ServiceDirectoryOptions>("/admin/service-directory/options", {
++        signal,
++      }),
++  });
++  const records = useQuery({
++    queryKey: ["admin", "service-directory", query.toString()],
++    enabled: read,
++    queryFn: ({ signal }) =>
++      apiFetch<ServiceDirectoryPage>("/admin/service-directory?" + query, {
++        signal,
++      }),
++  });
++  function apply(e: FormEvent<HTMLFormElement>) {
++    e.preventDefault();
++    const data = new FormData(e.currentTarget),
++      next = new URLSearchParams();
++    for (const key of keys) {
++      const v = String(data.get(key) ?? "").trim();
++      if (v) next.set(key, v);
++    }
++    router.push("/service-directory?" + next);
++  }
++  const page = (n: number) => {
++    const p = new URLSearchParams(params);
++    p.set("offset", String(n));
++    return "/service-directory?" + p;
++  };
++  return (
++    <div className={styles.workspace}>
++      <header>
++        <h1 className="page-title">Service directory</h1>
++        <p className="muted">
++          Fetched Needs businesses, providers and facilities, using the same
++          records as the mobile app.
++        </p>
++      </header>
++      {!read ? (
++        <p role="alert">You don’t have permission to view service records.</p>
++      ) : (
++        <>
++          <p className="muted">
++            <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
++            {' · '}<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>
++            {' · '}<a href="/directory-data/tn-needs/index.html">Download the directory snapshot</a>
++          </p>
++          <p className="notice">
++            Unverified directory contacts. Provider records do not establish
++            current vacancies, available rentals, stock, bookings or opening
++            status. Unspecified restaurants remain generic.
++          </p>
++          <div className={styles.summary}>
++            {[
++              ["Stored records", options.data?.totals.total],
++              ["Districts represented", options.data?.districts.length],
++              ["Licensed ratings", options.data?.totals.rated],
++              ["Licensed images", options.data?.totals.images],
++            ].map(([label, count]) => (
++              <div className={"card " + styles.stat} key={label}>
++                <strong>{count?.toLocaleString("en-IN") ?? "—"}</strong>
++                <span className="muted">{label}</span>
++              </div>
++            ))}
++          </div>
++          {options.isError && (
++            <p role="alert">
++              Could not load coverage.{" "}
++              <button
++                className="btn secondary"
++                onClick={() => void options.refetch()}
++              >
++                Retry coverage
++              </button>
++            </p>
++          )}
++          <form
++            key={params.toString()}
++            className="card"
++            onSubmit={apply}
++            aria-label="Directory filters"
++          >
++            <div className={styles.filters}>
++              <label>
++                Search
++                <input
++                  type="search"
++                  name="q"
++                  maxLength={150}
++                  defaultValue={params.get("q") ?? ""}
++                  placeholder="Business name, service or locality"
++                />
++              </label>
++              <label>
++                District
++                <select
++                  aria-label="District"
++                  name="district"
++                  defaultValue={params.get("district") ?? ""}
++                >
++                  <option value="">All districts</option>
++                  {options.data?.districts.map((d) => (
++                    <option key={d.district} value={d.district}>
++                      {d.district} ({d.count})
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                Ward number or LGD code
++                <input
++                  name="ward"
++                  maxLength={100}
++                  defaultValue={params.get("ward") ?? ""}
++                />
++              </label>
++              <label>
++                Category or service tree
++                <select
++                  aria-label="Category or service tree"
++                  name="categoryId"
++                  defaultValue={params.get("categoryId") ?? ""}
++                >
++                  <option value="">All matched categories</option>
++                  {options.data?.coverage.map((c) => (
++                    <option key={c.id} value={c.id}>
++                      {c.name} ({c.count})
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                Location coverage
++                <select
++                  aria-label="Location coverage"
++                  name="location"
++                  defaultValue={params.get("location") ?? "all"}
++                >
++                  <option value="all">All records</option>
++                  <option value="located">Has coordinates</option>
++                  <option value="ward-coded">Has ward LGD code</option>
++                  <option value="unlocated">Missing coordinates</option>
++                </select>
++              </label>
++              <label>
++                Mobile visibility
++                <select
++                  aria-label="Mobile visibility"
++                  name="visibility"
++                  defaultValue={params.get("visibility") ?? "all"}
++                >
++                  <option value="all">All stored records</option>
++                  <option value="published">In mobile directory</option>
++                  <option value="withheld">Withheld</option>
++                </select>
++              </label>
++            </div>
++            <div className={styles.actions}>
++              <button className="btn" type="submit">
++                Apply filters
++              </button>
++              <Link className="btn secondary" href="/service-directory">
++                Clear filters
++              </Link>
++            </div>
++          </form>
++          <section className={"card " + styles.results}>
++            <div className={styles.toolbar}>
++              <h2>Directory records</h2>
++              <span role="status">
++                {records.data && !records.isError
++                  ? records.data.total.toLocaleString("en-IN") +
++                    " matching records"
++                  : ""}
++              </span>
++            </div>
++            {records.isPending && <p role="status">Loading records…</p>}
++            {records.isError && (
++              <p role="alert">
++                Could not load service records.{" "}
++                <button
++                  className="btn secondary"
++                  onClick={() => void records.refetch()}
++                >
++                  Retry directory
++                </button>
++              </p>
++            )}
++            {records.data && !records.isError && (
++              <>
++                {records.data.data.length ? (
++                  <div className="table-wrap">
++                    <table
++                      className={"table " + styles.table}
++                      aria-label="Service directory"
++                    >
++                      <thead>
++                        <tr>
++                          <th>Provider or facility</th>
++                          <th>District &amp; ward</th>
++                          <th>Address &amp; contact</th>
++                          <th>Freshness &amp; source</th>
++                        </tr>
++                      </thead>
++                      <tbody>
++                        {records.data.data.map((r) => (
++                          <tr key={r.id}>
++                            <td>
++                              <Link
++                                className={styles.name}
++                                href={
++                                  "/service-directory/" +
++                                  r.id +
++                                  "?returnTo=" +
++                                  encodeURIComponent(
++                                    "/service-directory?" + params
++                                  )
++                                }
++                              >
++                                {r.name}
++                              </Link>
++                              <div className={styles.sub}>
++                                {directoryRecordLabel(r.details)} · {r.category}
++                              </div>
++                              <div className={styles.badges}>
++                                <span className="badge" data-tone="warning">
++                                  Unverified
++                                </span>
++                                <span className="badge">
++                                  {r.publishable
++                                    ? "In mobile directory"
++                                    : "Withheld"}
++                                </span>
++                              </div>
++                            </td>
++                            <td>
++                              {r.district}
++                              <div className={styles.sub}>
++                                {[
++                                  r.searchArea,
++                                  r.ward ? "Ward " + r.ward : null,
++                                  r.wardCode ? "LGD " + r.wardCode : null,
++                                ]
++                                  .filter(Boolean)
++                                  .join(" · ") || "Ward not recorded"}
++                              </div>
++                            </td>
++                            <td>
++                              {r.address ?? "Address not recorded"}
++                              <div className={styles.sub}>
++                                {r.phone ?? "Phone not recorded"}
++                              </div>
++                              <div className={styles.sub}>
++                                {r.email ?? "Email not recorded"}
++                              </div>
++                            </td>
++                            <td>
++                              {r.sourceName}
++                              <div className={styles.sub}>
++                                Retrieved{" "}
++                                {r.details?.retrievedAt
++                                  ? new Date(
++                                      r.details.retrievedAt
++                                    ).toLocaleDateString("en-IN")
++                                  : "unknown"}
++                              </div>
++                              <div className={styles.sub}>
++                                Availability unknown
++                              </div>
++                            </td>
++                          </tr>
++                        ))}
++                      </tbody>
++                    </table>
++                  </div>
++                ) : (
++                  <p className={styles.state}>
++                    No matching service records. Try another filter.
++                  </p>
++                )}
++                <nav className={styles.pagination} aria-label="Directory pages">
++                  {offset > 0 && (
++                    <Link
++                      className="btn secondary"
++                      href={page(Math.max(0, offset - 25))}
++                    >
++                      Previous
++                    </Link>
++                  )}
++                  <span>
++                    {records.data.data.length ? offset + 1 : 0}–
++                    {offset + records.data.data.length} of {records.data.total}
++                  </span>
++                  {records.data.nextOffset != null && (
++                    <Link
++                      className="btn secondary"
++                      href={page(records.data.nextOffset)}
++                    >
++                      Next
++                    </Link>
++                  )}
++                </nav>
++              </>
++            )}
++          </section>
++        </>
++      )}
++    </div>
++  );
++}
+--- a/apps/admin/src/lib/navigation.ts
++++ b/apps/admin/src/lib/navigation.ts
+@@ -21,6 +21,7 @@
+     id: 'people', label: 'People & Providers', icon: 'users', items: [
+       { href: '/providers', label: 'Providers', permission: 'provider.read' },
+       { href: '/business-review', label: 'Business Review', permission: 'provider.read' },
++      { href: '/service-directory', label: 'Service directory', permission: 'provider.read' },
+       { href: '/provider-discovery', label: 'Provider Discovery', permission: 'provider.read' },
+       { href: '/app-users', label: 'App users', permission: 'users.read' },
+     ],
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -46,3 +46,8 @@
+ export * from './chat-rich-content.js';
+ export * from './chat-location.js';
+ export * from './provider-discovery.js';
++export { DirectoryDetailsSchema, DirectoryImageSchema } from './service-directory.js';
++export type { DirectoryDetails, DirectoryImage } from './service-directory.js';
++export { directoryRecordLabel, directoryAvailabilityNote } from './service-directory.js';
++export type { ServiceDirectoryRecord, ServiceDirectoryPage, ServiceDirectoryOptions } from './service-directory.js';
++export { serviceDirectoryCategoryNames } from './service-directory-categories.js';
+diff --git a/packages/contracts/src/service-directory-categories.ts b/packages/contracts/src/service-directory-categories.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/contracts/src/service-directory-categories.ts
+@@ -0,0 +1,145 @@
++// Names from the inspected Needs taxonomy snapshot. Does not publish draft tabs.
++export const serviceDirectoryCategoryNames: Record<string, string> = {
++  "rooms.hotel": "Hotels & Resorts",
++  "rooms.lodge": "Mansion & Lodge",
++  "rooms.veg_restaurant": "Veg Restaurants",
++  "rooms.non_veg_restaurant": "Non-Veg Restaurants",
++  "rooms.fast_food": "Pizza, Burger & Fast Food",
++  "rooms.cloud_kitchen": "Cloud Kitchen",
++  "rooms.food_truck": "Food Truck",
++  "rooms.cafe_juice_bar": "Café & Juice Bar",
++  "rooms.cake_sweet_stall": "Cake & Sweet Stall",
++  "health.doctors": "Hospital & Doctors",
++  "health.special_educator": "Special Educator",
++  "health.physiotherapist": "Physiotherapy",
++  "health.nursing": "Nursing Service",
++  "health.pharmacy": "Pharmacy",
++  "health.laboratory": "Lab Tests & Diagnostics",
++  "health.scan": "Scan / CT / MRI",
++  "health.medical_transport": "Medical Transport",
++  "health.hospitals": "Hospitals",
++  "health.doctors.general_physician": "General Physician",
++  "health.doctors.dentist": "Dental Care",
++  "health.doctors.dermatologist": "Dermatologist",
++  "health.doctors.pediatrician": "Pediatrician",
++  "fitness.gym": "Gym & Personal Training",
++  "fitness.personal_trainer": "Personal Trainer / Online",
++  "fitness.aerobics_zumba": "Aerobics & Dance Fitness",
++  "fitness.yoga": "Yoga & Meditation",
++  "fitness.womens": "Women's Fitness",
++  "fitness.sports_fitness": "Fitness Sports",
++  "fitness.bodybuilding": "Bodybuilding",
++  "fitness.crossfit": "CrossFit / Functional Exercise",
++  "fitness.geriatric": "Geriatric / Old Age Fitness",
++  "sports.athletics": "Athletics",
++  "sports.outdoor": "Outdoor Sports",
++  "sports.traditional": "Traditional Sports",
++  "sports.water": "Water Sports",
++  "sports.indoor": "Indoor Sports",
++  "sports.table": "Table Sports",
++  "sports.mma": "Karate & Martial Arts",
++  "sports.archery": "Archery / Shooting",
++  "sports.kids": "Kids Sports",
++  "wellness.alternate_medicine": "Siddha, Ayurveda & Traditional Medicine",
++  "wellness.nutrition_clinical": "Nutrition & Diet",
++  "wellness.nutrition_sports": "Sports Nutrition & Diet Planning",
++  "wellness.psychologist": "Psychological Counselling",
++  "wellness.reiki": "Holistic & Energy Healing",
++  "wellness.spiritual": "Spiritual Advice & Meditation",
++  "wellness.life_coach": "Life Coach",
++  "wellness.motivation": "Motivation Coach",
++  "wellness.acupuncture": "Acupuncture & Reflexology",
++  "tours.trekking": "Trekking",
++  "tours.cycling": "Cycling",
++  "tours.marathon": "Marathon",
++  "tours.devotional": "Devotional Festivals & Celebrations",
++  "tours.adventure": "Adventure Trips",
++  "tours.india": "Tour Packages & Travel Planning",
++  "tours.abroad": "Tours Outside India",
++  "tours.party": "Party & Festivals",
++  "tours.transport": "Group Travel & Vehicle Rentals",
++  "beauty.parlour_female": "Beauty & Skin Care",
++  "beauty.salon_male": "Hair Care & Styling",
++  "beauty.cosmetology": "Cosmetology",
++  "beauty.fashion_show": "Fashion Show",
++  "beauty.makeup": "Makeup & Bridal Services",
++  "beauty.massage": "Spa & Body Massage",
++  "beauty.reflexology": "Reflexology",
++  "beauty.tattoo": "Tattoo & Grooming",
++  "beauty.piercing": "Piercing",
++  "course.health_fitness": "Health & Fitness",
++  "course.school_tuition": "School Tuition & Home Tuition",
++  "course.music": "Music & Dance Classes",
++  "course.homemade": "Home Made Products",
++  "course.ai": "AI Courses",
++  "course.language": "Spoken English & Language Training",
++  "course.design": "Professional Skill Development",
++  "course.social": "Social Media",
++  "course.app_dev": "Computer & IT Training",
++  "home.electrician": "Electrician, AC & Appliance Repair",
++  "home.plumber": "Plumbing & Carpenter",
++  "home.carpenter": "Carpenter",
++  "home.cleaning": "Home Cleaning & Cooking",
++  "home.ac": "AC Mechanic",
++  "home.driver": "Security & Call Driver",
++  "home.interior": "Painting & Renovation",
++  "home.civil": "Civil Work",
++  "home.agriculture": "Agriculture Work",
++  "ecom.sports": "Sports",
++  "ecom.health": "Health",
++  "ecom.fitness": "Fitness",
++  "ecom.beauty": "Beauty & Spa",
++  "ecom.garments": "Garments",
++  "ecom.property": "Rent & Properties",
++  "ecom.kitchen": "Kitchen Appliances",
++  "ecom.games": "Games & Toys",
++  "ecom.electronics": "Electronics and Gadgets",
++  "home.jobs": "Job Opportunities",
++  "home.automotive": "Automobile Sales & Services",
++  "fitness.body_wellness": "Body Wellness & Slimming",
++  "course.competitive_exams": "Competitive Exam Coaching",
++  "course.sports_coaching": "Sports Coaching",
++  "course.online_certifications": "Online Courses & Certification",
++  "course.career_guidance": "Career Guidance & Job Training",
++  "sports.facility_booking": "Sports Ground & Facility Booking",
++  "sports.professionals": "Sports Professionals & Manpower",
++  "tours.photography": "Event Photography & Videography",
++  "tours.venues": "Exhibition & Event Venue Booking",
++  "tours.event_management": "Event Planning & Management",
++  "tours.entertainment": "DJ, Music & Entertainment Services",
++  "wellness.homeopathy_unani": "Homeopathy & Unani Medicine",
++  "wellness.naturopathy": "Naturopathy & Massage Therapy",
++  "wellness.varma_cupping": "Varma & Cupping Therapy",
++  "wellness.mental_wellness": "Mental Wellness & Stress Management",
++  "services.e_sevai": "e-Sevai & Government Certificates",
++  "services.documents": "Stamp Papers, Xerox & Print",
++  "services.payments": "Money Transfer & Payments",
++  "services.finance": "Small Finance & Jewel Loan",
++  "services.insurance": "Insurance & Mutual Funds",
++  "services.banner_printing": "Flex & Banner Printing",
++  "services.signage": "ID Cards & Board Printing",
++  "services.devices": "Mobile & Laptop",
++  "services.solar_cctv": "Solar Panels & CCTV",
++  "health.clinic": "Clinic",
++  "entertainment.food": "Food",
++  "entertainment.love": "Love",
++  "entertainment.devotional": "Devotional",
++  "entertainment.motivation": "Motivation",
++  "entertainment.story": "Story",
++  "entertainment.cinema_shows": "Cinema & Shows",
++  "entertainment.dance_singing": "Dance & Singing",
++  "entertainment.comedy": "Comedy",
++  "entertainment.ai_video": "AI Video",
++  "tree:rooms_restaurant": "Hotels & Restaurants",
++  "tree:health": "Health",
++  "tree:fitness": "Fitness & Beauty Spa",
++  "tree:sports": "Sports",
++  "tree:wellness": "Indian Medicine & Wellness",
++  "tree:tours_events": "Travel & Event",
++  "tree:beauty_spa": "Beauty & Spa",
++  "tree:course_training": "Coaching & Training",
++  "tree:home_services": "Needs",
++  "tree:ecommerce": "E-commerce & Products",
++  "tree:local_services": "Services",
++  "tree:entertainment": "Entertainment",
++};
+diff --git a/packages/contracts/src/service-directory.ts b/packages/contracts/src/service-directory.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/contracts/src/service-directory.ts
+@@ -0,0 +1,149 @@
++import { z } from "zod";
++const web = z
++  .string()
++  .url()
++  .max(2000)
++  .refine((value) => {
++    const u = new URL(value);
++    return (
++      ["http:", "https:"].includes(u.protocol) && !u.username && !u.password
++    );
++  });
++const https = web.refine((value) => new URL(value).protocol === "https:");
++export const DirectoryImageSchema = z.object({
++  url: https.refine(
++    (value) => new URL(value).hostname === "upload.wikimedia.org"
++  ),
++  sourceUrl: https.refine(
++    (value) => new URL(value).hostname === "commons.wikimedia.org"
++  ),
++  author: z.string().max(2000),
++  license: z.enum([
++    "CC BY 4.0",
++    "CC BY-SA 4.0",
++    "CC BY 3.0",
++    "CC BY-SA 3.0",
++    "Public domain",
++    "CC0",
++  ]),
++  licenseUrl: https,
++  caption: z.string().max(500),
++});
++export const DirectoryDetailsSchema = z.object({
++  recordType: z.enum([
++    "employment_agency",
++    "property_business",
++    "accommodation_provider",
++    "food_business",
++    "training_provider",
++    "education_provider",
++    "sports_location",
++    "venue",
++    "sports_or_fitness_facility",
++    "shop",
++    "service_provider",
++  ]),
++  website: web.nullable().optional(),
++  sourceAddressTags: z.record(z.string().max(1000)).optional(),
++  openingHours: z.string().max(500).nullable().optional(),
++  wheelchair: z.string().max(100).nullable().optional(),
++  cuisine: z.string().max(500).nullable().optional(),
++  dietary: z.string().max(500).nullable().optional(),
++  sourceUpdatedAt: z.string().datetime({ offset: true }).nullable().optional(),
++  retrievedAt: z.string().datetime({ offset: true }),
++  availability: z.literal("unknown"),
++  sourceDates: z.record(z.string().max(500)).optional(),
++  classificationEvidence: z.record(z.string().max(1000)),
++  image: DirectoryImageSchema.nullable().optional(),
++  ratingObservedAt: z.string().datetime({ offset: true }).nullable().optional(),
++  ratingAttribution: z
++    .array(
++      z.object({
++        author: z.string().max(1000),
++        sourceUrl: https,
++        license: z.string().max(100),
++        licenseUrl: https,
++      })
++    )
++    .max(100)
++    .optional(),
++});
++export type DirectoryDetails = z.infer<typeof DirectoryDetailsSchema>;
++export type DirectoryImage = z.infer<typeof DirectoryImageSchema>;
++
++export type ServiceDirectoryRecord = {
++  id: string;
++  externalKey: string;
++  kind: "business";
++  name: string;
++  category: string;
++  subcategory: string | null;
++  serviceCategoryIds: string[];
++  details: DirectoryDetails | null;
++  district: string;
++  districtCode: string | null;
++  localBody: string | null;
++  ward: string | null;
++  wardCode: string | null;
++  searchArea: string | null;
++  address: string | null;
++  phone: string | null;
++  email: string | null;
++  latitude: number | null;
++  longitude: number | null;
++  sourceUrl: string;
++  sourceName: string;
++  sourceLinks: string[];
++  license: string;
++  locationEvidence: string | null;
++  observedAt: string | null;
++  updatedAt: string;
++  publishable: boolean;
++  rating: number | null;
++  reviewCount: number | null;
++  ratingSourceUrl: string | null;
++  ratingSourceName: string | null;
++  ratingLicense: string | null;
++  distanceKm?: number | null;
++};
++export type ServiceDirectoryPage = {
++  data: ServiceDirectoryRecord[];
++  total: number;
++  nextOffset: number | null;
++};
++export type ServiceDirectoryOptions = {
++  districts: { district: string; count: number }[];
++  sources: { name: string }[];
++  coverage: { id: string; name: string; count: number }[];
++  totals: {
++    total: number;
++    rated: number;
++    images: number;
++    oldestFetch: string | null;
++    latestFetch: string | null;
++  };
++};
++export const directoryRecordLabel = (
++  details?: Pick<DirectoryDetails, "recordType"> | null
++) =>
++  ({
++    employment_agency: "Employment agency",
++    property_business: "Property business",
++    accommodation_provider: "Accommodation provider",
++    food_business: "Food business",
++    training_provider: "Training provider",
++    education_provider: "Education provider",
++    sports_location: "Sports location",
++    venue: "Venue",
++    sports_or_fitness_facility: "Sports / fitness facility",
++    shop: "Shop",
++    service_provider: "Service provider",
++  }[details?.recordType ?? "service_provider"]);
++export const directoryAvailabilityNote = (
++  details?: Pick<DirectoryDetails, "recordType"> | null
++) =>
++  details?.recordType === "employment_agency"
++    ? "Agency contact only. No current job vacancy has been sourced."
++    : details?.recordType === "property_business"
++    ? "Property business contact only. No available rental or property advert has been sourced."
++    : "Provider or facility record. Confirm opening hours, services and availability directly before visiting.";

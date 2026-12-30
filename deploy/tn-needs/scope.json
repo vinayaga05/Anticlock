@@ -1,0 +1,10 @@
+{
+  "admin": {
+    "base": "b5b33b0078580b76a3f0283cdb176940c458fd75",
+    "sha256": "b3f734be471dd79fbb640b2f2d53b15c848d9d71e77abfb2d8f5e8f4ba7ea777"
+  },
+  "android": {
+    "base": "4ff73e8510c5df81a08c1f89d7c596f030675ad9",
+    "sha256": "76ae1a8fdbcc9c4fa68436b1ecbccafeff33ebd504d0c4b5f2f39d85a5ba64d4"
+  }
+}

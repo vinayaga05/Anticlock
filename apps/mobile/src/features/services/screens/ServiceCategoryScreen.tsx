@@ -1,3 +1,6 @@
+import { areaTitle,useServiceArea } from '@/features/needs/useServiceArea';
+import { MapToggle,ProviderMap } from '@/features/needs/components/ProviderMap';
+import { DirectoryResults } from '@/features/needs/components/ServiceDirectorySection';
 import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
@@ -42,10 +45,10 @@ import { CourseCard } from '@/features/services/components/CourseCard';
 import { ProductCard } from '@/features/services/components/ProductCard';
 import { ServiceCategoryGrid } from '@/features/services/components/ServiceCategoryGrid';
 import { RootStackParamList } from '@/shared/navigation/types';
-import { useDoctorOrigin, useDoctorSearch } from '@/features/needs/useDoctorSearch';
-import { districtName, doctorQuery, rankDoctors, type DoctorRow } from '@/features/needs/doctorSearch';
+import { usePlaceOrigin, useDoctorSearch } from '@/features/needs/useDoctorSearch';
+import { districtName, doctorQuery, rankDoctors, withDoctorWard, practiceSpecialty, type DoctorRow } from '@/features/needs/doctorSearch';
 import { DoctorAreaFilter } from '@/features/needs/components/DoctorAreaFilter';
-import { businessDistance } from '@/features/business-profile/businessProfileModel';
+import { businessDistance,businessDistanceKm,validPoint } from '@/features/business-profile/businessProfileModel';
 import { DirectoryDoctorCard } from '@/features/needs/components/DirectoryDoctorCard';
 import { Button } from '@/shared/components/Button';
 
@@ -70,10 +73,27 @@ export function ServiceCategoryScreen() {
   const category = getCategory(categoryId);
   const serviceDetail = useServiceDetail(category?.id);
   const treeId = category?.treeId ?? routeTreeId;
-  const [filters, setFilters] = useState<SearchFilters>(() => ({
+  const [baseFilters, setFilters] = useState<SearchFilters>(() => ({
     areaLabel, sort: initialSort === 'rating' || initialSort === 'price' ? initialSort : undefined,
   }));
-  const position = useGenieSearch(s => s.position);
+  const location = useServiceArea(!areaLabel);
+  const { area } = location;
+  const [map, setMap] = useState(false);
+  const [specialist, setSpecialist] = useState('');
+  const savedPosition = useGenieSearch(s => s.position);
+  const position = area.point ?? savedPosition;
+  const filters = useMemo<SearchFilters>(
+    () => ({
+      ...baseFilters,
+      ...(area.district
+        ? { district: area.district, ward: area.ward, locality: area.locality }
+        : {}),
+      ...(area.radiusKm
+        ? { radiusKm: area.radiusKm, nearby: area.current }
+        : {}),
+    }),
+    [baseFilters, area],
+  );
   const [editLocation, setEditLocation] = useState(false);
   const [editDistrict, setEditDistrict] = useState(false);
   const isDoctors = categoryId === 'health.doctors';
@@ -94,6 +114,8 @@ export function ServiceCategoryScreen() {
   // from the API; fixtures are only used when the app runs offline.
   const needsPoint = filters.nearby || filters.sort === 'closest';
   const marketplaceArea = filters.district ?? filters.areaLabel;
+  const placePoint=usePlaceOrigin(filters.areaLabel);
+  const origin={point:area.point??(needsPoint?position:placePoint),locating:location.locating};
   const serverFilters = marketplaceUsesApi && Boolean(needsPoint || marketplaceArea || filters.intent || filters.mode ||
     filters.maxPrice != null || filters.minRating || filters.availability === 'open_now' || filters.sort || filters.verified);
   const providersQuery = useMarketplaceProvidersQuery({
@@ -118,7 +140,7 @@ export function ServiceCategoryScreen() {
     !filters.availability && !filters.verified && !filters.intent && !filters.mode &&
     filters.maxPrice == null && !filters.minRating;
   const byDistance = directoryEnabled && sort === 'near';
-  const origin = useDoctorOrigin(byDistance, filters.areaLabel, needsPoint ? position : undefined);
+
   const directory = useDoctorSearch(directoryEnabled, searchQuery, filters, needsPoint ? position : origin.point);
   const ranking = byDistance && !normalizedQuery &&
     (directory.loadingMapped || (origin.locating && directory.hasMapped));
@@ -133,33 +155,115 @@ export function ServiceCategoryScreen() {
   );
   const textMatches = useMemo(
     () =>
-      providers.filter(provider =>
-        !filters.ward && matchesQuery(
-          isDoctors ? doctorQuery(normalizedQuery) : normalizedQuery,
-          provider.name,
-          provider.type,
-          provider.subtitle,
-          provider.location.city,
-          provider.location.area,
-          ...(provider.tags ?? []),
-          ...Object.values(provider.serviceDetails?.facts ?? {}),
-        ),
+      providers.filter(
+        provider =>
+          (!(filters.ward || filters.locality) ||
+            (filters.locality &&
+              provider.location.area?.toLowerCase() ===
+                filters.locality.toLowerCase()) ||
+            (area.point &&
+              validPoint(provider.location) &&
+              (businessDistanceKm(area.point, provider.location) ?? Infinity) <=
+                (area.radiusKm ?? 0))) &&
+          matchesQuery(
+            isDoctors ? doctorQuery(normalizedQuery) : normalizedQuery,
+            provider.name,
+            provider.type,
+            provider.subtitle,
+            provider.location.city,
+            provider.location.area,
+            ...(provider.tags ?? []),
+            ...Object.values(provider.serviceDetails?.facts ?? {}),
+          ),
       ),
-    [providers, normalizedQuery, filters.ward, isDoctors],
+    [
+      providers,
+      normalizedQuery,
+      filters.ward,
+      filters.locality,
+      area,
+      isDoctors,
+    ],
   );
-  const candidates = useMemo(() => serverFilters ? textMatches : filterProviderResults(textMatches, filters, position),
-    [textMatches, filters, position, serverFilters]);
-  const availability = useProvidersAvailableToday(candidates, categoryId, filters.availability === 'today', filters.mode);
-  const checkingToday = filters.availability === 'today' && candidates.some(p => p.serviceDetails?.action !== 'contact' && p.modes?.length && p.categoryIds.length);
+  const candidates = useMemo(
+    () =>
+      serverFilters
+        ? textMatches
+        : filterProviderResults(
+            textMatches,
+            { ...filters, areaLabel: marketplaceArea },
+            position,
+          ),
+    [textMatches, filters, position, serverFilters, marketplaceArea],
+  );
+  const availability = useProvidersAvailableToday(
+    candidates,
+    categoryId,
+    filters.availability === 'today',
+    filters.mode,
+  );
+  const checkingToday =
+    filters.availability === 'today' &&
+    candidates.some(
+      p =>
+        p.serviceDetails?.action !== 'contact' &&
+        p.modes?.length &&
+        p.categoryIds.length,
+    );
   const availabilityError = checkingToday && availability.isError;
-  const loadingResults = Boolean(providersQuery.isLoading || providersQuery.isFetching || (checkingToday && availability.isFetching));
+  const loadingResults = Boolean(
+    providersQuery.isLoading ||
+      providersQuery.isFetching ||
+      (checkingToday && availability.isFetching),
+  );
   const failedResults = Boolean(providersQuery.error || availabilityError);
-  const filteredProviders = useMemo(() => filters.availability === 'today'
-    ? candidates.filter(p => availability.data?.includes(p.id))
-    : candidates, [filters.availability, candidates, availability.data]);
-  const ranked = useMemo(() => directoryEnabled
-    ? rankDoctors(filteredProviders, directory.rows, origin.point) : [],
-    [directoryEnabled, filteredProviders, directory.rows, origin.point]);
+  const filteredProviders = useMemo(
+    () =>
+      filters.availability === 'today'
+        ? candidates.filter(p => availability.data?.includes(p.id))
+        : candidates,
+    [filters.availability, candidates, availability.data],
+  );
+  const specialties = new Set(childCategories.map(c => c.name.toLowerCase()));
+  const providerTypes = (p: (typeof providers)[number]) =>
+    (p.categoryIds ?? [])
+      .filter(id => id.startsWith('health.doctors.'))
+      .map(id => getCategory(id)?.name.toLowerCase())
+      .filter((name): name is string => !!name);
+  if (isDoctors) {
+    directory.mapped.forEach(row => {
+      const type = practiceSpecialty(row);
+      if (type) specialties.add(type);
+    });
+    providers.forEach(p => providerTypes(p).forEach(t => specialties.add(t)));
+  }
+  const showSpecialties = specialties.size > 1 || (specialties.size === 1 && directory.mapped.some(row => !practiceSpecialty(row)));
+  const activeSpecialty =
+    directoryEnabled && showSpecialties && specialties.has(specialist)
+      ? specialist
+      : '';
+  const ranked = useMemo(() => {
+    if (!directoryEnabled) return [];
+    const rows = rankDoctors(
+      filteredProviders,
+      directory.rows,
+      byDistance ? origin.point : undefined,
+    );
+    return activeSpecialty
+      ? rows.filter(row =>
+          'provider' in row
+            ? providerTypes(row.provider).includes(activeSpecialty)
+            : practiceSpecialty(row.listing) === activeSpecialty,
+        )
+      : rows;
+  }, [
+    directoryEnabled,
+    filteredProviders,
+    directory.rows,
+    byDistance,
+    origin.point,
+    activeSpecialty,
+  ]);
   const visibleDoctors = useMemo(() => ranked.slice(0, pageSize), [ranked, pageSize]);
   const visibleProviders = useMemo(() => directoryEnabled
     ? visibleDoctors.flatMap(row => 'provider' in row ? [row.provider] : [])
@@ -309,6 +413,7 @@ export function ServiceCategoryScreen() {
     message:metadataUnavailable ? 'The current API doesn’t provide the data needed for that filter.' : undefined,
     partial:isProviderList && (providers.length === 50 || directory.hasNextPage || ranked.length > pageSize),rows:resultRows,
   }, next=>{
+    location.choose({});
     setEditLocation(false);
     setEditDistrict(false);
     const { q, ...filtersForCategory } = next;
@@ -389,6 +494,60 @@ export function ServiceCategoryScreen() {
     );
   }
 
+  const clearManualArea = () =>
+    setFilters(current => ({
+      ...current,
+      ward: undefined,
+      locality: undefined,
+      district: undefined,
+      areaLabel: undefined,
+      nearby: undefined,
+      radiusKm: undefined,
+      sort: current.sort === 'closest' ? undefined : current.sort,
+    }));
+  const emptyProviders = (
+    <EmptyState
+      icon="search"
+      title={
+        normalizedQuery || activeSpecialty
+          ? 'No matching providers'
+          : 'No providers listed yet'
+      }
+      description={
+        isRequest
+          ? 'You can still submit a service request.'
+          : 'Try another area or category.'
+      }
+      actionLabel={isRequest ? 'Request service' : undefined}
+      onAction={
+        isRequest
+          ? () => navigation.navigate('ServiceRequest', { categoryId })
+          : undefined
+      }
+    />
+  );
+  const providerPin = (provider: (typeof providers)[number]) => ({
+    id: provider.id,
+    name: provider.name,
+    location: provider.location,
+    card: () => renderProviders([provider]),
+  });
+  const doctorPins =
+    !map || !isDoctors
+      ? []
+      : (directoryEnabled
+          ? visibleDoctors
+          : filteredProviders.map(provider => ({ provider }))
+        ).map(row =>
+          'listing' in row
+            ? {
+                id: row.listing.id,
+                name: row.listing.name,
+                location: row.listing,
+                card: () => renderProviders([], [row]),
+              }
+            : providerPin(row.provider),
+        );
   return (
     <Shell
       scrollable
@@ -402,69 +561,60 @@ export function ServiceCategoryScreen() {
       onViewportLayout={preview.onViewportLayout}
     >
       {adSlot}
-      <Text
-        style={[
-          theme.typography.bodySmall,
-          { color: theme.colors.textSecondary },
-        ]}
-      >
-        {directoryEnabled && !byDistance
-          ? (sort === 'rating' ? 'Unrated doctors appear after rated providers.' : 'Doctors without a listed price appear last.')
-          : byDistance
-          ? origin.locating ? 'Finding nearby practices…'
-            : origin.point ? `Nearest first · ${filters.areaLabel ?? 'Current location'}`
-            : filters.areaLabel ? 'Showing location matches · Distance unavailable'
-            : 'Choose a location to see nearby practices first.'
-          : category.description}
-      </Text>
+      <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+        <Text style={[theme.typography.bodySmall,{flex:1,color:theme.colors.textSecondary}]}>
+          {location.locating?'Locating…':areaTitle(area)||marketplaceArea||(needsPoint?'Current location':'All locations')}
+        </Text>
+        {isProviderList&&<MapToggle map={map} onChange={setMap}/>}
+      </View>
+      {!!location.error&&<Text accessibilityRole="alert" style={{color:theme.colors.error}}>{location.error}</Text>}
       <SearchBar
         placeholder={`Search ${category.name}`}
         value={searchQuery}
         onChangeText={onChangeText}
       />
       <FilterPills
-        activeId={isDoctors && (editDistrict || (byDistance && !editLocation && (filters.district || filters.ward))) ? 'district' : sort}
-        onChange={id => {
-          if (isDoctors) Keyboard.dismiss();
-          if (isDoctors && id === 'district') {
-            setEditLocation(false);
-            setEditDistrict(value => !value);
+        activeId={sort}
+        onChange={id=>{
+          Keyboard.dismiss();
+          setEditLocation(false);
+          if(id==='near'){
+            setEditDistrict(value=>!value);
             return;
           }
           setEditDistrict(false);
-          if (id === 'near' && marketplaceUsesApi) {
-            setEditLocation(value => !value);
-            return;
-          }
-          setEditLocation(false);
           setFilters(current => ({...current,sort: (id === 'rating' || id === 'price') && !(isDoctors && current.sort === id) ? id : current.nearby ? 'closest' : undefined}));
         }}
         accent={accent}
         pills={[
-          { id: 'near', label: marketplaceUsesApi ? 'Location' : 'Near you' },
-          ...(isDoctors ? [{ id: 'district', label: 'District & ward' }] : []),
+          { id: 'near', label: 'Location' },
           { id: 'rating', label: 'Top rated' },
           { id: 'price', label: 'Price' },
         ]}
       />
 
-      {isDoctors && editDistrict && <DoctorAreaFilter
-        current={{district: filters.district ?? districtName(filters.areaLabel), ward: filters.ward}}
-        onClose={() => setEditDistrict(false)}
-        onApply={area => {
-          // Keep the chosen origin when narrowing the same city to a ward.
-          const keepArea = filters.areaLabel && (area.district
-            ? area.district === districtName(filters.areaLabel) : Boolean(area.ward));
-          setFilters(keepArea ? {areaLabel: filters.areaLabel, ward: area.ward} : area);
+      {directoryEnabled&&showSpecialties&&<FilterPills activeId={activeSpecialty} onChange={id=>{setSpecialist(id);setPageSize(25);}}
+        pills={[{id:'',label:'All specialists'},...Array.from(specialties).sort().map(id=>({id,label:id.charAt(0).toUpperCase()+id.slice(1)}))]}/>}
+      {editDistrict && <DoctorAreaFilter
+        current={{...area,district:filters.district??districtName(filters.areaLabel)}}
+        extra={directory.mapped.map(withDoctorWard)}
+        onClose={()=>setEditDistrict(false)}
+        onCurrent={()=>{clearManualArea();location.current();setEditDistrict(false);}}
+        onApply={choice=>{
+          location.choose(choice);
+          clearManualArea();
           setEditDistrict(false);
         }}
-      />}
+      >
+        {marketplaceUsesApi&&<Button title="City, PIN or radius" variant="ghost" onPress={()=>{setEditDistrict(false);setEditLocation(true);}}/>}
+      </DoctorAreaFilter>}
       {editLocation && <ProviderLocationFilter
         areaLabel={filters.areaLabel}
         radiusKm={filters.radiusKm}
         onClose={() => setEditLocation(false)}
         onApply={choice => {
           Keyboard.dismiss();
+          location.choose({});
           if ('position' in choice) {
             useGenieSearch.getState().setPosition(choice.position);
             setFilters(current => ({...current, district:undefined, ward:undefined, areaLabel:undefined, nearby:true, radiusKm:choice.radiusKm, sort:'closest'}));
@@ -475,13 +625,18 @@ export function ServiceCategoryScreen() {
           setEditLocation(false);
         }}
       />}
-      <SearchFilterChips filters={filters} onClear={key => setFilters(current => ({
+      <SearchFilterChips filters={baseFilters} onClear={key => setFilters(current => ({
         ...current, [key]:undefined,
         ...(key === 'nearby' ? {radiusKm:undefined} : {}),
         ...(key === 'nearby' && current.sort === 'closest' ? {sort:undefined} : {}),
       }))} />
 
-      {isEvent ? (
+      {!isDoctors && <DirectoryResults key={categoryId} categoryId={categoryId} q={searchQuery}
+        area={{...area,district:filters.district??districtName(filters.areaLabel),ward:filters.ward,point:origin.point,
+          radiusKm:filters.nearby?filters.radiusKm:area.radiusKm,locality:filters.areaLabel&&!districtName(filters.areaLabel)?filters.areaLabel:area.locality}}
+        map={map} providers={filteredProviders.map(providerPin)}
+        empty={isProviderList&&!failedResults&&!loadingResults&&!metadataUnavailable?emptyProviders:null}/>}
+      {map && isProviderList ? (isDoctors?<ProviderMap entries={doctorPins}/>:null) : isEvent ? (
         filteredEvents.length === 0 ? (
           <EmptyState
             icon="globe"
@@ -565,25 +720,9 @@ export function ServiceCategoryScreen() {
           onAction={() => { void providersQuery.refetch(); if (checkingToday) void availability.refetch(); }} />
       ) : loadingResults && filteredProviders.length === 0 ? (
         <Text style={{color:theme.colors.textSecondary}}>{checkingToday ? 'Checking available times…' : 'Loading providers…'}</Text>
-      ) : filteredProviders.length === 0 && !directory.isPending && !directory.isError ? (
-        <EmptyState
-          icon="search"
-          title={
-            filters.ward ? 'No doctors mapped to this ward' : normalizedQuery ? 'No matching providers' : 'No providers listed yet'
-          }
-          description={
-            filters.ward ? 'Only practices with a recorded ward can match. Clear the ward to include registration records.' : isRequest
-              ? 'You can still submit a service request.'
-              : 'Try another area or category.'
-          }
-          actionLabel={isRequest ? 'Request service' : undefined}
-          onAction={
-            isRequest
-              ? () => navigation.navigate('ServiceRequest', { categoryId })
-              : undefined
-          }
-        />
-      ) : filteredProviders.length ? (
+      ) : (directoryEnabled || filteredProviders.length === 0) && !directory.isPending && !directory.isError ? (
+        isDoctors ? emptyProviders : null
+      ) : !directoryEnabled && filteredProviders.length ? (
         renderProviders(filteredProviders)
       ) : null}
       {!ranking && directory.isPending && !visibleDoctors.length ? (

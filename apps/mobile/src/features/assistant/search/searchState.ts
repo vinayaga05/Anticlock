@@ -8,6 +8,7 @@ export type SearchFilters = {
   areaLabel?: string;
   district?: string;
   ward?: string;
+  locality?: string;
   nearby?: boolean;
   radiusKm?: number;
   intent?: string;

@@ -1,0 +1,131 @@
+Category ID,Category,Tree,Status,Records,Districts,Gap or record scope
+rooms.hotel,Hotels & Resorts,rooms_restaurant,published,1073,37,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+rooms.lodge,Mansion & Lodge,rooms_restaurant,published,709,31,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+rooms.veg_restaurant,Veg Restaurants,rooms_restaurant,published,99,24,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+rooms.non_veg_restaurant,Non-Veg Restaurants,rooms_restaurant,published,55,20,Only explicit dietary tags qualify. Restaurants with unknown diet are unclassified here.
+rooms.fast_food,"Pizza, Burger & Fast Food",rooms_restaurant,published,555,27,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+rooms.cloud_kitchen,Cloud Kitchen,rooms_restaurant,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+rooms.food_truck,Food Truck,rooms_restaurant,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+rooms.cafe_juice_bar,Café & Juice Bar,rooms_restaurant,published,611,36,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+rooms.cake_sweet_stall,Cake & Sweet Stall,rooms_restaurant,published,564,35,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.doctors,Hospital & Doctors,health,published,0,0,Existing doctor pipeline preserved
+health.special_educator,Special Educator,health,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.physiotherapist,Physiotherapy,health,published,8,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.nursing,Nursing Service,health,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.pharmacy,Pharmacy,health,published,650,32,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.laboratory,Lab Tests & Diagnostics,health,published,54,15,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.scan,Scan / CT / MRI,health,draft,5,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.medical_transport,Medical Transport,health,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.hospitals,Hospitals,health,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.doctors.general_physician,General Physician,health,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.doctors.dentist,Dental Care,health,published,9,7,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+health.doctors.dermatologist,Dermatologist,health,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.doctors.pediatrician,Pediatrician,health,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+fitness.gym,Gym & Personal Training,fitness,published,78,17,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.personal_trainer,Personal Trainer / Online,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+fitness.aerobics_zumba,Aerobics & Dance Fitness,fitness,published,5,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.yoga,Yoga & Meditation,fitness,published,6,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.womens,Women's Fitness,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+fitness.sports_fitness,Fitness Sports,sports,published,10,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.bodybuilding,Bodybuilding,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+fitness.crossfit,CrossFit / Functional Exercise,fitness,draft,19,6,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.geriatric,Geriatric / Old Age Fitness,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+sports.athletics,Athletics,sports,draft,12,7,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.outdoor,Outdoor Sports,sports,published,240,23,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.traditional,Traditional Sports,sports,published,3,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.water,Water Sports,sports,draft,21,9,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.indoor,Indoor Sports,sports,published,46,17,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.table,Table Sports,sports,draft,8,6,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.mma,Karate & Martial Arts,sports,published,8,6,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.archery,Archery / Shooting,sports,draft,3,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.kids,Kids Sports,sports,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.alternate_medicine,"Siddha, Ayurveda & Traditional Medicine",wellness,published,4,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+wellness.nutrition_clinical,Nutrition & Diet,health,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.nutrition_sports,Sports Nutrition & Diet Planning,sports,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.psychologist,Psychological Counselling,wellness,published,2,2,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+wellness.reiki,Holistic & Energy Healing,wellness,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.spiritual,Spiritual Advice & Meditation,wellness,published,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+wellness.life_coach,Life Coach,wellness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.motivation,Motivation Coach,wellness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.acupuncture,Acupuncture & Reflexology,wellness,published,5,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.trekking,Trekking,tours_events,draft,3,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.cycling,Cycling,tours_events,draft,2,2,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.marathon,Marathon,tours_events,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+tours.devotional,Devotional Festivals & Celebrations,tours_events,published,0,0,No current festival listing feed established.
+tours.adventure,Adventure Trips,tours_events,published,16,11,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.india,Tour Packages & Travel Planning,tours_events,published,74,19,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.abroad,Tours Outside India,tours_events,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+tours.party,Party & Festivals,tours_events,published,0,0,No current events feed with reusable event dates/tickets established.
+tours.transport,Group Travel & Vehicle Rentals,tours_events,published,64,18,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+beauty.parlour_female,Beauty & Skin Care,fitness,published,66,12,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+beauty.salon_male,Hair Care & Styling,fitness,published,171,21,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+beauty.cosmetology,Cosmetology,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+beauty.fashion_show,Fashion Show,beauty_spa,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+beauty.makeup,Makeup & Bridal Services,fitness,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+beauty.massage,Spa & Body Massage,fitness,published,2,2,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+beauty.reflexology,Reflexology,wellness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+beauty.tattoo,Tattoo & Grooming,fitness,published,6,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+beauty.piercing,Piercing,fitness,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.health_fitness,Health & Fitness,course_training,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.school_tuition,School Tuition & Home Tuition,course_training,published,6,3,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+course.music,Music & Dance Classes,course_training,published,12,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+course.homemade,Home Made Products,course_training,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.ai,AI Courses,course_training,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.language,Spoken English & Language Training,course_training,published,7,6,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+course.design,Professional Skill Development,course_training,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.social,Social Media,course_training,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.app_dev,Computer & IT Training,course_training,published,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.electrician,"Electrician, AC & Appliance Repair",home_services,published,21,10,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.plumber,Plumbing & Carpenter,home_services,published,6,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.carpenter,Carpenter,home_services,draft,5,4,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.cleaning,Home Cleaning & Cooking,home_services,published,8,6,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.ac,AC Mechanic,home_services,draft,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.driver,Security & Call Driver,home_services,published,10,4,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.interior,Painting & Renovation,home_services,published,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.civil,Civil Work,home_services,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+home.agriculture,Agriculture Work,home_services,published,46,19,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+ecom.sports,Sports,ecommerce,draft,87,16,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+ecom.health,Health,ecommerce,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+ecom.fitness,Fitness,ecommerce,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+ecom.beauty,Beauty & Spa,ecommerce,draft,66,12,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+ecom.garments,Garments,ecommerce,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+ecom.property,Rent & Properties,home_services,published,21,10,"Property businesses only. No current rental availability, price or property advert inferred."
+ecom.kitchen,Kitchen Appliances,ecommerce,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+ecom.games,Games & Toys,ecommerce,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+ecom.electronics,Electronics and Gadgets,ecommerce,draft,456,30,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+home.jobs,Job Opportunities,home_services,published,1,1,"Employment agency providers only. No licensed, current job-vacancy feed fetched."
+home.automotive,Automobile Sales & Services,home_services,published,387,26,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+fitness.body_wellness,Body Wellness & Slimming,fitness,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.competitive_exams,Competitive Exam Coaching,course_training,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.sports_coaching,Sports Coaching,course_training,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+course.online_certifications,Online Courses & Certification,course_training,published,0,0,No provider course availability or certification feed established.
+course.career_guidance,Career Guidance & Job Training,course_training,published,331,33,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.facility_booking,Sports Ground & Facility Booking,sports,published,532,30,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+sports.professionals,Sports Professionals & Manpower,sports,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+tours.photography,Event Photography & Videography,tours_events,published,17,8,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.venues,Exhibition & Event Venue Booking,tours_events,published,441,34,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+tours.event_management,Event Planning & Management,tours_events,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+tours.entertainment,"DJ, Music & Entertainment Services",tours_events,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.homeopathy_unani,Homeopathy & Unani Medicine,wellness,published,5,4,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+wellness.naturopathy,Naturopathy & Massage Therapy,wellness,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.varma_cupping,Varma & Cupping Therapy,wellness,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+wellness.mental_wellness,Mental Wellness & Stress Management,wellness,published,2,2,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.e_sevai,e-Sevai & Government Certificates,local_services,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+services.documents,"Stamp Papers, Xerox & Print",local_services,published,196,22,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.payments,Money Transfer & Payments,local_services,published,8,5,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.finance,Small Finance & Jewel Loan,local_services,published,55,18,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.insurance,Insurance & Mutual Funds,local_services,published,52,19,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.banner_printing,Flex & Banner Printing,local_services,published,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.signage,ID Cards & Board Printing,local_services,published,1,1,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.devices,Mobile & Laptop,local_services,published,456,30,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+services.solar_cctv,Solar Panels & CCTV,local_services,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+health.clinic,Clinic,health,draft,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.food,Food,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.love,Love,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.devotional,Devotional,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.motivation,Motivation,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.story,Story,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.cinema_shows,Cinema & Shows,entertainment,published,390,35,"Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+entertainment.dance_singing,Dance & Singing,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.comedy,Comedy,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.
+entertainment.ai_video,AI Video,entertainment,published,0,0,No matching permitted source records from this fetch. Draft-only tabs remain draft.

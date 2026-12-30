@@ -1,0 +1,1007 @@
+--- a/apps/mobile/src/features/needs/components/DirectoryListingInfo.tsx
++++ b/apps/mobile/src/features/needs/components/DirectoryListingInfo.tsx
+@@ -51,11 +51,11 @@
+ export function DirectoryContacts({ listing }: Props) {
+   const theme = useTheme();
+   const numbers = (listing.phone ?? '')
+-    .split('|')
++    .split(/[|;]/)
+     .map(value => value.trim())
+     .filter(Boolean);
+   const emails = (listing.email ?? '')
+-    .split('|')
++    .split(/[|;]/)
+     .map(value => value.trim())
+     .filter(Boolean);
+   return (
+@@ -153,7 +153,12 @@
+         />
+       ))}
+       {listing.license ? <LicenseLink license={listing.license} /> : null}
+-      {listing.license === 'ODbL-1.0' ? (
++      {listing.license === 'ODbL-1.0' && 'serviceCategoryIds' in listing ? (
++        <DetailLink
++          label="Download the ODbL service directory"
++          url="https://admin.anticlock.online/directory-data/tn-needs/index.html"
++        />
++      ) : listing.license === 'ODbL-1.0' ? (
+         <DetailLink
+           label="ODbL listings export"
+           url={`${getApiBaseUrl()}/v1/local-directory?license=ODbL-1.0&limit=50&offset=0`}
+diff --git a/apps/mobile/src/features/needs/components/ServiceDirectorySection.tsx b/apps/mobile/src/features/needs/components/ServiceDirectorySection.tsx
+new file mode 100644
+--- /dev/null
++++ b/apps/mobile/src/features/needs/components/ServiceDirectorySection.tsx
+@@ -0,0 +1,238 @@
++import React, { useState } from 'react';
++import {
++  ActivityIndicator,
++  StyleSheet,
++  Text,
++  TextInput,
++  View,
++} from 'react-native';
++import { useNavigation } from '@react-navigation/native';
++import { directoryRecordLabel } from '@anticlock/contracts';
++import { useServiceDirectory } from '@/shared/api/serviceDirectory';
++import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
++import { useTheme } from '@/shared/hooks/useTheme';
++import { Button } from '@/shared/components/Button';
++import { SectionHeader } from '@/shared/components/SectionHeader';
++import { ProviderCardLayout } from '@/features/services/components/ProviderCard';
++import { providerThumbnailStyle } from '@/features/services/components/ProviderCardMedia';
++import { AppIcon } from '@/shared/components/AppIcon';
++import { businessDistance } from '@/features/business-profile/businessProfileModel';
++import { locateBusinessViewer } from '@/features/business-profile/businessLocation';
++import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
++import type { RootStackParamList } from '@/shared/navigation/types';
++
++/** Directory contacts are separate from marketplace offers and bookable inventory. */
++export function ServiceDirectorySection({
++  categoryId,
++  treeId,
++  q,
++}: {
++  categoryId?: string;
++  treeId?: string;
++  q?: string;
++}) {
++  const theme = useTheme(),
++    navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
++  const [district, setDistrict] = useState(''),
++    [ward, setWard] = useState('');
++  const [area, setArea] = useState({ district: '', ward: '' });
++  const [point, setPoint] = useState<{ latitude: number; longitude: number }>();
++  const [locating, setLocating] = useState(false),
++    [error, setError] = useState('');
++  const query = useDebouncedValue(q?.trim().slice(0, 150) ?? '', 250);
++  const directory = useServiceDirectory({
++    categoryId,
++    treeId,
++    q: query,
++    ...area,
++    ...(point
++      ? { sort: 'nearest', lat: point.latitude, lng: point.longitude }
++      : {}),
++  });
++  const rows = directory.data?.pages.flatMap(page => page.data) ?? [];
++  async function near() {
++    setError('');
++    setLocating(true);
++    try {
++      setPoint(
++        await locateBusinessViewer(
++          'Nearby directory providers',
++          'Share your location with Knock to sort directory providers by distance.',
++        ),
++      );
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not get location.');
++    } finally {
++      setLocating(false);
++    }
++  }
++  const ink = { color: theme.colors.textPrimary },
++    muted = { color: theme.colors.textSecondary };
++  return (
++    <View style={{ gap: 12 }}>
++      <SectionHeader title="Directory providers" />
++      <Text style={[theme.typography.bodySmall, muted]}>
++        Publicly sourced business and facility contacts. Unverified;
++        availability unknown.
++      </Text>
++      <View style={{ gap: 8 }}>
++        <View style={styles.row}>
++          <TextInput
++            accessibilityLabel="Directory district"
++            placeholder="District (e.g. Chennai)"
++            value={district}
++            onChangeText={setDistrict}
++            maxLength={100}
++            autoCorrect={false}
++            placeholderTextColor={theme.colors.textSecondary}
++            style={[styles.input, ink, { borderColor: theme.colors.border }]}
++          />
++          <TextInput
++            accessibilityLabel="Directory ward"
++            placeholder="Ward / LGD"
++            value={ward}
++            onChangeText={setWard}
++            maxLength={100}
++            autoCorrect={false}
++            placeholderTextColor={theme.colors.textSecondary}
++            style={[styles.input, ink, { borderColor: theme.colors.border }]}
++          />
++        </View>
++        <View style={[styles.row, { flexWrap: 'wrap' }]}>
++          <Button
++            title="Filter directory"
++            onPress={() =>
++              setArea({ district: district.trim(), ward: ward.trim() })
++            }
++            variant="secondary"
++          />
++          <Button
++            title={
++              locating
++                ? 'Locating…'
++                : point
++                ? 'Update location'
++                : 'Nearest providers'
++            }
++            disabled={locating}
++            variant="ghost"
++            onPress={() => void near()}
++          />
++          {(area.district || area.ward || point) && (
++            <Button
++              title="Clear directory filters"
++              variant="ghost"
++              onPress={() => {
++                setDistrict('');
++                setWard('');
++                setArea({ district: '', ward: '' });
++                setPoint(undefined);
++                setError('');
++              }}
++            />
++          )}
++        </View>
++      </View>
++      <Text style={[theme.typography.caption, muted]}>
++        Ward results require a published ward value. Missing wards are never
++        guessed. {point ? 'Nearest first.' : 'Sorted by name.'}
++      </Text>
++      {!!error && (
++        <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>
++          {error}
++        </Text>
++      )}
++      {directory.isPending ? (
++        <ActivityIndicator accessibilityLabel="Loading directory providers" />
++      ) : directory.isError ? (
++        <>
++          <Text style={muted}>Could not load directory providers.</Text>
++          <Button
++            title="Retry directory"
++            onPress={() => void directory.refetch()}
++          />
++        </>
++      ) : (
++        <Text style={[theme.typography.caption, muted]}>
++          {directory.data?.pages[0]?.total ?? 0} matching directory records
++        </Text>
++      )}
++      {!directory.isPending && !directory.isError && !rows.length && (
++        <Text style={[theme.typography.bodySmall, muted]}>
++          No sourced directory records match. Current vacancies, rentals, course
++          schedules and event tickets require their own eligible listings.
++        </Text>
++      )}
++      {!!rows.length && (
++        <Text style={[theme.typography.caption, muted]}>
++          © OpenStreetMap contributors · ODbL. Record sources and dates are
++          available in each profile.
++        </Text>
++      )}
++      {rows.map(listing => (
++        <ProviderCardLayout
++          health={false}
++          key={listing.id}
++          name={listing.name}
++          nameLines={2}
++          media={
++            <View
++              style={[
++                providerThumbnailStyle,
++                styles.initials,
++                { backgroundColor: theme.colors.surface },
++              ]}
++            >
++              <AppIcon name="location" size={27} color={theme.colors.primary} />
++            </View>
++          }
++          onPress={() =>
++            navigation.navigate('DirectoryServiceProfile', { id: listing.id })
++          }
++        >
++          <Text style={[theme.typography.caption, ink]}>
++            {directoryRecordLabel(listing.details)} · {listing.category}
++          </Text>
++          <Text style={[theme.typography.caption, muted]} numberOfLines={2}>
++            {[
++              listing.district,
++              listing.searchArea,
++              listing.ward ? 'Ward ' + listing.ward : null,
++              businessDistance(listing.distanceKm ?? undefined),
++            ]
++              .filter(Boolean)
++              .join(' · ')}
++          </Text>
++          <Text style={[theme.typography.caption, muted]}>
++            Unverified · Availability unknown
++          </Text>
++        </ProviderCardLayout>
++      ))}
++      {directory.hasNextPage && (
++        <Button
++          title={
++            directory.isFetchingNextPage
++              ? 'Loading…'
++              : directory.isFetchNextPageError
++              ? 'Retry more directory records'
++              : 'More directory providers'
++          }
++          disabled={directory.isFetchingNextPage}
++          onPress={() => void directory.fetchNextPage()}
++          variant="secondary"
++        />
++      )}
++    </View>
++  );
++}
++const styles = StyleSheet.create({
++  row: { flexDirection: 'row', gap: 8 },
++  input: {
++    flex: 1,
++    borderWidth: 1,
++    borderRadius: 12,
++    minHeight: 46,
++    paddingHorizontal: 10,
++  },
++  initials: { alignItems: 'center', justifyContent: 'center' },
++});
+diff --git a/apps/mobile/src/features/needs/screens/DirectoryServiceProfileScreen.tsx b/apps/mobile/src/features/needs/screens/DirectoryServiceProfileScreen.tsx
+new file mode 100644
+--- /dev/null
++++ b/apps/mobile/src/features/needs/screens/DirectoryServiceProfileScreen.tsx
+@@ -0,0 +1,265 @@
++import React, { useState } from 'react';
++import { Linking, Alert, Text, View, StatusBar } from 'react-native';
++import { useQuery } from '@tanstack/react-query';
++import { useSafeAreaInsets } from 'react-native-safe-area-context';
++import type { NativeStackScreenProps } from '@react-navigation/native-stack';
++import {
++  directoryAvailabilityNote,
++  directoryRecordLabel,
++  type ServiceDirectoryRecord,
++} from '@anticlock/contracts';
++import { apiRequest } from '@/shared/api/client';
++import { RootStackParamList } from '@/shared/navigation/types';
++import { BusinessProfileHeader } from '@/features/business-profile/components/BusinessProfileHeader';
++import {
++  CompactProfileBar,
++  ProfileSection,
++  ProfileAction,
++  profileColors,
++  profileStyles,
++} from '@/features/business-profile/components/ProfileLayout';
++import {
++  businessBrand,
++  directionsUrl,
++} from '@/features/business-profile/businessProfileModel';
++import { ScrollView } from '@/shared/components/ScrollToTop';
++import { useTheme } from '@/shared/hooks/useTheme';
++import { ScreenContainer } from '@/shared/components/ScreenContainer';
++import { EmptyState } from '@/shared/components/EmptyState';
++import { Button } from '@/shared/components/Button';
++import {
++  DirectoryContacts,
++  DirectoryRating,
++  DirectorySources,
++} from '../components/DirectoryListingInfo';
++
++type Props = NativeStackScreenProps<
++  RootStackParamList,
++  'DirectoryServiceProfile'
++>;
++export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
++  const theme = useTheme(),
++    insets = useSafeAreaInsets(),
++    [compact, setCompact] = useState(false);
++  const colors = profileColors(theme.mode === 'dark');
++  const record = useQuery({
++    queryKey: ['service-directory', 'detail', route.params.id],
++    queryFn: ({ signal }) =>
++      apiRequest<ServiceDirectoryRecord>(
++        '/v1/service-directory/' + encodeURIComponent(route.params.id),
++        { signal },
++      ),
++    staleTime: 60_000,
++  });
++  const listing = record.data;
++  if (!listing)
++    return (
++      <ScreenContainer>
++        <Button title="Back" variant="ghost" onPress={navigation.goBack} />
++        {record.isPending ? (
++          <Text>Loading provider…</Text>
++        ) : (
++          <EmptyState
++            title="Could not load this directory record"
++            actionLabel="Retry"
++            onAction={() => void record.refetch()}
++          />
++        )}
++      </ScreenContainer>
++    );
++  const details = listing.details,
++    brand = businessBrand(
++      listing.id,
++      theme.colors.primary,
++      theme.mode === 'dark',
++    );
++  const directions = directionsUrl(listing);
++  const open = (url: string) => {
++    void Linking.openURL(url).catch(() =>
++      Alert.alert('Could not open', 'Please try again.'),
++    );
++  };
++  const facts = [
++    ['Record type', directoryRecordLabel(details)],
++    ['Category', listing.category],
++    ['Address', listing.address],
++    ['District', listing.district],
++    ['Locality', listing.searchArea],
++    ['Ward', listing.ward],
++    ['Ward LGD code', listing.wardCode],
++    ['Opening hours as sourced', details?.openingHours],
++    ['Cuisine as sourced', details?.cuisine],
++    ['Dietary tags as sourced', details?.dietary],
++    [
++      'Source check / survey dates',
++      details?.sourceDates && Object.keys(details.sourceDates).length
++        ? Object.entries(details.sourceDates)
++            .map(([k, v]) => k + ': ' + v)
++            .join(' · ')
++        : null,
++    ],
++    ['Wheelchair access as sourced', details?.wheelchair],
++  ];
++  return (
++    <View style={{ flex: 1, backgroundColor: colors.background }}>
++      <StatusBar
++        barStyle={
++          compact && theme.mode !== 'dark' ? 'dark-content' : 'light-content'
++        }
++        translucent
++        backgroundColor="transparent"
++      />
++      <ScrollView
++        onScroll={e => setCompact(e.nativeEvent.contentOffset.y > 8)}
++        scrollEventThrottle={32}
++        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
++      >
++        <BusinessProfileHeader
++          variant="directory"
++          compact={compact}
++          name={listing.name}
++          initials={listing.name
++            .split(/\s+/)
++            .slice(0, 2)
++            .map(x => x[0])
++            .join('')}
++          category={directoryRecordLabel(details)}
++          tagline={null}
++          brand={brand}
++          coverUrl={details?.image?.url ?? null}
++          logoUrl={null}
++          location={listing.district}
++          distance={null}
++          rating={listing.rating}
++          reviewCount={listing.reviewCount ?? 0}
++          badge={
++            <Text
++              style={{
++                color: colors.ink,
++                backgroundColor: brand.soft,
++                padding: 8,
++                borderRadius: 12,
++              }}
++            >
++              Unverified
++            </Text>
++          }
++          topInset={insets.top}
++          onBack={navigation.goBack}
++        />
++        <View style={[profileStyles.sections, { paddingTop: 16 }]}>
++          <ProfileSection number="01" title="Provider details" colors={colors}>
++            <Text
++              style={[
++                theme.typography.bodySmall,
++                { color: colors.ink, lineHeight: 21 },
++              ]}
++            >
++              {directoryAvailabilityNote(details)} Knock has not verified this
++              record.
++            </Text>
++            {facts.map(([label, value]) =>
++              value ? (
++                <View key={label} style={{ gap: 4 }}>
++                  <Text
++                    style={[theme.typography.caption, { color: colors.muted }]}
++                  >
++                    {label}
++                  </Text>
++                  <Text
++                    selectable
++                    style={[theme.typography.bodySmall, { color: colors.ink }]}
++                  >
++                    {value}
++                  </Text>
++                </View>
++              ) : null,
++            )}
++            <DirectoryContacts listing={listing} />
++            {!listing.phone && !listing.email && (
++              <Text style={{ color: colors.muted }}>
++                Public contact not recorded.
++              </Text>
++            )}
++            {details?.website && (
++              <ProfileAction
++                label="Business website"
++                icon="globe"
++                brand={brand}
++                colors={colors}
++                onPress={() => open(details.website!)}
++              />
++            )}
++            {directions && (
++              <ProfileAction
++                label="Get directions"
++                icon="location"
++                brand={brand}
++                colors={colors}
++                onPress={() => open(directions)}
++              />
++            )}
++          </ProfileSection>
++          {listing.rating != null && (
++            <ProfileSection number="02" title="Customer rating" colors={colors}>
++              <DirectoryRating listing={listing} />
++            </ProfileSection>
++          )}
++          <ProfileSection
++            number={listing.rating != null ? '03' : '02'}
++            title="Sources and freshness"
++            colors={colors}
++          >
++            <Text style={{ color: colors.muted }}>
++              Retrieved:{' '}
++              {details?.retrievedAt
++                ? new Date(details.retrievedAt).toLocaleDateString()
++                : 'Not recorded'}
++            </Text>
++            <Text style={{ color: colors.muted }}>
++              Source last edited:{' '}
++              {details?.sourceUpdatedAt
++                ? new Date(details.sourceUpdatedAt).toLocaleDateString()
++                : 'Not recorded'}
++              . This does not confirm current opening or availability.
++            </Text>
++            <Text style={{ color: colors.muted }}>
++              {listing.locationEvidence}
++            </Text>
++            <DirectorySources listing={listing} />
++            {details?.image && (
++              <>
++                <Text style={{ color: colors.muted }}>
++                  Photo: {details.image.caption} · {details.image.author} ·{' '}
++                  {details.image.license}
++                </Text>
++                <ProfileAction
++                  label="Photo source and attribution"
++                  icon="globe"
++                  brand={brand}
++                  colors={colors}
++                  onPress={() => open(details.image!.sourceUrl)}
++                />
++                <ProfileAction
++                  label={details.image.license}
++                  icon="globe"
++                  brand={brand}
++                  colors={colors}
++                  onPress={() => open(details.image!.licenseUrl)}
++                />
++              </>
++            )}
++          </ProfileSection>
++        </View>
++      </ScrollView>
++      {compact && (
++        <CompactProfileBar
++          name={listing.name}
++          ink={colors.ink}
++          topInset={insets.top}
++          onBack={navigation.goBack}
++        />
++      )}
++    </View>
++  );
++}
+--- a/apps/mobile/src/features/services/components/ServiceCatalogSearchResults.tsx
++++ b/apps/mobile/src/features/services/components/ServiceCatalogSearchResults.tsx
+@@ -1,3 +1,4 @@
++import { ServiceDirectorySection } from '@/features/needs/components/ServiceDirectorySection';
+ import { useDoctorPreview } from '@/features/needs/components/DoctorSearchPreview';
+ import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+ import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
+@@ -71,29 +72,22 @@
+     ],
+   }, next=>onGenieQuery?.(next.q ?? ''),Boolean(onGenieQuery));
+   if (!normalizedQuery) return null;
++  const withDirectory = (content: React.ReactNode) => <View style={{gap:12}}>{content}<ServiceDirectorySection q={debouncedQuery} /></View>;
+ 
+   if ((waitingForProviders || doctors.loading) && !resultCount) {
+-    return <Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>;
++    return withDirectory(<Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>);
+   }
+   if (marketplaceUsesApi && providersQuery.isError && !resultCount) {
+-    return <EmptyState title="Could not search providers" actionLabel="Retry"
+-      onAction={() => { void providersQuery.refetch(); }} />;
++    return withDirectory(<EmptyState title="Could not search providers" actionLabel="Retry"
++      onAction={() => { void providersQuery.refetch(); }} />);
+   }
+ 
+   if (doctors.error && !resultCount) {
+-    return <EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />;
++    return withDirectory(<EmptyState title="Could not search doctors" actionLabel="Retry" onAction={() => void doctors.retry()} />);
+   }
+-  if (!resultCount) {
+-    return (
+-      <EmptyState
+-        icon="search"
+-        title="No services found"
+-        description={`No services match “${normalizedQuery}”.`}
+-      />
+-    );
+-  }
++  if (!resultCount) return withDirectory(null);
+ 
+-  return (
++  return withDirectory(
+     <View style={{ gap: 12 }}>
+       <Text
+         style={[
+@@ -101,7 +95,7 @@
+           { color: theme.colors.textSecondary },
+         ]}
+       >
+-        {resultCount}{doctors.more ? '+' : ''} result{resultCount === 1 ? '' : 's'} for “
++        {resultCount}{doctors.more ? '+' : ''} catalog result{resultCount === 1 ? '' : 's'} for “
+         {normalizedQuery}”
+       </Text>
+ 
+--- a/apps/mobile/src/features/services/screens/ServiceCategoryScreen.tsx
++++ b/apps/mobile/src/features/services/screens/ServiceCategoryScreen.tsx
+@@ -1,3 +1,4 @@
++import { ServiceDirectorySection } from '@/features/needs/components/ServiceDirectorySection';
+ import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+ import { navigateToProvider } from '@/shared/navigation/businessNavigation';
+ import React, { useLayoutEffect, useMemo, useState } from 'react';
+@@ -481,6 +482,7 @@
+         ...(key === 'nearby' && current.sort === 'closest' ? {sort:undefined} : {}),
+       }))} />
+ 
++      {!isDoctors && <ServiceDirectorySection key={categoryId} categoryId={categoryId} q={searchQuery} />}
+       {isEvent ? (
+         filteredEvents.length === 0 ? (
+           <EmptyState
+--- a/apps/mobile/src/features/services/screens/ServiceTreeScreen.tsx
++++ b/apps/mobile/src/features/services/screens/ServiceTreeScreen.tsx
+@@ -1,3 +1,4 @@
++import { ServiceDirectorySection } from '@/features/needs/components/ServiceDirectorySection';
+ import { useCatalogSnapshot } from '@/shared/data/services/catalogState';
+ import React, { useLayoutEffect } from 'react';
+ import { StyleSheet, Text, View } from 'react-native';
+@@ -90,6 +91,7 @@
+       ) : (
+         <ServiceCategoryGrid categories={categories} treeId={tree.id} compact />
+       )}
++      <ServiceDirectorySection key={treeId} treeId={treeId} q={searchQuery} />
+     </>
+   );
+ 
+diff --git a/apps/mobile/src/shared/api/serviceDirectory.ts b/apps/mobile/src/shared/api/serviceDirectory.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/mobile/src/shared/api/serviceDirectory.ts
+@@ -0,0 +1,33 @@
++import { useInfiniteQuery } from '@tanstack/react-query';
++import type { ServiceDirectoryPage } from '@anticlock/contracts';
++import { apiRequest } from './client';
++export type ServiceDirectoryFilters = {
++  q?: string;
++  categoryId?: string;
++  treeId?: string;
++  district?: string;
++  ward?: string;
++  sort?: 'name' | 'nearest' | 'rating';
++  lat?: number;
++  lng?: number;
++};
++export function useServiceDirectory(filters: ServiceDirectoryFilters) {
++  return useInfiniteQuery({
++    queryKey: ['service-directory', filters],
++    initialPageParam: 0,
++    queryFn: ({ pageParam, signal }) => {
++      const params = new URLSearchParams({
++        limit: '25',
++        offset: String(pageParam),
++      });
++      for (const [key, value] of Object.entries(filters))
++        if (value != null && value !== '') params.set(key, String(value));
++      return apiRequest<ServiceDirectoryPage>(
++        '/v1/service-directory?' + params,
++        { signal },
++      );
++    },
++    getNextPageParam: page => page.nextOffset ?? undefined,
++    staleTime: 60_000,
++  });
++}
+--- a/apps/mobile/src/shared/navigation/RootNavigator.tsx
++++ b/apps/mobile/src/shared/navigation/RootNavigator.tsx
+@@ -40,6 +40,7 @@
+ import { useMyInterestsQuery } from '@/features/interests/hooks/useInterestPreferences';
+ import { InterestSelectionScreen } from '@/features/interests/screens/InterestSelectionScreen';
+ import { SearchScreen } from '@/features/booking/screens/SearchScreen';
++import { DirectoryServiceProfileScreen } from '@/features/needs/screens/DirectoryServiceProfileScreen';
+ import { DirectoryDoctorProfileScreen } from '@/features/needs/screens/DirectoryDoctorProfileScreen';
+ import { LocalDirectoryScreen } from '@/features/needs/screens/LocalDirectoryScreen';
+ import { ProfileConnectionsScreen } from '@/features/profile/screens/ProfileConnectionsScreen';
+@@ -311,6 +312,7 @@
+               component={DirectoryDoctorProfileScreen}
+               options={{ headerShown: false }}
+             />
++            <Stack.Screen name="DirectoryServiceProfile" component={DirectoryServiceProfileScreen} options={{ headerShown: false }} />
+             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} options={{ headerShown: false }} />
+             <Stack.Screen name="ProfileConnections" component={ProfileConnectionsScreen} options={{ headerShown: false }} />
+             <Stack.Screen name="FollowSuggestions" component={FollowSuggestionsScreen} options={({ route }) => ({ title: followSuggestionsScreenTitle(route.params.surface) })} />
+--- a/apps/mobile/src/shared/navigation/types.ts
++++ b/apps/mobile/src/shared/navigation/types.ts
+@@ -40,6 +40,7 @@
+   Main: NavigatorScreenParams<MainTabParamList> | undefined;
+   Search: undefined;
+   LocalDirectory: undefined;
++  DirectoryServiceProfile: { id: string };
+   DirectoryDoctorProfile: { listing: DirectoryListing; distanceKm?: number };
+   FollowSuggestions: { surface: FollowSuggestionsSurface; anchor?: { id: string; type: 'personal' | 'business' } };
+   BusinessBooking: { providerId: string; categoryId?: string; discoverySurface?: 'needs' | 'search' | 'profile' };
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -46,3 +46,8 @@
+ export * from './chat-rich-content.js';
+ export * from './chat-location.js';
+ export * from './provider-discovery.js';
++export { DirectoryDetailsSchema, DirectoryImageSchema } from './service-directory.js';
++export type { DirectoryDetails, DirectoryImage } from './service-directory.js';
++export { directoryRecordLabel, directoryAvailabilityNote } from './service-directory.js';
++export type { ServiceDirectoryRecord, ServiceDirectoryPage, ServiceDirectoryOptions } from './service-directory.js';
++export { serviceDirectoryCategoryNames } from './service-directory-categories.js';
+diff --git a/packages/contracts/src/service-directory-categories.ts b/packages/contracts/src/service-directory-categories.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/contracts/src/service-directory-categories.ts
+@@ -0,0 +1,145 @@
++// Names from the inspected Needs taxonomy snapshot. Does not publish draft tabs.
++export const serviceDirectoryCategoryNames: Record<string, string> = {
++  "rooms.hotel": "Hotels & Resorts",
++  "rooms.lodge": "Mansion & Lodge",
++  "rooms.veg_restaurant": "Veg Restaurants",
++  "rooms.non_veg_restaurant": "Non-Veg Restaurants",
++  "rooms.fast_food": "Pizza, Burger & Fast Food",
++  "rooms.cloud_kitchen": "Cloud Kitchen",
++  "rooms.food_truck": "Food Truck",
++  "rooms.cafe_juice_bar": "Café & Juice Bar",
++  "rooms.cake_sweet_stall": "Cake & Sweet Stall",
++  "health.doctors": "Hospital & Doctors",
++  "health.special_educator": "Special Educator",
++  "health.physiotherapist": "Physiotherapy",
++  "health.nursing": "Nursing Service",
++  "health.pharmacy": "Pharmacy",
++  "health.laboratory": "Lab Tests & Diagnostics",
++  "health.scan": "Scan / CT / MRI",
++  "health.medical_transport": "Medical Transport",
++  "health.hospitals": "Hospitals",
++  "health.doctors.general_physician": "General Physician",
++  "health.doctors.dentist": "Dental Care",
++  "health.doctors.dermatologist": "Dermatologist",
++  "health.doctors.pediatrician": "Pediatrician",
++  "fitness.gym": "Gym & Personal Training",
++  "fitness.personal_trainer": "Personal Trainer / Online",
++  "fitness.aerobics_zumba": "Aerobics & Dance Fitness",
++  "fitness.yoga": "Yoga & Meditation",
++  "fitness.womens": "Women's Fitness",
++  "fitness.sports_fitness": "Fitness Sports",
++  "fitness.bodybuilding": "Bodybuilding",
++  "fitness.crossfit": "CrossFit / Functional Exercise",
++  "fitness.geriatric": "Geriatric / Old Age Fitness",
++  "sports.athletics": "Athletics",
++  "sports.outdoor": "Outdoor Sports",
++  "sports.traditional": "Traditional Sports",
++  "sports.water": "Water Sports",
++  "sports.indoor": "Indoor Sports",
++  "sports.table": "Table Sports",
++  "sports.mma": "Karate & Martial Arts",
++  "sports.archery": "Archery / Shooting",
++  "sports.kids": "Kids Sports",
++  "wellness.alternate_medicine": "Siddha, Ayurveda & Traditional Medicine",
++  "wellness.nutrition_clinical": "Nutrition & Diet",
++  "wellness.nutrition_sports": "Sports Nutrition & Diet Planning",
++  "wellness.psychologist": "Psychological Counselling",
++  "wellness.reiki": "Holistic & Energy Healing",
++  "wellness.spiritual": "Spiritual Advice & Meditation",
++  "wellness.life_coach": "Life Coach",
++  "wellness.motivation": "Motivation Coach",
++  "wellness.acupuncture": "Acupuncture & Reflexology",
++  "tours.trekking": "Trekking",
++  "tours.cycling": "Cycling",
++  "tours.marathon": "Marathon",
++  "tours.devotional": "Devotional Festivals & Celebrations",
++  "tours.adventure": "Adventure Trips",
++  "tours.india": "Tour Packages & Travel Planning",
++  "tours.abroad": "Tours Outside India",
++  "tours.party": "Party & Festivals",
++  "tours.transport": "Group Travel & Vehicle Rentals",
++  "beauty.parlour_female": "Beauty & Skin Care",
++  "beauty.salon_male": "Hair Care & Styling",
++  "beauty.cosmetology": "Cosmetology",
++  "beauty.fashion_show": "Fashion Show",
++  "beauty.makeup": "Makeup & Bridal Services",
++  "beauty.massage": "Spa & Body Massage",
++  "beauty.reflexology": "Reflexology",
++  "beauty.tattoo": "Tattoo & Grooming",
++  "beauty.piercing": "Piercing",
++  "course.health_fitness": "Health & Fitness",
++  "course.school_tuition": "School Tuition & Home Tuition",
++  "course.music": "Music & Dance Classes",
++  "course.homemade": "Home Made Products",
++  "course.ai": "AI Courses",
++  "course.language": "Spoken English & Language Training",
++  "course.design": "Professional Skill Development",
++  "course.social": "Social Media",
++  "course.app_dev": "Computer & IT Training",
++  "home.electrician": "Electrician, AC & Appliance Repair",
++  "home.plumber": "Plumbing & Carpenter",
++  "home.carpenter": "Carpenter",
++  "home.cleaning": "Home Cleaning & Cooking",
++  "home.ac": "AC Mechanic",
++  "home.driver": "Security & Call Driver",
++  "home.interior": "Painting & Renovation",
++  "home.civil": "Civil Work",
++  "home.agriculture": "Agriculture Work",
++  "ecom.sports": "Sports",
++  "ecom.health": "Health",
++  "ecom.fitness": "Fitness",
++  "ecom.beauty": "Beauty & Spa",
++  "ecom.garments": "Garments",
++  "ecom.property": "Rent & Properties",
++  "ecom.kitchen": "Kitchen Appliances",
++  "ecom.games": "Games & Toys",
++  "ecom.electronics": "Electronics and Gadgets",
++  "home.jobs": "Job Opportunities",
++  "home.automotive": "Automobile Sales & Services",
++  "fitness.body_wellness": "Body Wellness & Slimming",
++  "course.competitive_exams": "Competitive Exam Coaching",
++  "course.sports_coaching": "Sports Coaching",
++  "course.online_certifications": "Online Courses & Certification",
++  "course.career_guidance": "Career Guidance & Job Training",
++  "sports.facility_booking": "Sports Ground & Facility Booking",
++  "sports.professionals": "Sports Professionals & Manpower",
++  "tours.photography": "Event Photography & Videography",
++  "tours.venues": "Exhibition & Event Venue Booking",
++  "tours.event_management": "Event Planning & Management",
++  "tours.entertainment": "DJ, Music & Entertainment Services",
++  "wellness.homeopathy_unani": "Homeopathy & Unani Medicine",
++  "wellness.naturopathy": "Naturopathy & Massage Therapy",
++  "wellness.varma_cupping": "Varma & Cupping Therapy",
++  "wellness.mental_wellness": "Mental Wellness & Stress Management",
++  "services.e_sevai": "e-Sevai & Government Certificates",
++  "services.documents": "Stamp Papers, Xerox & Print",
++  "services.payments": "Money Transfer & Payments",
++  "services.finance": "Small Finance & Jewel Loan",
++  "services.insurance": "Insurance & Mutual Funds",
++  "services.banner_printing": "Flex & Banner Printing",
++  "services.signage": "ID Cards & Board Printing",
++  "services.devices": "Mobile & Laptop",
++  "services.solar_cctv": "Solar Panels & CCTV",
++  "health.clinic": "Clinic",
++  "entertainment.food": "Food",
++  "entertainment.love": "Love",
++  "entertainment.devotional": "Devotional",
++  "entertainment.motivation": "Motivation",
++  "entertainment.story": "Story",
++  "entertainment.cinema_shows": "Cinema & Shows",
++  "entertainment.dance_singing": "Dance & Singing",
++  "entertainment.comedy": "Comedy",
++  "entertainment.ai_video": "AI Video",
++  "tree:rooms_restaurant": "Hotels & Restaurants",
++  "tree:health": "Health",
++  "tree:fitness": "Fitness & Beauty Spa",
++  "tree:sports": "Sports",
++  "tree:wellness": "Indian Medicine & Wellness",
++  "tree:tours_events": "Travel & Event",
++  "tree:beauty_spa": "Beauty & Spa",
++  "tree:course_training": "Coaching & Training",
++  "tree:home_services": "Needs",
++  "tree:ecommerce": "E-commerce & Products",
++  "tree:local_services": "Services",
++  "tree:entertainment": "Entertainment",
++};
+diff --git a/packages/contracts/src/service-directory.ts b/packages/contracts/src/service-directory.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/contracts/src/service-directory.ts
+@@ -0,0 +1,149 @@
++import { z } from "zod";
++const web = z
++  .string()
++  .url()
++  .max(2000)
++  .refine((value) => {
++    const u = new URL(value);
++    return (
++      ["http:", "https:"].includes(u.protocol) && !u.username && !u.password
++    );
++  });
++const https = web.refine((value) => new URL(value).protocol === "https:");
++export const DirectoryImageSchema = z.object({
++  url: https.refine(
++    (value) => new URL(value).hostname === "upload.wikimedia.org"
++  ),
++  sourceUrl: https.refine(
++    (value) => new URL(value).hostname === "commons.wikimedia.org"
++  ),
++  author: z.string().max(2000),
++  license: z.enum([
++    "CC BY 4.0",
++    "CC BY-SA 4.0",
++    "CC BY 3.0",
++    "CC BY-SA 3.0",
++    "Public domain",
++    "CC0",
++  ]),
++  licenseUrl: https,
++  caption: z.string().max(500),
++});
++export const DirectoryDetailsSchema = z.object({
++  recordType: z.enum([
++    "employment_agency",
++    "property_business",
++    "accommodation_provider",
++    "food_business",
++    "training_provider",
++    "education_provider",
++    "sports_location",
++    "venue",
++    "sports_or_fitness_facility",
++    "shop",
++    "service_provider",
++  ]),
++  website: web.nullable().optional(),
++  sourceAddressTags: z.record(z.string().max(1000)).optional(),
++  openingHours: z.string().max(500).nullable().optional(),
++  wheelchair: z.string().max(100).nullable().optional(),
++  cuisine: z.string().max(500).nullable().optional(),
++  dietary: z.string().max(500).nullable().optional(),
++  sourceUpdatedAt: z.string().datetime({ offset: true }).nullable().optional(),
++  retrievedAt: z.string().datetime({ offset: true }),
++  availability: z.literal("unknown"),
++  sourceDates: z.record(z.string().max(500)).optional(),
++  classificationEvidence: z.record(z.string().max(1000)),
++  image: DirectoryImageSchema.nullable().optional(),
++  ratingObservedAt: z.string().datetime({ offset: true }).nullable().optional(),
++  ratingAttribution: z
++    .array(
++      z.object({
++        author: z.string().max(1000),
++        sourceUrl: https,
++        license: z.string().max(100),
++        licenseUrl: https,
++      })
++    )
++    .max(100)
++    .optional(),
++});
++export type DirectoryDetails = z.infer<typeof DirectoryDetailsSchema>;
++export type DirectoryImage = z.infer<typeof DirectoryImageSchema>;
++
++export type ServiceDirectoryRecord = {
++  id: string;
++  externalKey: string;
++  kind: "business";
++  name: string;
++  category: string;
++  subcategory: string | null;
++  serviceCategoryIds: string[];
++  details: DirectoryDetails | null;
++  district: string;
++  districtCode: string | null;
++  localBody: string | null;
++  ward: string | null;
++  wardCode: string | null;
++  searchArea: string | null;
++  address: string | null;
++  phone: string | null;
++  email: string | null;
++  latitude: number | null;
++  longitude: number | null;
++  sourceUrl: string;
++  sourceName: string;
++  sourceLinks: string[];
++  license: string;
++  locationEvidence: string | null;
++  observedAt: string | null;
++  updatedAt: string;
++  publishable: boolean;
++  rating: number | null;
++  reviewCount: number | null;
++  ratingSourceUrl: string | null;
++  ratingSourceName: string | null;
++  ratingLicense: string | null;
++  distanceKm?: number | null;
++};
++export type ServiceDirectoryPage = {
++  data: ServiceDirectoryRecord[];
++  total: number;
++  nextOffset: number | null;
++};
++export type ServiceDirectoryOptions = {
++  districts: { district: string; count: number }[];
++  sources: { name: string }[];
++  coverage: { id: string; name: string; count: number }[];
++  totals: {
++    total: number;
++    rated: number;
++    images: number;
++    oldestFetch: string | null;
++    latestFetch: string | null;
++  };
++};
++export const directoryRecordLabel = (
++  details?: Pick<DirectoryDetails, "recordType"> | null
++) =>
++  ({
++    employment_agency: "Employment agency",
++    property_business: "Property business",
++    accommodation_provider: "Accommodation provider",
++    food_business: "Food business",
++    training_provider: "Training provider",
++    education_provider: "Education provider",
++    sports_location: "Sports location",
++    venue: "Venue",
++    sports_or_fitness_facility: "Sports / fitness facility",
++    shop: "Shop",
++    service_provider: "Service provider",
++  }[details?.recordType ?? "service_provider"]);
++export const directoryAvailabilityNote = (
++  details?: Pick<DirectoryDetails, "recordType"> | null
++) =>
++  details?.recordType === "employment_agency"
++    ? "Agency contact only. No current job vacancy has been sourced."
++    : details?.recordType === "property_business"
++    ? "Property business contact only. No available rental or property advert has been sourced."
++    : "Provider or facility record. Confirm opening hours, services and availability directly before visiting.";

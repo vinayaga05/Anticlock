@@ -1,3 +1,4 @@
+import { ShopDirectoryProductSchema } from './shop-discovery.js';
 import { z } from 'zod';
 import { ProfileRelationshipSchema } from './profile-follows.js';
 import { ServiceModeSchema } from './booking.js';
@@ -37,6 +38,7 @@ export const BusinessProfileSchema = z.object({
   availability: z.object({ timeZone: z.literal('Asia/Kolkata'), workingDays: z.array(z.string()), openingTime: z.string().nullable(), closingTime: z.string().nullable(), temporarilyUnavailable: z.boolean(), operatingStatus: z.enum(['open', 'closed', 'temporarily_unavailable', 'fully_booked', 'unknown']), nextAvailableAt: z.string().datetime().nullable() }),
   rating: z.object({ average: z.number().nullable(), count: z.number().int().nonnegative() }),
   reviews: z.array(BusinessReviewSchema),
+  merchantProducts: z.array(ShopDirectoryProductSchema).optional(),
   products: z.array(z.object({ id: z.string().uuid(), name: z.string(), price: z.number(), inventory: z.number(), imageUrl: z.string().nullable() })),
   events: z.array(z.object({ id: z.string().uuid(), title: z.string(), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable(), price: z.number(), currency: z.string(), imageUrl: z.string().nullable(), locationLabel: z.string().nullable() })),
   stats: z.object({ followers: z.number(), following: z.number().default(0), clips: z.number(), products: z.number(), events: z.number() }),

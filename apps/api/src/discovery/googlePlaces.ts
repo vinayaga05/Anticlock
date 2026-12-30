@@ -48,6 +48,8 @@ type GooglePlace = {
   googleMapsUri?: string;
   websiteUri?: string;
   nationalPhoneNumber?: string;
+  rating?: number;
+  userRatingCount?: number;
   regularOpeningHours?: { weekdayDescriptions?: string[] };
   photos?: GooglePhoto[];
 };
@@ -61,11 +63,13 @@ export function googlePhotosEnabled() {
 }
 
 const normalized = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+type PlaceCandidate = {
+  name: string; address: string; pincode: string | null; phone: string | null;
+  latitude?: number | null; longitude?: number | null;
+  shop?: boolean; practice?: boolean; city?: string | null; district?: string | null;
+};
 export function matchesCandidate(
-  row: {
-    name: string; address: string; pincode: string | null; phone: string | null;
-    latitude?: number | null; longitude?: number | null;
-  },
+  row: PlaceCandidate,
   place: GooglePlace
 ) {
   const address = place.formattedAddress ?? '';
@@ -85,10 +89,17 @@ export function matchesCandidate(
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
     nearby = 12742000 * Math.asin(Math.sqrt(Math.min(1, a))) <= 150;
   }
+  // A hospital or a similarly named practitioner cannot stand in for a practice.
+  if (row.practice) return nearby && name === remoteName;
   // Google often appends specialties or facilities to the saved business name.
   // A longer name is accepted only when its place pin confirms the same location.
-  if (name !== remoteName && !(name.length >= 14 && remoteName.startsWith(name) && nearby))
+  const localitySuffix = row.shop && [row.city, row.district].some(
+    (area) => area && remoteName === name + normalized(area)
+  );
+  if (name !== remoteName && !localitySuffix && !(name.length >= 14 && remoteName.startsWith(name) && nearby))
     return false;
+  // Chain shops may share a phone and district. Require the actual branch location.
+  if (row.shop) return nearby;
   const digits = (value: string) => value.replace(/\D/g, '').slice(-10);
   if (row.phone && place.nationalPhoneNumber && digits(row.phone).length === 10 &&
       digits(row.phone) === digits(place.nationalPhoneNumber)) return true;
@@ -107,10 +118,7 @@ export async function lookupPlace(
   address: string,
   id: string | null,
   gallery: boolean,
-  candidate?: {
-    name: string; address: string; pincode: string | null; phone: string | null;
-    latitude?: number | null; longitude?: number | null;
-  }
+  candidate?: PlaceCandidate
 ) {
   if (!googlePhotosEnabled()) return null;
   const fields = [
@@ -118,7 +126,7 @@ export async function lookupPlace(
     'displayName',
     'formattedAddress',
     'location',
-    'nationalPhoneNumber',
+    ...(candidate?.shop ? ['rating', 'userRatingCount'] : ['nationalPhoneNumber']),
     'googleMapsUri',
     'photos',
     ...(gallery ? ['websiteUri', 'regularOpeningHours'] : []),
@@ -158,6 +166,12 @@ export async function lookupPlace(
       'Google photo search is temporarily unavailable.'
     );
   const data = (await response.json()) as GooglePlace & { places?: GooglePlace[] };
+  if (candidate?.shop) {
+    const matches = (id ? [data] : data.places ?? []).filter((place) =>
+      matchesCandidate(candidate, place)
+    );
+    return matches.length === 1 ? matches[0] : null;
+  }
   return id ? data : candidate
     ? data.places?.find((place) => matchesCandidate(candidate, place)) ?? null
     : data.places?.[0] ?? null;

@@ -1,3 +1,5 @@
+import { onlineProducts } from '../shop/onlineProducts.js';
+import { query as directoryQuery } from '../discovery/coverage.js';
 import { liveReferralApplication, requiresProfessionalVerification } from './referredListingAccess.js';
 import { loadMarketplaceMedia, publicProfileView } from './ProviderBusinessService.js';
 import { requiresBusinessLocation } from '@anticlock/contracts/provider-registration';
@@ -198,7 +200,7 @@ export class BusinessProfileService {
 
   async getProfile(providerId: string, userId?: string, viewer?: PublisherRef): Promise<BusinessProfile> {
     const provider = await this.loadAvailable(providerId, userId, viewer), fields = businessPublicFields(provider);
-    const [offerings, categories, role, saved, ratingRows, reviewPage, productRows, eventRows, clipRows] = await Promise.all([
+    const [offerings, categories, role, saved, ratingRows, reviewPage, productRows, eventRows, clipRows, merchantProducts] = await Promise.all([
       provider.businessType === 'SERVICE_PROVIDER' ? this.services(provider) : [],
       db.select({ id: serviceCategories.id, name: serviceCategories.name, treeId: serviceCategories.treeId }).from(providerServiceOfferings).innerJoin(serviceCategories, eq(providerServiceOfferings.categoryId, serviceCategories.id)).where(and(eq(providerServiceOfferings.providerId, providerId), eq(serviceCategories.status, 'published'))),
       this.role(provider, userId),
@@ -208,6 +210,9 @@ export class BusinessProfileService {
       provider.businessType === 'ECOMMERCE_SELLER' ? db.select({ id: products.id, name: products.name, price: products.price, inventory: products.inventory }).from(products).where(and(eq(products.authorProviderId, providerId), eq(products.status, 'published'), eq(products.reviewStatus, 'approved'), eq(products.requestedVisibility, 'public'))).orderBy(desc(products.createdAt)) : [],
       db.select({ id: exploreEvents.id, title: exploreEvents.title, startsAt: exploreEvents.startsAt, endsAt: exploreEvents.endsAt, price: exploreEvents.price, currency: exploreEvents.currency, location: exploreEvents.location }).from(exploreEvents).where(and(eq(exploreEvents.authorProviderId, providerId), eq(exploreEvents.reviewStatus, 'approved'), eq(exploreEvents.requestedVisibility, 'public'), isNull(exploreEvents.deletedAt), isNull(exploreEvents.archivedAt))).orderBy(desc(exploreEvents.startsAt)),
       db.select({ count: sql<number>`count(*)::int` }).from(contentPosts).where(and(eq(contentPosts.authorProviderId, providerId), eq(contentPosts.format, 'clip'), eq(contentPosts.visibility, 'public'), eq(contentPosts.status, 'published'))),
+      provider.businessType === 'SERVICE_PROVIDER' && provider.listingReviewStatus === 'approved' && !provider.isPrivate
+        ? onlineProducts(directoryQuery, provider.name, website(fields.basic.website))
+        : [],
     ]);
     const publicIds = [fields.logoId, ...fields.coverIds, ...fields.galleryIds, fields.introId].filter((id): id is string => Boolean(id));
     const [media, productMedia, eventMedia, relationship] = await Promise.all([
@@ -261,6 +266,7 @@ export class BusinessProfileService {
       location: { pinConfirmed: showAddress && fields.location.pinConfirmed === true, addressDetails: showAddress ? text(fields.location.addressDetails) : null, address: showAddress ? text(fields.location.address) : null, city: text(fields.location.city), area: text(fields.location.area), pincode: text(fields.location.pincode), latitude: showAddress ? number(fields.location.latitude) : null, longitude: showAddress ? number(fields.location.longitude) : null, serviceRadiusKm: number(fields.location.serviceRadiusKm) },
       availability: { timeZone: 'Asia/Kolkata', workingDays: fields.workingDays, openingTime: fields.openingTime, closingTime: fields.closingTime, temporarilyUnavailable: fields.temporarilyUnavailable, operatingStatus, nextAvailableAt },
       rating: { average: ratingRows[0]?.average == null ? null : Number(ratingRows[0].average), count: ratingRows[0]?.count ?? 0 }, reviews: reviewPage.reviews,
+      ...(merchantProducts.length ? { merchantProducts } : {}),
       products: productRows.map(row => ({ ...row, imageUrl: imageFor(productMedia.filter(m => m.productId === row.id).map(m => m.mediaAssetId)) })),
       events: eventRows.map(({ location, ...row }) => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), imageUrl: imageFor(eventMedia.filter(m => m.eventId === row.id).map(m => m.mediaAssetId)), locationLabel: location?.name ?? null })),
       stats: { followers: socialCounts.followers, following: socialCounts.following, clips: clipRows[0]?.count ?? 0, products: productRows.length, events: eventRows.length },

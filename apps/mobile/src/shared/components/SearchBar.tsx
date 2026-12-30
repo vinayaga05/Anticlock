@@ -1,6 +1,6 @@
 import { healthFeaturesEnabled } from '@/shared/config/releaseFeatures';
 import React, { useState } from 'react';
-import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -16,6 +16,8 @@ export function SearchBar({
   onChangeText,
   onVoicePress,
   inputRef,
+  barStyle,
+  iconColor,
 }: {
   placeholder?: string;
   showFilter?: boolean;
@@ -27,6 +29,8 @@ export function SearchBar({
   onChangeText?: (value: string) => void;
   onVoicePress?: () => void;
   inputRef?: React.Ref<TextInput>;
+  barStyle?: ViewStyle;
+  iconColor?: string;
 }) {
   const theme = useTheme();
   const [uncontrolledValue, setUncontrolledValue] = useState('');
@@ -45,7 +49,6 @@ export function SearchBar({
           styles.bar,
           compact && styles.barCompact,
           {
-            flex: 1,
             backgroundColor: emphasized
               ? theme.colors.surface
               : theme.colors.surfaceSecondary,
@@ -53,12 +56,13 @@ export function SearchBar({
               ? theme.colors.primary
               : theme.colors.borderSoft,
             borderRadius: theme.radius.lg,
-            borderWidth: emphasized ? 1.5 : StyleSheet.hairlineWidth,
             ...(emphasized ? theme.shadows.glowTeal : {}),
           },
+          emphasized && styles.emphasized,
+          barStyle,
         ]}
       >
-        <AppIcon name="search" size={20} color={theme.colors.primary} />
+        <AppIcon name="search" size={20} color={iconColor ?? theme.colors.primary} />
         <TextInput
           ref={inputRef}
           value={searchValue}
@@ -96,7 +100,7 @@ export function SearchBar({
                 else useAssistantStore.getState().openAssistant({ voiceMode: true });
               }}
               style={styles.micButton}>
-              <AppIcon name="mic" size={19} color={theme.colors.primary} />
+              <AppIcon name="mic" size={19} color={iconColor ?? theme.colors.primary} />
             </PressableScale>
           </View>
         ) : null}
@@ -126,7 +130,9 @@ export function SearchBar({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  emphasized: { borderWidth: 1.5 },
   bar: {
+    flex: 1,
     height: 54,
     paddingHorizontal: 16,
     flexDirection: 'row',

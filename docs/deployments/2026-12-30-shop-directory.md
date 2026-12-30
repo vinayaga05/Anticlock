@@ -1,0 +1,11 @@
+# Tamil Nadu shop directory production release
+
+The production Shop directory is available in the API and admin. The 30 December 2026 import added 7,517 OpenStreetMap records and preserved six existing TringoBiz records. The 7,523 visible listings span 38 district polygons and 189 categories. Merchant product links are present on 54 listings and verified dated prices on six.
+
+The import copied the validated local snapshot into one transaction. It locked the shop table, added the directory columns and indexes, rejected identity collisions and compared every pre-existing shop field before commit. An isolated local rehearsal restored the production shop table and ran the same transaction twice. The first inserted 7,517 and the second inserted zero. Production imported 7,517. OpenStreetMap attribution and the ODbL snapshot download appear in admin.
+
+The scoped API and admin images were built over the previous production images. Before the import, a 37 MB PostgreSQL custom-format dump was created and its archive list checked. The protected server folder is `/root/knock-shop-directory-20261230`. It contains the dump, archive list, release bundles, import transaction and results, plus `new-api.yml` and `new-admin.yml`. The prior image tags `anticlock-api:tn-needs-b20236548` and `anticlock-admin:tn-needs-b20236548` remain available. The active Compose stacks must include the new overrides when recreating these services.
+
+The production API and admin containers are healthy. The public directory returns 7,523 records and 38 districts. A nearby query ordered Rajmahal Silks first at zero distance. The Thoothukudi alias returned 52 listings. The signed-in admin showed Rajmahal Silks, its ₹32,100 dated merchant price, its source and a Google Maps search link containing its name and address. The existing service directory returned 38 districts. Unauthenticated admin API access returned 401. The public snapshot and admin route returned 200.
+
+Merchant prices are snapshots dated 30 December 2026. Current prices and stock must be checked on each merchant website. Shop coverage is partial and records are unverified. No Android build was included in this production API and admin release.

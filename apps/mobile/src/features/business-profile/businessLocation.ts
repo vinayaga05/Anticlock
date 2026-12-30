@@ -36,6 +36,7 @@ export async function locateBusinessViewer(
         ),
       ),
     );
+  const precise = Platform.OS === 'android' && await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
   return new Promise((resolve, reject) =>
     Geolocation.getCurrentPosition(
       position =>
@@ -49,7 +50,7 @@ export async function locateBusinessViewer(
             'Your location is unavailable. Try again, or use directions.',
           ),
         ),
-      { timeout: 12_000, maximumAge: 60_000, enableHighAccuracy: false },
+      { timeout: 12_000, maximumAge: 60_000, enableHighAccuracy: precise },
     ),
   );
 }

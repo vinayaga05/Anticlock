@@ -51,7 +51,8 @@ export function createLocalDirectoryRoutes(run: Query = query) {
   routes.get('/', async (c) => {
     try {
       const input = searchInput.parse(c.req.query());
-      const filters: SQL[] = [sql`publishable`];
+      // Service snapshots have their own API, clients and complete licensed export.
+      const filters: SQL[] = [sql`publishable`, sql`external_key NOT LIKE 'tn-needs-osm:%'`];
       if (input.district) filters.push(sql`lower(district) = lower(${input.district})`);
       if (input.category) filters.push(sql`lower(category) = lower(${input.category})`);
       if (input.ward) filters.push(sql`(lower(ward) = lower(${input.ward}) OR ward_code = ${input.ward})`);

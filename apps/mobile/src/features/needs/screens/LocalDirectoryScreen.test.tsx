@@ -1,3 +1,8 @@
+jest.mock('@/features/services/components/ProviderGoogle', () => ({
+  useDirectoryGoogle: () => null,
+  LiveDirectoryCard: ({children}: any) => children(null),
+}));
+jest.mock('react-native-maps',()=>({__esModule:true,default:'native-map',Marker:'map-marker',PROVIDER_GOOGLE:'google'}));
 import React from 'react';
 import {
   FlatList,
@@ -18,6 +23,7 @@ import { BusinessProfileHeader } from '@/features/business-profile/components/Bu
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 jest.mock('@react-navigation/native', () => ({
+  useIsFocused: () => true,
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 jest.mock(
@@ -333,8 +339,7 @@ test('opens contact actions and separate licensed sources without showing a book
   ]);
 });
 
-test('keeps a back action while scrolling and only opens directions for mapped practices', () => {
-  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+test('keeps a back action while scrolling and only pins mapped practices', () => {
   const listing = { ...mockListings[0], latitude: 12.95, longitude: 80.2 };
   const actions = (label: string) =>
     tree.root.findAllByProps({ accessibilityLabel: label });
@@ -343,14 +348,11 @@ test('keeps a back action while scrolling and only opens directions for mapped p
       profile({ ...listing, sourceName: 'Tamil Nadu Government Gazette' }),
     ),
   );
-  expect(actions('Get directions')).toHaveLength(0);
+  expect(tree.root.findAllByType('map-marker' as any)).toHaveLength(0);
   Renderer.act(() => tree.update(profile(mockListings[0])));
-  expect(actions('Get directions')).toHaveLength(0);
+  expect(tree.root.findAllByType('map-marker' as any)).toHaveLength(0);
   Renderer.act(() => tree.update(profile(listing)));
-  Renderer.act(() => actions('Get directions')[0].props.onPress());
-  expect(open).toHaveBeenCalledWith(
-    'https://www.google.com/maps/dir/?api=1&destination=12.95%2C80.2',
-  );
+  expect(tree.root.findByType('map-marker' as any).props.coordinate).toEqual({latitude:12.95,longitude:80.2});
   Renderer.act(() =>
     tree.root.findByType(ScrollView).props.onScroll({
       nativeEvent: { contentOffset: { y: 52 } },

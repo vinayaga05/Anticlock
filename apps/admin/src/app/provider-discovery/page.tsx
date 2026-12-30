@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminShell } from '@/components/AdminShell';
@@ -261,6 +262,7 @@ function Workspace() {
               <p>Discover local care providers. Review their details, one profile at a time.</p>
             </div>
             <nav className={ui.discoveryNavigation} aria-label="Provider discovery views">
+              <Link className={ui.secondaryButton} href="/doctors">Mobile doctor records</Link>
               {views.map(({ value, label, icon }) => (
                 <button
                   key={value}

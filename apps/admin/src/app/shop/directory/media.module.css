@@ -1,0 +1,30 @@
+.live {
+  min-width: 135px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.live b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.live a[href] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.live img,
+.merchant {
+  display: block;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.merchant {
+  object-fit: contain;
+}

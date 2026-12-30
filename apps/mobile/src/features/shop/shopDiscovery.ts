@@ -3,6 +3,9 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
   Product,
   ShopDiscoveryResponse,
+  ShopDirectoryOptions,
+  ShopDirectoryPage,
+  ShopGoogleDetails,
   ShopLocalitiesResponse,
 } from '@anticlock/contracts';
 import { apiRequest } from '@/shared/api/client';
@@ -15,6 +18,7 @@ import type { ShopProductCardItem } from './components/ShopProductCard';
 
 export type ShopCondition = 'new' | 'used';
 export type ShopArea = {
+  district?: string;
   city?: string;
   area?: string;
   latitude?: number;
@@ -74,6 +78,75 @@ export function useShopDiscovery(
   });
 }
 
+export function useShopCategories() {
+  return useQuery({
+    queryKey: ['shop-directory-options'],
+    enabled: isApiEnabled,
+    staleTime: 10 * 60_000,
+    queryFn: ({ signal }) =>
+      apiRequest<ShopDirectoryOptions>('/v1/shop/directory/options', {
+        signal,
+      }),
+    select: options => options.categories,
+  });
+}
+
+export function useShopDirectory(
+  area: ShopArea,
+  search: string,
+  filter: string,
+  enabled: boolean,
+) {
+  const params = new URLSearchParams();
+  if (area.latitude != null && area.longitude != null) {
+    params.set('latitude', String(area.latitude));
+    params.set('longitude', String(area.longitude));
+  } else {
+    if (area.district) params.set('district', area.district);
+    else if (area.city) params.set('city', area.city);
+    if (area.area) params.set('area', area.area);
+  }
+  if (search) params.set('search', search);
+  if (filter === 'online') params.set('products', 'available');
+  else if (filter) params.set('category', filter);
+  return useInfiniteQuery({
+    queryKey: ['shop-directory', params.toString()],
+    initialPageParam: 0,
+    enabled: isApiEnabled && enabled,
+    staleTime: 60_000,
+    queryFn: ({ pageParam, signal }) =>
+      apiRequest<ShopDirectoryPage>(
+        `/v1/shop/directory?${params}&offset=${pageParam}`,
+        { signal },
+      ),
+    getNextPageParam: page =>
+      page.offset + page.limit < page.total
+        ? page.offset + page.limit
+        : undefined,
+  });
+}
+
+// Only the visible card and its open detail observe this live response. Never
+// merge it into the directory page or the persisted query cache.
+export function useShopGoogle(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['shop-directory-google', id],
+    enabled: isApiEnabled && enabled,
+    queryFn: ({ signal }) =>
+      apiRequest<ShopGoogleDetails | null>(
+        `/v1/shop/directory/${encodeURIComponent(id)}/google`,
+        { signal },
+      ),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: { persist: false },
+  }).data;
+}
+
 export function useShopLocalities(
   search: string,
   viewer: ProfileRef | undefined,
@@ -110,6 +183,8 @@ export function loadShopArea(): ShopArea {
   try {
     const value = JSON.parse(raw) as ShopArea | null;
     return {
+      district:
+        typeof value?.district === 'string' ? value.district : undefined,
       city: typeof value?.city === 'string' ? value.city : undefined,
       area: typeof value?.area === 'string' ? value.area : undefined,
     };
@@ -123,7 +198,11 @@ export function saveShopArea(area: ShopArea) {
   if (area.city || area.area)
     storage.set(
       locationKey,
-      JSON.stringify({ city: area.city, area: area.area }),
+      JSON.stringify({
+        city: area.city,
+        area: area.area,
+        district: area.district,
+      }),
     );
   else storage.remove(locationKey);
 }

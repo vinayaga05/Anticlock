@@ -4,7 +4,7 @@ import {
   useMappedDoctorPractices,
 } from '@/shared/api/localDirectory';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
-import { locateBusinessViewer } from '@/features/business-profile/businessLocation';
+
 import { searchPlace } from '@/features/provider-onboarding/utils/placeSearch';
 import type { SearchFilters } from '@/features/assistant/search/searchState';
 import {
@@ -14,37 +14,23 @@ import {
   type Point,
 } from './doctorSearch';
 
-export function useDoctorOrigin(
-  enabled: boolean,
-  area?: string,
-  selected?: Point,
-) {
-  const [result, setResult] = useState<{ area?: string; point?: Point }>();
+export function usePlaceOrigin(area?: string) {
+  const [result, setResult] = useState<{ area: string; point?: Point }>();
   useEffect(() => {
-    if (!enabled || selected) return;
+    if (!area) return;
     let active = true;
-    async function locate() {
-      try {
-        const point = area
-          ? await searchPlace(`${area}, India`)
-          : await locateBusinessViewer(
-              'Nearest doctors',
-              'Use your location to sort nearby practices on this device. You can also choose a location.',
-            );
+    void searchPlace(`${area}, India`)
+      .then(point => {
         if (active) setResult({ area, point: point ?? undefined });
-      } catch {
+      })
+      .catch(() => {
         if (active) setResult({ area });
-      }
-    }
-    void locate();
+      });
     return () => {
       active = false;
     };
-  }, [area, enabled, selected]);
-  if (!enabled) return {};
-  if (selected) return { point: selected };
-  if (!result || result.area !== area) return { locating: true };
-  return { point: result.point };
+  }, [area]);
+  return area && result?.area === area ? result.point : undefined;
 }
 
 export function useDoctorSearch(
@@ -60,7 +46,10 @@ export function useDoctorSearch(
   const mapped = useMappedDoctorPractices(enabled);
   // A registration's postal district cannot answer a radius, neighbourhood or PIN query.
   const paged =
-    enabled && !filters.nearby && (!filters.areaLabel || Boolean(district));
+    enabled &&
+    !filters.locality &&
+    !filters.nearby &&
+    (!filters.areaLabel || Boolean(district));
   const directory = useLocalDirectory(
     { kind: 'practice', q, district, ward: filters.ward },
     paged && !waiting,
@@ -83,6 +72,7 @@ export function useDoctorSearch(
   ]);
   return {
     rows,
+    mapped: enabled ? mapped.data ?? [] : [],
     loadingMapped: enabled && mapped.isPending,
     hasMapped: Boolean(mapped.data?.length),
     isPending:

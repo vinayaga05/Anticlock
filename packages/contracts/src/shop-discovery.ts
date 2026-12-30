@@ -58,12 +58,104 @@ export type ShopDirectoryEntry = {
   name: string;
   tamilName: string | null;
   category: string;
-  city: string;
-  address: string;
+  district: string | null;
+  city: string | null;
+  address: string | null;
   latitude: number;
   longitude: number;
   hours: Array<{ day: string; opensAt: string; closesAt: string; closed: boolean }>;
+  sourceName: string;
   sourceUrl: string;
+  license: string | null;
   retrievedAt: string;
   distanceKm: number | null;
+  details: {
+    englishName?: string;
+    phone?: string;
+    email?: string;
+    website?: string;
+    openingHours?: string;
+    districtCode?: string;
+    locality?: string;
+    ward?: string;
+    approximate?: boolean;
+    sourceUpdatedAt?: string;
+    shopTag?: string;
+  };
+  merchantProducts: ShopDirectoryProduct[];
 };
+
+export type ShopDirectoryPage = {
+  googleAvailable?: boolean;
+  entries: ShopDirectoryEntry[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+// Live display data only. Never merge these fields into the saved shop record.
+export type ShopGoogleDetails = {
+  googleMapsUri: string | null;
+  rating: number | null;
+  userRatingCount: number | null;
+  photo: {
+    src: string;
+    googleMapsUri: string | null;
+    authorAttributions: Array<{ displayName?: string; uri?: string }>;
+  } | null;
+};
+export type ShopDirectoryOptions = {
+  districts: string[];
+  categories: string[];
+  sources: string[];
+  total: number;
+  withProducts: number;
+};
+
+export function shopMapsSearch(shop: ShopDirectoryEntry) {
+  const query = [shop.name, shop.address || shop.city, shop.district, 'Tamil Nadu', 'India']
+    .filter(Boolean).join(', ');
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+}
+
+export const ShopDirectoryPriceSchema = z.object({
+  paise: z.number().int().positive().max(2_147_483_647),
+  observedOn: z.string().date(),
+  variant: z.string().trim().min(1).max(80).optional(),
+}).strict();
+
+const merchantUrl = z.string().url().refine(value => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch { return false; }
+});
+export const ShopDirectoryProductSchema = z.object({
+  name: z.string().trim().min(1),
+  url: merchantUrl,
+  checkedAt: z.string().date(),
+  imageUrl: merchantUrl.optional(),
+  unavailableOn: z.string().date().optional(),
+  price: ShopDirectoryPriceSchema.optional(),
+}).refine(item => !(item.unavailableOn && item.price));
+export type ShopDirectoryProduct = z.infer<typeof ShopDirectoryProductSchema>;
+
+const wholeRupees = new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', minimumFractionDigits: 0,
+});
+const withPaise = new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', minimumFractionDigits: 2,
+});
+
+export function shopDirectoryAmount(product: ShopDirectoryProduct) {
+  const value = product.price?.paise;
+  if (!value || !Number.isSafeInteger(value) || value < 0) return null;
+  return (value % 100 ? withPaise : wholeRupees).format(value / 100);
+}
+
+export function shopDirectoryPriceLabel(product: ShopDirectoryProduct) {
+  const price = product.price;
+  const amount = shopDirectoryAmount(product);
+  if (!price || !amount) return null;
+  return [amount, price.variant, 'Merchant price', price.observedOn]
+    .filter(Boolean).join(' · ');
+}

@@ -1,0 +1,191 @@
+{
+  "checkedAt": "2026-12-30",
+  "merchants": [
+    {
+      "name": "Adyar Ananda Bhavan",
+      "domains": [
+        "aabsweets.com",
+        "aabsweets.in"
+      ],
+      "products": [
+        {
+          "name": "Mysore pak",
+          "url": "https://www.aabsweets.com/order/product/mysore-Pak",
+          "imageUrl": "https://weborder.aabsweets.com/api/products/36.jpeg",
+          "unavailableOn": "2026-12-30"
+        },
+        {
+          "name": "Special Mysore pak",
+          "url": "https://www.aabsweets.com/order/product/spl-mysore-pak",
+          "imageUrl": "https://weborder.aabsweets.com/api/products/51.jpeg",
+          "price": {
+            "paise": 20476,
+            "variant": "250 g",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Malt Mysore pak",
+          "url": "https://aabsweets.com/order/product/malt-mysore-pak",
+          "imageUrl": "https://weborder.aabsweets.com/api/products/52.jpeg",
+          "price": {
+            "paise": 20476,
+            "variant": "250 g",
+            "observedOn": "2026-12-30"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dhanyam",
+      "domains": [
+        "dhanyam.in"
+      ],
+      "products": [
+        {
+          "name": "Organic idly rice",
+          "url": "https://dhanyam.in/all-products/staples/whole-grains/organic-idly-rice/",
+          "imageUrl": "https://dhanyam.in/wp-content/uploads/2026/03/file_00000000c4fc81faaf311d8f9c616c88-300x300.png",
+          "price": {
+            "paise": 11000,
+            "variant": "1 kg",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Thooyamalli boiled rice",
+          "url": "https://dhanyam.in/all-products/staples/whole-grains/organic-thooyamalli-boiled-rice/",
+          "imageUrl": "https://dhanyam.in/wp-content/uploads/2026/03/file_00000000737c820b9c407b2f9a5a3fd0-300x300.png",
+          "price": {
+            "paise": 15500,
+            "variant": "1 kg",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Kullakar boiled rice",
+          "url": "https://dhanyam.in/all-products/staples/whole-grains/organic-kullakar-boiled-rice/",
+          "imageUrl": "https://dhanyam.in/wp-content/uploads/2026/03/312094.jpg",
+          "price": {
+            "paise": 16500,
+            "variant": "1 kg",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Kaatu Yanam boiled rice",
+          "url": "https://dhanyam.in/all-products/staples/whole-grains/organic-kaatu-yanam-unpolished-boiled-rice/",
+          "imageUrl": "https://dhanyam.in/wp-content/uploads/2026/02/opt_cf5d7ebe-04be-4d1d-8a5d-f0a7e28ac9f5-dm33594.jpg",
+          "price": {
+            "paise": 18000,
+            "variant": "1 kg",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Rajamudi rice",
+          "url": "https://dhanyam.in/all-products/staples/whole-grains/organic-rajamudi-rice/",
+          "imageUrl": "https://dhanyam.in/wp-content/uploads/2026/03/IMG-20260930-WA0013-300x300.jpg",
+          "price": {
+            "paise": 16500,
+            "variant": "1 kg",
+            "observedOn": "2026-12-30"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rajmahal Silks",
+      "domains": [
+        "rajmahalsilks.com"
+      ],
+      "products": [
+        {
+          "name": "Brown geometric silk saree",
+          "url": "https://www.rajmahalsilks.com/collections/women/products/choco-brown-silk-saree-with-geometric-designs",
+          "price": {
+            "paise": 3210000,
+            "observedOn": "2026-12-30"
+          },
+          "imageUrl": "https://www.rajmahalsilks.com/cdn/shop/files/24_8e50e8bc-4649-4e73-b7be-f23d766e6266.jpg?v=1795694475&width=480"
+        }
+      ]
+    },
+    {
+      "name": "Green Shop",
+      "domains": [
+        "lastforest.in"
+      ],
+      "products": [
+        {
+          "name": "Wild Origins honey",
+          "url": "https://lastforest.in/products/wild-origins-honey",
+          "price": {
+            "paise": 33000,
+            "variant": "250 g",
+            "observedOn": "2026-12-30"
+          },
+          "imageUrl": "https://cdn.shopify.com/s/files/1/0013/7923/7933/files/Wild_Origins_Honey.png?v=1792312994&width=480"
+        },
+        {
+          "name": "Amla beeswax soap",
+          "url": "https://lastforest.in/products/edge-soap-amla",
+          "imageUrl": "https://cdn.shopify.com/s/files/1/0013/7923/7933/files/Amla_Soap_100g_2.jpg?v=1756120179&width=480",
+          "price": {
+            "paise": 27900,
+            "variant": "100 g",
+            "observedOn": "2026-12-30"
+          }
+        },
+        {
+          "name": "Wintergreen beeswax balm",
+          "url": "https://lastforest.in/products/balm-wintergreen",
+          "imageUrl": "https://cdn.shopify.com/s/files/1/0013/7923/7933/files/3_97500408-f202-44e6-8e9d-d027fbd83a16.png?v=1770367212&width=480",
+          "price": {
+            "paise": 37000,
+            "variant": "20 g",
+            "observedOn": "2026-12-30"
+          }
+        }
+      ]
+    },
+    {
+      "name": "PSR Silks",
+      "domains": [
+        "psrsilks.com"
+      ],
+      "products": [
+        {
+          "name": "Onion pink soft silk saree",
+          "url": "https://www.psrsilks.com/products/onion-peach-soft-silk-saree",
+          "price": {
+            "paise": 1152000,
+            "observedOn": "2026-12-30"
+          },
+          "imageUrl": "https://www.psrsilks.com/cdn/shop/files/IMG_0048_copy_37514857-00b0-4025-a32f-36adeae4b658.webp?v=1797930392&width=480"
+        }
+      ]
+    },
+    {
+      "name": "Pothys",
+      "domains": [
+        "pothys.com"
+      ],
+      "products": [
+        {
+          "name": "Multicolour budget silk saree",
+          "url": "https://www.pothys.com/products/multi-color-budget-silk-saree-2",
+          "correctsPrice": {
+            "paise": 316400,
+            "observedOn": "2026-12-30"
+          },
+          "price": {
+            "paise": 316350,
+            "observedOn": "2026-12-30"
+          },
+          "imageUrl": "https://www.pothys.com/cdn/shop/files/38-ASSP-4491-RS-3515.jpg?v=1796130222&width=480"
+        }
+      ]
+    }
+  ]
+}

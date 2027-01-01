@@ -24,7 +24,8 @@ export function useStartPayment(userId?: string) {
     if (!token || !userId) throw new Error('Sign in to continue to payment.');
     const quoteId = request.kind === 'shop' ? request.cart.quoteRecipientId : undefined;
     const storageKey = paymentDraftKey(userId, quoteId ? 'shop_quote' : request.kind);
-    const intent = request.kind === 'business_publication' ? request.applicationId
+    const intent = request.kind === 'business_publication'
+      ? request.planId ? JSON.stringify([request.applicationId, request.planId]) : request.applicationId
       : request.kind === 'booking'
       ? JSON.stringify([request.booking.providerId, request.booking.startsAt])
       : quoteId ? JSON.stringify([quoteId, request.cart.quotePricePaise])

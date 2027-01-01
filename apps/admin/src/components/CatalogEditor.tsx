@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ServiceCategory, ServiceTree } from '@anticlock/contracts';
 import { AdminShell } from './AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from './Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -333,7 +334,7 @@ export function CatalogEditor() {
 
   return <AdminShell>
     <header className={styles.pageHeader}>
-      <h1 className="page-title">Service categories</h1>
+      <PageTitle icon="layers" tone="violet" title="Service categories" />
       {canWrite && <button type="button" className="btn primary" onClick={add} disabled={loading || Boolean(error) || (!groups && !catalog.groups.length)}>
         <Icon name="plus" size={17} /> Add {groups ? 'group' : 'service'}
       </button>}

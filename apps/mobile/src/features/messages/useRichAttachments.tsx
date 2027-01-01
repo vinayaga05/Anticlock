@@ -12,7 +12,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -31,6 +30,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
 import { glassTokens } from '@/shared/theme/glassTokens';
+import { ChatPollPicker } from './components/ChatPollPicker';
 import { GroupButton, GroupError } from './components/GroupChatUI';
 import {
   addRecentChatReaction,
@@ -48,7 +48,7 @@ type OnSelect = (payload: ChatRichPayload) => void;
 const pickers: { mode: Mode; title: string; icon: IconName }[] = [
   { mode: 'contact', title: 'Contact', icon: 'profile' },
   { mode: 'reactions', title: 'GIFs & stickers', icon: 'sparkles' },
-  { mode: 'poll', title: 'Poll', icon: 'clipboard-list' },
+  { mode: 'poll', title: 'Poll', icon: 'chart-columns' },
   { mode: 'knock', title: 'Knock content', icon: 'share' },
 ];
 
@@ -72,10 +72,13 @@ export function useRichAttachments({
       onPress: () => setMode(target),
     })),
     picker: selected ? (
-      <PickerShell title={selected.title} onClose={() => setMode(null)}>
+      <PickerShell
+        title={mode === 'poll' ? 'Create poll' : selected.title}
+        onClose={() => setMode(null)}
+      >
         {mode === 'contact' ? <ContactPicker onSelect={done} /> : null}
         {mode === 'reactions' ? <ReactionPicker onSelect={done} /> : null}
-        {mode === 'poll' ? <PollPicker onSelect={done} /> : null}
+        {mode === 'poll' ? <ChatPollPicker onSelect={done} /> : null}
         {mode === 'knock' ? (
           <KnockItemPicker viewer={viewer} onSelect={done} />
         ) : null}
@@ -285,96 +288,6 @@ function ContactPicker({ onSelect }: { onSelect: OnSelect }) {
           onPress={proceed}
         />
       ) : null}
-    </>
-  );
-}
-
-function PollPicker({ onSelect }: { onSelect: OnSelect }) {
-  const theme = useTheme();
-  const [question, setQuestion] = useState('');
-  const [options, setOptions] = useState(['', '']);
-  const [multiple, setMultiple] = useState(false);
-  const [error, setError] = useState('');
-
-  const proceed = () => {
-    const result = chatRichPayloadSchema.safeParse({
-      kind: 'poll',
-      question,
-      options,
-      multiple,
-    });
-    if (result.success) onSelect(result.data);
-    else
-      setError(
-        result.error.issues.at(-1)?.message ||
-          'Enter a question and at least two answers.',
-      );
-  };
-  return (
-    <>
-      <Field
-        label="Question"
-        value={question}
-        setValue={setQuestion}
-        maximum={200}
-      />
-      {options.map((option, i) => (
-        <View key={i} style={styles.optionRow}>
-          <View style={styles.grow}>
-            <Field
-              label={`Option ${i + 1}`}
-              value={option}
-              maximum={80}
-              setValue={text =>
-                setOptions(values =>
-                  values.map((value, j) => (i === j ? text : value)),
-                )
-              }
-            />
-          </View>
-          {options.length > 2 ? (
-            <IconButton
-              name="x"
-              accessibilityLabel={`Remove option ${i + 1}`}
-              onPress={() =>
-                setOptions(values => values.filter((_, j) => i !== j))
-              }
-              variant="plain"
-              color={theme.colors.textSecondary}
-            />
-          ) : null}
-        </View>
-      ))}
-      {options.length < 10 ? (
-        <GroupButton
-          title="Add option"
-          icon="add"
-          onPress={() => setOptions(values => [...values, ''])}
-        />
-      ) : null}
-      <View style={styles.optionRow}>
-        <Text
-          style={[
-            theme.typography.body,
-            styles.grow,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
-          Allow multiple answers
-        </Text>
-        <Switch
-          accessibilityLabel="Allow multiple answers"
-          value={multiple}
-          onValueChange={setMultiple}
-        />
-      </View>
-      {error ? <GroupError message={error} /> : null}
-      <GroupButton
-        title="Add poll"
-        variant="primary"
-        disabled={!question.trim() || options.some(option => !option.trim())}
-        onPress={proceed}
-      />
     </>
   );
 }

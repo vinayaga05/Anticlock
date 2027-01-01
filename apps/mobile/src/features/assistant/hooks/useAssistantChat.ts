@@ -21,6 +21,19 @@ import {
   type SearchContext,
 } from '../search/searchState';
 import { speakGenieReply, stopGenieSpeech } from '../services/speechOutput';
+import type { LocationSelection } from '@/shared/location/locationData';
+
+export const GENIE_CHOOSE_LOCATION = 'Choose a location';
+
+function canChooseSearchLocation(context?: SearchContext | null) {
+  return context?.domain === 'services' && Boolean(validateSearch(context.domain, {
+    ...context.filters,
+    areaLabel: 'Chennai',
+    district: undefined,
+    ward: undefined,
+    locality: undefined,
+  }));
+}
 
 function logSearchEvent(
   type: string,
@@ -97,7 +110,7 @@ export function useAssistantChat(navigation: GenieNavigation) {
   useEffect(() => interrupt, [interrupt]);
 
   const sendMessage = useCallback(
-    async (input: string) => {
+    async (input: string, selection?: LocationSelection) => {
       const store = useAssistantStore.getState();
       if (!store.enabled || !input.trim()) return;
       const text =
@@ -138,12 +151,13 @@ export function useAssistantChat(navigation: GenieNavigation) {
       const applySearch = async (
         next: SearchContext,
         needsLocation = false,
+        selectedPoint?: LocationSelection['point'],
       ) => {
         const id = `${clientRequestId}:search`;
         const state = useGenieSearch.getState();
         if (needsLocation) {
           try {
-            const point = await locateBusinessViewer(
+            const point = selectedPoint ?? await locateBusinessViewer(
               'Location for Genie',
               'Use your location to find nearby services.',
             );
@@ -165,6 +179,7 @@ export function useAssistantChat(navigation: GenieNavigation) {
           } catch {
             if (signal.aborted) return;
             clarification.current = { type: 'area', context: next };
+            if (canChooseSearchLocation(next)) store.setQuickActions([GENIE_CHOOSE_LOCATION]);
             reply(
               'I couldn’t use your location. Which area, city, or PIN should I search?',
             );
@@ -240,6 +255,26 @@ export function useAssistantChat(navigation: GenieNavigation) {
       };
 
       try {
+        if (selection) {
+          if (!context || !canChooseSearchLocation(context)) {
+            reply('Which service would you like to search for in that area?');
+            return;
+          }
+          const nearby = selection.source === 'gps' && Boolean(selection.point);
+          const choice = validateSearch(context.domain, {
+            ...context.filters,
+            district: undefined,
+            ward: undefined,
+            locality: undefined,
+            areaLabel: nearby ? undefined : text.slice(0, 100),
+            nearby: nearby || undefined,
+            radiusKm: nearby ? selection.radiusKm ?? context.filters.radiusKm : undefined,
+            sort: !nearby && context.filters.sort === 'closest' ? undefined : context.filters.sort,
+          });
+          if (choice) await applySearch(choice, nearby, selection.point);
+          else reply('I couldn’t apply that location. Please choose another area.');
+          return;
+        }
         if (
           /^undo(?: last (?:filter|change))?$/i.test(text) &&
           previous.current
@@ -268,6 +303,9 @@ export function useAssistantChat(navigation: GenieNavigation) {
               type: interpreted.waiting,
               context: interpreted.context,
             };
+          if (interpreted.waiting === 'area' && canChooseSearchLocation(interpreted.context)) {
+            store.setQuickActions([GENIE_CHOOSE_LOCATION]);
+          }
           reply(interpreted.text);
           return;
         }
@@ -395,6 +433,7 @@ export function useAssistantChat(navigation: GenieNavigation) {
         }
         if (action?.type === 'request_location') {
           if (context) clarification.current = { type: 'area', context };
+          if (canChooseSearchLocation(context)) store.setQuickActions([GENIE_CHOOSE_LOCATION]);
           reply('Which area, city, or PIN should I search?');
           return;
         }

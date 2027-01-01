@@ -1,5 +1,8 @@
 package com.anticlock.clipeditor
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaExtractor
@@ -14,6 +17,9 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -271,7 +277,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
 
   private fun resolveOriginal(opts: JSONObject, promise: Promise): Boolean {
     val sources = opts.optJSONArray("sources") ?: return false
-    if (sources.length() != 1 || opts.optBoolean("forceEncode") ||
+    if (sources.length() != 1 || opts.optBoolean("forceEncode") || opts.optJSONObject("annotation") != null ||
       opts.optDouble("trimStartMs", 0.0) != 0.0 || opts.optDouble("originalVolume", 1.0) != 1.0 ||
       opts.optJSONObject("music") != null || opts.optInt("maxLongSide", 0) > 0) return false
     val uri = sources.getString(0)
@@ -328,7 +334,35 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
     val outFile: File,
     val coverAtMs: Double?,
     val maxLong: Int,
+    val annotated: Boolean,
   )
+
+  private fun annotationEffect(annotation: JSONObject, width: Int, height: Int): OverlayEffect {
+    val text = annotation.getString("text")
+    val unit = min(width, height).toFloat()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      typeface = Typeface.DEFAULT_BOLD
+      textSize = unit * 0.058f
+    }
+    val maxWidth = width * 0.82f
+    val measured = paint.measureText(text)
+    if (measured > maxWidth) paint.textSize *= maxWidth / measured
+    val metrics = paint.fontMetrics
+    val bitmap = Bitmap.createBitmap(
+      kotlin.math.ceil(paint.measureText(text) + unit * 0.064f).toInt().coerceAtLeast(1),
+      kotlin.math.ceil(metrics.descent - metrics.ascent + unit * 0.032f).toInt().coerceAtLeast(1),
+      Bitmap.Config.ARGB_8888,
+    )
+    val canvas = Canvas(bitmap)
+    paint.color = android.graphics.Color.argb(209, 15, 15, 15)
+    canvas.drawRoundRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), unit * 0.018f, unit * 0.018f, paint)
+    paint.color = android.graphics.Color.WHITE
+    paint.textAlign = Paint.Align.CENTER
+    canvas.drawText(text, bitmap.width / 2f, (bitmap.height - metrics.ascent - metrics.descent) / 2f, paint)
+    val y = 1f - 2f * annotation.getDouble("position").toFloat()
+    val settings = StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0f, y).build()
+    return OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings)))
+  }
 
   private fun buildComposition(opts: JSONObject): Prepared {
     val sources = opts.optJSONArray("sources") ?: throw IllegalArgumentException("No clips to export")
@@ -365,6 +399,9 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
     val outH = if (first.height > 0) even(first.height * scale) else 1920
     val presentation = Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT)
 
+    val label = opts.optJSONObject("annotation")?.let { annotationEffect(it, outW, outH) }
+    val videoEffects = listOfNotNull(presentation, label)
+
     // Keep original audio only if requested and every segment has an audio
     // track (Media3 cannot mix "audio, then no audio" inside one sequence
     // without forcing silence, which we enable as a fallback below).
@@ -383,7 +420,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
           .build()
       EditedMediaItem.Builder(mediaItem)
         .setRemoveAudio(!keepAudio || !seg.meta.hasAudio)
-        .setEffects(Effects(if (keepAudio) audioEffects else emptyList(), listOf(presentation)))
+        .setEffects(Effects(if (keepAudio) audioEffects else emptyList(), videoEffects))
         .build()
     }
     val videoSequence =
@@ -417,7 +454,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
         .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         .build()
     val outFile = File(cacheDir("clip-export"), "clip-${UUID.randomUUID()}.mp4")
-    return Prepared(composition, outFile, coverAtMs, maxLong)
+    return Prepared(composition, outFile, coverAtMs, maxLong, label != null)
   }
 
   private fun startTransformer(prepared: Prepared, promise: Promise) {
@@ -500,6 +537,7 @@ class ClipEditorModule(reactContext: ReactApplicationContext) : NativeClipEditor
       }
       val map: WritableMap = Arguments.createMap()
       map.putString("uri", outUri)
+      map.putBoolean("annotationApplied", prepared.annotated)
       map.putDouble("durationMs", meta.durationMs)
       map.putInt("width", meta.width)
       map.putInt("height", meta.height)

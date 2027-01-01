@@ -3,6 +3,7 @@ import {
   Alert,
   AppState,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,6 +19,7 @@ import {
   useVideoOutput,
   type Recorder,
 } from 'react-native-vision-camera';
+import { captureClipVideo } from '@/features/reels/media/clipMediaPicker';
 import { getVideoInfo, toMediaUri } from '@anticlock/react-native-clip-editor';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
@@ -163,14 +165,24 @@ export function ClipCameraScreen({
   const [finishingTake, setFinishingTake] = useState(false);
   const [liveMs, setLiveMs] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [silentRecovery, setSilentRecovery] = useState(false);
+  const [cameraAttempt, setCameraAttempt] = useState(0);
+  const [systemCameraOpen, setSystemCameraOpen] = useState(false);
+  const [leavingCamera, setLeavingCamera] = useState(false);
+  const cameraRunning = useRef(false);
+  const afterCameraStops = useRef<(() => void) | null>(null);
   const [durationsOpen, setDurationsOpen] = useState(true);
 
   const cameraPermission = useCameraPermission();
   const micPermission = useMicrophonePermission();
   const device = useCameraDevice(position);
   const videoOutput = useVideoOutput({
-    enableAudio: micPermission.hasPermission,
-    fileType: 'mp4',
+    enableAudio: micPermission.hasPermission && !silentRecovery,
+    fileType: Platform.OS === 'ios' ? 'mov' : 'mp4',
+    // The iOS movie-file output can abort while detaching from a stopped session.
+    // The frame recorder writes the MOV without that output.
+    enablePersistentRecorder: Platform.OS === 'ios',
   });
 
   const recorderRef = useRef<Recorder | null>(null);
@@ -255,7 +267,7 @@ export function ClipCameraScreen({
   }, []);
 
   const start = useCallback(async () => {
-    if (recording || busy || finishingTake || full || !device) return;
+    if (recording || busy || finishingTake || full || !device || cameraError) return;
     setBusy(true);
     stopRequestedRef.current = false;
     try {
@@ -286,7 +298,7 @@ export function ClipCameraScreen({
     } finally {
       setBusy(false);
     }
-  }, [busy, device, finishTake, finishingTake, full, micPermission, recording, remainingMs, stop, videoOutput]);
+  }, [busy, cameraError, device, finishTake, finishingTake, full, micPermission, recording, remainingMs, stop, videoOutput]);
 
   const onCapturePressIn = () => {
     pressAtRef.current = Date.now();
@@ -328,7 +340,26 @@ export function ClipCameraScreen({
   };
 
   const hasCamera = cameraPermission.hasPermission && device != null;
-  const isActive = hasCamera && isFocused && appActive;
+  const isActive = hasCamera && isFocused && appActive && !systemCameraOpen && !leavingCamera;
+  const leaveCamera = (next: () => void) => {
+    if (afterCameraStops.current) return;
+    if (!cameraRunning.current) {
+      next();
+      return;
+    }
+    // AVFoundation needs the session to stop before its recording output detaches.
+    afterCameraStops.current = next;
+    setLeavingCamera(true);
+  };
+  const cameraStopped = () => {
+    cameraRunning.current = false;
+    const next = afterCameraStops.current;
+    afterCameraStops.current = null;
+    if (next) {
+      setLeavingCamera(false);
+      next();
+    }
+  };
   const marks = useMemo(() => {
     const out: number[] = [];
     let at = 0;
@@ -340,13 +371,44 @@ export function ClipCameraScreen({
   }, [limitMs, segments]);
 
   const hasTakes = segments.length > 0;
-  const flip = () => setPosition(value => (value === 'back' ? 'front' : 'back'));
-  const shutterDisabled = !hasCamera || finishingTake || (full && !recording);
+  const retryCamera = () => {
+    setCameraError(null);
+    setPreviewReady(false);
+    setSilentRecovery(false);
+    setCameraAttempt(value => value + 1);
+  };
+  const flip = () => {
+    retryCamera();
+    setPosition(value => value === 'back' ? 'front' : 'back');
+  };
+  const useSystemCamera = async () => {
+    setSystemCameraOpen(true);
+    try {
+      // Give the embedded session time to release the hardware before iOS opens its camera.
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const clip = await captureClipVideo(Math.floor(remainingMs / 1000));
+      if (!clip?.localUri) return;
+      const info = await getVideoInfo(clip.localUri);
+      const take: ClipSource = { ...info, id: makeId(), uri: clip.localUri, origin: 'camera' };
+      const takes = [...segmentsRef.current, take];
+      onSegmentsChange(takes);
+      onDone(takes);
+    } catch (error) {
+      Alert.alert('Couldn’t record a clip', error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setSystemCameraOpen(false);
+    }
+  };
+  const shutterDisabled = !recording && (
+    !hasCamera || (Platform.OS === 'ios' && !previewReady) ||
+    Boolean(cameraError) || leavingCamera || finishingTake || full
+  );
 
   return (
     <View style={styles.root}>
-      {hasCamera ? (
+      {hasCamera && !systemCameraOpen ? (
         <Camera
+          key={`${cameraAttempt}:${silentRecovery}`}
           style={StyleSheet.absoluteFill}
           isActive={isActive}
           device={device}
@@ -354,8 +416,21 @@ export function ClipCameraScreen({
           torchMode={torch && position === 'back' && device?.hasTorch ? 'on' : 'off'}
           enableNativeZoomGesture
           resizeMode="cover"
-          onStarted={() => setCameraError(null)}
-          onError={error => setCameraError(error.message)}
+          onStarted={() => {
+            cameraRunning.current = true;
+            setCameraError(null);
+          }}
+          onStopped={cameraStopped}
+          onPreviewStarted={() => setPreviewReady(true)}
+          onPreviewStopped={() => setPreviewReady(false)}
+          onError={error => {
+            setPreviewReady(false);
+            if (Platform.OS === 'ios' && micPermission.hasPermission && !silentRecovery && !recorderRef.current) {
+              setSilentRecovery(true);
+              return;
+            }
+            setCameraError(error.message);
+          }}
         />
       ) : (
         <View style={styles.placeholder}>
@@ -379,18 +454,26 @@ export function ClipCameraScreen({
         </View>
       )}
 
-      {cameraError ? (
-        <View style={[styles.errorBanner, { top: insets.top + 64 }]} accessibilityRole="alert">
+      {cameraError && !systemCameraOpen ? (
+        <View style={[styles.errorBanner, { top: insets.top + 64 }]}>
           <AppIcon name="alert" size={14} color="#fff" />
-          <Text style={styles.errorText} numberOfLines={1}>
-            {cameraError}
-          </Text>
+          <View style={styles.errorActions}>
+            <Text accessibilityRole="alert" style={styles.errorText}>Camera couldn’t start</Text>
+            <PressableScale accessibilityLabel="Retry camera" onPress={retryCamera} style={styles.recoveryButton}>
+              <Text style={styles.errorText}>Retry camera</Text>
+            </PressableScale>
+            {Platform.OS === 'ios' && !full && remainingMs >= 1000 ? (
+              <PressableScale accessibilityLabel="Use iPhone camera" onPress={() => leaveCamera(() => { void useSystemCamera(); })} style={styles.recoveryButton}>
+                <Text style={styles.errorText}>Use iPhone camera</Text>
+              </PressableScale>
+            ) : null}
+          </View>
         </View>
       ) : null}
 
       {/* Top: close + timer */}
       <View style={[styles.topBar, { top: insets.top + 8 }]}>
-        <GlassIconButton icon="close" accessibilityLabel="Close creator" onPress={onClose} disabled={recording} iconSize={24} />
+        <GlassIconButton icon="close" accessibilityLabel="Close creator" onPress={() => leaveCamera(onClose)} disabled={recording || leavingCamera} iconSize={24} />
         {recording || recordedMs > 0 ? (
           <View style={[styles.timer, recording && styles.timerRecording]}>
             {recording ? <View style={styles.recDot} /> : null}
@@ -423,7 +506,7 @@ export function ClipCameraScreen({
             onPress={() => setDurationsOpen(value => !value)}
             badge={String(limitS)}
           />
-          {!micPermission.hasPermission && cameraPermission.hasPermission ? (
+          {(!micPermission.hasPermission || silentRecovery) && cameraPermission.hasPermission ? (
             <View style={styles.micOff} accessible accessibilityLabel="Microphone off. Takes will be silent.">
               <AppIcon name="mic-off" size={18} color="#ffcf70" strokeWidth={2} />
             </View>
@@ -470,7 +553,8 @@ export function ClipCameraScreen({
               <GlassIconButton
                 icon="check"
                 accessibilityLabel="Continue to editor"
-                onPress={() => onDone(segments)}
+                onPress={() => leaveCamera(() => onDone(segments))}
+                disabled={leavingCamera}
                 active
                 iconSize={24}
               />
@@ -478,7 +562,9 @@ export function ClipCameraScreen({
           </View>
         </View>
 
-        {!recording ? <CreationModePicker mode={mode} onChange={onModeChange} /> : <View style={styles.modeSpacer} />}
+        {!recording ? <CreationModePicker mode={mode} onChange={next => {
+          if (next !== mode) leaveCamera(() => onModeChange(next));
+        }} /> : <View style={styles.modeSpacer} />}
       </View>
     </View>
   );
@@ -502,6 +588,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 26,
   },
   allowText: { color: '#111', fontWeight: '800', fontSize: 15 },
+  errorActions: { gap: 3 },
+  recoveryButton: { minHeight: 44, justifyContent: 'center' },
   errorBanner: {
     position: 'absolute',
     left: 64,

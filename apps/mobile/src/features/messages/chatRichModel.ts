@@ -9,7 +9,9 @@ import {
   chatKnockItemSchema,
   type ChatCatalogItemId,
   type ChatKnockItem,
+  type ContentProfileSummary,
   type GroupProfileRef,
+  type Product,
 } from '@anticlock/contracts';
 import { ApiError, apiClient } from '@/shared/api/client';
 import type { ApiContentPost } from '@/shared/publishing/contentPostMappers';
@@ -223,38 +225,76 @@ export async function loadSharedKnockPost(
   return post;
 }
 
-/** Always use the signed-in profile and the original resource's visibility check. */
-export async function inspectKnockItem(
-  item: ChatKnockItem,
+export type SharedKnockResource = Extract<
+  ChatKnockItem,
+  { kind: 'profile' | 'product' | 'live' }
+>;
+
+type KnockResourcePreview = {
+  title: string;
+  imageUrl?: string | null;
+  live?: boolean;
+};
+
+/** Read display metadata using the same viewer-scoped route as the original item. */
+export async function loadKnockResourcePreview(
+  item: SharedKnockResource,
   viewer: GroupProfileRef,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<KnockResourcePreview> {
   const query = new URLSearchParams({
     viewerProfileType: viewer.type,
     viewerProfileId: viewer.id,
   });
   if (item.kind === 'profile') {
     const { profile } = await apiClient.get<{
-      profile: { isBlocked?: boolean; publisher: { displayName: string } };
+      profile: ContentProfileSummary & { isBlocked?: boolean };
     }>(`/v1/content/profiles/${item.profileType}/${item.id}?${query}`, {
       signal,
     });
-    if (profile.isBlocked) throw new Error('This profile is unavailable.');
-    return profile.publisher.displayName;
+    if (profile.isBlocked)
+      throw new ApiError(404, 'not_found', 'This profile is unavailable.');
+    return {
+      title: profile.publisher.displayName,
+      imageUrl: profile.publisher.avatarUrl,
+    };
   }
   if (item.kind === 'product') {
-    const { product } = await apiClient.get<{ product: { name: string } }>(
+    const { product } = await apiClient.get<{ product: Product }>(
       `/v1/shop/products/${item.id}?${query}`,
       { signal },
     );
-    return product.name;
+    const cover = product.images?.find(
+      image => image.kind !== 'video' || image.thumbnailUrl,
+    );
+    return {
+      title: product.name,
+      imageUrl: cover?.kind === 'video' ? cover.thumbnailUrl : cover?.url,
+    };
   }
+  const session = await getLiveSession(item.id, viewer, signal);
+  return {
+    title: session.title,
+    imageUrl: session.hostProfile.avatarUrl,
+    live: session.status === 'live',
+  };
+}
+
+/** Always use the signed-in profile and the original resource's visibility check. */
+export async function inspectKnockItem(
+  item: ChatKnockItem,
+  viewer: GroupProfileRef,
+  signal?: AbortSignal,
+): Promise<string> {
   if (item.kind === 'live') {
     await getLiveSession(item.id, viewer, signal);
     return knockItemLabel.live;
   }
-  const post = await loadSharedKnockPost(item.kind, item.id, viewer, signal);
-  return post.caption?.trim().slice(0, 140) || knockItemLabel[item.kind];
+  if (item.kind === 'clip' || item.kind === 'flash') {
+    const post = await loadSharedKnockPost(item.kind, item.id, viewer, signal);
+    return post.caption?.trim().slice(0, 140) || knockItemLabel[item.kind];
+  }
+  return (await loadKnockResourcePreview(item, viewer, signal)).title;
 }
 
 export type PickedChatContact = {

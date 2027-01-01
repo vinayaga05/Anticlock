@@ -10,7 +10,7 @@ const shapes = {
   layers: <><path d="m12 2 10 5-10 5L2 7zm-10 10 10 5 10-5M2 17l10 5 10-5"/></>,
   film: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/></>,
   'shopping-bag': <><path d="M6 7h12l2 14H4zM9 9V6a3 3 0 1 1 6 0v3"/></>,
-  settings: <><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.5" fill="var(--surface)"/><circle cx="16" cy="17" r="2.5" fill="var(--surface)"/></>,
+  settings: <><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></>,
   'panel-left': <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
   'chevron-down': <path d="m6 9 6 6 6-6"/>,
@@ -38,9 +38,23 @@ const shapes = {
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></>,
   inbox: <path d="m3 14 3-8h12l3 8v5H3zm0 0h6l1 2h4l1-2h6"/>,
   image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></>,
+  store: <><path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10a2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0M10 20v-5h4v5"/></>,
+  filter: <path d="M4 5h16l-6 7v6l-4 2v-8Z"/>,
+  box: <><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10M7.5 5l9 4"/></>,
+  'bar-chart': <path d="M4 19V5m0 14h16m-12-4v-3m4 3V8m4 7V5"/>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></>,
+  heart: <path d="M20.5 5.5a4.5 4.5 0 0 0-6.4 0L12 7.6 9.9 5.5a4.5 4.5 0 0 0-6.4 6.4L12 20.4l8.5-8.5a4.5 4.5 0 0 0 0-6.4Z"/>,
+  'credit-card': <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/></>,
+  clipboard: <><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 12h8m-8 4h6"/><rect x="9" y="3" width="6" height="4" rx="1"/></>,
+  activity: <path d="M3 12h4l3-7 4 14 3-7h4"/>,
+  gift: <><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12m0-12H8a2.5 2.5 0 1 1 2.5-2.5L12 8Zm0 0h4a2.5 2.5 0 1 0-2.5-2.5L12 8Z"/></>,
+  'graduation-cap': <><path d="m2 9 10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v7"/></>,
+  ticket: <path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Zm11 0v2m0 3v2m0 3v2"/>,
+  sparkles: <path d="m12 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Zm6 12v6m-3-3h6M5 3v4M3 5h4"/>,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof shapes;
+export type IconTone = 'blue' | 'teal' | 'violet' | 'amber' | 'rose' | 'slate';
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (

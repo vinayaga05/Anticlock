@@ -25,6 +25,7 @@ import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { useGlassAccessibility } from '@/shared/theme/GlassAccessibility';
 import { glassTokens } from '@/shared/theme/glassTokens';
 import { profileKey } from '../groupChatClient';
 import { ChatShareTile, type ChatShareAction } from './ChatShareTile';
@@ -314,11 +315,21 @@ export function GroupActions({
   share?: boolean;
 }) {
   const theme = useTheme();
+  const { reduceMotion } = useGlassAccessibility();
   const { width, fontScale } = useWindowDimensions();
   const columns = Math.max(
     1,
-    Math.min(5, Math.floor((width - 32) / (64 * Math.max(1, fontScale)))),
+    Math.min(
+      actions.length,
+      5,
+      Math.floor((Math.min(width, 520) - 40) / (62 * Math.max(1, fontScale))),
+    ),
   );
+  const actionRows = share
+    ? Array.from({ length: Math.ceil(actions.length / columns) }, (_, index) =>
+        actions.slice(index * columns, (index + 1) * columns),
+      )
+    : [];
   const afterDismiss = useRef<(() => void) | null>(null);
   const choose = (action: () => void) => {
     // iOS cannot present a native picker while this modal is dismissing.
@@ -329,7 +340,9 @@ export function GroupActions({
   return (
     <Modal
       transparent
-      animationType="none"
+      animationType={
+        share && Platform.OS === 'ios' && !reduceMotion ? 'fade' : 'none'
+      }
       visible={visible}
       onRequestClose={onClose}
       onDismiss={() => {
@@ -357,13 +370,20 @@ export function GroupActions({
         <SafeAreaView
           edges={share ? ['bottom'] : []}
           accessibilityViewIsModal
-          style={[styles.modalCard, share && styles.shareCard]}
+          style={[
+            styles.modalCard,
+            share && [
+              styles.shareCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.borderStrong,
+              },
+            ],
+          ]}
         >
-          <GlassBackdrop
-            variant="sheet"
-            radius={glassTokens.radius.sheet}
-            squareBottom={share}
-          />
+          {!share ? (
+            <GlassBackdrop variant="sheet" radius={glassTokens.radius.sheet} />
+          ) : null}
           {share ? (
             <View
               accessibilityElementsHidden
@@ -397,28 +417,28 @@ export function GroupActions({
               <IconButton
                 name="x"
                 accessibilityLabel="Close menu"
-                variant={share ? 'plain' : 'surface'}
+                variant="surface"
                 onPress={onClose}
               />
             </View>
-            <View
-              style={
-                share
-                  ? styles.shareGrid
-                  : compact
-                  ? styles.compactActions
-                  : styles.fullActions
-              }
-            >
-              {actions.map(action =>
-                share ? (
-                  <ChatShareTile
-                    key={action.title}
-                    action={action}
-                    columns={columns}
-                    onPress={() => choose(action.onPress)}
-                  />
-                ) : (
+            {share ? (
+              <View style={styles.shareGrid}>
+                {actionRows.map(row => (
+                  <View key={row[0].title} style={styles.shareRow}>
+                    {row.map(action => (
+                      <ChatShareTile
+                        key={action.title}
+                        action={action}
+                        columns={columns}
+                        onPress={() => choose(action.onPress)}
+                      />
+                    ))}
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={compact ? styles.compactActions : styles.fullActions}>
+                {actions.map(action => (
                   <View
                     key={action.title}
                     style={compact ? styles.actionCell : undefined}
@@ -430,9 +450,9 @@ export function GroupActions({
                       onPress={() => choose(action.onPress)}
                     />
                   </View>
-                ),
-              )}
-            </View>
+                ))}
+              </View>
+            )}
           </ScrollView>
         </SafeAreaView>
       </SafeAreaView>
@@ -490,25 +510,35 @@ const styles = StyleSheet.create({
   fullActions: { gap: 8 },
   actionCell: { width: '48%', flexGrow: 1 },
   shareModal: { paddingHorizontal: 0 },
-  shareCard: { marginBottom: 0 },
+  shareCard: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    marginBottom: 0,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    overflow: 'hidden',
+  },
   shareHandle: {
-    width: 44,
+    width: 34,
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
     marginTop: 12,
   },
   shareActions: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 8,
-    paddingBottom: 28,
-    gap: 20,
+    paddingBottom: 20,
+    gap: 16,
   },
   shareTitle: {
-    fontSize: 24,
-    lineHeight: 32,
+    fontSize: 22,
+    lineHeight: 28,
     fontWeight: '700',
-    paddingLeft: 8,
   },
-  shareGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 20 },
+  shareGrid: { gap: 12 },
+  shareRow: { flexDirection: 'row' },
 });

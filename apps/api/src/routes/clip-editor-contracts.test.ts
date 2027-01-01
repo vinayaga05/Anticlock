@@ -157,6 +157,12 @@ describe("Clip music helpers", () => {
       ListMusicTracksResponseSchema.safeParse({ tracks: [track] }).success,
       true
     );
+    for (const weeklyClipCount of [0, 12, -1, 1.3]) {
+      assert.equal(
+        ListMusicTracksResponseSchema.safeParse({ tracks: [{ ...track, weeklyClipCount }] }).success,
+        weeklyClipCount === 0 || weeklyClipCount === 12
+      );
+    }
   });
 
   it("keeps feed items without music valid", () => {

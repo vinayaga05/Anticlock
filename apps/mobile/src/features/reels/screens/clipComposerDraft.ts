@@ -8,6 +8,7 @@ import {
   type SavedClipVideo,
 } from '@/features/reels/media/clipMediaPicker';
 import {
+  CLIP_TEXT_LIMIT,
   createEditState,
   type ClipEditState,
   type ClipSource,
@@ -47,6 +48,7 @@ export type ClipComposerDraftV2 = DraftDetails & {
   version: 2;
   edit: {
     sources: ClipSource[];
+    annotation?: ClipEditState['annotation'];
     trimStartMs: number;
     trimEndMs: number;
     originalVolume: number;
@@ -73,6 +75,7 @@ export function serializeEdit(edit: ClipEditState | null): ClipComposerDraftV2['
   if (!edit) return null;
   return {
     sources: edit.sources,
+    annotation: edit.annotation,
     trimStartMs: edit.trimStartMs,
     trimEndMs: edit.trimEndMs,
     originalVolume: edit.originalVolume,
@@ -129,10 +132,20 @@ export function parseDraft(raw: string): RestoredDraft | null {
   const saved = draft.edit;
   if (!saved || saved.sources.length === 0) return { ...details, edit: null };
   const track = saved.music ? restoreTrack(saved.music.track) : null;
+  const annotation = saved.annotation;
+  const text = typeof annotation?.text === 'string'
+    ? annotation.text.trim().slice(0, CLIP_TEXT_LIMIT)
+    : '';
+  const position = annotation?.position;
+  const validAnnotation = text && typeof position === 'number' &&
+    Number.isFinite(position) && position >= 0.2 && position <= 0.8
+    ? { text, position }
+    : undefined;
   return {
     ...details,
     edit: {
       sources: saved.sources,
+      annotation: validAnnotation,
       trimStartMs: saved.trimStartMs,
       trimEndMs: saved.trimEndMs,
       originalVolume: saved.originalVolume,

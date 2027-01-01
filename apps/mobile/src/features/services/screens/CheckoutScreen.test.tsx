@@ -1,7 +1,9 @@
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
 import React from 'react';
 import Renderer from 'react-test-renderer';
 import { Alert, Text, TextInput } from 'react-native';
 import { Button } from '@/shared/components/Button';
+import { restoreLocationLabel } from '@/shared/location/locationLabel';
 import type { CartItem } from '@/shared/store/cartStore';
 import { CheckoutScreen } from './CheckoutScreen';
 
@@ -88,6 +90,25 @@ function reviewButton() {
 async function reviewPayment() {
   await Renderer.act(async () => { await reviewButton()?.props.onPress(); });
 }
+
+test('keeps the delivery street, clears an old PIN and reopens with the selected area', async () => {
+  const area = restoreLocationLabel('Puducherry')!;
+  const areaButton = () => tree.root.findAllByType(Button).find(node => node.props.title === 'Choose delivery area');
+  const picker = () => tree.root.findAll(node => String(node.type) === 'location-picker')[0];
+  const field = (placeholder: string) => tree.root.findAllByType(TextInput).find(node => node.props.placeholder === placeholder);
+
+  Renderer.act(() => areaButton()?.props.onPress());
+  Renderer.act(() => picker()?.props.onSelect(area));
+
+  expect(field('City *')?.props.value).toBe('Puducherry');
+  expect(field('Address Line 1 *')?.props.value).toBe(shippingFields['Address Line 1 *']);
+  expect(field('Postal Code *')?.props.value).toBe('');
+  await reviewPayment();
+  expect(mockStartPayment).not.toHaveBeenCalled();
+
+  Renderer.act(() => areaButton()?.props.onPress());
+  expect(picker()?.props.current.id).toBe(area.id);
+});
 
 test('previews demo items and enables paid checkout for the remaining cart after removal', async () => {
   const demoItem = { name: 'Demo bottle', price: 399, quantity: 1, productId: 'demo-1', isTestProduct: true };

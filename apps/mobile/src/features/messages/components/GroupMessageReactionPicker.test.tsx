@@ -53,3 +53,23 @@ test('renders a stored Unicode reaction alongside legacy presets', () => {
   expect(renderer.root.findAllByType(Text).map(text => text.props.children)).toEqual(['❤️', '🚀', 2]);
   Renderer.act(() => renderer.unmount());
 });
+
+test('opens message info after dismissing the native reaction picker', () => {
+  const onInfo = jest.fn();
+  let renderer!: Renderer.ReactTestRenderer;
+  Renderer.act(() => {
+    renderer = Renderer.create(<GroupMessageReactionPicker onSelect={jest.fn()} onClose={jest.fn()} onInfo={onInfo} />);
+  });
+  const info = renderer.root.findAllByType(PressableScale)
+    .find(choice => choice.findAllByType(Text).some(label => label.props.children === 'Message info'));
+  expect(info).toBeDefined();
+  Renderer.act(() => info?.props.onPress());
+  if (Platform.OS === 'ios') {
+    const modal = renderer.root.findByType(Modal);
+    expect(modal.props.visible).toBe(false);
+    expect(onInfo).not.toHaveBeenCalled();
+    Renderer.act(() => modal.props.onDismiss());
+  }
+  expect(onInfo).toHaveBeenCalledTimes(1);
+  Renderer.act(() => renderer.unmount());
+});

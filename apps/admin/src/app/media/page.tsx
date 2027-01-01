@@ -9,6 +9,7 @@ import type {
 } from "@anticlock/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from "@/components/Icon";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -176,7 +177,7 @@ export default function MediaLibraryPage() {
   return (
     <AdminShell>
       <div className="page-header">
-        <h1 className="page-title">Media library</h1>
+        <PageTitle icon="image" tone="violet" title="Media library" />
         {hasPermission("media.write") ? (
           <button
             type="button"

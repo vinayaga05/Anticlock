@@ -1,4 +1,4 @@
-import type { ShopDirectoryProduct } from "./shop-discovery.js";
+import type { ShopDirectoryProduct, ShopGoogleDetails } from "./shop-discovery.js";
 import { z } from "zod";
 const web = z
   .string()
@@ -75,7 +75,7 @@ export type DirectoryImage = z.infer<typeof DirectoryImageSchema>;
 export type ServiceDirectoryRecord = {
   id: string;
   externalKey: string;
-  kind: "business";
+  kind: "business" | "practice";
   name: string;
   category: string;
   subcategory: string | null;
@@ -109,14 +109,32 @@ export type ServiceDirectoryRecord = {
   // Detail only. Online merchant offers are separate from service fees.
   merchantProducts?: ShopDirectoryProduct[];
   googleAvailable?: boolean;
+  googleDetails?: ShopGoogleDetails;
+  googleLookupNeeded?: boolean;
+  googleChecked?: boolean;
+};
+/** Live Places results are transient and never part of the stored directory. */
+export type GoogleServiceMatch = {
+  placeId: string;
+  hasPhoto?: boolean;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  googleMapsUri: string;
+  rating: number | null;
+  userRatingCount: number | null;
+  attributions: { provider: string; uri: string | null }[];
 };
 export type ServiceDirectoryPage = {
+  googleSearch?: { categoryId: string; district: string };
   googleAvailable?: boolean;
   data: ServiceDirectoryRecord[];
   total: number;
   nextOffset: number | null;
 };
 export type ServiceDirectoryOptions = {
+  googleCategories?: { id: string; name: string }[];
   districts: { district: string; count: number }[];
   sources: { name: string }[];
   coverage: { id: string; name: string; count: number }[];
@@ -124,6 +142,10 @@ export type ServiceDirectoryOptions = {
     total: number;
     rated: number;
     images: number;
+    googleChecked?: number;
+    googlePhotos?: number;
+    googleRated?: number;
+    googleCounts?: number;
     oldestFetch: string | null;
     latestFetch: string | null;
   };

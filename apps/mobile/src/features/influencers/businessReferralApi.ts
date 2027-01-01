@@ -11,6 +11,7 @@ export type BusinessReferral = {
   history: Array<{ action: string; createdAt: string; reason: string | null }>;
   influencerStatus: 'pending' | 'confirmed';
   paymentStatus: 'not_required' | 'required' | 'verified';
+  businessPlanId?: import('@anticlock/contracts').BusinessPlanId | null;
   paymentAmountPaise: number;
   visibility: 'private' | 'public';
   reviewStatus: 'draft' | 'pending_review' | 'approved' | 'changes_requested' | 'rejected' | 'unpublished';

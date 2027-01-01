@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { Query } from "../discovery/coverage.js";
 import { shopGoogleDetails } from "./ShopGoogleDetails.js";
 
@@ -26,13 +27,29 @@ const branch = {
   longitude: 78.07,
 };
 function database(automatic = true, visible = true) {
-  const rows = [
-    [{ automatic, retryHours: 24, refreshHours: 168 }],
-    visible ? [branch] : [],
-  ];
-  return (async () => {
-    assert.ok(rows.length, "No content writes");
-    return rows.shift();
+  let row = {
+    ...branch, googleEligible: true, branchKey: "shop-branch", rowVersion: "1",
+    googlePlaceId: null as string | null,
+    lookupKey: null as string | null,
+    googleCache: null as unknown,
+  };
+  const dialect = new PgDialect();
+  return (async (statement) => {
+    const { sql, params } = dialect.sqlToQuery(statement);
+    if (sql.includes("discovery_photo_settings"))
+      return [{ automatic, retryHours: 24, refreshHours: 168 }];
+    if (sql.includes('UPDATE "shop_directory_entries"')) {
+      const [placeId, checked, details] = params;
+      row = {
+        ...row,
+        googlePlaceId: placeId as string | null,
+        lookupKey: checked as string | null,
+        googleCache: typeof details === "string" ? JSON.parse(details) : null,
+      };
+      return [{ saved: true }];
+    }
+    assert.match(sql, /FROM (shop_directory_entries|local_directory_listings)/);
+    return visible ? [row] : [];
   }) as Query;
 }
 const match = {
@@ -46,6 +63,7 @@ const match = {
   photos: [
     {
       name: "places/branch/photos/photo1",
+      googleMapsUri: null,
       authorAttributions: [
         { displayName: "Author", uri: "https://maps.google.com/author" },
       ],
@@ -67,7 +85,7 @@ it("checks configuration, automatic access and visibility before any external re
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-it("shares live work, reuses only the matched ID and preserves ratings if the photo fails", async (t) => {
+it("shares live work and reuses saved ratings while repairing a failed photo", async (t) => {
   const calls: string[] = [];
   t.mock.method(
     globalThis,
@@ -75,29 +93,36 @@ it("shares live work, reuses only the matched ID and preserves ratings if the ph
     async (url: string, request: RequestInit) => {
       calls.push(url);
       if (url.includes("/media?"))
-        return calls.length === 2
-          ? Response.json({ photoUri: "https://example.org/photo.jpg" })
-          : new Response(null, { status: 404 });
+        return Response.json({ photoUri: calls.length === 2
+          ? "https://example.org/photo.jpg"
+          : "https://example.org/new-photo.jpg" });
       const mask = new Headers(request.headers).get("X-Goog-FieldMask")!;
-      assert.match(mask, /rating/);
-      assert.match(mask, /userRatingCount/);
       assert.doesNotMatch(mask, /reviews|nationalPhone/);
-      if (request.method === "POST") return Response.json({ places: [match] });
+      if (request.method === "POST") {
+        assert.match(mask, /rating/);
+        assert.match(mask, /userRatingCount/);
+        return Response.json({ places: [match] });
+      }
+      assert.match(mask, /photos/);
+      assert.doesNotMatch(mask, /rating|userRatingCount/);
       return Response.json({ ...match, rating: 4.3, userRatingCount: 32 });
     }
   );
-  const one = shopGoogleDetails("match", database());
-  const two = shopGoogleDetails("match", database());
+  const stored = database();
+  const one = shopGoogleDetails("match", stored);
+  const two = shopGoogleDetails("match", stored);
   assert.equal(one, two);
   const result = await one;
   assert.equal(result?.photo?.authorAttributions[0]?.displayName, "Author");
   assert.equal(result?.googleMapsUri, match.googleMapsUri);
   assert.equal(result?.userRatingCount, 31);
   assert.equal(calls.length, 2);
-  const fresh = await shopGoogleDetails("match", database());
-  assert.equal(fresh?.photo, null);
-  assert.equal(fresh?.rating, 4.3);
-  assert.equal(fresh?.userRatingCount, 32);
+  assert.deepEqual(await shopGoogleDetails("match", stored), result);
+  assert.equal(calls.length, 2);
+  const fresh = await shopGoogleDetails("match", stored, result?.photo?.revision);
+  assert.equal(fresh?.photo?.src, "https://example.org/new-photo.jpg");
+  assert.equal(fresh?.rating, 4.2);
+  assert.equal(fresh?.userRatingCount, 31);
   assert.match(calls[2]!, /places\/branch$/);
   assert.equal(calls.length, 4);
 });
@@ -121,8 +146,9 @@ it("rejects ambiguous, distant, mismatched and missing branches and defers retri
     Response.json({ places: candidates[index++] })
   );
   for (let i = 0; i < candidates.length; i++) {
-    assert.equal(await shopGoogleDetails("skip" + i, database()), null);
-    assert.equal(await shopGoogleDetails("skip" + i, database()), null);
+    const stored = database();
+    assert.equal(await shopGoogleDetails("skip" + i, stored), null);
+    assert.equal(await shopGoogleDetails("skip" + i, stored), null);
   }
   assert.equal(fetch.mock.callCount(), candidates.length);
 });
@@ -172,6 +198,24 @@ it("accepts a nearby branch with the stored district suffix even for a short nam
   assert.equal(matchesCandidate({ ...row, shop: false }, place), false);
 });
 
+it("queries the right region for Puducherry providers", async (t) => {
+  const { serviceGoogleDetails } = await import("./ShopGoogleDetails.js");
+  const queries: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    queries.push(JSON.parse(String(init.body)).textQuery);
+    return Response.json({ places: [] });
+  });
+  for (const district of ["Puducherry", "Karaikal", "Mahe", "Yanam"]) {
+    const rows = [
+      [{ automatic: true, retryHours: 24, refreshHours: 168 }],
+      [{ ...branch, district, address: null, city: null }],
+    ];
+    await serviceGoogleDetails(district, (async () => rows.shift()) as Query);
+    assert.match(queries.at(-1)!, /Puducherry, India$/);
+    assert.doesNotMatch(queries.at(-1)!, /Tamil Nadu/);
+  }
+});
+
 it("isolates service and shop identities and uses an exact practice name at the mapped point", async (t) => {
   const { serviceGoogleDetails } = await import("./ShopGoogleDetails.js");
   const fake = t.mock.method(globalThis, "fetch", async () =>
@@ -182,7 +226,8 @@ it("isolates service and shop identities and uses an exact practice name at the 
   function provider(row: Partial<typeof branch> & { practice?: boolean }) {
     const rows = [
       [{ automatic: true, retryHours: 24, refreshHours: 168 }],
-      [{ ...branch, ...row }],
+      [{ ...branch, ...row, googlePlaceId: null, rowVersion: "1" }],
+      [{ id: "shared" }],
     ];
     return (async () => rows.shift()) as Query;
   }

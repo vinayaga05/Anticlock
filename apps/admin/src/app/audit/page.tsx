@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { AuditLog } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 
 export default function AuditPage() {
@@ -13,7 +14,7 @@ export default function AuditPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Audit log</h1></div>
+      <PageHeader icon="clipboard" tone="slate" title="Audit log" />
       <div className="card">
         {isLoading ? <p className="muted">Loading…</p> : null}
         {error ? <p className="error">{(error as Error).message}</p> : null}

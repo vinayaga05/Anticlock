@@ -1,6 +1,7 @@
 """Normalize fetched OSM records and report every local app category/district.
 Run after fetch.py. Uses only the standard library. No fabricated availability."""
 import json, pathlib,sys,re,datetime,collections,csv
+import puducherry
 from classify import categories,record_type,GAPS,generic,RULES,GENERIC
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 SRC=pathlib.Path(sys.argv[1]);OUT=pathlib.Path(sys.argv[2]);OUT.mkdir(parents=True,exist_ok=True)
@@ -8,6 +9,10 @@ taxonomy=json.loads((ROOT/'docs/data/tn-needs/taxonomy.json').read_text())
 catalog={c['id']:c for c in taxonomy['categories']}
 districts=json.loads((SRC/'districts.geojson').read_text())['features']
 boundary='https://github.com/datta07/INDIAN-SHAPEFILES/blob/master/STATES/TAMIL%20NADU/TAMIL%20NADU_DISTRICTS.geojson'
+is_py=sys.argv[3:]==['--puducherry']
+if is_py:
+ boundary='https://github.com/'+puducherry.BOUNDARY.replace('/master/','/blob/master/')
+ for f in districts:f['properties']['dist_lgd']=f['properties']['Dist_LGD']
 def ring_contains(ring,x,y):
  inside=False;j=len(ring)-1
  for i in range(len(ring)):
@@ -42,9 +47,10 @@ def web(v):
   return v if u.scheme in ('https','http') and u.hostname and not u.username and not u.password else None
  except ValueError:return None
 manifest=json.loads((SRC/'fetch-manifest.json').read_text())
+if is_py:puducherry.validate(SRC,manifest,districts,catalog)
 now=datetime.datetime.now(datetime.timezone.utc).isoformat()
 unique={};observed={}
-for file in ['craft-office.json','shops-food.json','sports-health.json','travel-stays.json','specialties-training.json']:
+for file in ['services.json'] if is_py else ['craft-office.json','shops-food.json','sports-health.json','travel-stays.json','specialties-training.json']:
  p=SRC/file
  if not p.exists():continue
  data=json.loads(p.read_text())
@@ -59,12 +65,16 @@ for key,e in sorted(unique.items()):
  if any(t.get(s) in ('yes','vacant','closed','demolished') for s in ['disused','abandoned','demolished']) or t.get('shop')=='vacant':
   rejected['marked inactive']+=1;continue
  ids=[c for c in categories(t) if c in catalog]
+ if is_py:ids=sorted(set(ids+puducherry.associations(t)))
  broad=generic(t)
  if not ids and not broad:rejected['no evidenced category']+=1;continue
  coords=e.get('center',e);lat,lng=coords.get('lat'),coords.get('lon')
  if lat is None or lng is None:rejected['missing point']+=1;continue
  d=district_for(lng,lat)
  if not d:rejected['district not uniquely matched']+=1;continue
+ if is_py:
+  reason=puducherry.reject(t,d['dtname'])
+  if reason:rejected[reason]+=1;continue
  source='https://www.openstreetmap.org/'+key
  name=name[:250];address=t.get('addr:full') or ', '.join(dict.fromkeys(v for v in [t.get('addr:housenumber'),t.get('addr:housename'),t.get('addr:unit'),t.get('addr:street'),t.get('addr:place'),t.get('addr:neighbourhood'),t.get('addr:suburb'),t.get('addr:city'),t.get('addr:town'),t.get('addr:village'),t.get('addr:postcode')] if v))
  cats=lineage(ids)
@@ -90,9 +100,11 @@ for key,e in sorted(unique.items()):
   'license':'ODbL-1.0','observedAt':observed[key],'publishable':True,'serviceCategoryIds':sorted(set(cats)),'details':details,
   'locationEvidence':('OSM node coordinates' if e['type']=='node' else 'OSM '+e['type']+' bounding-box center (approximate location)')+' matched to one district polygon. Boundary file has mixed 2011/2019–20 metadata. Any ward value is a published OSM address tag. Source edits and retrieval do not prove current opening or availability.'}
  if r['ward'] and len(r['ward'])>100:r['ward']=None
+ if is_py:puducherry.enrich(r,t)
  image=t.get('wikimedia_commons',t.get('image',''))
  if image.startswith('File:') or image.startswith('https://commons.wikimedia.org/wiki/File:'):image_candidates[r['externalKey']]=image
  records.append(r)
+if is_py:records=puducherry.distinct(records,rejected)
 (OUT/'records.jsonl').write_text(''.join(json.dumps(x,ensure_ascii=False)+'\n' for x in records))
 (OUT/'image-candidates.json').write_text(json.dumps(image_candidates,indent=2))
 (OUT/'fetch-manifest.json').write_text(json.dumps(manifest,indent=2))
@@ -101,7 +113,7 @@ for cid,c in catalog.items():
  matched=[r for r in records if cid in r['serviceCategoryIds']]
  coverage.append({'id':cid,'name':c['name'],'tree':c['treeId'],'status':c['status'],'records':len(matched),
   'districts':dict(sorted(collections.Counter(r['district'] for r in matched).items())),
-  'note':'Existing doctor pipeline preserved' if cid=='health.doctors' else GAPS.get(cid,'Source-tag matched provider/facility records only; schedules, stock and availability unknown.' if matched else 'No matching permitted source records from this fetch. No specific evidence for this category.')})
+  'note':'Mapped practices only. No registrations inferred.' if is_py and cid=='health.doctors' else 'Existing doctor pipeline preserved' if cid=='health.doctors' else GAPS.get(cid,'Source-tag matched provider/facility records only; schedules, stock and availability unknown.' if matched else 'No matching permitted source records from this fetch. No specific evidence for this category.')})
 (OUT/'coverage.json').write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
 district_counts=collections.Counter(r['district'] for r in records)
 with (OUT/'district-coverage.csv').open('w') as f:

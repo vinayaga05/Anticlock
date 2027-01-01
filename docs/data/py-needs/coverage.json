@@ -1,0 +1,1262 @@
+[
+  {
+    "id": "rooms.hotel",
+    "name": "Hotels & Resorts",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 88,
+    "districts": {
+      "Karaikal": 2,
+      "Mahe": 3,
+      "Puducherry": 82,
+      "Yanam": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.lodge",
+    "name": "Mansion & Lodge",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.veg_restaurant",
+    "name": "Veg Restaurants",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 4,
+    "districts": {
+      "Karaikal": 1,
+      "Puducherry": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.non_veg_restaurant",
+    "name": "Non-Veg Restaurants",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 4,
+    "districts": {
+      "Puducherry": 4
+    },
+    "note": "Only explicit dietary tags qualify. Restaurants with unknown diet are unclassified here."
+  },
+  {
+    "id": "rooms.fast_food",
+    "name": "Pizza, Burger & Fast Food",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 48,
+    "districts": {
+      "Karaikal": 1,
+      "Puducherry": 47
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.cloud_kitchen",
+    "name": "Cloud Kitchen",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.food_truck",
+    "name": "Food Truck",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "rooms.cafe_juice_bar",
+    "name": "Café & Juice Bar",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 78,
+    "districts": {
+      "Karaikal": 2,
+      "Mahe": 1,
+      "Puducherry": 75
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "rooms.cake_sweet_stall",
+    "name": "Cake & Sweet Stall",
+    "tree": "rooms_restaurant",
+    "status": "published",
+    "records": 8,
+    "districts": {
+      "Karaikal": 1,
+      "Puducherry": 7
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.doctors",
+    "name": "Hospital & Doctors",
+    "tree": "health",
+    "status": "published",
+    "records": 132,
+    "districts": {
+      "Karaikal": 13,
+      "Mahe": 7,
+      "Puducherry": 105,
+      "Yanam": 7
+    },
+    "note": "Mapped practices only. No registrations inferred."
+  },
+  {
+    "id": "health.special_educator",
+    "name": "Special Educator",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.physiotherapist",
+    "name": "Physiotherapy",
+    "tree": "health",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Puducherry": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.nursing",
+    "name": "Nursing Service",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.pharmacy",
+    "name": "Pharmacy",
+    "tree": "health",
+    "status": "published",
+    "records": 89,
+    "districts": {
+      "Karaikal": 7,
+      "Mahe": 3,
+      "Puducherry": 79
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.laboratory",
+    "name": "Lab Tests & Diagnostics",
+    "tree": "health",
+    "status": "published",
+    "records": 4,
+    "districts": {
+      "Puducherry": 4
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.scan",
+    "name": "Scan / CT / MRI",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.medical_transport",
+    "name": "Medical Transport",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.hospitals",
+    "name": "Hospitals",
+    "tree": "health",
+    "status": "draft",
+    "records": 68,
+    "districts": {
+      "Karaikal": 7,
+      "Mahe": 5,
+      "Puducherry": 50,
+      "Yanam": 6
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.doctors.general_physician",
+    "name": "General Physician",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.doctors.dentist",
+    "name": "Dental Care",
+    "tree": "health",
+    "status": "published",
+    "records": 16,
+    "districts": {
+      "Karaikal": 2,
+      "Puducherry": 13,
+      "Yanam": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "health.doctors.dermatologist",
+    "name": "Dermatologist",
+    "tree": "health",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.doctors.pediatrician",
+    "name": "Pediatrician",
+    "tree": "health",
+    "status": "draft",
+    "records": 3,
+    "districts": {
+      "Puducherry": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.gym",
+    "name": "Gym & Personal Training",
+    "tree": "fitness",
+    "status": "published",
+    "records": 5,
+    "districts": {
+      "Puducherry": 5
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.personal_trainer",
+    "name": "Personal Trainer / Online",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.aerobics_zumba",
+    "name": "Aerobics & Dance Fitness",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.yoga",
+    "name": "Yoga & Meditation",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.womens",
+    "name": "Women's Fitness",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.sports_fitness",
+    "name": "Fitness Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.bodybuilding",
+    "name": "Bodybuilding",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.crossfit",
+    "name": "CrossFit / Functional Exercise",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "fitness.geriatric",
+    "name": "Geriatric / Old Age Fitness",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.athletics",
+    "name": "Athletics",
+    "tree": "sports",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.outdoor",
+    "name": "Outdoor Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.traditional",
+    "name": "Traditional Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.water",
+    "name": "Water Sports",
+    "tree": "sports",
+    "status": "draft",
+    "records": 2,
+    "districts": {
+      "Puducherry": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.indoor",
+    "name": "Indoor Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.table",
+    "name": "Table Sports",
+    "tree": "sports",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.mma",
+    "name": "Karate & Martial Arts",
+    "tree": "sports",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "sports.archery",
+    "name": "Archery / Shooting",
+    "tree": "sports",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.kids",
+    "name": "Kids Sports",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.alternate_medicine",
+    "name": "Siddha, Ayurveda & Traditional Medicine",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.nutrition_clinical",
+    "name": "Nutrition & Diet",
+    "tree": "health",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.nutrition_sports",
+    "name": "Sports Nutrition & Diet Planning",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.psychologist",
+    "name": "Psychological Counselling",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.reiki",
+    "name": "Holistic & Energy Healing",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.spiritual",
+    "name": "Spiritual Advice & Meditation",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.life_coach",
+    "name": "Life Coach",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.motivation",
+    "name": "Motivation Coach",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.acupuncture",
+    "name": "Acupuncture & Reflexology",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.trekking",
+    "name": "Trekking",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.cycling",
+    "name": "Cycling",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.marathon",
+    "name": "Marathon",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.devotional",
+    "name": "Devotional Festivals & Celebrations",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No current festival listing feed established."
+  },
+  {
+    "id": "tours.adventure",
+    "name": "Adventure Trips",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.india",
+    "name": "Tour Packages & Travel Planning",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.abroad",
+    "name": "Tours Outside India",
+    "tree": "tours_events",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.party",
+    "name": "Party & Festivals",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No current events feed with reusable event dates/tickets established."
+  },
+  {
+    "id": "tours.transport",
+    "name": "Group Travel & Vehicle Rentals",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.parlour_female",
+    "name": "Beauty & Skin Care",
+    "tree": "fitness",
+    "status": "published",
+    "records": 19,
+    "districts": {
+      "Karaikal": 2,
+      "Puducherry": 17
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.salon_male",
+    "name": "Hair Care & Styling",
+    "tree": "fitness",
+    "status": "published",
+    "records": 15,
+    "districts": {
+      "Puducherry": 15
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.cosmetology",
+    "name": "Cosmetology",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.fashion_show",
+    "name": "Fashion Show",
+    "tree": "beauty_spa",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.makeup",
+    "name": "Makeup & Bridal Services",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.massage",
+    "name": "Spa & Body Massage",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.reflexology",
+    "name": "Reflexology",
+    "tree": "wellness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "beauty.tattoo",
+    "name": "Tattoo & Grooming",
+    "tree": "fitness",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "beauty.piercing",
+    "name": "Piercing",
+    "tree": "fitness",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.health_fitness",
+    "name": "Health & Fitness",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.school_tuition",
+    "name": "School Tuition & Home Tuition",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.music",
+    "name": "Music & Dance Classes",
+    "tree": "course_training",
+    "status": "published",
+    "records": 3,
+    "districts": {
+      "Puducherry": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "course.homemade",
+    "name": "Home Made Products",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.ai",
+    "name": "AI Courses",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.language",
+    "name": "Spoken English & Language Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Puducherry": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "course.design",
+    "name": "Professional Skill Development",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.social",
+    "name": "Social Media",
+    "tree": "course_training",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.app_dev",
+    "name": "Computer & IT Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.electrician",
+    "name": "Electrician, AC & Appliance Repair",
+    "tree": "home_services",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Puducherry": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.plumber",
+    "name": "Plumbing & Carpenter",
+    "tree": "home_services",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.carpenter",
+    "name": "Carpenter",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.cleaning",
+    "name": "Home Cleaning & Cooking",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.ac",
+    "name": "AC Mechanic",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.driver",
+    "name": "Security & Call Driver",
+    "tree": "home_services",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.interior",
+    "name": "Painting & Renovation",
+    "tree": "home_services",
+    "status": "published",
+    "records": 1,
+    "districts": {
+      "Puducherry": 1
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "home.civil",
+    "name": "Civil Work",
+    "tree": "home_services",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.agriculture",
+    "name": "Agriculture Work",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.sports",
+    "name": "Sports",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.health",
+    "name": "Health",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.fitness",
+    "name": "Fitness",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.beauty",
+    "name": "Beauty & Spa",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.garments",
+    "name": "Garments",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.property",
+    "name": "Rent & Properties",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "Property businesses only. No current rental availability, price or property advert inferred."
+  },
+  {
+    "id": "ecom.kitchen",
+    "name": "Kitchen Appliances",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.games",
+    "name": "Games & Toys",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "ecom.electronics",
+    "name": "Electronics and Gadgets",
+    "tree": "ecommerce",
+    "status": "draft",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "home.jobs",
+    "name": "Job Opportunities",
+    "tree": "home_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "Employment agency providers only. No licensed, current job-vacancy feed fetched."
+  },
+  {
+    "id": "home.automotive",
+    "name": "Automobile Sales & Services",
+    "tree": "home_services",
+    "status": "published",
+    "records": 47,
+    "districts": {
+      "Karaikal": 2,
+      "Puducherry": 45
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "fitness.body_wellness",
+    "name": "Body Wellness & Slimming",
+    "tree": "fitness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.competitive_exams",
+    "name": "Competitive Exam Coaching",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.sports_coaching",
+    "name": "Sports Coaching",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "course.online_certifications",
+    "name": "Online Courses & Certification",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No provider course availability or certification feed established."
+  },
+  {
+    "id": "course.career_guidance",
+    "name": "Career Guidance & Job Training",
+    "tree": "course_training",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.facility_booking",
+    "name": "Sports Ground & Facility Booking",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "sports.professionals",
+    "name": "Sports Professionals & Manpower",
+    "tree": "sports",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.photography",
+    "name": "Event Photography & Videography",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.venues",
+    "name": "Exhibition & Event Venue Booking",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.event_management",
+    "name": "Event Planning & Management",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "tours.entertainment",
+    "name": "DJ, Music & Entertainment Services",
+    "tree": "tours_events",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.homeopathy_unani",
+    "name": "Homeopathy & Unani Medicine",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.naturopathy",
+    "name": "Naturopathy & Massage Therapy",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.varma_cupping",
+    "name": "Varma & Cupping Therapy",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "wellness.mental_wellness",
+    "name": "Mental Wellness & Stress Management",
+    "tree": "wellness",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.e_sevai",
+    "name": "e-Sevai & Government Certificates",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.documents",
+    "name": "Stamp Papers, Xerox & Print",
+    "tree": "local_services",
+    "status": "published",
+    "records": 3,
+    "districts": {
+      "Puducherry": 3
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.payments",
+    "name": "Money Transfer & Payments",
+    "tree": "local_services",
+    "status": "published",
+    "records": 2,
+    "districts": {
+      "Puducherry": 2
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.finance",
+    "name": "Small Finance & Jewel Loan",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.insurance",
+    "name": "Insurance & Mutual Funds",
+    "tree": "local_services",
+    "status": "published",
+    "records": 5,
+    "districts": {
+      "Puducherry": 5
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.banner_printing",
+    "name": "Flex & Banner Printing",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.signage",
+    "name": "ID Cards & Board Printing",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "services.devices",
+    "name": "Mobile & Laptop",
+    "tree": "local_services",
+    "status": "published",
+    "records": 16,
+    "districts": {
+      "Karaikal": 1,
+      "Puducherry": 15
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "services.solar_cctv",
+    "name": "Solar Panels & CCTV",
+    "tree": "local_services",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "health.clinic",
+    "name": "Clinic",
+    "tree": "health",
+    "status": "draft",
+    "records": 37,
+    "districts": {
+      "Karaikal": 3,
+      "Mahe": 2,
+      "Puducherry": 32
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "entertainment.food",
+    "name": "Food",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.love",
+    "name": "Love",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.devotional",
+    "name": "Devotional",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.motivation",
+    "name": "Motivation",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.story",
+    "name": "Story",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.cinema_shows",
+    "name": "Cinema & Shows",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 13,
+    "districts": {
+      "Karaikal": 1,
+      "Puducherry": 12
+    },
+    "note": "Source-tag matched provider/facility records only; schedules, stock and availability unknown."
+  },
+  {
+    "id": "entertainment.dance_singing",
+    "name": "Dance & Singing",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.comedy",
+    "name": "Comedy",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  },
+  {
+    "id": "entertainment.ai_video",
+    "name": "AI Video",
+    "tree": "entertainment",
+    "status": "published",
+    "records": 0,
+    "districts": {},
+    "note": "No matching permitted source records from this fetch. No specific evidence for this category."
+  }
+]

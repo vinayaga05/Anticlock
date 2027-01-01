@@ -1,7 +1,9 @@
 import React from 'react';
 import { Image, Text } from 'react-native';
 import Renderer from 'react-test-renderer';
+import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { SharedKnockPostCard } from './SharedKnockPostCard';
 import { useSharedKnockPost } from '../useSharedKnockPost';
 
@@ -110,4 +112,58 @@ it('removes the preview on revocation and refuses to open it', async () => {
   expect(tree.root.findAllByType(Image)).toHaveLength(0);
   expect(tree.root.findAllByType(PressableScale)).toHaveLength(0);
   expect(tree.root.findByType(Text).props.children).toBe('Content unavailable');
+});
+
+it('falls back to a media poster when the primary Clip cover fails', () => {
+  const backup = 'https://media.example.test/backup.jpg';
+  mockPostQuery.mockReturnValue({
+    data: {
+      ...post,
+      media: [{ kind: 'video', posterUrl: backup, durationMs: 75_000 }],
+    },
+    refetch: mockRefetch,
+  });
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <SharedKnockPostCard kind="clip" id={post.id} viewer={viewer} />,
+    );
+  });
+  const original = tree.root.findByType(Image);
+  expect(original.props.source.uri).toBe(post.posterUrl);
+  expect(
+    tree.root.findAllByType(Text).map(node => node.props.children),
+  ).toEqual(expect.arrayContaining(['1:15', 'Watch Clip']));
+  expect(
+    tree.root.findAllByType(AppIcon).some(node => node.props.name === 'play'),
+  ).toBe(true);
+  Renderer.act(() => original.props.onError());
+  expect(tree.root.findByType(Image).props.source.uri).toBe(backup);
+});
+
+it('does not use the legacy avatar for a business that has no photo', () => {
+  mockPostQuery.mockReturnValue({
+    data: {
+      ...post,
+      publisher: {
+        type: 'business',
+        displayName: 'Creator business',
+        avatarUrl: null,
+      },
+      author: {
+        name: 'Legacy name',
+        avatarUrl: 'https://media.example.test/legacy.jpg',
+      },
+    },
+    refetch: mockRefetch,
+  });
+  Renderer.act(() => {
+    tree = Renderer.create(
+      <SharedKnockPostCard kind="flash" id={post.id} viewer={viewer} />,
+    );
+  });
+  expect(tree.root.findByType(ProfileAvatar).props).toMatchObject({
+    name: 'Creator business',
+    uri: null,
+    business: true,
+  });
 });

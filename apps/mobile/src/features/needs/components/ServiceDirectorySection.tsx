@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { LiveDirectoryCard } from '@/features/services/components/ProviderGoogle';
+import { LiveDirectoryCard, type DirectoryDisplay } from '@/features/services/components/ProviderGoogle';
 import { GoogleRating } from '@/shared/components/GoogleRating';
 import {
-  directoryRecordLabel,
-  type ShopGoogleDetails,
-} from '@anticlock/contracts';
-import { useServiceDirectory } from '@/shared/api/serviceDirectory';
+  useServiceDirectory,
+  type ServiceDirectoryFilters,
+} from '@/shared/api/serviceDirectory';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { Button } from '@/shared/components/Button';
+import { DirectoryFeedback } from '@/shared/components/DirectoryFeedback';
+import { PaginationLoader } from '@/shared/components/PaginationLoader';
+import { useSeenOnScreen } from '@/shared/components/ScrollVisibility';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { ProviderCardLayout } from '@/features/services/components/ProviderCard';
 import {
@@ -19,9 +21,11 @@ import {
 } from '@/features/services/components/ProviderCardMedia';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { businessDistance } from '@/features/business-profile/businessProfileModel';
+import { serviceDirectoryCategoryLabel } from '../directoryPresentation';
 import { areaTitle, useServiceArea, type ServiceArea } from '../useServiceArea';
 import { DoctorAreaFilter } from './DoctorAreaFilter';
 import { MapToggle, ProviderMap, type MapListing } from './ProviderMap';
+import { LiveServiceSearch } from './LiveServiceSearch';
 import { getAllCategories } from '@/shared/data/services';
 import { FilterPills } from '@/shared/components/FilterPills';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -30,7 +34,7 @@ import type { RootStackParamList } from '@/shared/navigation/types';
 /** Directory contacts are separate from marketplace offers and bookable inventory. */
 type Props = { categoryId?: string; treeId?: string; q?: string };
 export function ServiceDirectorySection(props: Props) {
-  const { area, choose, current, locating, error } = useServiceArea();
+  const { area, choose, locating, error } = useServiceArea();
   const [editing, setEditing] = useState(false);
   const [map, setMap] = useState(false);
   const [type, setType] = useState('');
@@ -61,10 +65,6 @@ export function ServiceDirectorySection(props: Props) {
         <DoctorAreaFilter
           current={area}
           onClose={() => setEditing(false)}
-          onCurrent={() => {
-            current();
-            setEditing(false);
-          }}
           onApply={choice => {
             choose(choice);
             setEditing(false);
@@ -108,8 +108,9 @@ export function DirectoryResults({
   const theme = useTheme(),
     navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { district, ward, locality, point, radiusKm } = area;
-  const query = useDebouncedValue(q?.trim().slice(0, 150) ?? '', 250);
-  const directory = useServiceDirectory({
+  const search = q?.trim().slice(0, 150) ?? '';
+  const query = useDebouncedValue(search, 250);
+  const filters: ServiceDirectoryFilters = {
     categoryId,
     treeId,
     q: query,
@@ -120,13 +121,31 @@ export function DirectoryResults({
     ...(point
       ? { sort: 'nearest', lat: point.latitude, lng: point.longitude }
       : {}),
-  });
+  };
+  const directory = useServiceDirectory(filters);
+  const { fetchNextPage, hasNextPage, isFetching } = directory;
+  const canLoadNextPage = hasNextPage && !isFetching && search === query;
+  const loadNextPage = useCallback(() => {
+    if (canLoadNextPage) fetchNextPage({ cancelRefetch: false });
+  }, [canLoadNextPage, fetchNextPage]);
+
   const rows = directory.data?.pages.flatMap(page => page.data) ?? [];
+  const offer = directory.data?.pages[0]?.googleSearch;
+  if (offer && !rows.length && !directory.isError && !q?.trim()) {
+    return (
+      <LiveServiceSearch
+        key={offer.district + '/' + offer.categoryId}
+        search={offer}
+        map={map}
+        providers={providers}
+      />
+    );
+  }
   const ink = { color: theme.colors.textPrimary },
     muted = { color: theme.colors.textSecondary };
   const renderCard = (
     listing: (typeof rows)[number],
-    google?: ShopGoogleDetails | null,
+    google?: DirectoryDisplay | null,
   ) => (
     <ProviderCardLayout
       health={false}
@@ -134,11 +153,12 @@ export function DirectoryResults({
       name={listing.name}
       nameLines={2}
       media={
-        google?.photo ? (
+        listing.details?.image || google?.photo ? (
           <ProviderCardMedia
-            imageUrl=""
+            imageUrl={listing.details?.image?.url ?? ''}
             active={false}
-            directoryPhoto={google.photo}
+            directoryPhoto={google?.photo}
+            onDirectoryPhotoError={google?.onPhotoError}
             name={listing.name}
           />
         ) : (
@@ -157,9 +177,19 @@ export function DirectoryResults({
         navigation.navigate('DirectoryServiceProfile', { id: listing.id })
       }
     >
+      {listing.rating != null && (
+        <Text style={[theme.typography.caption, ink]}>
+          {[
+            listing.rating.toFixed(1) + ' ★',
+            listing.reviewCount != null && listing.reviewCount.toLocaleString('en-IN') +
+              (listing.reviewCount === 1 ? ' review' : ' reviews'),
+            listing.ratingSourceName,
+          ].filter(Boolean).join(' · ')}
+        </Text>
+      )}
       <GoogleRating google={google} />
       <Text style={[theme.typography.caption, ink]}>
-        {listing.category || directoryRecordLabel(listing.details)}
+        {serviceDirectoryCategoryLabel(listing)}
       </Text>
       <Text style={[theme.typography.caption, muted]} numberOfLines={2}>
         {[
@@ -176,29 +206,55 @@ export function DirectoryResults({
       <Text style={[theme.typography.caption, muted]}>
         Unverified · Availability unknown
       </Text>
+      {listing.details?.image && (
+        <Text style={[theme.typography.caption, muted]}>
+          {listing.details.image.author} · {listing.details.image.license}
+        </Text>
+      )}
     </ProviderCardLayout>
   );
   const card = (listing: (typeof rows)[number]) =>
     directory.data?.pages[0]?.googleAvailable &&
     listing.latitude != null &&
     listing.longitude != null ? (
-      <LiveDirectoryCard key={listing.id} id={listing.id}>
+      <LiveDirectoryCard key={listing.id} id={listing.id} listing={listing}>
         {google => renderCard(listing, google)}
       </LiveDirectoryCard>
     ) : (
       renderCard(listing)
     );
+  const showMap =
+    map &&
+    (providers.length > 0 ||
+      rows.length > 0 ||
+      (!directory.isPending && !directory.isError));
+  const nextOffset = directory.data?.pages.at(-1)?.nextOffset;
+
   return (
     <View style={{ gap: 12 }}>
       {directory.isPending ? (
         <ActivityIndicator accessibilityLabel="Loading directory providers" />
-      ) : directory.isError ? (
-        <Button
-          title="Retry directory"
-          onPress={() => void directory.refetch()}
+      ) : directory.isError && !directory.isFetchNextPageError ? (
+        <DirectoryFeedback
+          kind="error"
+          title={
+            directory.data
+              ? 'Directory couldn’t be refreshed'
+              : 'Services couldn’t be loaded'
+          }
+          description="Try again to see the providers for your search."
+          actionLabel="Try again"
+          onAction={() => {
+            if (!directory.isFetching) directory.refetch();
+          }}
         />
       ) : null}
-      {map ? (
+      {rows.some(row => row.sourceName?.includes('OpenStreetMap')) && (
+        <Text style={[theme.typography.caption, muted]}>
+          © OpenStreetMap contributors · ODbL
+        </Text>
+      )}
+      {showMap ? (
         <ProviderMap
           entries={[
             ...providers,
@@ -210,44 +266,74 @@ export function DirectoryResults({
             })),
           ]}
         />
-      ) : (
+      ) : !map ? (
         rows.map(card)
-      )}
+      ) : null}
       {!map &&
         !rows.length &&
         !providers.length &&
         !directory.isPending &&
         !directory.isError &&
         (empty === undefined ? (
-          <Text style={muted}>No matching services</Text>
+          <DirectoryFeedback
+            kind="empty"
+            title="No services match yet"
+            description="Try another category, search term, or location."
+          />
         ) : (
           empty
         ))}
-      {!!rows.length && (
-        <Text style={[theme.typography.caption, muted]}>
-          © OpenStreetMap contributors · ODbL
-        </Text>
-      )}
-
-      {directory.hasNextPage && (
+      {directory.isFetchingNextPage ? (
+        <View style={styles.paginationSlot}>
+          <PaginationLoader label="Loading more providers…" />
+        </View>
+      ) : directory.hasNextPage && directory.isFetchNextPageError ? (
+        <DirectoryFeedback
+          kind="error"
+          title="More providers couldn’t be loaded"
+          description="You can keep browsing the results already here."
+          actionLabel="Try again"
+          onAction={loadNextPage}
+          compact
+        />
+      ) : map && directory.hasNextPage ? (
         <Button
-          title={
-            directory.isFetchingNextPage
-              ? 'Loading…'
-              : directory.isFetchNextPageError
-              ? 'Retry'
-              : 'Load more'
-          }
-          disabled={directory.isFetchingNextPage}
-          onPress={() => void directory.fetchNextPage()}
+          title="Show more on map"
+          disabled={!canLoadNextPage}
+          onPress={loadNextPage}
           variant="secondary"
         />
-      )}
+      ) : !map && canLoadNextPage && !directory.isError ? (
+        <DirectoryNextPageMarker
+          key={JSON.stringify([filters, nextOffset])}
+          onVisible={loadNextPage}
+        />
+      ) : null}
     </View>
   );
 }
+
+// Observe the directory footer itself even when more sections follow it.
+function DirectoryNextPageMarker({ onVisible }: { onVisible: () => void }) {
+  const { ref, seen } = useSeenOnScreen('directory-next-page', true);
+  useEffect(() => {
+    if (seen) onVisible();
+  }, [onVisible, seen]);
+
+  return (
+    <View
+      ref={ref}
+      testID="directory-pagination-marker"
+      collapsable={false}
+      style={styles.paginationMarker}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
 
   initials: { alignItems: 'center', justifyContent: 'center' },
+  paginationSlot: { minHeight: 54, justifyContent: 'center' },
+  paginationMarker: { height: 1 },
 });

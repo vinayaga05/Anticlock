@@ -4,8 +4,9 @@ import NetInfo from '@react-native-community/netinfo';
 import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
-import { PaymentVerifySchema, type PaymentPurchase } from '@anticlock/contracts';
+import { BUSINESS_PLANS, PaymentVerifySchema, type PaymentPurchase } from '@anticlock/contracts';
 import { apiClient, apiRequest, getApiToken } from '@/shared/api/client';
+import { useProviderApplicationQuery, useSubmitProviderApplicationMutation } from '@/shared/api/providerHooks';
 import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
@@ -18,6 +19,30 @@ import { reportDiagnostic } from '@/shared/analytics';
 import { reportCheckoutError } from './paymentTelemetry';
 
 let nativeCheckoutOpen = false;
+
+function PaidApplication({ applicationId }: { applicationId: string }) {
+  const navigation = useNavigation<any>();
+  const { colors } = useTheme();
+  const { data: application, isFetching, refetch } = useProviderApplicationQuery(applicationId);
+  const submit = useSubmitProviderApplicationMutation(applicationId);
+  if (!application || !['draft', 'changes_requested'].includes(application.status)) return null;
+  const ready = application.paymentStatus === 'verified' && application.readiness?.complete;
+  return (
+    <>
+      {submit.error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{submit.error.message}</Text> : null}
+      {ready ? (
+        <Button title="Submit for review" loading={submit.isPending} disabled={isFetching || submit.isPending}
+          onPress={() => submit.mutate(application.workflow?.revision, {
+            onSuccess: () => navigation.replace('ProviderApplicationStatus', { applicationId }),
+            onError: () => void refetch(),
+          })} />
+      ) : (
+        <Button title="Continue application" disabled={isFetching}
+          onPress={() => navigation.replace('ProviderApplicationStart', { applicationId })} />
+      )}
+    </>
+  );
+}
 
 export function PaymentCheckoutScreen() {
   const { params } = useRoute<RouteProp<RootStackParamList, 'PaymentCheckout'>>();
@@ -124,6 +149,7 @@ export function PaymentCheckoutScreen() {
           checkout.open({
             key: publicKeyId, order_id: orderId, currency: latest.currency,
             amount: latest.amountPaise, name: 'Knock', description: latest.kind === 'booking' ? 'Service booking'
+              : latest.businessPlanId ? `${BUSINESS_PLANS[latest.businessPlanId].name} business plan`
               : latest.kind === 'business_publication' ? 'Business publication' : 'Shop order',
             theme: { color: theme.colors.primary },
           }),
@@ -161,7 +187,8 @@ export function PaymentCheckoutScreen() {
     }
   }, [busy, payment, path, store, theme.colors.primary]);
 
-  const history = payment?.kind === 'business_publication' ? 'InfluencerWorkspace'
+  const direct = payment?.kind === 'business_publication' && payment.publicationSource === 'direct';
+  const history = direct ? 'ProviderApplicationStatus' : payment?.kind === 'business_publication' ? 'InfluencerWorkspace'
     : payment?.kind === 'shop' ? 'MyOrders' : 'MyBookings';
   const canPay = !error && checked && payment?.orderId && payment.publicKeyId && payment.status === 'pending';
   const finished = payment?.fulfillment === 'fulfilled';
@@ -213,10 +240,11 @@ export function PaymentCheckoutScreen() {
       {canPay ? <Button title={`Pay ${formatPaise(payment.amountPaise)}`} onPress={() => void pay()} disabled={busy} /> : null}
       {(!finished || isError) && !busy ? <Button title="Check status" onPress={() => void check()} variant="secondary" /> : null}
       {finished && payment.kind === 'booking' ? <Button title="View booking" onPress={() => navigation.replace('BookingDetail', { bookingId: payment.purchaseId })} /> : null}
-      <Button title={history === 'InfluencerWorkspace' ? 'View business history'
+      {direct && finished ? <PaidApplication applicationId={payment.purchaseId} /> : null}
+      <Button title={direct ? 'View application' : history === 'InfluencerWorkspace' ? 'View business history'
         : finished && payment.kind === 'shop' ? 'View order' : history === 'MyOrders' ? 'My Orders' : 'My Bookings'}
         variant="secondary" onPress={() => navigation.navigate(history,
-          history === 'InfluencerWorkspace' ? { initialTab: 'Businesses' }
+          direct ? { applicationId: payment.purchaseId } : history === 'InfluencerWorkspace' ? { initialTab: 'Businesses' }
             : finished && payment?.kind === 'shop' ? { focusOrderId: payment.purchaseId } : undefined)} />
     </ScreenContainer>
   );

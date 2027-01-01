@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { ProviderFormSchema, ServiceCategory } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -25,7 +26,7 @@ export default function ProviderFormSchemasPage() {
 
   return (
     <AdminShell>
-      <header className="page-header"><h1 className="page-title">Listing fields</h1></header>
+      <PageHeader icon="layers" tone="violet" title="Listing fields" />
       {!canRead ? <p className="notice" role="status">Your role cannot view listing fields.</p> : (
         <div className="card table-wrap">
           {schemas.isLoading && <p role="status">Loading listing fields…</p>}

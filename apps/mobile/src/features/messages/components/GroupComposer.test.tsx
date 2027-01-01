@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, Modal, NativeModules, Platform, TextInput } from 'react-native';
+import { Image, Modal, NativeModules, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import Renderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Video from 'react-native-video';
@@ -18,6 +18,20 @@ import { VoiceNoteControls } from './VoiceNoteControls';
 import { ChatShareTile } from './ChatShareTile';
 
 jest.mock('react-native-video', () => () => null);
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children,
+  GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  Gesture: {
+    Pan: () => ({
+      enabled: jest.fn().mockReturnThis(),
+      activeOffsetX: jest.fn().mockReturnThis(),
+      failOffsetY: jest.fn().mockReturnThis(),
+      maxPointers: jest.fn().mockReturnThis(),
+      runOnJS: jest.fn().mockReturnThis(),
+      onEnd: jest.fn().mockReturnThis(),
+    }),
+  },
+}));
 jest.mock('react-native-reanimated', () => require('@/test/componentMocks').reanimatedModule);
 jest.mock(
   '@/shared/hooks/useTheme',
@@ -94,6 +108,7 @@ it('shows all ten share actions and closes the sheet before opening the selected
     'Camera', 'Photos & videos', 'Voice note', 'Audio file', 'Document',
     'Location', 'Contact', 'GIFs & stickers', 'Poll', 'Knock content',
   ]);
+  expect(new Set(tiles.map(tile => tile.parent)).size).toBe(Math.ceil(tiles.length / tiles[0].props.columns));
   await Renderer.act(async () => tiles[5].findByType(PressableScale).props.onPress());
   expect(renderer.root.findByType(GroupActions).props.visible).toBe(false);
   if (Platform.OS === 'ios') {
@@ -162,9 +177,21 @@ it('adds one album in the reviewed order and preserves individual captions', asy
       ?.props.onChangeText('Sun over the water');
   });
   await Renderer.act(async () => control('Move later')?.props.onPress());
+  await Renderer.act(async () =>
+    renderer.root
+      .findAllByType(PressableScale)
+      .find(node => node.props.accessibilityLabel === 'Preview Beach.mp4')
+      ?.props.onPress(),
+  );
+  await Renderer.act(async () =>
+    renderer.root
+      .findAllByType(TextInput)
+      .find(input => input.props.accessibilityLabel === 'Caption for Beach.mp4')
+      ?.props.onChangeText('Listen to the waves'),
+  );
   await Renderer.act(async () => control('Add to message')?.props.onPress());
   expect(onAttachmentsChange).toHaveBeenCalledWith([
-    expect.objectContaining({ name: video.name }),
+    expect.objectContaining({ name: video.name, caption: 'Listen to the waves' }),
     expect.objectContaining({
       name: photo.name,
       caption: 'Sun over the water',
@@ -172,7 +199,11 @@ it('adds one album in the reviewed order and preserves individual captions', asy
   ]);
 });
 
-it('pauses an inline voice player when a chat video begins', async () => {
+it('shows actual voice playback progress and pauses it when a chat video begins', async () => {
+  const voiceSource = {
+    uri: 'https://fixture.invalid/voice.m4a',
+    headers: { Authorization: 'Bearer fixture' },
+  };
   await render(
     <>
       <ChatAudio
@@ -180,7 +211,9 @@ it('pauses an inline voice player when a chat video begins', async () => {
           id: 'voice',
           name: 'voice.m4a',
           kind: 'voice_note',
-          source: { uri: 'file:///voice.m4a' },
+          source: voiceSource,
+          durationMs: 60_000,
+          waveform: [0, 80, 25, 50],
         }}
       />
       <ChatVideoPreview
@@ -194,11 +227,40 @@ it('pauses an inline voice player when a chat video begins', async () => {
     </>,
   );
   await Renderer.act(async () => action('Play Voice message')?.props.onPress());
-  expect(renderer.root.findByType(Video).props.paused).toBe(false);
+  const playingVoice = renderer.root.findByType(Video);
+  expect(playingVoice.props).toMatchObject({ paused: false, source: voiceSource });
+  await Renderer.act(async () => playingVoice.props.onProgress({ currentTime: 15 }));
+  const progress = renderer.root.findAllByType(View).find(node => node.props.accessibilityLabel === 'Voice waveform playback progress');
+  expect(progress?.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 25 });
+  const waveform = progress?.findAllByType(View).find(node =>
+    Array.isArray(node.props.children) && node.props.pointerEvents === 'none',
+  );
+  const heights = waveform?.props.children.map((bar: React.ReactElement<View['props']>) => StyleSheet.flatten(bar.props.style).height);
+  expect(heights).toHaveLength(4);
+  expect(heights?.[0]).toBeLessThan(heights?.[2]);
+  expect(heights?.[2]).toBeLessThan(heights?.[3]);
+  expect(heights?.[3]).toBeLessThan(heights?.[1]);
+  expect(renderer.root.findAllByType(Text).some(node => node.props.children === '0:15 / 1:00')).toBe(true);
   await Renderer.act(async () => action('Play video')?.props.onPress());
   const [voice, video] = renderer.root.findAllByType(Video);
   expect(voice.props.paused).toBe(true);
   expect(video.props.paused).toBe(false);
+});
+
+it('keeps the playback rail on older voice notes without waveform samples', async () => {
+  await render(
+    <ChatAudio
+      item={{
+        id: 'older-voice',
+        name: 'voice.m4a',
+        kind: 'voice_note',
+        durationMs: 4000,
+        source: { uri: 'file:///older-voice.m4a' },
+      }}
+    />,
+  );
+  const progress = renderer.root.findAllByType(View).find(node => node.props.accessibilityLabel === 'Playback progress');
+  expect(progress?.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 0 });
 });
 
 it('keeps Send in place and announces its busy state during an upload', async () => {
@@ -278,6 +340,30 @@ it('preserves authorization headers on native image sources', async () => {
     />,
   );
   expect(renderer.root.findByType(Image).props.source).toEqual([source]);
+});
+
+it('opens an album from the remaining-count tile and lets viewers reach every photo', async () => {
+  const items = Array.from({ length: 6 }, (_, index) => ({
+    id: `photo-${index}`,
+    name: `Photo ${index + 1}`,
+    kind: 'image' as const,
+    source: { uri: `file:///photo-${index}.jpg` },
+  }));
+  await render(<ChatAttachmentView items={items} />);
+  expect(renderer.root.findAllByType(Image)).toHaveLength(4);
+  const openAlbum = renderer.root.findAllByType(PressableScale).find(
+    node => node.props.accessibilityLabel === 'Open album, 2 more',
+  );
+  await Renderer.act(async () => openAlbum?.props.onPress());
+  expect(renderer.root.findAllByType(Image).at(-1)?.props.accessibilityLabel).toBe('Photo 4');
+  await Renderer.act(async () => control('Next')?.props.onPress());
+  await Renderer.act(async () => control('Next')?.props.onPress());
+  expect(renderer.root.findAllByType(Image).at(-1)?.props.accessibilityLabel).toBe('Photo 6');
+  expect(control('Next')?.props.disabled).toBe(true);
+  await update(<ChatAttachmentView items={items.slice(1)} />);
+  expect(renderer.root.findAllByType(Image).at(-1)?.props.accessibilityLabel).toBe('Photo 6');
+  await update(<ChatAttachmentView items={items.slice(0, -1)} />);
+  expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
 });
 
 it('keeps the platform permission action mounted through temporary suspension and cancels on blur', async () => {

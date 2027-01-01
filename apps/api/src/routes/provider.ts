@@ -87,7 +87,7 @@ providerMobileRoutes.use('*', requireAuth);
 providerMobileRoutes.get('/registration-capabilities', c => c.json({
   version: 1,
   businessTypes: ['SERVICE_PROVIDER', 'ECOMMERCE_SELLER'],
-  sellerSubmissionEnabled: false,
+  sellerSubmissionEnabled: true,
 }));
 
 providerMobileRoutes.get('/applications/me', async c => {

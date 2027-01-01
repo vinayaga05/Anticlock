@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,6 +18,8 @@ import {
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { DirectoryDoctorCard } from '../components/DirectoryDoctorCard';
+import { DoctorAreaFilter } from '../components/DoctorAreaFilter';
+import type { LocationPickerHandle } from '@/shared/location/LocationPicker';
 import {
   DirectoryContacts,
   DirectoryRating,
@@ -27,10 +29,12 @@ import {
 import { AppIcon } from '@/shared/components/AppIcon';
 import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
-import { EmptyState } from '@/shared/components/EmptyState';
+import { DirectoryFeedback } from '@/shared/components/DirectoryFeedback';
 import { FilterPills } from '@/shared/components/FilterPills';
+import { PaginationLoader } from '@/shared/components/PaginationLoader';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { SearchBar } from '@/shared/components/SearchBar';
+import { ScrollVisibility, useScrollVisibility } from '@/shared/components/ScrollVisibility';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { useTheme } from '@/shared/hooks/useTheme';
 
@@ -39,12 +43,6 @@ const kinds = [
   { id: 'business', label: 'Shops and services' },
   { id: 'practice', label: 'Doctors' },
 ];
-
-const fields = [
-  { key: 'district', label: 'District', placeholder: 'e.g. Chennai' },
-  { key: 'ward', label: 'Ward number or LGD code', placeholder: 'e.g. 179' },
-  { key: 'category', label: 'Category', placeholder: 'e.g. Food and drink' },
-] as const;
 
 const emptyFilters = { district: '', ward: '', category: '' };
 
@@ -71,6 +69,12 @@ function DirectoryFilters({
 }) {
   const theme = useTheme();
   const [draft, setDraft] = useState(value);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const areaPicker = useRef<LocationPickerHandle>(null);
+  const closeLocation = () => setLocationOpen(false);
+  const locationTitle = [draft.district, draft.ward && `Ward ${draft.ward}`]
+    .filter(Boolean)
+    .join(' · ');
   const apply = () => {
     Keyboard.dismiss();
     onApply({
@@ -81,40 +85,75 @@ function DirectoryFilters({
   };
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <ScreenContainer
-        scrollable
-        tabAware={false}
-        edges={['top', 'left', 'right', 'bottom']}
-      >
-        <Text
-          accessibilityRole="header"
-          style={[
-            theme.typography.section,
-            { color: theme.colors.textPrimary },
-          ]}
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={() => {
+        if (areaPicker.current) areaPicker.current.requestBack();
+        else if (locationOpen) closeLocation();
+        else onClose();
+      }}
+    >
+      {locationOpen ? (
+        <DoctorAreaFilter
+          presentation="inline"
+          pickerRef={areaPicker}
+          current={{
+            district: draft.district || undefined,
+            ward: draft.ward || undefined,
+          }}
+          canSelect={node => node.kind === 'district' || node.kind === 'ward'}
+          onClose={closeLocation}
+          onApply={area => {
+            setDraft(current => ({
+              ...current,
+              district: area.district ?? '',
+              ward: area.ward ?? '',
+            }));
+            closeLocation();
+          }}
+        />
+      ) : (
+        <ScreenContainer
+          scrollable
+          tabAware={false}
+          edges={['top', 'left', 'right', 'bottom']}
         >
-          Directory filters
-        </Text>
-        {fields.map(({ key, label, placeholder }) => (
-          <View key={key} style={styles.field}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              theme.typography.section,
+              { color: theme.colors.textPrimary },
+            ]}
+          >
+            Directory filters
+          </Text>
+          <Button
+            title={locationTitle || 'Location'}
+            icon="map-pin"
+            variant="secondary"
+            onPress={() => {
+              Keyboard.dismiss();
+              setLocationOpen(true);
+            }}
+          />
+          <View style={styles.field}>
             <Text
               style={[
                 theme.typography.bodySmall,
                 { color: theme.colors.textPrimary },
               ]}
             >
-              {label}
+              Category
             </Text>
             <TextInput
-              value={draft[key]}
+              value={draft.category}
               onChangeText={text =>
-                setDraft(current => ({ ...current, [key]: text }))
+                setDraft(current => ({ ...current, category: text }))
               }
-              accessibilityLabel={label}
-              placeholder={placeholder}
+              accessibilityLabel="Category"
+              placeholder="e.g. Food and drink"
               placeholderTextColor={theme.colors.textTertiary}
-              keyboardType={key === 'ward' ? 'number-pad' : 'default'}
               returnKeyType="search"
               maxLength={100}
               onSubmitEditing={apply}
@@ -129,12 +168,12 @@ function DirectoryFilters({
               ]}
             />
           </View>
-        ))}
-        <View style={styles.actions}>
-          <Button title="Apply filters" onPress={apply} />
-          <Button title="Cancel" variant="ghost" onPress={onClose} />
-        </View>
-      </ScreenContainer>
+          <View style={styles.actions}>
+            <Button title="Apply filters" onPress={apply} />
+            <Button title="Cancel" variant="ghost" onPress={onClose} />
+          </View>
+        </ScreenContainer>
+      )}
     </Modal>
   );
 }
@@ -330,6 +369,7 @@ function ListingDetails({
 }
 
 export function LocalDirectoryScreen() {
+  const visibility = useScrollVisibility();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const theme = useTheme();
   const [search, setSearch] = useState('');
@@ -355,6 +395,20 @@ export function LocalDirectoryScreen() {
     filters.category,
   ].filter(Boolean);
   const initialError = results.isError && !results.data;
+  const hasSearchFilters = Boolean(q || activeKind || activeFilters.length);
+  const clearLocationFilters = () => {
+    setFilters(emptyFilters);
+    setShowFilters(false);
+  };
+  const browseAllListings = () => {
+    setSearch('');
+    setKind(undefined);
+    clearLocationFilters();
+  };
+  const loadMore = () => {
+    if (!listings.length || !results.hasNextPage || results.isFetching) return;
+    void results.fetchNextPage({ cancelRefetch: false });
+  };
 
   return (
     <ScreenContainer
@@ -389,10 +443,7 @@ export function LocalDirectoryScreen() {
             title="Clear"
             variant="ghost"
             accessibilityLabel="Clear directory filters"
-            onPress={() => {
-              setFilters(emptyFilters);
-              setShowFilters(false);
-            }}
+            onPress={clearLocationFilters}
           />
         ) : null}
       </View>
@@ -416,71 +467,84 @@ export function LocalDirectoryScreen() {
           onClose={() => setShowFilters(false)}
         />
       ) : null}
-      <FlatList
-        data={listings}
-        style={styles.screen}
-        contentContainerStyle={styles.results}
-        keyboardShouldPersistTaps="handled"
-        keyExtractor={listing => listing.id}
-        renderItem={({ item }) =>
-          item.kind === 'practice' ? (
-            <DirectoryDoctorCard
-              listing={item}
-              onPress={() => {
-                Keyboard.dismiss();
-                navigation.navigate('DirectoryDoctorProfile', {
-                  listing: item,
-                });
-              }}
-            />
-          ) : (
-            <ListingCard
-              listing={item}
-              onPress={() => {
-                Keyboard.dismiss();
-                setSelected(item);
-              }}
-            />
-          )
-        }
-        refreshing={results.isRefetching && !results.isFetchingNextPage}
-        onRefresh={() => void results.refetch()}
-        ListEmptyComponent={
-          waitingForSearch || results.isPending ? (
-            <ActivityIndicator
-              accessibilityLabel="Searching directory"
-              color={theme.colors.primary}
-              style={styles.loading}
-            />
-          ) : initialError ? (
-            <EmptyState
-              title="Could not load the directory"
-              actionLabel="Retry"
-              onAction={() => void results.refetch()}
-            />
-          ) : (
-            <EmptyState
-              title="No matching listings"
-              description="Try another search or clear your location filters."
-            />
-          )
-        }
-        ListFooterComponent={
-          listings.length && results.hasNextPage ? (
-            <Button
-              title={
-                results.isFetchNextPageError
-                  ? 'Retry loading more'
-                  : 'Load more'
-              }
-              variant="secondary"
-              disabled={results.isFetching}
-              loading={results.isFetchingNextPage}
-              onPress={() => void results.fetchNextPage()}
-            />
-          ) : null
-        }
-      />
+      <ScrollVisibility.Provider value={visibility.listeners}>
+        <FlatList
+          onScroll={visibility.notify}
+          onContentSizeChange={visibility.notify}
+          data={listings}
+          style={styles.screen}
+          contentContainerStyle={styles.results}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={listing => listing.id}
+          renderItem={({ item }) =>
+            item.kind === 'practice' ? (
+              <DirectoryDoctorCard
+                listing={item}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  navigation.navigate('DirectoryDoctorProfile', {
+                    listing: item,
+                  });
+                }}
+              />
+            ) : (
+              <ListingCard
+                listing={item}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setSelected(item);
+                }}
+              />
+            )
+          }
+          refreshing={results.isRefetching && !results.isFetchingNextPage}
+          onRefresh={() => void results.refetch()}
+          onEndReached={() => {
+            if (!results.isFetchNextPageError) loadMore();
+          }}
+          onEndReachedThreshold={0.35}
+          ListEmptyComponent={
+            waitingForSearch || results.isPending ? (
+              <ActivityIndicator
+                accessibilityLabel="Searching directory"
+                color={theme.colors.primary}
+                style={styles.loading}
+              />
+            ) : initialError ? (
+              <DirectoryFeedback
+                kind="error"
+                title="The directory couldn’t be loaded"
+                description="Try again to browse local listings."
+                actionLabel="Retry"
+                onAction={() => void results.refetch()}
+              />
+            ) : (
+              <DirectoryFeedback
+                kind="empty"
+                title={hasSearchFilters ? 'No listings match yet' : 'No listings available yet'}
+                description={hasSearchFilters
+                  ? 'Try a broader search or browse all listings.'
+                  : 'Search by name or choose a different area.'}
+                actionLabel={hasSearchFilters ? 'Browse all listings' : undefined}
+                onAction={hasSearchFilters ? browseAllListings : undefined}
+              />
+            )
+          }
+          ListFooterComponent={
+            listings.length > 0 && results.isFetchingNextPage ? (
+              <PaginationLoader label="Loading more listings…" />
+            ) : listings.length > 0 && results.hasNextPage && results.isFetchNextPageError ? (
+              <DirectoryFeedback
+                kind="error"
+                compact
+                title="More listings couldn’t be loaded"
+                actionLabel={results.isFetching ? undefined : 'Retry'}
+                onAction={loadMore}
+              />
+            ) : null
+          }
+        />
+      </ScrollVisibility.Provider>
       {selected ? (
         <ListingDetails
           listing={selected}

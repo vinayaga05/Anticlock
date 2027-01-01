@@ -42,6 +42,7 @@ export function providerUrl({
 }
 
 export function providerCategory(application: ProviderApplicationSummary) {
+  if (application.businessType === 'ECOMMERCE_SELLER') return 'E-commerce seller';
   return application.categories?.map(category => category.name).join(', ') ||
     application.categoryIds.join(', ') ||
     'Not provided';

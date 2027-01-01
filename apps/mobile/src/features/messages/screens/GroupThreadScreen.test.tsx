@@ -5,6 +5,23 @@ import type { GroupMessage } from '@anticlock/contracts';
 import { GroupThreadScreen } from './GroupThreadScreen';
 import { GroupComposer } from '../components/GroupComposer';
 import { GroupMessageReactionPicker } from '../components/GroupMessageReactionPicker';
+import { GroupMessageInfoSheet } from '../components/MessageInfoSheet';
+
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  Gesture: {
+    Pan: () => {
+      const gesture = {
+        activeOffsetX: () => gesture,
+        failOffsetX: () => gesture,
+        failOffsetY: () => gesture,
+        runOnJS: () => gesture,
+        onEnd: () => gesture,
+      };
+      return gesture;
+    },
+  },
+}));
 
 const mockViewer = { id: 'viewer', type: 'personal' as const };
 const mockOwnProfile = {
@@ -54,6 +71,7 @@ jest.mock('../components/GroupMessageReactionPicker', () => ({
   GroupMessageReactionBadges: () => null,
   GroupMessageReactionPicker: () => null,
 }));
+jest.mock('../components/MessageInfoSheet', () => ({ GroupMessageInfoSheet: () => null }));
 jest.mock('@react-native-clipboard/clipboard', () => ({ setString: jest.fn() }));
 jest.mock('../useGroupMessageReactions', () => ({
   useGroupMessageReactions: () => ({
@@ -150,7 +168,7 @@ it('opens a reaction picker from a regular group message and sends its existing 
   mockMessages = [{ ...message(2), reactions }];
   await render();
   expect(renderer.root.findAll(node =>
-    node.props.accessibilityLabel === 'React to Peer’s message' && typeof node.props.onPress === 'function',
+    node.props.accessibilityLabel === 'Actions for Peer’s message' && typeof node.props.onPress === 'function',
   ).length).toBeGreaterThan(0);
   const bubble = renderer.root.findAll(node =>
     node.props.testID === 'group-message-message-2' && typeof node.props.onLongPress === 'function',
@@ -162,6 +180,30 @@ it('opens a reaction picker from a regular group message and sends its existing 
   await Renderer.act(async () => picker.props.onSelect('love'));
   expect(mockToggleReaction).toHaveBeenCalledWith('message-2', 'love', reactions);
   expect(renderer.root.findAllByType(GroupMessageReactionPicker)).toHaveLength(0);
+});
+
+it('opens reader info for a sent group message and hides it after access is lost', async () => {
+  mockMessages = [message(2), message(3, true)];
+  await render();
+  const openActions = async (id: string) => {
+    const bubble = renderer.root.findAll(node =>
+      node.props.testID === `group-message-${id}` && typeof node.props.onLongPress === 'function',
+    )[0];
+    await Renderer.act(async () => bubble.props.onLongPress());
+    return renderer.root.findByType(GroupMessageReactionPicker);
+  };
+  const received = await openActions('message-2');
+  expect(received.props.onInfo).toBeUndefined();
+  await Renderer.act(async () => received.props.onClose());
+  const sent = await openActions('message-3');
+  await Renderer.act(async () => sent.props.onInfo());
+  expect(renderer.root.findByType(GroupMessageInfoSheet).props).toMatchObject({
+    conversationId: 'group', messageId: 'message-3', viewer: mockViewer,
+  });
+
+  mockVerified = false;
+  await update();
+  expect(renderer.root.findAllByType(GroupMessageInfoSheet)).toHaveLength(0);
 });
 
 it('retains the draft picker across a permission interruption and hides it on route blur or access loss', async () => {

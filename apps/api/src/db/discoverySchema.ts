@@ -10,6 +10,10 @@ export async function applyDiscoverySchema() {
     'local-directory',
     'local-directory-reference',
     'local-directory-services',
+    'local-directory-google-place-id',
+    'local-directory-google-details',
+    'local-directory-google-recheck',
+    'shop-directory-google-details',
     ...rows.map((row) => `discovery-${row.extname}`),
   ];
   const scripts = await Promise.all(

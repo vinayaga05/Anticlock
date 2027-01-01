@@ -22,6 +22,9 @@ import { identityProfileType } from '@/shared/publishing/publisherSelection';
 import { resolveComposePublisher, type ComposePublisherRef } from '../composePublisher';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { addressInArea, locationLabel } from '@/shared/location/locationLabel';
+import type { LocationSelection } from '@/shared/location/locationData';
 import { RootStackParamList } from '@/shared/navigation/types';
 import {
   useCreateExploreEventMutation,
@@ -109,6 +112,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
   );
   const [venueType, setVenueType] = useState<'physical' | 'online' | 'hybrid'>('physical');
   const [location, setLocation] = useState(user?.location ?? '');
+  const [eventArea, setEventArea] = useState<LocationSelection | null>(null);
   const [onlineUrl, setOnlineUrl] = useState('');
   const [ticketType, setTicketType] = useState<'free' | 'paid' | 'registration_required'>('free');
   const [capacity, setCapacity] = useState('20');
@@ -117,6 +121,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
   const [compareAtPrice, setCompareAtPrice] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
   const [pickupDetails, setPickupDetails] = useState('');
+  const [pickupArea, setPickupArea] = useState<LocationSelection | null>(null);
   const [contactName, setContactName] = useState(user?.displayName ?? '');
   const [contactPhone, setContactPhone] = useState(user?.phone ?? '');
   const [contactEmail, setContactEmail] = useState('');
@@ -248,6 +253,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
       if (!Number.isFinite(Date.parse(startAt)) || !Number.isFinite(Date.parse(endAt))) return 'Use valid ISO date/time values.';
       if (Date.parse(endAt) <= Date.parse(startAt)) return 'End time must be after start time.';
       if (venueType !== 'online' && !location.trim()) return 'Add the event location.';
+      if (venueType !== 'online' && (location.trim().length > 200 || addressInArea(location, eventArea).length > 500)) return 'Shorten the event location.';
       if (venueType !== 'physical' && !onlineUrl.trim()) return 'Add the online event link.';
       if (Number(capacity) < 1) return 'Capacity must be at least 1.';
       if (ticketType === 'paid' && Number(price) <= 0) return 'Add a valid paid ticket price.';
@@ -255,6 +261,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
       if (Number(price) <= 0) return 'Add a valid product price.';
       if (Number(inventory) < 0) return 'Stock cannot be negative.';
       if (deliveryMethod === 'pickup' && !pickupDetails.trim()) return 'Add pickup details.';
+      if (deliveryMethod === 'pickup' && addressInArea(pickupDetails, pickupArea).length > 500) return 'Shorten the pickup details.';
     }
     return null;
   }
@@ -300,7 +307,10 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
           endsAt: new Date(endAt).toISOString(),
           timezone: timezone.trim(),
           venueType,
-          location: venueType === 'online' ? null : { name: location.trim(), address: location.trim() },
+          location: venueType === 'online' ? null : {
+            name: location.trim(),
+            address: addressInArea(location, eventArea),
+          },
           onlineUrl: venueType === 'physical' ? null : onlineUrl.trim(),
           ticketType,
           capacity: Number(capacity),
@@ -343,7 +353,7 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
           tags: tagValues,
           requestedVisibility: visibility,
           deliveryMethods,
-          pickupDetails: deliveryMethod === 'pickup' ? pickupDetails.trim() : null,
+          pickupDetails: deliveryMethod === 'pickup' ? addressInArea(pickupDetails, pickupArea) : null,
           contact: {
             name: contactName.trim(),
             ...(contactEmail.trim() ? { email: contactEmail.trim() } : {}),
@@ -556,6 +566,8 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
               </Field>
               {venueType !== 'online' ? (
                 <Field label="Location">
+                  <LocationPickerButton label={eventArea ? locationLabel(eventArea) : 'Choose event area'}
+                    title="Event area" current={eventArea} currentLabel={location} onSelect={setEventArea} />
                   <TextInput
                     value={location}
                     onChangeText={setLocation}
@@ -862,6 +874,8 @@ export function ExploreComposeScreen({ kind, challengeId, itemId, publisherProfi
               />
               {deliveryMethod === 'pickup' ? (
                 <Field label="Pickup details">
+                  <LocationPickerButton label={pickupArea ? locationLabel(pickupArea) : 'Choose pickup area'}
+                    title="Pickup area" current={pickupArea} onSelect={setPickupArea} />
                   <TextInput
                     accessibilityLabel="Pickup details"
                     value={pickupDetails}

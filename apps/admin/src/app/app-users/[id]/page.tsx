@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon, type IconName } from '@/components/Icon';
 import { apiFetch, ApiClientError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -133,7 +134,7 @@ export default function AppUserDetailsPage() {
     ]}>
       <Link href="/app-users" className={styles.backLink}><Icon name="arrow-left" size={18} /> Back to users</Link>
       <div className={`page-header ${styles.pageHeader}`}>
-        <h1 className="page-title">User details</h1>
+        <PageTitle icon="user" tone="teal" title="User details" />
         {canReadContent && record && (
           <a href="#user-content-heading" className="btn secondary"><Icon name="image" size={18} /> Media and posts</a>
         )}

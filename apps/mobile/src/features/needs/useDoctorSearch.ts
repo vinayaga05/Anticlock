@@ -78,6 +78,7 @@ export function useDoctorSearch(
     isPending:
       enabled &&
       (waiting || mapped.isPending || (paged && directory.isPending)),
+    isFetching: paged && !waiting && directory.isFetching,
     isRefetching:
       enabled && (mapped.isRefetching || (paged && directory.isRefetching)),
     isError:

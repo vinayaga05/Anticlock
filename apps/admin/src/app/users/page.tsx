@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE_PERMISSIONS, type Role } from '@anticlock/contracts';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -56,7 +57,7 @@ export default function UsersPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Admin roles</h1></div>
+      <PageHeader icon="shield" tone="slate" title="Admin roles" />
       {assign.isSuccess && <p className="notice success" role="status">Role assignments saved.</p>}
       <div className="grid-2">
         <div className="card">

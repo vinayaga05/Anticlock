@@ -11,6 +11,8 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { getApiToken } from '@/shared/api/client';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { locationLabel } from '@/shared/location/locationLabel';
 import { glassTokens } from '@/shared/theme/glassTokens';
 import { pickProfilePhoto, uploadProfilePhoto, type PickedProfilePhoto } from '../utils/profilePhoto';
 import { profileDraft, profileInitials, storedProfilePhoto, validateProfileDraft, type ProfileDraft } from '../profileForm';
@@ -200,6 +202,9 @@ export function EditProfileScreen() {
             <View testID="profile-details-card" style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
               <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: palette.ink }]}>Details</Text><AppIcon name="globe" size={22} color={palette.violet} /></View>
               <ProfileField label="City" value={draft.location} onChangeText={value => edit('location', value)} placeholder="City, country" maxLength={80} palette={palette} disabled={busy} icon="location" />
+              <LocationPickerButton label="Choose city or area" title="Profile location"
+                currentLabel={draft.location} disabled={busy}
+                onSelect={area => edit('location', locationLabel(area).slice(0, 80))} />
               <ProfileField label="Website" value={draft.website} onChangeText={value => edit('website', value)} placeholder="yourwebsite.com" maxLength={2000} palette={palette} disabled={busy} url icon="globe" />
               <View style={[styles.mobileRow, { borderTopColor: palette.border }]}><View style={[styles.lockIcon, { backgroundColor: palette.field }]}><AppIcon name="lock" size={18} color={palette.muted} /></View><View style={{ flex: 1, gap: 4 }}><Text style={[styles.mobileLabel, { color: palette.muted }]}>Mobile number</Text><Text accessibilityLabel={`Mobile number, ${user?.phone ?? ''}, read only`} style={[styles.mobileNumber, { color: palette.ink }]}>{user?.phone}</Text><Text style={[styles.mobileHint, { color: palette.muted }]}>Your sign-in number. It stays unchanged.</Text></View></View>
             </View>

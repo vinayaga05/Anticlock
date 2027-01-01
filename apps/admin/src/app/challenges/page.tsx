@@ -1,6 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -10,7 +11,7 @@ export default function ChallengeReviewPage() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['admin', 'challenges'], enabled: Boolean(user && hasPermission('catalog.read')), queryFn: () => apiFetch<{ challenges: Challenge[] }>('/admin/challenges') });
   const approve = useMutation({ mutationFn: (id: string) => apiFetch(`/admin/challenges/${id}/approve`, { method: 'POST' }), onSuccess: () => { void client.invalidateQueries({ queryKey: ['admin', 'challenges'] }); } });
-  return <AdminShell><div className="page-header"><h1 className="page-title">Challenge review</h1></div>
+  return <AdminShell><PageHeader icon="flag" tone="rose" title="Challenge review" />
     <div className="card">{query.isLoading ? <p>Loading challenges…</p> : null}{query.error ? <p role="alert" className="error">{(query.error as Error).message}</p> : null}
       {approve.error ? <p role="alert" className="error">{(approve.error as Error).message}</p> : null}
       {query.data?.challenges.length === 0 ? <p>No challenges awaiting approval.</p> : null}

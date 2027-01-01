@@ -4,6 +4,8 @@ import { TextInput } from 'react-native';
 import { ShopApplicationDraftScreen } from './ShopApplicationDraftScreen';
 import { ShopApplicationDraftSchema } from '@anticlock/contracts';
 
+const mockNavigate = jest.fn();
+const mockSubmit = jest.fn();
 const mockRequest = jest.fn(),
   mockSetData = jest.fn(),
   mockInvalidate = jest.fn();
@@ -14,7 +16,7 @@ const mockClient = {
 let mockApplication: any;
 jest.mock('@react-navigation/native', () => ({
   useRoute: () => ({ params: { applicationId: 'shop' } }),
-  useNavigation: () => ({ dispatch: jest.fn() }),
+  useNavigation: () => ({ dispatch: jest.fn(), navigate: mockNavigate }),
   usePreventRemove: jest.fn(),
 }));
 jest.mock('@tanstack/react-query', () => ({
@@ -34,6 +36,7 @@ jest.mock('@tanstack/react-query', () => ({
   }),
 }));
 jest.mock('@/shared/api/providerHooks', () => ({
+  useSubmitProviderApplicationMutation: () => ({ isPending: false, mutate: mockSubmit }),
   useProviderApplicationQuery: () => ({
     data: mockApplication,
     refetch: jest.fn(),
@@ -137,4 +140,20 @@ test('a service application cannot be edited as a seller', async () => {
   const tree = await render();
   expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   expect(mockRequest).not.toHaveBeenCalled();
+});
+
+test('a ready shop enters plan selection and a paid shop can submit without paying again', async () => {
+  mockApplication.businessName = 'Saved shop';
+  mockApplication.shopDraft.stage = 'review';
+  mockApplication.readiness = { complete: true, missing: [] };
+  mockApplication.paymentStatus = 'required';
+  const tree = await render();
+  Renderer.act(() => tree.root.findByProps({ title: 'Choose a business plan' }).props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('BusinessPlans', { applicationId: 'shop', businessName: 'Saved shop' });
+  expect(mockSubmit).not.toHaveBeenCalled();
+  mockApplication = { ...mockApplication, paymentStatus: 'verified', businessPlanId: 'enterprise' };
+  Renderer.act(() => tree.update(<ShopApplicationDraftScreen />));
+  Renderer.act(() => tree.root.findByProps({ title: 'Submit for review' }).props.onPress());
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  Renderer.act(() => tree.unmount());
 });

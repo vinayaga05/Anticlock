@@ -11,6 +11,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -57,7 +58,7 @@ function Orders() {
   return (
     <>
       <div className="page-header">
-        <h1 className="page-title">Orders</h1>
+        <PageTitle icon="shopping-bag" tone="amber" title="Orders" />
       </div>
       {!canRead ? (
         <p className="notice error" role="alert">

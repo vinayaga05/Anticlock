@@ -12,6 +12,7 @@ import { ApiError } from '../lib/httpError.js';
 import { mediaFileRange, mediaFileResponse } from '../lib/mediaFileResponse.js';
 import { createStorage } from '../media/MediaService.js';
 import { detectMimeFromMagic } from '../media/validateUpload.js';
+import { deriveVoiceWaveform } from './voiceWaveform.js';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type AttachmentRow = typeof groupAttachments.$inferSelect;
@@ -39,12 +40,13 @@ export const chatAttachmentFields = {
   id: groupAttachments.id, kind: groupAttachments.kind, name: groupAttachments.name,
   mimeType: groupAttachments.mimeType, size: groupAttachments.size, caption: groupAttachments.caption,
   durationMs: groupAttachments.durationMs,
+  waveform: groupAttachments.waveform,
   hasThumbnail: sql<boolean>`${groupAttachments.thumbnailKey} IS NOT NULL`,
 };
 
 export function chatAttachmentRecord(row: AttachmentRow): ChatAttachment {
-  const { id, kind, name, mimeType, size, caption, durationMs, thumbnailKey } = row;
-  return { id, kind, name, mimeType, size, caption, durationMs, hasThumbnail: Boolean(thumbnailKey) };
+  const { id, kind, name, mimeType, size, caption, durationMs, thumbnailKey, waveform } = row;
+  return { id, kind, name, mimeType, size, caption, durationMs, hasThumbnail: Boolean(thumbnailKey), ...(waveform ? { waveform } : {}) };
 }
 
 export async function createChatUpload(owner: Owner, input: ChatUploadSessionRequest) {
@@ -130,12 +132,13 @@ export async function completeChatUpload(owner: Owner, id: string, file: File) {
     const data = Buffer.from(await file.arrayBuffer());
     const media = fileType(data, row.mimeType, row.kind);
     const thumbnail = await makeThumbnail(data, media.kind);
+    const waveform = media.kind === 'voice_note' ? await deriveVoiceWaveform(data) : null;
     const key = originalKey(id);
     await storage.putObject({ bucket: privateBucket, key, body: data, contentType: media.mimeType });
     const previewKey = thumbnail ? thumbnailKey(id) : null;
     if (thumbnail && previewKey) await storage.putObject({ bucket: privateBucket, key: previewKey, body: thumbnail, contentType: 'image/jpeg' });
     const [ready] = await tx.update(groupAttachments).set({
-      ...media, uploadStatus: 'ready', objectKey: key, thumbnailKey: previewKey, size: data.byteLength,
+      ...media, uploadStatus: 'ready', objectKey: key, thumbnailKey: previewKey, size: data.byteLength, waveform,
     }).where(eq(groupAttachments.id, id)).returning();
     return chatAttachmentRecord(ready!);
   });

@@ -2124,6 +2124,8 @@ async function migrate() {
     await transaction.unsafe(ownershipTransferSchema).simple();
     const businessPublicationCheckout = await readFile(new URL('../../src/db/migrations/business-publication-checkout.sql', import.meta.url), 'utf8');
     await transaction.unsafe(businessPublicationCheckout).simple();
+    const businessPlans = await readFile(new URL('../../src/db/migrations/business-plans.sql', import.meta.url), 'utf8');
+    await transaction.unsafe(businessPlans).simple();
     await transaction.unsafe(firebaseAnalyticsSchema).simple();
   });
 
@@ -2137,6 +2139,8 @@ async function migrate() {
     await transaction.unsafe(shopDiscoverySchema).simple();
     await transaction.unsafe(shopOffersSchema).simple();
   });
+  const healthcareOffersSchema = await readFile(new URL('../../src/db/migrations/healthcare-offers.sql', import.meta.url), 'utf8');
+  await sql.begin(async transaction => { await transaction.unsafe(healthcareOffersSchema).simple(); });
   await sql.begin(async transaction => { await transaction.unsafe(messageReadSchema); });
 
   const groupChatSchema = await readFile(new URL('../../src/db/migrations/group-chat.sql', import.meta.url), 'utf8');

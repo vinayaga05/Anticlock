@@ -150,6 +150,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       // Services
       ServiceTree: { path: 'services/:treeId', alias: ['needs/:treeId'] },
       ServiceCategory: 'services/:treeId/category/:categoryId',
+      LocalDirectory: 'local-directory',
       UniversalDetail: 'detail/:entityType/:entityId/:categoryId',
       ServiceRequest: 'request/:categoryId',
       

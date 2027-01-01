@@ -22,6 +22,7 @@ ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS client_upload_id uuid;
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS object_key text;
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS thumbnail_key text;
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS duration_ms integer;
+ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS waveform integer[];
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS caption text;
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS upload_status text NOT NULL DEFAULT 'ready';
 ALTER TABLE group_attachments ADD COLUMN IF NOT EXISTS expected_size integer;

@@ -1,7 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { mobileUsers, providerApplications, providerApplicationServices, providers, serviceCategories } from '../db/schema.js';
-import { businessPublicationFee } from '../payments/paymentSchema.js';
 import { notificationService } from '../notifications/NotificationService.js';
 
 export type PublicationApplication = typeof providerApplications.$inferSelect;
@@ -87,7 +86,9 @@ export function ownerStatus(row: PublicationApplication) {
 
 export function paymentStatus(row: PublicationApplication): 'verified' | 'required' | 'not_required' {
   if (row.publicationPaymentVerifiedAt) return 'verified';
-  return (row.publicationAmountPaise ?? 0) > 0 ? 'required' : 'not_required';
+  if (row.publicationAmountPaise !== null) return row.publicationAmountPaise > 0 ? 'required' : 'not_required';
+  // Already-submitted listings without a quote predate paid registration.
+  return row.submittedAt || row.status === 'approved' ? 'not_required' : 'required';
 }
 
 export async function isPublicationOwnerActive(row: PublicationApplication, executor: typeof db | PublicationTransaction = db) {
@@ -103,17 +104,8 @@ export function publicationBlockers(row: PublicationApplication) {
     if (ownerStatus(row) !== 'accepted') blockers.push('The selected owner is assigned after the influencer publication payment is verified.');
     if (row.influencerConfirmedVersion !== row.referralVersion) blockers.push('The influencer must confirm the current version.');
   }
-  if (paymentStatus(row) === 'required') blockers.push('Publication is waiting for verified payment. Mobile collection is unavailable.');
+  if (paymentStatus(row) === 'required') blockers.push('Publication is waiting for verified payment.');
   return blockers;
-}
-
-export async function publicationFee(tx: PublicationTransaction, row: PublicationApplication) {
-  // Existing submitted listings predate the fee gate. New submissions snapshot the fee.
-  if (row.publicationAmountPaise !== null) return row.publicationAmountPaise;
-  if (row.submittedAt) return 0;
-  const [fee] = await tx.select({ amount: businessPublicationFee.amountPaise }).from(businessPublicationFee)
-    .where(eq(businessPublicationFee.id, 'business_publication'));
-  return fee?.amount ?? 99900;
 }
 
 export function lockListingDecisions(tx: PublicationTransaction) {
@@ -161,6 +153,7 @@ export function summarizePublication(row: PublicationApplication) {
     source: row.submissionSource,
     isReferralAuthor: row.submissionSource === 'influencer' && row.mobileUserId === row.referrerId && row.ownerInviteState !== 'accepted',
     paymentStatus: paymentStatus(row),
+    businessPlanId: row.businessPlanId,
     paymentAmountPaise: row.publicationAmountPaise ?? 0,
     visibility: row.publicationVisibility,
   };

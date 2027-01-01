@@ -13,3 +13,8 @@ test.each([
   expect(tab?.state?.routes.map(route => route.name)).toEqual(screens);
   expect(tab?.state?.index ?? 0).toBe(screens.length - 1);
 });
+
+test('opens the standalone local directory from its link', () => {
+  const state = linking.getStateFromPath?.('local-directory', linking.config);
+  expect(state?.routes.at(-1)?.name).toBe('LocalDirectory');
+});

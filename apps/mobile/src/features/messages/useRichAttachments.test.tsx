@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Pressable, View } from 'react-native';
+import { Pressable, Switch, TextInput, View } from 'react-native';
 import type { ChatRichPayload } from '@anticlock/contracts';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useRichAttachments } from './useRichAttachments';
@@ -43,8 +43,12 @@ function Probe({ onSelect }: { onSelect: (payload: ChatRichPayload) => void }) {
   return (
     <View>
       <Pressable
-        onPress={actions[0]!.onPress}
+        onPress={actions.find(action => action.title === 'Contact')!.onPress}
         accessibilityLabel="Contact option"
+      />
+      <Pressable
+        onPress={actions.find(action => action.title === 'Poll')!.onPress}
+        accessibilityLabel="Poll option"
       />
       {picker}
     </View>
@@ -85,6 +89,37 @@ it('shares only the contact fields explicitly selected in the preview', async ()
       displayName: 'Fixture Contact',
       phones: [],
       emails: ['fixture@example.com'],
+    });
+  } finally {
+    act(() => tree?.unmount());
+  }
+});
+
+it('creates a multiple-answer poll after duplicate options are corrected', () => {
+  const onSelect = jest.fn();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    act(() => { tree = Renderer.create(<Probe onSelect={onSelect} />); });
+    const button = (label: string) => tree.root.findAll(node =>
+      node.props.accessibilityLabel === label && typeof node.props.onPress === 'function',
+    )[0]!;
+    const enter = (label: string, value: string) => act(() => {
+      tree.root.findAllByType(TextInput)
+        .find(node => node.props.accessibilityLabel === label)!.props.onChangeText(value);
+    });
+    act(() => button('Poll option').props.onPress());
+    expect(button('Add poll').props.disabled).toBe(true);
+    enter('Question', 'Where should we meet?');
+    enter('Option 1', 'Park');
+    enter('Option 2', 'park');
+    act(() => button('Add poll').props.onPress());
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({ children: 'Enter a different answer for each option.' }).length).toBeGreaterThan(0);
+    enter('Option 2', 'Cafe');
+    act(() => tree.root.findByType(Switch).props.onValueChange(true));
+    act(() => button('Add poll').props.onPress());
+    expect(onSelect).toHaveBeenCalledWith({
+      kind: 'poll', question: 'Where should we meet?', options: ['Park', 'Cafe'], multiple: true,
     });
   } finally {
     act(() => tree?.unmount());

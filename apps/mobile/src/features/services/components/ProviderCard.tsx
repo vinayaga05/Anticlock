@@ -8,7 +8,10 @@ import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { MarketplaceRating } from './ProviderGoogle';
 import { ProviderCardMedia } from './ProviderCardMedia';
+import { ProviderRatingAndPhotoCredit, type ProviderPhotoCredit } from './ProviderPhotoAttribution';
+import { HealthcarePhotoPlaceholder } from './HealthcarePhotoPlaceholder';
 import { healthTheme } from '@/shared/theme/healthTheme';
+import { businessDistance } from '@/features/business-profile/businessProfileModel';
 import { pilotServicePriceLabel } from '@/features/business-profile/components/PilotServicePresentation';
 
 export function ProviderCard({
@@ -20,6 +23,7 @@ export function ProviderCard({
   previewActive = false,
   onPreviewReady,
   onPreviewFailed,
+  listing = false,
 }: {
   provider: MarketplaceProvider;
   onPress?: () => void;
@@ -29,9 +33,15 @@ export function ProviderCard({
   previewActive?: boolean;
   onPreviewReady?: (id: string) => void;
   onPreviewFailed?: (id: string, url: string) => void;
+  listing?: boolean;
 }) {
   const theme = useTheme();
+  const clinicalStyle = health && !listing;
   const [failedPreview, setFailedPreview] = useState<string>();
+  const distanceKm = provider.location.distanceKm;
+  const distance = listing
+    ? businessDistance(distanceKm, 'km')
+    : distanceKm != null ? `${distanceKm.toFixed(1)} km` : null;
   const price = provider.serviceDetails
     ? pilotServicePriceLabel(
         provider.serviceDetails,
@@ -52,25 +62,11 @@ export function ProviderCard({
     [onPreviewFailed, provider.id],
   );
 
-  const media = (
-    <ProviderCardMedia
-      providerId={provider.id}
-      key={`${provider.id}:${provider.introVideoUrl}:${provider.imageUrl}:${provider.fallbackImageUrl}`}
-      imageUrl={provider.imageUrl}
-      fallbackImageUrl={provider.fallbackImageUrl}
-      videoUrl={provider.introVideoUrl}
-      visible={visible}
-      active={previewActive}
-      name={provider.name}
-      onPreviewReady={handlePreviewReady}
-      onPreviewFailed={handlePreviewFailed}
-    />
-  );
-
-  return (
+  const renderCard = (media: React.ReactNode, photoCredit?: ProviderPhotoCredit) => (
     <ProviderCardLayout
       name={provider.name}
       health={health}
+      listing={listing}
       onPress={onPress}
       media={
         provider.introVideoUrl && provider.introVideoUrl !== failedPreview ? (
@@ -98,7 +94,7 @@ export function ProviderCard({
                 : undefined
             }
             size={16}
-            color={health ? healthTheme.sky : theme.colors.primary}
+                color={clinicalStyle ? healthTheme.sky : theme.colors.primary}
           />
         ) : null
       }
@@ -107,7 +103,7 @@ export function ProviderCard({
         style={[
           theme.typography.caption,
           {
-            color: health ? healthTheme.textMuted : theme.colors.textSecondary,
+            color: clinicalStyle ? healthTheme.textMuted : theme.colors.textSecondary,
           },
         ]}
       >
@@ -118,7 +114,7 @@ export function ProviderCard({
           style={[
             theme.typography.caption,
             {
-              color: health
+              color: clinicalStyle
                 ? healthTheme.textMuted
                 : theme.colors.textSecondary,
             },
@@ -127,16 +123,20 @@ export function ProviderCard({
           Pending admin review
         </Text>
       ) : null}
-      {visible && provider.verified && (
-        <MarketplaceRating id={provider.id} color={health ? healthTheme.navy : undefined} />
-      )}
+      {visible && provider.verified ? (
+        <MarketplaceRating
+          id={provider.id}
+          color={clinicalStyle ? healthTheme.navy : undefined}
+          photoCredit={photoCredit}
+        />
+      ) : photoCredit ? <ProviderRatingAndPhotoCredit photo={photoCredit} /> : null}
       <View style={styles.meta}>
         <AppIcon name="star" size={13} color={theme.colors.warning} />
         <Text
           style={[
             theme.typography.caption,
             {
-              color: health
+              color: clinicalStyle
                 ? healthTheme.textMuted
                 : theme.colors.textSecondary,
             },
@@ -148,9 +148,7 @@ export function ProviderCard({
           {provider.location.area || provider.location.city
             ? ` · ${provider.location.area || provider.location.city}`
             : ''}
-          {provider.location.distanceKm != null
-            ? ` · ${provider.location.distanceKm.toFixed(1)} km`
-            : ''}
+          {distance ? ` · ${distance}` : ''}
         </Text>
       </View>
       {price ? (
@@ -158,7 +156,7 @@ export function ProviderCard({
           style={[
             theme.typography.bodySmall,
             {
-              color: health ? healthTheme.navy : theme.colors.primary,
+              color: clinicalStyle ? healthTheme.navy : theme.colors.primary,
               fontWeight: '700',
             },
           ]}
@@ -168,6 +166,25 @@ export function ProviderCard({
       ) : null}
     </ProviderCardLayout>
   );
+  const media = (
+    <ProviderCardMedia
+      providerId={provider.id}
+      key={`${provider.id}:${provider.introVideoUrl}:${provider.imageUrl}:${provider.fallbackImageUrl}`}
+      imageUrl={provider.imageUrl}
+      fallbackImageUrl={provider.fallbackImageUrl}
+      videoUrl={provider.introVideoUrl}
+      renderWithPhotoCredit={listing ? renderCard : undefined}
+      placeholder={listing ? (
+        <HealthcarePhotoPlaceholder hospital={provider.matchedCategoryId === 'health.hospitals' || provider.categoryIds?.includes('health.hospitals')} />
+      ) : undefined}
+      visible={visible}
+      active={previewActive}
+      name={provider.name}
+      onPreviewReady={handlePreviewReady}
+      onPreviewFailed={handlePreviewFailed}
+    />
+  );
+  return listing ? media : renderCard(media);
 }
 
 // Directory entries share the provider layout without claiming a marketplace identity.
@@ -179,6 +196,7 @@ export function ProviderCardLayout({
   accessibilityLabel,
   nameLines = 1,
   trailing,
+  listing = false,
   children,
 }: React.PropsWithChildren<{
   name: string;
@@ -188,6 +206,7 @@ export function ProviderCardLayout({
   accessibilityLabel?: string;
   nameLines?: number;
   trailing?: React.ReactNode;
+  listing?: boolean;
 }>) {
   const theme = useTheme();
   const content = (
@@ -199,7 +218,7 @@ export function ProviderCardLayout({
             style={[
               theme.typography.body,
               {
-                color: health ? healthTheme.navy : theme.colors.textPrimary,
+                color: health && !listing ? healthTheme.navy : theme.colors.textPrimary,
                 fontWeight: '700',
                 flex: 1,
               },
@@ -216,7 +235,18 @@ export function ProviderCardLayout({
   );
 
   let card;
-  if (health) {
+  if (listing) {
+    const surface = (
+      <View style={[styles.listing, { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong }]}>
+        {content}
+      </View>
+    );
+    card = onPress ? (
+      <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? `Open ${name} profile`}>
+        {surface}
+      </PressableScale>
+    ) : surface;
+  } else if (health) {
     const surface = (
       <Glass
         variant="health"
@@ -253,4 +283,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  listing: { padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14 },
 });

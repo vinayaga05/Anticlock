@@ -29,7 +29,11 @@ import { PressableScale } from '@/shared/components/PressableScale';
 import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { glassTokens } from '@/shared/theme/glassTokens';
 import { useAssistantStore } from '@/features/assistant/store/assistantStore';
-import { useAssistantChat } from '@/features/assistant/hooks/useAssistantChat';
+import { GENIE_CHOOSE_LOCATION, useAssistantChat } from '@/features/assistant/hooks/useAssistantChat';
+import { useGenieSearch } from '@/features/assistant/search/searchState';
+import { LocationPicker } from '@/shared/location/LocationPicker';
+import { restoreLocation } from '@/shared/location/locationData';
+import { locationLabel } from '@/shared/location/locationLabel';
 import { MessageThread } from '@/features/assistant/components/MessageThread';
 import { VoiceInput } from '@/features/assistant/components/VoiceInput';
 import { ToolProgressBanner } from '@/features/assistant/components/ToolProgressBanner';
@@ -69,6 +73,9 @@ export function AssistantBottomSheetHost() {
   const lastReply = [...messages].reverse().find(item => item.role === 'assistant' && !item.pending)?.content;
   const { sendMessage, interrupt } = useAssistantChat(navigation);
   const [draft, setDraft] = useState('');
+  const [locationOpen, setLocationOpen] = useState(false);
+  const activeSearch = useGenieSearch(state => state.report ?? state.requestedContext);
+  const searchPosition = useGenieSearch(state => state.position);
   const [sheetMounted, setSheetMounted] = useState(false);
   const dismissingRef = React.useRef(false);
 
@@ -88,6 +95,7 @@ export function AssistantBottomSheetHost() {
   const finishClose = useCallback(() => {
     setSheetMounted(false);
     setDraft('');
+    setLocationOpen(false);
     if (useAssistantStore.getState().open) {
       closeAssistant();
     }
@@ -308,6 +316,11 @@ export function AssistantBottomSheetHost() {
   };
 
   const handleQuickAction = (action: string) => {
+    if (action === GENIE_CHOOSE_LOCATION) {
+      Keyboard.dismiss();
+      setLocationOpen(true);
+      return;
+    }
     void sendMessage(action);
   };
 
@@ -432,6 +445,27 @@ export function AssistantBottomSheetHost() {
           />
         </Animated.View>
       </Animated.View>
+      {open && locationOpen ? (
+        <LocationPicker
+          title="Choose Genie search area"
+          current={restoreLocation({
+            district: activeSearch?.filters.district,
+            area: activeSearch?.filters.areaLabel,
+            locality: activeSearch?.filters.locality,
+            current: activeSearch?.filters.nearby,
+            radiusKm: activeSearch?.filters.radiusKm,
+            point: activeSearch?.filters.nearby ? searchPosition : undefined,
+          })}
+          allowBroaderArea
+          canSelect={node => node.kind !== 'ward'}
+          onClose={() => setLocationOpen(false)}
+          onSelect={selection => {
+            setLocationOpen(false);
+            const label = selection.source === 'gps' ? 'Search near me' : locationLabel(selection);
+            void sendMessage(label, selection);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

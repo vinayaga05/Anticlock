@@ -1,12 +1,15 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BusinessPublicationFee, PaymentPurchase } from '@anticlock/contracts';
+import { BUSINESS_PLANS, type PaymentPurchase } from '@anticlock/contracts';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import styles from './payments.module.css';
 
 type AdminPayment = Omit<PaymentPurchase, 'orderId'> & {
   environment: 'live' | 'test';
@@ -24,35 +27,6 @@ type Attempt = {
 
 const price = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
 const label = (value: string) => value.replaceAll('_', ' ');
-
-function BusinessFeeForm({ initial }: { initial: BusinessPublicationFee }) {
-  const cache = useQueryClient();
-  const [amount, setAmount] = useState(String(initial.amountPaise / 100));
-  const save = useMutation({
-    mutationFn: (input: BusinessPublicationFee) => apiFetch('/admin/payments/business-publication-fee', {
-      method: 'PUT', body: JSON.stringify(input),
-    }),
-    onSuccess: () => void cache.invalidateQueries({ queryKey: ['admin', 'business-publication-fee'] }),
-  });
-  const amountPaise = /^\d+(\.\d{1,2})?$/.test(amount.trim()) ? Math.round(Number(amount) * 100) : NaN;
-  const validFee = amountPaise === 0 || (amountPaise >= 100 && amountPaise <= 2147483647);
-  return (
-    <form className="card" onSubmit={event => {
-      event.preventDefault();
-      if (validFee) save.mutate({
-        amountPaise, appleProductId: initial.appleProductId, googleProductId: initial.googleProductId,
-      });
-    }}>
-      <h2>Business publication fee</h2>
-      <p>New listings use the fee configured here. Enter ₹0 for free publication or set a fee of at least ₹1.</p>
-      <label>Fee in INR <input required inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>{' '}
-      <p>Influencer listings use Razorpay checkout. The draft moves to the selected owner after Knock verifies payment. A zero fee assigns the owner immediately.</p>
-      <button className="btn secondary" disabled={save.isPending || !validFee}>Save fee</button>
-      {save.isSuccess ? <p role="status">Fee settings saved.</p> : null}
-      {save.isError ? <p role="alert">{save.error.message}</p> : null}
-    </form>
-  );
-}
 
 function RefundForm({ checkoutId, attempt }: { checkoutId: string; attempt: Attempt }) {
   const cache = useQueryClient();
@@ -113,8 +87,13 @@ function PaymentTimeline({ id }: { id: string }) {
     onSuccess: () => void cache.invalidateQueries({ queryKey: ['admin', 'payments'] }),
   });
   return (
-    <section aria-label="Payment timeline" className="card">
-      <button className="btn secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>Recheck status</button>
+    <section aria-label="Payment timeline" className={styles.timeline}>
+      <div className="toolbar">
+        <h3 className={styles.timelineTitle}>Payment timeline</h3>
+        <button type="button" className="btn secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+          <Icon name="refresh" size={15} /> Recheck status
+        </button>
+      </div>
       {recheck.isError || details.isError ? <p role="alert">{(recheck.error ?? details.error)?.message}</p> : null}
       {details.isLoading ? <p role="status">Loading payment history…</p> : null}
       {details.data?.attempts.length === 0 ? <p>No payment attempts yet.</p> : null}
@@ -140,11 +119,6 @@ function PaymentTimeline({ id }: { id: string }) {
 function Payments() {
   const { hasPermission } = useAuth();
   const authorized = hasPermission('orders.manage');
-  const businessFee = useQuery({
-    queryKey: ['admin', 'business-publication-fee'],
-    enabled: authorized,
-    queryFn: () => apiFetch<BusinessPublicationFee>('/admin/payments/business-publication-fee'),
-  });
   const [search, setSearch] = useState('');
   const [environment, setEnvironment] = useState('');
   const [kind, setKind] = useState('');
@@ -165,55 +139,79 @@ function Payments() {
     enabled: authorized,
     queryFn: ({ signal }) => apiFetch<{ payments: AdminPayment[]; nextOffset: number | null }>(`/admin/payments?${filters}`, { signal }),
   });
-  if (!authorized) return <p>You need Orders permissions to view payments.</p>;
+  if (!authorized) return <p className="notice error" role="alert">You need Orders permissions to view payments.</p>;
   return (
     <>
-      <div className="page-header"><h1 className="page-title">Payments</h1></div>
-      {businessFee.data ? <BusinessFeeForm initial={businessFee.data} /> : null}
-      {businessFee.isError ? <p role="alert">{businessFee.error.message}</p> : null}
-      <div className="card">
-        <label>Reference <input value={search} onChange={e => { setSearch(e.target.value); setOffset(0); }} placeholder="Knock or Razorpay ID" maxLength={128} /></label>{' '}
-        <label>Environment <select value={environment} onChange={e => { setEnvironment(e.target.value); setOffset(0); }}>
-          <option value="">All</option><option value="test">Test</option><option value="live">Live</option>
-        </select></label>{' '}
-        <label>Purchase <select value={kind} onChange={e => { setKind(e.target.value); setOffset(0); }}>
-          <option value="">All</option><option value="booking">Booking</option><option value="shop">Shop</option>
-          <option value="business_publication">Business publication</option>
-        </select></label>{' '}
-        <label>Status <select value={status} onChange={e => { setStatus(e.target.value); setOffset(0); }}>
-          <option value="">All</option>
-          {['creating', 'pending', 'expired', 'captured', 'free', 'refund_review', 'refund_failed'].map(value =>
-            <option key={value} value={value}>{label(value)}</option>)}
-        </select></label>{' '}
-        <label>From <input type="date" value={from} onChange={e => { setFrom(e.target.value); setOffset(0); }} /></label>{' '}
-        <label>To <input type="date" value={to} onChange={e => { setTo(e.target.value); setOffset(0); }} /></label>
+      <PageHeader icon="credit-card" tone="teal" title="Payments" />
+      <div className="page-stack">
+        <section className="card" aria-labelledby="payment-plans">
+          <h2 className="card-title" id="payment-plans">Business plans</h2>
+          <ul className={styles.plans}>
+            {Object.values(BUSINESS_PLANS).map(plan => (
+              <li key={plan.name}>
+                <span>{plan.name}</span><strong>{price(plan.amountPaise)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card filter-grid" aria-label="Payment filters">
+          <label className="field">Reference <input value={search} onChange={e => { setSearch(e.target.value); setOffset(0); }} placeholder="Knock or Razorpay ID" maxLength={128} /></label>
+          <label className="field">Environment <select value={environment} onChange={e => { setEnvironment(e.target.value); setOffset(0); }}>
+            <option value="">All</option><option value="test">Test</option><option value="live">Live</option>
+          </select></label>
+          <label className="field">Purchase <select value={kind} onChange={e => { setKind(e.target.value); setOffset(0); }}>
+            <option value="">All</option><option value="booking">Booking</option><option value="shop">Shop</option>
+            <option value="business_publication">Business publication</option>
+          </select></label>
+          <label className="field">Status <select value={status} onChange={e => { setStatus(e.target.value); setOffset(0); }}>
+            <option value="">All</option>
+            {['creating', 'pending', 'expired', 'captured', 'free', 'refund_review', 'refund_failed'].map(value =>
+              <option key={value} value={value}>{label(value)}</option>)}
+          </select></label>
+          <label className="field">From <input type="date" value={from} onChange={e => { setFrom(e.target.value); setOffset(0); }} /></label>
+          <label className="field">To <input type="date" value={to} onChange={e => { setTo(e.target.value); setOffset(0); }} /></label>
+        </section>
+        {query.isLoading ? <p className="notice" role="status">Loading payments…</p> : null}
+        {query.isError ? <p className="notice error" role="alert">{query.error.message}</p> : null}
+        {query.data?.payments.length === 0 ? <p className="notice">No matching payments.</p> : null}
+        {query.data?.payments.map(payment => (
+          <article className="card" key={payment.checkoutId}>
+            <div className={styles.paymentHeading}>
+              <div><h2 className="card-title">{payment.title}</h2><span className="muted">{new Date(payment.createdAt).toLocaleString('en-IN')}</span></div>
+              <strong className={styles.amount}>{price(payment.amountPaise)}</strong>
+            </div>
+            <div className="actions">
+              <span className="badge" data-tone={payment.environment === 'test' ? 'warning' : 'success'}>{payment.environment}</span>
+              <span className="badge">{label(payment.status)}</span>
+              <span className="badge">{label(payment.fulfillment)}</span>
+            </div>
+            <dl className={styles.references}>
+              <div><dt>Knock</dt><dd>{payment.reference} · {payment.receipt}</dd></div>
+              <div><dt>Razorpay</dt><dd>{payment.orderId ?? 'Order pending'}{payment.paymentReference ? ` · ${payment.paymentReference}` : ''}</dd></div>
+              <div><dt>Refund</dt><dd>{label(payment.refundStatus)}{payment.issue ? ` · ${label(payment.issue)}` : ''}{payment.failures ? ` · ${payment.failures} failed checks` : ''}</dd></div>
+            </dl>
+            <div className="actions">
+              {payment.fulfillment === 'fulfilled' && payment.purchaseStatus !== 'draft' ? (
+                <Link className="btn secondary" href={payment.kind === 'booking' ? `/bookings/${payment.purchaseId}/settlements`
+                  : payment.kind === 'business_publication' ? `/providers/${payment.purchaseId}` : '/shop/orders'}>
+                  {payment.kind === 'booking' ? 'Related booking'
+                    : payment.kind === 'business_publication' ? 'Business review' : 'Shop orders'}
+                </Link>
+              ) : null}
+              <button type="button" className="btn secondary" aria-expanded={expanded === payment.checkoutId}
+                onClick={() => setExpanded(expanded === payment.checkoutId ? undefined : payment.checkoutId)}>
+                <Icon name="clock" size={16} />
+                {expanded === payment.checkoutId ? 'Hide timeline' : 'View timeline'}
+              </button>
+            </div>
+            {expanded === payment.checkoutId ? <PaymentTimeline id={payment.checkoutId} /> : null}
+          </article>
+        ))}
+        {offset > 0 || query.data?.nextOffset != null ? <nav className="actions" aria-label="Payment pages">
+          {offset > 0 ? <button type="button" className="btn secondary" onClick={() => setOffset(offset - 30)}>Previous</button> : null}
+          {query.data?.nextOffset != null ? <button type="button" className="btn secondary" onClick={() => setOffset(query.data!.nextOffset!)}>Next</button> : null}
+        </nav> : null}
       </div>
-      {query.isLoading ? <p role="status">Loading payments…</p> : null}
-      {query.isError ? <p role="alert">{query.error.message}</p> : null}
-      {query.data?.payments.length === 0 ? <p>No matching payments.</p> : null}
-      {query.data?.payments.map(payment => (
-        <article className="card" key={payment.checkoutId}>
-          <h2>{payment.title} · {price(payment.amountPaise)}</h2>
-          <p>{payment.environment} · {label(payment.status)} · {label(payment.fulfillment)} · {new Date(payment.createdAt).toLocaleString('en-IN')}</p>
-          <p>Knock {payment.reference} · {payment.receipt}</p>
-          <p>Razorpay {payment.orderId ?? 'order pending'} {payment.paymentReference ? `· ${payment.paymentReference}` : ''}</p>
-          <p>Refund {label(payment.refundStatus)}{payment.issue ? ` · ${label(payment.issue)}` : ''}{payment.failures ? ` · ${payment.failures} failed checks` : ''}</p>
-          {payment.fulfillment === 'fulfilled' ? (
-            <Link href={payment.kind === 'booking' ? `/bookings/${payment.purchaseId}/settlements`
-              : payment.kind === 'business_publication' ? `/providers/${payment.purchaseId}` : '/shop/orders'}>
-              {payment.kind === 'booking' ? 'Related booking'
-                : payment.kind === 'business_publication' ? 'Business review' : 'Shop orders'}
-            </Link>
-          ) : null}{' '}
-          <button className="btn secondary" aria-expanded={expanded === payment.checkoutId}
-            onClick={() => setExpanded(expanded === payment.checkoutId ? undefined : payment.checkoutId)}>
-            {expanded === payment.checkoutId ? 'Hide timeline' : 'View timeline'}
-          </button>
-          {expanded === payment.checkoutId ? <PaymentTimeline id={payment.checkoutId} /> : null}
-        </article>
-      ))}
-      {offset > 0 ? <button className="btn secondary" onClick={() => setOffset(offset - 30)}>Previous</button> : null}{' '}
-      {query.data?.nextOffset != null ? <button className="btn secondary" onClick={() => setOffset(query.data!.nextOffset!)}>Next</button> : null}
     </>
   );
 }

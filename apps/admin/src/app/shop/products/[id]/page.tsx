@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -102,7 +103,7 @@ function ReviewDetails() {
         <Icon name="arrow-left" /> Back to products
       </Link>
       <div className="page-header">
-        <h1 className="page-title">{product?.name ?? 'Product review'}</h1>
+        <PageTitle icon="box" tone="amber" title={product?.name ?? 'Product review'} />
         {product ? (
           <span
             className="badge"

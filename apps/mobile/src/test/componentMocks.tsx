@@ -50,6 +50,14 @@ export const safeAreaModule = {
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 };
 
+/** Screen adapter tests can drive a location choice independently of the picker UI. */
+export const locationPickerModule = {
+  LocationPicker: ({ pickerRef, ...props }: any) => {
+    React.useImperativeHandle(pickerRef, () => ({ requestBack: props.onClose }));
+    return React.createElement('location-picker', props, props.footer);
+  },
+};
+
 /** First element carrying this testID (composite before host). */
 export function byTestId(
   renderer: { root: { findAll: (predicate: (node: any) => boolean) => any[] } },

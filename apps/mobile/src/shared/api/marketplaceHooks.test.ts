@@ -15,7 +15,7 @@ import { routeForNotification } from '@/shared/navigation/rootNavigation';
 
 describe('marketplace mapping', () => {
   it('maps an approved business card onto the provider card shape', () => {
-    const provider = mapMarketplaceCard({
+    const card: Parameters<typeof mapMarketplaceCard>[0] = {
       id: '0b9a2f7e-3d4c-4a5b-9c8d-7e6f5a4b3c2d',
       name: 'Lotus Yoga',
       providerKind: 'business',
@@ -41,7 +41,8 @@ describe('marketplace mapping', () => {
       closingTime: '20:00',
       verified: true,
       createdAt: '2026-10-08T00:00:00.000Z',
-    });
+    };
+    const provider = mapMarketplaceCard(card);
     expect(provider).toMatchObject({
       name: 'Lotus Yoga',
       type: 'Yoga',
@@ -57,6 +58,18 @@ describe('marketplace mapping', () => {
     });
     expect(isMarketplaceProviderId(provider.id)).toBe(true);
     expect(isMarketplaceProviderId('prov-doc-remya')).toBe(false);
+
+    const training = { id: 'fitness.training', name: 'Personal training', treeId: 'fitness', actionType: 'class_booking' };
+    const pilates = { id: 'fitness.pilates', name: 'Pilates', treeId: 'fitness', actionType: 'class_booking' };
+    expect(mapMarketplaceCard({
+      ...card,
+      categoryIds: ['fitness.yoga', training.id, pilates.id],
+      categories: [...card.categories, training, pilates],
+      matchedCategoryId: training.id,
+    })).toMatchObject({
+      type: 'Personal training',
+      subtitle: 'Personal training · Pilates · Chennai',
+    });
   });
 
   it('routes provider application notifications to the status screen', () => {

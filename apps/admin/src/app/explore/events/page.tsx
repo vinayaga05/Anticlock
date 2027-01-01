@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ExploreEvent, ExploreReviewRequest } from '@anticlock/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -59,7 +60,7 @@ export default function EventReviewPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Event review</h1></div>
+      <PageHeader icon="ticket" tone="rose" title="Event review" />
       {reviewed && <p className="notice success" role="status">{reviewed.title} · {reviewed.reviewStatus.replaceAll('_', ' ')}. {visibility}</p>}
       <div className="toolbar" style={{ justifyContent: 'flex-start' }}>
         {FILTERS.map(item => <button key={item} type="button" className={status === item ? 'btn' : 'btn secondary'} aria-pressed={status === item} onClick={() => setStatus(item)}>{item.replaceAll('_', ' ')}</button>)}

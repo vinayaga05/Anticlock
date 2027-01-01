@@ -6,9 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminDoctorPage, AdminDoctorOptions } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import styles from './doctors.module.css';
+import styles from '@/components/DirectoryWorkspace.module.css';
 
 const limit = 25;
 const filterKeys = ['q', 'district', 'ward', 'source', 'visibility', 'location'] as const;
@@ -55,13 +56,16 @@ function Doctors() {
   const counts = options.data?.counts;
   return <div className={styles.workspace}>
     <header className={styles.heading}>
-      <div><h1 className="page-title">Doctors</h1>
+      <div><PageTitle icon="heart" tone="teal" title="Doctors" />
         <p className="muted">Fetched doctor records used in Needs → Health → Doctors.</p>
       </div>
       <Link className="btn secondary" href="/provider-discovery">Provider Discovery</Link>
     </header>
     {!canRead ? <p className="notice error" role="alert">You don’t have permission to view doctors.</p> : <>
-      <p className="notice">These are existing directory records. All carry the Unverified tag. Registration districts may describe historical registered addresses. Hospital affiliations require confirmation of outpatient availability.</p>
+      {options.data?.sources.includes('OpenStreetMap contributors') && (
+        <p className="muted"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · ODbL 1.0</a></p>
+      )}
+      <p className="notice">Records are unverified. Registration districts may be historical. Confirm outpatient availability with the hospital.</p>
       <div className={styles.summary} aria-label="Doctor directory totals">
         {([
           ['Stored records', counts?.total], ['Shown in mobile directory', counts?.published],
@@ -74,12 +78,12 @@ function Doctors() {
       <form key={filterKeys.map(key => values[key]).join('|')} className="card" onSubmit={apply} aria-label="Doctor filters">
         <div className={styles.filters}>
           <label>Search<input type="search" name="q" maxLength={150} defaultValue={values.q} placeholder="Doctor name or TNMC number" /></label>
-          <label>District<select aria-label="District" name="district" defaultValue={values.district}><option value="">All districts</option>
+          <label>District<select key={options.data ? 'districts' : 'loading-districts'} aria-label="District" name="district" defaultValue={values.district}><option value="">All districts</option>
             {values.district && !options.data?.districts.includes(values.district) && <option value={values.district}>{values.district}</option>}
-            {options.data?.districts.map(value => <option key={value}>{value}</option>)}
+            {options.data?.districts.map(value => <option key={value} value={value}>{value === 'Puducherry' ? 'Puducherry (Pondicherry)' : value}</option>)}
           </select></label>
           <label>Ward number or LGD code<input name="ward" maxLength={100} defaultValue={values.ward} placeholder="e.g. 138 or 2003" /></label>
-          <label>Source<select aria-label="Source" name="source" defaultValue={values.source}><option value="">All sources</option>
+          <label>Source<select key={options.data ? 'sources' : 'loading-sources'} aria-label="Source" name="source" defaultValue={values.source}><option value="">All sources</option>
             {values.source && !options.data?.sources.includes(values.source) && <option value={values.source}>{values.source}</option>}
             {options.data?.sources.map(value => <option key={value}>{value}</option>)}
           </select></label>

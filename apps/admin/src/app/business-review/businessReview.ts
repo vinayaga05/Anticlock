@@ -1,3 +1,5 @@
+import { BUSINESS_PLANS, type BusinessPlanId } from '@anticlock/contracts';
+
 export const reviewStatuses = {
   draft: 'Draft',
   pending_review: 'Pending admin review',
@@ -26,6 +28,7 @@ export type BusinessReviewRow = {
   ownerStatus: 'selected' | 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked' | 'not_required';
   influencerStatus: 'pending' | 'confirmed' | 'not_required';
   paymentStatus: 'not_required' | 'required' | 'verified';
+  businessPlanId?: BusinessPlanId | null;
   paymentAmountPaise: number;
   visibility: 'private' | 'public';
   reviewStatus: ReviewStatus;
@@ -65,6 +68,7 @@ export function readableStatus(value: string) {
 
 export function paymentLabel(row: BusinessReviewRow) {
   if (row.paymentStatus === 'not_required') return 'No fee required';
-  const amount = formatMoney(row.paymentAmountPaise);
+  const label = row.businessPlanId ? BUSINESS_PLANS[row.businessPlanId].name + ' · ' : '';
+  const amount = label + formatMoney(row.paymentAmountPaise);
   return row.paymentStatus === 'verified' ? `Verified · ${amount}` : `Waiting for payment · ${amount}`;
 }

@@ -1,0 +1,27 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/datta07/INDIAN-SHAPEFILES/master/STATES/PUDUCHERRY/PUDUCHERRY_DISTRICTS.geojson",
+    "file": "districts.geojson",
+    "retrievedAt": "2026-12-30T16:37:29.395201+00:00",
+    "sha256": "d84af92b67a3b04c24b62015c7d3e97011bc3495e59423da4141cd425a095a57",
+    "bytes": 201099,
+    "ok": true
+  },
+  {
+    "url": "https://api.anticlock.online/v1/catalog/categories",
+    "file": "taxonomy-live.json",
+    "retrievedAt": "2026-12-30T16:37:29.771277+00:00",
+    "sha256": "bdb2df204092ab80c78047439af90c22d329eba7fda79ecf8ee89a3932789c31",
+    "bytes": 21733,
+    "ok": true
+  },
+  {
+    "url": "https://overpass-api.de/api/interpreter",
+    "file": "services.json",
+    "retrievedAt": "2026-12-30T16:37:59.754631+00:00",
+    "sha256": "31b338d7c25a0ed08137c08b2596783be8b182ad71e145c99f053e46efeca6a1",
+    "bytes": 1354230,
+    "ok": true,
+    "querySha256": "f2fb6feac637e4a9a98f3f14ca822965cb6f521880a9f5faf94a745c7d6fb2a7"
+  }
+]

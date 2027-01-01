@@ -19,6 +19,7 @@ import {
   type ProviderKycUploadRequest,
   type ProviderMediaPreview,
   type SetProviderApplicationServicesRequest,
+  type ShopApplicationDraft,
   type UpdateProviderApplicationRequest,
 } from '@anticlock/contracts';
 import { db } from '../db/client.js';
@@ -28,6 +29,7 @@ import {
   mediaUsages,
   mobileUserRoles,
   mobileUsers,
+  productCategories,
   providerApplicationDocuments,
   providerApplicationServices,
   providerApplications,
@@ -61,7 +63,7 @@ import { checkouts } from '../payments/paymentSchema.js';
 import { businessReferralEarnings } from '../db/businessReferralSchema.js';
 import {
   assertReferralDraftEditable, hasReferralDraftProgress, findBusinessDuplicates, hideBusinessListing, isPublicationOwnerActive, loadReferralReviewSnapshot, lockListingDecisions,
-  notifyBusinessReferral, publicationBlockers, publicationFee, summarizePublication,
+  notifyBusinessReferral, publicationBlockers, paymentStatus, summarizePublication,
 } from './businessPublication.js';
 
 type ApplicationRow = typeof providerApplications.$inferSelect;
@@ -223,7 +225,38 @@ function profileMediaIds(commonPayload: Record<string, unknown>) {
   return { images, videos };
 }
 
+function shopProfile({ identity, location }: ShopApplicationDraft) {
+  return {
+    basic: {
+      providerName: identity.name, contactPerson: identity.contactPerson, mobile: identity.mobile, email: identity.email,
+    },
+    profile: { description: identity.description },
+    location: {
+      address: location.address, city: location.city, area: location.area, pincode: location.pincode,
+      latitude: location.latitude, longitude: location.longitude, pinConfirmed: location.pinConfirmed,
+    },
+    availability: { workingDays: location.workingDays, openingTime: location.openingTime, closingTime: location.closingTime },
+  };
+}
+
 async function buildReadiness(row: ApplicationRow, categoryIds: string[], dbReader: ApplicationReader = db) {
+  if (row.businessType === 'ECOMMERCE_SELLER') {
+    const { identity, location } = ShopApplicationDraftSchema.parse(row.shopDraft ?? {});
+    const [category] = identity.categoryId ? await dbReader.select({ id: productCategories.id }).from(productCategories)
+      .where(and(eq(productCategories.id, identity.categoryId), eq(productCategories.status, 'published'))) : [];
+    const checks = [
+      ['name', 'Enter the shop name.', identity.name],
+      ['contactPerson', 'Enter the contact person.', identity.contactPerson],
+      ['mobile', 'Enter a valid contact number.', /^\+?[\d ()-]{7,20}$/.test(identity.mobile) && identity.mobile.replace(/\D/g, '').length >= 7],
+      ['categoryId', 'Choose a published shop category.', category],
+      ['pinConfirmed', 'Confirm the shop address and map pin.', location.pinConfirmed && location.city],
+      ['fulfilment', 'Choose a fulfilment method.', location.fulfilment.length],
+    ] as const;
+    const missing = checks.filter(([, , present]) => !present).map(([key, message]) => ({
+      key, message, label: message, sectionId: 'shop', reason: 'required' as const,
+    }));
+    return { complete: !missing.length, requiredCount: checks.length, completedCount: checks.length - missing.length, missing };
+  }
   const docs = await getDocuments(row.id, row.mobileUserId, dbReader);
   const hasAadhaar = Boolean(await getAadhaarMasked(row.id, row.mobileUserId, dbReader));
   if (!categoryIds.length) {
@@ -335,7 +368,7 @@ export class ProviderApplicationService {
     const commonPayload = (row.commonPayload ?? {}) as Record<string, unknown>;
     let readiness: ProviderApplicationDetail['readiness'];
     try {
-      readiness = row.businessType === 'ECOMMERCE_SELLER' ? undefined : await buildReadiness(row, categoryIds);
+      readiness = await buildReadiness(row, categoryIds);
     } catch {
       readiness = undefined;
     }
@@ -443,7 +476,7 @@ export class ProviderApplicationService {
       if (!editableStatuses.has(row.status)) throw appError('This application is not editable.', 'invalid_status', 409);
       if (row.revision !== expectedRevision) throw appError('This draft changed on another device. Reload before saving.', 'revision_conflict', 409);
       await tx.update(providerApplications).set({ shopDraft: draft,
-        commonPayload: { ...row.commonPayload, basic: { providerName: draft.identity.name } },
+        commonPayload: shopProfile(draft),
         revision: row.revision + 1, updatedAt: new Date(),
       }).where(eq(providerApplications.id, applicationId));
     });
@@ -659,7 +692,6 @@ export class ProviderApplicationService {
   async submitApplication(mobileUserId: string, applicationId: string, workflowRevision?: string) {
     const row = await db.transaction(async tx => {
       const locked = await this.requireLockedApplication(tx, mobileUserId, applicationId);
-      if (locked.businessType === 'ECOMMERCE_SELLER') throw appError('Your shop draft is saved. Seller verification and payment must be completed before submission.', 'seller_submission_unavailable', 409);
       if (locked.submissionSource === 'influencer' && locked.ownerInviteState !== 'accepted') {
         throw appError('The selected owner receives this draft after the influencer publication payment is verified.', 'owner_assignment_pending', 409);
       }
@@ -681,7 +713,7 @@ export class ProviderApplicationService {
           readiness.missing,
         );
       }
-      const fee = await publicationFee(tx, locked);
+      if (paymentStatus(locked) === 'required') throw appError('Choose a business plan and complete payment before submitting.', 'payment_required', 409);
       const [submitted] = await tx.update(providerApplications)
         // The previous review cycle's feedback is answered by resubmission;
         // the audit log retains it for reviewers.
@@ -689,10 +721,11 @@ export class ProviderApplicationService {
           status: 'pending_review',
           providerKind: 'business',
           submittedAt: new Date(),
+          // Drafts saved before shop submission was available only projected the name.
+          ...(locked.shopDraft ? { commonPayload: shopProfile(locked.shopDraft) } : {}),
           updatedAt: new Date(),
           infoRequestMessage: null,
           reviewNotes: null,
-          publicationAmountPaise: fee,
         })
         .where(eq(providerApplications.id, applicationId)).returning();
       return this.publishPending(tx, submitted!, categoryIds);
@@ -1110,7 +1143,7 @@ export class ProviderApplicationService {
     return this.getApplicationAdmin(applicationId);
   }
 
-  async referralReadiness(tx: ApplicationTransaction, row: ApplicationRow) {
+  async applicationReadiness(tx: ApplicationTransaction, row: ApplicationRow) {
     return buildReadiness(row, await getCategoryIds(row.id, tx), tx);
   }
 
@@ -1197,6 +1230,13 @@ export class ProviderApplicationService {
       throw appError('Service details are incomplete.', 'application_incomplete', 400);
     }
     const publishedCommon = withoutPrivateBusinessDetails(common);
+    if (row.shopDraft) {
+      const { name, contactMethods } = row.shopDraft.identity;
+      publishedCommon.basic = {
+        providerName: name,
+        ...(contactMethods.some(method => method === 'phone' || method === 'whatsapp') ? { mobile: basic.mobile } : {}),
+      };
+    }
     if (workflow) {
       publishedCommon.basic = { providerName: basic.providerName };
     }
@@ -1270,6 +1310,7 @@ export class ProviderApplicationService {
       .values({ providerId, mobileUserId: row.mobileUserId, role: 'owner' })
       .onConflictDoNothing();
 
+    if (row.businessType === 'ECOMMERCE_SELLER') return providerId!;
     const pricing = pilot ? pilot.price :
       typeof services.pricingStartsAt === 'number' ? Math.round(services.pricingStartsAt) : null;
     await tx.delete(providerServiceOfferings).where(and(

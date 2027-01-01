@@ -89,7 +89,7 @@ export function FloatingAssistantButton() {
   const { width, height } = useWindowDimensions();
   const enabled = useAssistantStore(s => s.enabled &&
     s.currentScreen !== 'ProfileClips' && s.currentScreen !== 'ProviderVideos' &&
-    s.currentScreen !== 'ClipUpload' && s.currentScreen !== 'FollowSuggestions' &&
+    s.currentScreen !== 'ClipUpload' && s.currentScreen !== 'ClipComposer' && s.currentScreen !== 'FollowSuggestions' &&
     !CHAT_SCREENS.has(s.currentScreen ?? ''));
   const onClipsTab = useAssistantStore(s => s.currentScreen === 'PlayFeed');
   const dockInHeader = useAssistantStore(s => Platform.OS === 'android' &&

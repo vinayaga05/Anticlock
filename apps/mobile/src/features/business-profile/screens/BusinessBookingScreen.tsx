@@ -12,6 +12,9 @@ import type { RootStackParamList } from '@/shared/navigation/types';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { getApiToken, ApiError } from '@/shared/api/client';
 import { Button } from '@/shared/components/Button';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { addressInArea, locationLabel } from '@/shared/location/locationLabel';
+import type { LocationSelection } from '@/shared/location/locationData';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { isBookingCreditError, useBookingCredits } from '@/shared/api/bookingHooks';
@@ -56,6 +59,7 @@ export function BusinessBookingScreen() {
   const [startsAt, setStartsAt] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [address, setAddress] = useState('');
+  const [visitArea, setVisitArea] = useState<LocationSelection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [pending, setPending] = useState(false);
@@ -153,11 +157,12 @@ export function BusinessBookingScreen() {
       setError('Select an available service, date and time.');
       return;
     }
-    if (mode === 'home' && !address.trim()) {
+    const visitAddress = addressInArea(address, visitArea);
+    if (mode === 'home' && !visitAddress) {
       setError('Enter the address for your home visit.');
       return;
     }
-    if (notes.trim().length > 1000 || address.trim().length > 500) {
+    if (notes.trim().length > 1000 || visitAddress.length > 500) {
       setError('Keep notes under 1,000 characters and the address under 500.');
       return;
     }
@@ -188,7 +193,7 @@ export function BusinessBookingScreen() {
           serviceTitle: service.title,
           locationLabel:
             mode === 'home'
-              ? address.trim()
+              ? visitAddress
               : mode === 'online'
               ? 'Online'
               : [business.location.address, business.location.city]
@@ -470,16 +475,20 @@ export function BusinessBookingScreen() {
               </WorkspaceCard>
               <WorkspaceCard title="Your request">
                 {mode === 'home' ? (
-                  <WorkspaceField
-                    label="Service address"
-                    value={address}
-                    onChangeText={value => {
-                      if (!submitting.current) setAddress(value);
-                    }}
-                    disabled={pending}
-                    maxLength={500}
-                    multiline
-                  />
+                  <>
+                    <LocationPickerButton label={visitArea ? locationLabel(visitArea) : 'Choose visit area'}
+                      title="Home visit area" current={visitArea} disabled={pending} onSelect={setVisitArea} />
+                    <WorkspaceField
+                      label="Service address"
+                      value={address}
+                      onChangeText={value => {
+                        if (!submitting.current) setAddress(value);
+                      }}
+                      disabled={pending}
+                      maxLength={500}
+                      multiline
+                    />
+                  </>
                 ) : null}
                 <WorkspaceField
                   label="Notes for the business"

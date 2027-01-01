@@ -15,10 +15,12 @@ export type ServiceDirectoryFilters = {
   lat?: number;
   lng?: number;
 };
-export function useServiceDirectory(filters: ServiceDirectoryFilters) {
+export function useServiceDirectory(filters: ServiceDirectoryFilters, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: ['service-directory', filters],
-    gcTime: filters.lat != null ? 0 : undefined,
+    gcTime: 0,
+    meta: { persist: false },
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({

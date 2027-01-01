@@ -1,256 +1,270 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+  ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, PanResponder,
+  Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
-import Video from 'react-native-video';
+import Animated, { FadeInDown, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
-import { GlassFill, GlassIconButton, HIT } from '@/features/reels/ui/GlassIconButton';
-import {
-  musicPlaybackSource,
-  useMusicLibraryQuery,
-} from '@/features/reels/music/musicTracks';
-import { formatClock, type MusicTrackOption } from './clipEditModel';
+import { storage } from '@/shared/services/storage';
+import { useMusicLibraryQuery } from '../music/musicTracks';
+import { audioKey, audioPages, clipSound, isCatalogAudio, type AudioChoice } from '../music/audioPicker';
+import { importAudio, type AudioImportKind } from '../music/importAudio';
+import { AudioArtwork, ImportIcon } from './AudioArtwork';
+import { AudioBrowser } from './AudioBrowser';
+import { ClipPreview } from './ClipPreview';
+import { withClipAudio, type ClipEditState, type MusicTrackOption } from './clipEditModel';
 
 type Props = {
-  visible: boolean;
-  selectedId: string | null;
-  onSelect: (track: MusicTrackOption) => void;
-  onRemove: () => void;
-  onClose: () => void;
+  edit: ClipEditState;
+  thumbnail?: string;
+  profileId?: string;
+  paused: boolean;
+  onApply(edit: ClipEditState): void;
+  onClose(): void;
 };
 
-const ART_TINTS = ['#6d4aff', '#ff4d7d', '#0047AB', '#f59e0b', '#3b82f6', '#a855f7'];
-
-function tintFor(id: string) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) % 1000003;
-  return ART_TINTS[Math.abs(hash) % ART_TINTS.length];
-}
-
-function Artwork({ track }: { track: MusicTrackOption }) {
-  if (track.artwork != null) {
-    const source = typeof track.artwork === 'number' ? track.artwork : { uri: track.artwork };
-    return <Image source={source} style={styles.art} />;
+function readKeys(key: string | undefined): string[] {
+  if (!key) return [];
+  try {
+    const data: unknown = JSON.parse(storage.getString(key) ?? '[]');
+    return Array.isArray(data) ? data.filter(item => typeof item === 'string') : [];
+  } catch {
+    return [];
   }
-  return (
-    <View style={[styles.art, { backgroundColor: tintFor(track.id) }]}>
-      <AppIcon name="music" size={20} color="#fff" strokeWidth={2} />
-    </View>
-  );
 }
 
-export function MusicPickerSheet({ visible, selectedId, onSelect, onRemove, onClose }: Props) {
+export function MusicPickerSheet({ edit, profileId, thumbnail, paused, onApply, onClose }: Props) {
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const library = useMusicLibraryQuery(visible);
-  const [previewing, setPreviewing] = useState<MusicTrackOption | null>(null);
+  const library = useMusicLibraryQuery(true);
+  const savedKey = profileId && `clip.audio.saved.${profileId}`;
+  const recentKey = profileId && `clip.audio.recent.${profileId}`;
+  const [saved, setSaved] = useState(() => readKeys(savedKey));
+  const [recent, setRecent] = useState(() => readKeys(recentKey));
+  const [imports, setImports] = useState<MusicTrackOption[]>(() =>
+    edit.music?.track.source === 'import' ? [edit.music.track] : []);
+  const [current, setCurrent] = useState<AudioChoice | null>(edit.music?.track ?? null);
+  const [playing, setPlaying] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [query, setQuery] = useState('');
-  const tracks = useMemo(() => library.data?.tracks ?? [], [library.data]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return tracks;
-    return tracks.filter(
-      track =>
-        track.title.toLowerCase().includes(q) ||
-        (track.artist ?? '').toLowerCase().includes(q),
-    );
-  }, [query, tracks]);
-  const failed = Boolean(library.data?.remoteFailed || library.isError);
+  const [searching, setSearching] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const searchRef = useRef<TextInput>(null);
+  const original = useMemo(() => clipSound(edit, thumbnail), [edit, thumbnail]);
+  const pages = useMemo(() => audioPages(library.data?.tracks ?? [], original, imports, saved, recent),
+    [library.data, original, imports, saved, recent]);
+  const selected = current?.source === 'original' ? null : current;
+  const preview = useMemo(() => withClipAudio(edit, selected), [edit, selected]);
+  const currentKey = current && audioKey(current);
+  const latestKey = useRef(currentKey);
+  latestKey.current = currentKey;
 
-  const close = () => {
-    setPreviewing(null);
+  const compact = height < 480;
+  const full = searching || expanded || compact;
+  const top = Math.max(insets.top, 12);
+  const previewHeight = Math.max(0, height * 0.352 - top - 16);
+  const source = edit.sources[0];
+  const aspect = source?.width && source?.height ? source.width / source.height : 9 / 16;
+  const stageStyle = useAnimatedStyle(() => ({
+    height: withTiming(full ? 0 : previewHeight + 16, { duration: 240 }),
+    opacity: withTiming(full ? 0 : 1, { duration: 180 }),
+  }));
+
+  const cancelSearch = () => {
+    searchRef.current?.blur();
+    Keyboard.dismiss();
     setQuery('');
-    onClose();
+    setSearching(false);
+  };
+  const dismiss = () => {
+    if (searching) cancelSearch();
+    else if (expanded) setExpanded(false);
+    else onClose();
+  };
+  const drag = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6,
+    onPanResponderRelease: (_, g) => {
+      if (g.dy > 32) dismiss();
+      if (g.dy < -32) setExpanded(true);
+    },
+  });
+
+  const toggleSave = (item: AudioChoice) => {
+    if (!savedKey || !isCatalogAudio(item)) return;
+    const key = audioKey(item);
+    const next = saved.includes(key) ? saved.filter(id => id !== key) : [key, ...saved];
+    storage.set(savedKey, JSON.stringify(next));
+    setSaved(next);
+  };
+  const audition = (item: AudioChoice) => {
+    const key = audioKey(item);
+    if (searching) cancelSearch();
+    if (key === currentKey) {
+      setPlaying(value => !value);
+      return;
+    }
+    setCurrent(item);
+    setReady(item.source === 'original');
+    setPlaying(true);
+    if (recentKey && isCatalogAudio(item)) {
+      const history = [key, ...recent.filter(id => id !== key)].slice(0, 8);
+      storage.set(recentKey, JSON.stringify(history));
+      setRecent(history);
+    }
   };
 
+  const loadImport = async (kind: AudioImportKind) => {
+    setImporting(true);
+    try {
+      const track = await importAudio(kind);
+      if (track) {
+        setImports(items => [track, ...items]);
+        audition(track);
+      }
+    } catch (error) {
+      Alert.alert('Import audio', error instanceof Error ? error.message : 'Try a different file.');
+    } finally {
+      setImporting(false);
+    }
+  };
+  const chooseImport = () => Alert.alert('Import audio', 'Choose audio you have permission to use.', [
+    { text: 'From a video', onPress: () => void loadImport('video') },
+    { text: 'From Files', onPress: () => void loadImport('file') },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
+
+  const failed = () => {
+    if (!currentKey || latestKey.current !== currentKey) return;
+    latestKey.current = null;
+    setReady(false);
+    setCurrent(null);
+    if (selected?.source === 'import') setImports(items => items.filter(item => item.id !== selected.id));
+    Alert.alert('Audio unavailable', 'Try another track or import a playable file.');
+  };
+  const loaded = (durationMs: number) => {
+    if (!selected || currentKey !== latestKey.current) return;
+    if (!Number.isFinite(durationMs) || durationMs <= 0) return failed();
+    if (selected.source === 'import' && selected.durationMs !== durationMs) {
+      const measured = { ...selected, durationMs };
+      setCurrent(measured);
+      setImports(items => items.map(item => item.id === selected.id ? measured : item));
+    }
+    setReady(true);
+  };
+
+  const bottom = searching ? 8 : Math.max(insets.bottom, 10);
+  const stopped = !playing || paused || importing;
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Close music" />
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <GlassFill radius={0} tint="rgba(14,14,16,0.82)" androidTint="#141416" />
-        <View style={styles.grabber} />
-        <View style={styles.searchRow}>
-          <View style={styles.search}>
-            <AppIcon name="search" size={17} color="rgba(255,255,255,0.6)" strokeWidth={2} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search"
-              placeholderTextColor="rgba(255,255,255,0.45)"
-              style={styles.searchInput}
-              returnKeyType="search"
-              autoCorrect={false}
-              accessibilityLabel="Search music"
-              selectionColor="#fff"
+    <Modal visible animationType="slide" onRequestClose={dismiss} statusBarTranslucent navigationBarTranslucent>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.root, { paddingTop: top }]} onAccessibilityEscape={dismiss}>
+        <Animated.View style={[styles.stage, stageStyle]} accessibilityElementsHidden={full}
+          importantForAccessibility={full ? 'no-hide-descendants' : 'auto'}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close music" />
+          <View style={[styles.preview, { height: previewHeight, width: Math.min(width - 32, previewHeight * aspect) }]}>
+            <ClipPreview
+              sources={edit.sources} trimStartMs={edit.trimStartMs} trimEndMs={edit.trimEndMs}
+              annotation={edit.annotation} originalVolume={current ? preview.originalVolume : 0}
+              music={preview.music} paused={stopped} onTogglePlayback={() => setPlaying(!playing)}
+              onMusicLoad={loaded} onMusicError={failed}
             />
-            {query ? (
-              <PressableScale onPress={() => setQuery('')} accessibilityLabel="Clear search" style={styles.clear}>
-                <AppIcon name="close" size={15} color="rgba(255,255,255,0.7)" strokeWidth={2.25} />
+          </View>
+        </Animated.View>
+        <View style={styles.sheet}>
+          <View {...drag.panHandlers}>
+            <Pressable style={styles.handle} accessibilityRole="button"
+              accessibilityLabel={full ? 'Collapse audio picker' : 'Expand audio picker'}
+              onPress={() => full ? dismiss() : setExpanded(true)}>
+              <View style={styles.grabber} />
+            </Pressable>
+          </View>
+          <View style={styles.searchRow}>
+            {full && !searching ? (
+              <PressableScale onPress={onClose} accessibilityLabel="Close music" hitSlop={10}>
+                <AppIcon name="close" size={22} color="#fff" />
               </PressableScale>
             ) : null}
-          </View>
-          {selectedId ? (
-            <GlassIconButton
-              icon="trash"
-              accessibilityLabel="Remove music"
-              bare
-              iconSize={20}
-              onPress={() => {
-                setPreviewing(null);
-                onRemove();
-              }}
-            />
-          ) : null}
-        </View>
-
-        {library.isLoading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color="#fff" />
-          </View>
-        ) : filtered.length === 0 ? (
-          <View style={styles.empty}>
-            <AppIcon
-              name={tracks.length === 0 ? 'music' : 'search'}
-              size={30}
-              color="rgba(255,255,255,0.55)"
-              strokeWidth={1.75}
-            />
-            <Text style={styles.emptyLine}>{tracks.length === 0 ? 'No music yet' : 'No results'}</Text>
-            {tracks.length === 0 && failed ? (
-              <GlassIconButton
-                icon="refresh"
-                accessibilityLabel="Retry loading music"
-                onPress={() => library.refetch()}
-                iconSize={18}
-              />
-            ) : null}
-          </View>
-        ) : (
-          <FlatList
-            data={filtered}
-            keyExtractor={track => `${track.source}:${track.id}`}
-            style={styles.list}
-            keyboardShouldPersistTaps="handled"
-            renderItem={({ item }) => {
-              const active = item.id === selectedId;
-              const isPreviewing =
-                previewing?.id === item.id && previewing.source === item.source;
-              return (
-                <PressableScale
-                  onPress={() => {
-                    setPreviewing(null);
-                    onSelect(item);
-                  }}
-                  accessibilityLabel={active ? `${item.title}, selected` : `Use ${item.title}`}
-                  style={styles.row}
-                  scaleTo={0.98}
-                >
-                  <Artwork track={item} />
-                  <View style={styles.rowCopy}>
-                    <Text style={styles.trackTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <Text style={styles.trackMeta} numberOfLines={1}>
-                      {[item.artist, formatClock(item.durationMs)].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
-                  {active ? (
-                    <View style={styles.selected} accessibilityElementsHidden>
-                      <AppIcon name="check" size={16} color="#111" strokeWidth={3} />
-                    </View>
-                  ) : null}
-                  <GlassIconButton
-                    icon={isPreviewing ? 'pause' : 'play'}
-                    accessibilityLabel={isPreviewing ? `Stop preview of ${item.title}` : `Preview ${item.title}`}
-                    onPress={() => setPreviewing(isPreviewing ? null : item)}
-                    bare
-                    iconSize={20}
-                    iconFill="#fff"
-                  />
+            <View style={styles.search}>
+              <AppIcon name="search" size={17} color="#aab4bf" strokeWidth={2.2} />
+              <TextInput ref={searchRef} value={query} onChangeText={setQuery} onFocus={() => setSearching(true)}
+                placeholder="Search..." placeholderTextColor="#aab4bf" style={styles.input} keyboardAppearance="dark"
+                returnKeyType="search" autoCorrect={false} autoCapitalize="none" accessibilityLabel="Search music"
+                selectionColor="#fff" />
+              {query ? (
+                <PressableScale onPress={() => setQuery('')} accessibilityLabel="Clear search" style={styles.clear}>
+                  <AppIcon name="close" size={16} color="#fff" />
                 </PressableScale>
-              );
-            }}
+              ) : null}
+            </View>
+            {searching ? (
+              <PressableScale accessibilityLabel="Cancel search" onPress={cancelSearch} hitSlop={8}>
+                <Text style={styles.cancel}>Cancel</Text>
+              </PressableScale>
+            ) : (
+              <PressableScale onPress={chooseImport} disabled={importing} accessibilityLabel="Import audio"
+                style={styles.importButton} hitSlop={5}>
+                {importing ? <ActivityIndicator color="#fff" size="small" /> : <ImportIcon />}
+                <Text style={styles.importText}>Import audio</Text>
+              </PressableScale>
+            )}
+          </View>
+          <AudioBrowser
+            pages={pages} searching={searching} query={query}
+            failed={!!library.data?.remoteFailed || library.isError} loading={library.isLoading}
+            retry={() => void library.refetch()} saved={saved} canSave={!!savedKey}
+            current={current} playing={!stopped && ready} onSave={toggleSave} onPreview={audition}
           />
-        )}
-        {previewing ? (
-          <Video
-            source={musicPlaybackSource(previewing.playback)}
-            style={styles.hidden}
-            repeat
-            paused={false}
-            ignoreSilentSwitch="ignore"
-            onError={() => setPreviewing(null)}
-          />
-        ) : null}
-      </View>
+          {current ? (
+            <Animated.View entering={FadeInDown.duration(210)} style={[styles.player, { marginBottom: bottom }]}>
+              <AudioArtwork track={current} size={32} />
+              <View style={styles.copy}>
+                <Text numberOfLines={1} style={styles.title}>{current.title}</Text>
+                {current.artist ? <Text numberOfLines={1} style={styles.artist}>{current.artist}</Text> : null}
+              </View>
+              <PressableScale style={styles.control} onPress={() => setPlaying(!playing)}
+                accessibilityLabel={playing ? 'Pause audio' : 'Play audio'}>
+                <AppIcon name={playing ? 'pause' : 'play'} size={24} color="#fff" fill="#fff" />
+              </PressableScale>
+              <PressableScale style={styles.control} onPress={() => onApply(preview)}
+                disabled={!ready || importing} accessibilityState={{ disabled: !ready || importing }}
+                accessibilityLabel={`Use ${current.title}`}>
+                <View style={styles.forward}>
+                  {ready ? <AppIcon name="arrow-right" color="#101215" size={20} strokeWidth={2.6} />
+                    : <ActivityIndicator size="small" color="#101215" />}
+                </View>
+              </PressableScale>
+            </Animated.View>
+          ) : <View style={{ height: bottom }} />}
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: {
-    maxHeight: '72%',
-    minHeight: 300,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    overflow: 'hidden',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-  },
-  grabber: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-    marginBottom: 12,
-  },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  search: {
-    flex: 1,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingLeft: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  searchInput: { flex: 1, color: '#fff', fontSize: 15, paddingVertical: 0 },
-  clear: { width: HIT, height: 40, alignItems: 'center', justifyContent: 'center' },
-  center: { paddingVertical: 56, alignItems: 'center' },
-  empty: { alignItems: 'center', paddingVertical: 44, gap: 10 },
-  emptyLine: { color: 'rgba(255,255,255,0.7)', fontWeight: '600', fontSize: 14 },
-  list: { flexGrow: 0 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  art: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  rowCopy: { flex: 1, gap: 2 },
-  trackTitle: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  trackMeta: { color: 'rgba(255,255,255,0.55)', fontSize: 12 },
-  selected: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hidden: { width: 0, height: 0, position: 'absolute' },
+  root: { flex: 1, backgroundColor: '#0b1014' },
+  stage: { alignItems: 'center', overflow: 'hidden' },
+  preview: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#07090a' },
+  sheet: { flex: 1, backgroundColor: '#191d20', borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden' },
+  handle: { height: 34, alignItems: 'center', justifyContent: 'center' },
+  grabber: { width: 32, height: 2.5, borderRadius: 3, backgroundColor: '#a1acb5' },
+  searchRow: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 16 },
+  search: { flex: 1, minHeight: 44, flexDirection: 'row', gap: 7, alignItems: 'center',
+    paddingLeft: 14, borderRadius: 24, backgroundColor: '#292f35' },
+  input: { flex: 1, color: '#fff', fontSize: 17, paddingVertical: 8 },
+  clear: { width: 36, height: 42, justifyContent: 'center', alignItems: 'center' },
+  cancel: { fontSize: 16, color: '#fff' },
+  importButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 32,
+    borderRadius: 8, backgroundColor: '#292f35', paddingHorizontal: 14, gap: 5 },
+  importText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  player: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 8, minHeight: 56,
+    borderRadius: 16, paddingLeft: 16, paddingRight: 8, backgroundColor: '#3d3c3b' },
+  copy: { flex: 1, gap: 2, paddingLeft: 12, paddingRight: 4, paddingVertical: 8 },
+  title: { fontWeight: '600', color: 'white', fontSize: 14 },
+  artist: { color: '#edecec', fontSize: 14 },
+  control: { alignItems: 'center', justifyContent: 'center', width: 44, height: 48 },
+  forward: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
 });

@@ -10,8 +10,8 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useAuth } from '@/shared/context/AuthProvider';
 import { uploadContentMedia } from '@/shared/api/publishingHooks';
-import { readCurrentPosition } from '@/features/provider-onboarding/utils/deviceLocation';
-import { reversePlace } from '@/features/provider-onboarding/utils/placeSearch';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { locationLabel } from '@/shared/location/locationLabel';
 import {
   useSubmitInfluencerApplication,
   type IdentityDocumentType,
@@ -96,8 +96,6 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   const [location, setLocation] = useState(application?.location ?? user?.location ?? '');
   const [dateOfBirth, setDateOfBirth] = useState(application?.dateOfBirth ?? '');
   const [showBirthPicker, setShowBirthPicker] = useState(false);
-  const [locating, setLocating] = useState(false);
-  const locationRequest = useRef(false);
   const submitting = useRef(false);
   const [validationToast, setValidationToast] = useState<{ message: string } | null>(null);
   useEffect(() => {
@@ -112,7 +110,7 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
       ? 'Please add your full name in your Knock profile.'
       : !dateOfBirth ? 'Please select your date of birth.'
       : !photo && !application?.photoMediaId ? 'Please take or upload your photo.'
-      : !location.trim() ? 'Please enter your location or use current location.'
+      : !location.trim() ? 'Please choose a location or enter your city or area.'
       : !documentType ? 'Please select Passport or Driving licence.'
       : !evidence ? 'Please upload a redacted photo of your selected ID.' : null;
     if (message) {
@@ -145,24 +143,6 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
     } else setShowBirthPicker(true);
   };
 
-  const fetchLocation = async () => {
-    if (locationRequest.current || submitting.current) return;
-    locationRequest.current = true;
-    setLocating(true);
-    setNotice(undefined);
-    try {
-      const place = await reversePlace(await readCurrentPosition());
-      const label = [place?.area, place?.city].filter(Boolean).join(', ') || place?.address;
-      if (!label || label.length > 80) throw new Error('Enter your city or area manually.');
-      setLocation(label);
-    } catch {
-      setNotice('Could not fetch your location. You can retry or enter your city or area manually.');
-    } finally {
-      locationRequest.current = false;
-      setLocating(false);
-    }
-  };
-
   const chooseEvidence = async (source: 'camera' | 'library') => {
     setNotice(undefined);
     try {
@@ -180,7 +160,7 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
   };
 
   const send = async () => {
-    if (submitting.current || locationRequest.current || !consent) return;
+    if (submitting.current || !consent) return;
     if (!validateDetails() || !evidence || !documentType) return;
     const body = new FormData();
     if (dateOfBirth) body.append('dateOfBirth', dateOfBirth);
@@ -261,10 +241,11 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
       </View>
       <Copy>JPG, PNG or WebP · Up to 5 MB</Copy>
       <Field label="Location" value={location} onChangeText={setLocation} placeholder="Enter your city or area"
-        maxLength={80} autoCapitalize="words" editable={!busy && !locating} />
-      <Button title="Use current location" variant="secondary" icon="location" loading={locating}
-        disabled={busy || locating} onPress={() => void fetchLocation()} />
-      <Copy>{location.trim() ? 'You can edit your location before submitting.' : 'Enter your city or area, or use your current location.'}</Copy>
+        maxLength={80} autoCapitalize="words" editable={!busy} />
+      <LocationPickerButton label="Choose city or area" title="Application location"
+        currentLabel={location} disabled={busy}
+        onSelect={area => setLocation(locationLabel(area).slice(0, 80))} />
+      <Copy>{location.trim() ? 'You can edit your location before submitting.' : 'Enter or choose your city or area.'}</Copy>
       <View style={[styles.verification, { borderTopColor: colors.border }]}>
         <View style={styles.heading}>
           <AppIcon name="shield-check" size={28} color={colors.primary} />
@@ -306,7 +287,7 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
         <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>Cover ID numbers, address, date of birth, signature and codes. Keep your name, photo, ID type, issuer and expiry visible.</Text>
         <View style={styles.consent}>
           <PressableScale accessibilityRole="checkbox" accessibilityLabel="Allow identity review"
-            accessibilityState={{ checked: consent, disabled: busy || locating }} disabled={busy || locating}
+            accessibilityState={{ checked: consent, disabled: busy }} disabled={busy}
             onPress={() => {
               if (consent) { setConsent(false); return; }
               if (validateDetails()) setConsent(true);
@@ -324,7 +305,7 @@ function ApplicationForm({ application }: { application: InfluencerApplication |
         <Text style={[typography.bodySmall, { color: colors.textSecondary }]}>I confirm my ID is redacted and allow authorized Knock reviewers to verify it. The image is deleted after the decision or within 30 days.</Text>
         {notice ? <Notice message={notice} /> : null}
         <Button title={application ? 'Resubmit application' : 'Submit'} loading={busy}
-          disabled={busy || locating || !location.trim() || !consent || !evidence || !documentType} onPress={() => void send()} />
+          disabled={busy || !location.trim() || !consent || !evidence || !documentType} onPress={() => void send()} />
       </View>
     </View>
   );

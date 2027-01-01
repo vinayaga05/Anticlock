@@ -53,9 +53,13 @@ async function requireShare(access: DirectAccess, shareId: string) {
   return share;
 }
 
-export async function loadDirectChatShare(userId: string, conversationId: string, ref: GroupProfileRef, shareId: string): Promise<DirectChatShare> {
+export async function loadDirectChatShareForAudience(userId: string, conversationId: string, ref: GroupProfileRef, shareId: string) {
   const access = await requireDirectChatAccess(userId, conversationId, ref);
-  const share = await requireShare(access, shareId);
+  return { share: await requireShare(access, shareId), audience: access.audience };
+}
+
+export async function loadDirectChatShare(userId: string, conversationId: string, ref: GroupProfileRef, shareId: string): Promise<DirectChatShare> {
+  const { share } = await loadDirectChatShareForAudience(userId, conversationId, ref, shareId);
   const attachments = await db.select(chatAttachmentFields).from(groupAttachments)
     .where(eq(groupAttachments.directShareId, share.id)).orderBy(asc(groupAttachments.position));
   return { id: share.id, payload: share.payload, attachments, createdAt: share.createdAt.toISOString() };

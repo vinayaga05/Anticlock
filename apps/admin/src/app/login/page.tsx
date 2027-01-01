@@ -1,19 +1,19 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import Image from 'next/image';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Icon } from '@/components/Icon';
 import { ApiClientError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import styles from './login.module.css';
 
 export default function LoginPage() {
   const { login, user, loading } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState(
-    process.env.NODE_ENV === 'production' ? '' : 'admin@anticlock.app',
-  );
-  const [password, setPassword] = useState(
-    process.env.NODE_ENV === 'production' ? '' : 'admin123',
-  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,38 +38,65 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={onSubmit}>
-        <img src="/brand/logo.png" alt="Knock" className="login-logo" />
-        <h1>Anticlock Admin</h1>
-        <p>Sign in to your admin workspace.</p>
-        {error ? <div className="error" role="alert">{error}</div> : null}
-        <div className="field">
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            type="email"
-            autoComplete="username"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            required
-          />
+    <main className={styles.page}>
+      <div className={styles.brandPanel}>
+        <div className={styles.brand}>
+          <Image src="/brand/logo.png" alt="" width={46} height={46} />
+          <span>Knock <small>Admin workspace</small></span>
         </div>
-        <div className="field">
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            required
-          />
+        <div className={styles.art} aria-hidden="true">
+          <div className={styles.clock}>
+            <span className={styles.clockHands} />
+            <span className={styles.clockCenter} />
+          </div>
         </div>
-        <button className="btn" type="submit" disabled={submitting}>
-          {submitting ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
-    </div>
+      </div>
+      <div className={styles.content}>
+        <form className={styles.form} onSubmit={onSubmit}>
+          <header className={styles.formHeader}>
+            <span className={styles.formIcon}><Icon name="shield" size={23} /></span>
+            <h1>Sign in</h1>
+            <p>Use your Knock admin account.</p>
+          </header>
+          {error && <div className={styles.error} role="alert">{error}</div>}
+          <div className="field">
+            <label htmlFor="email">Email address</label>
+            <input
+              id="email"
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <div className={styles.passwordField}>
+              <input
+                id="password"
+                type={passwordVisible ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+              <button
+                className={styles.passwordToggle}
+                type="button"
+                onClick={() => setPasswordVisible(visible => !visible)}
+                aria-label={passwordVisible ? 'Hide password' : 'Show password'}
+              >
+                {passwordVisible ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </div>
+          <button className={`btn ${styles.submit}`} type="submit" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'}
+            <Icon name="arrow-right" size={17} />
+          </button>
+        </form>
+      </div>
+    </main>
   );
 }

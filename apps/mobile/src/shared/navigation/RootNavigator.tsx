@@ -97,6 +97,9 @@ import { ChatSharedMediaScreen } from '@/features/messages/screens/ChatSharedMed
 import { CallScreen } from '@/features/calls/screens/CallScreen';
 import { ServiceTreeScreen } from '@/features/services/screens/ServiceTreeScreen';
 import { ServiceCategoryScreen } from '@/features/services/screens/ServiceCategoryScreen';
+import { JobsExplorerRoute } from '@/features/jobs/JobsRoutes';
+import { JobDetailsScreen } from '@/features/jobs/screens/JobDetailsScreen';
+import { JobApplicationsScreen } from '@/features/jobs/screens/JobApplicationsScreen';
 import { ServiceRequestScreen } from '@/features/services/screens/ServiceRequestScreen';
 import { CourseDetailScreen } from '@/features/services/screens/CourseDetailScreen';
 import { EventDetailScreen } from '@/features/services/screens/EventDetailScreen';
@@ -123,6 +126,7 @@ import { LiveScheduleScreen } from '@/features/live/LiveScheduleScreen';
 import { LiveRoomScreen } from '@/features/live/LiveRoomScreen';
 import { StoryCreatorScreen } from '@/features/flash/screens/StoryCreatorScreen';
 import { SavedHubScreen } from '@/features/flash/screens/SavedHubScreen';
+import { BusinessPlansScreen } from '@/features/provider-onboarding/screens/BusinessPlansScreen';
 import { ProviderApplicationIntroScreen } from '@/features/provider-onboarding/screens/ProviderApplicationIntroScreen';
 import { ProviderApplicationStartScreen } from '@/features/provider-onboarding/screens/ProviderApplicationStartScreen';
 import { ShopApplicationDraftScreen } from '@/features/provider-onboarding/screens/ShopApplicationDraftScreen';
@@ -202,6 +206,10 @@ export function RootNavigator() {
     }
   }, [isAuthenticated]);
 
+  // AppShell owns the iOS status bar for service screens.
+  const serviceStatusBarStyle = Platform.OS === 'android'
+    ? (theme.mode === 'dark' ? 'light' : 'dark')
+    : undefined;
   const navigationTheme =
     theme.mode === 'dark'
       ? {
@@ -300,7 +308,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="LocalDirectory"
               component={LocalDirectoryScreen}
-              options={{ title: 'Local directory' }}
+              options={{ title: 'Local directory', statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="Profile"
@@ -391,7 +399,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="Schedule"
               component={ScheduleScreen}
-              options={{ title: 'Schedule' }}
+              options={{ title: 'Schedule', statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="BookingConfirm"
@@ -424,11 +432,11 @@ export function RootNavigator() {
             <Stack.Screen
               name="Thread"
               component={ThreadScreen}
-              options={{ headerShown: false }}
+              options={{ headerShown: false, statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen name="NewGroup" component={NewGroupScreen} options={{ headerShown: false }} />
             <Stack.Screen name="GroupRequests" component={GroupRequestsScreen} options={{ headerShown: false }} />
-            <Stack.Screen name="GroupThread" component={GroupThreadScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="GroupThread" component={GroupThreadScreen} options={{ headerShown: false, statusBarStyle: serviceStatusBarStyle }} />
             <Stack.Screen name="GroupDetails" component={GroupDetailsScreen} options={{ headerShown: false }} />
             <Stack.Screen name="ChatSharedMedia" component={ChatSharedMediaScreen} options={{ headerShown: false }} />
             <Stack.Screen
@@ -439,13 +447,20 @@ export function RootNavigator() {
             <Stack.Screen
               name="ServiceTree"
               component={ServiceTreeScreen}
-              options={{ title: 'Services', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }}
+              options={{ title: 'Services', statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="ServiceCategory"
               component={ServiceCategoryScreen}
-              options={{ title: 'Category', statusBarStyle: theme.mode === 'dark' ? 'light' : 'dark' }}
+              options={({ route }) => ({
+                title: 'Category',
+                headerShown: route.params.categoryId !== 'home.jobs' || Boolean(route.params.showRecruitmentDirectory),
+                statusBarStyle: serviceStatusBarStyle,
+              })}
             />
+            <Stack.Screen name="JobsExplorer" component={JobsExplorerRoute} options={{ headerShown: false, statusBarStyle: 'light' }} />
+            <Stack.Screen name="JobDetails" component={JobDetailsScreen} options={{ headerShown: false, statusBarStyle: serviceStatusBarStyle }} />
+            <Stack.Screen name="JobApplications" component={JobApplicationsScreen} options={{ title: 'Applications' }} />
             <Stack.Screen
               name="UniversalDetail"
               component={UniversalDetailRouteScreen}
@@ -621,12 +636,12 @@ export function RootNavigator() {
             <Stack.Screen
               name="CreateExploreEvent"
               component={CreateExploreEventScreen}
-              options={{ title: 'Create Event', headerShown: false }}
+              options={{ title: 'Create Event', headerShown: false, statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="CreateExploreProduct"
               component={CreateExploreProductScreen}
-              options={{ title: 'Post Product', headerShown: false }}
+              options={{ title: 'Post Product', headerShown: false, statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="ExploreSubmissionDetail"
@@ -653,7 +668,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="CreateTeam"
               component={CreateClubScreen}
-              options={{ title: 'Create Team', headerShown: false }}
+              options={{ title: 'Create Team', headerShown: false, statusBarStyle: serviceStatusBarStyle }}
             />
             <Stack.Screen
               name="TeamJoinRequests"
@@ -680,6 +695,7 @@ export function RootNavigator() {
               component={ProviderApplicationStartScreen}
               options={{ title: 'Business registration' }}
             />
+            <Stack.Screen name="BusinessPlans" component={BusinessPlansScreen} options={{ title: 'Choose a plan' }} />
             <Stack.Screen name="ShopApplicationDraft" component={ShopApplicationDraftScreen} options={{ title: 'Your shop application' }} />
             <Stack.Screen
               name="ProviderApplicationServices"

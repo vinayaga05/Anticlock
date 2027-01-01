@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaAsset, StubBanner } from '@anticlock/contracts';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { MediaPicker } from '@/components/media/MediaPicker';
 import { apiFetch } from '@/lib/api';
 import { Icon } from '@/components/Icon';
@@ -40,7 +41,7 @@ export default function CmsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Service banners</h1></div>
+      <PageHeader icon="image" tone="violet" title="Service banners" />
       <p className="page-sub">Assign a published banner to a service in the catalog editor and turn on Ads enabled.</p>
       {setHero.isSuccess && <p className="notice success" role="status">Banner image updated. Services using this banner pick it up when reopened or refreshed.</p>}
       <div className="card">

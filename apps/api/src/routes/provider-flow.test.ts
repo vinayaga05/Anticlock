@@ -152,11 +152,11 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
   }
 
   /** Creates a complete application (services, payload, docs) as a draft. */
-  async function completeDraft(name: string, kind: 'business' | 'individual' = 'business') {
+  async function completeDraft(name: string, kind: 'business' | 'individual' = 'business', waived = true) {
     const created = await call('OWNER', 'POST', '/v1/provider/applications', { providerKind: kind });
     assert.equal(created.status, 201, JSON.stringify(created.json));
     const id = created.json.application.id as string;
-    await freePublication(id);
+    if (waived) await freePublication(id);
     appIds.push(id);
     assert.equal((await call('OWNER', 'PUT', `/v1/provider/applications/${id}/services`, { categoryIds: [categoryId] })).status, 200);
     const logo = await upload('OWNER', id, 'profile.logo', 'profile', 'image');
@@ -403,8 +403,8 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     );
 
     const pending = await call('OTHER', 'GET', `/v1/marketplace/providers?q=${encodeURIComponent(`Lotus Pilates ${runId}`)}`);
-    assert.equal(pending.json.data[0]?.reviewStatus, 'pending_review');
-    assert.equal(pending.json.data[0]?.verified, false);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(pending.json.data, [], 'direct applications need admin approval for marketplace discovery');
 
     assert.equal((await review('request_changes')).status, 400, 'message required');
     const info = await review('request_changes', {
@@ -534,12 +534,12 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     pendingProviderId = again.json.application.providerId;
   });
 
-  it('lists active approved and pending businesses in the marketplace', async () => {
+  it('lists approved businesses and excludes pending direct applications from the marketplace', async () => {
     const byCategory = await call('OTHER', 'GET', `/v1/marketplace/providers?categoryId=${categoryId}`);
     assert.equal(byCategory.status, 200);
     const ids = (byCategory.json.data as Json[]).map(p => p.id).sort();
-    assert.deepEqual(ids, [firstProviderId, secondProviderId, pendingProviderId].sort());
-    assert.equal((byCategory.json.data as Json[]).find(p => p.id === pendingProviderId)?.verified, false);
+    assert.deepEqual(ids, [firstProviderId, secondProviderId].sort());
+    assert.ok(!ids.includes(pendingProviderId));
     const card = (byCategory.json.data as Json[]).find(p => p.id === firstProviderId);
     assert.equal(card.city, 'Chennai');
     assert.equal(card.priceFrom, 1500);
@@ -551,7 +551,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const search = await call('OTHER', 'GET', `/v1/marketplace/providers?q=${encodeURIComponent(`Physio ${runId}`)}`);
     assert.deepEqual((search.json.data as Json[]).map(p => p.id), [secondProviderId]);
     const byService = await call('OTHER', 'GET', `/v1/marketplace/providers?q=${encodeURIComponent(`Pilates ${runId}`)}`);
-    assert.equal((byService.json.data as Json[]).length, 3);
+    assert.equal((byService.json.data as Json[]).length, 2);
 
     const detail = await call('OTHER', 'GET', `/v1/marketplace/providers/${firstProviderId}`);
     assert.equal(detail.status, 200);
@@ -561,7 +561,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const { eq } = await import('drizzle-orm');
     await db.update(schema.providers).set({ status: 'suspended' }).where(eq(schema.providers.id, secondProviderId));
     const after = await call('OTHER', 'GET', `/v1/marketplace/providers?categoryId=${categoryId}`);
-    assert.deepEqual((after.json.data as Json[]).map(p => p.id).sort(), [firstProviderId, pendingProviderId].sort());
+    assert.deepEqual((after.json.data as Json[]).map(p => p.id).sort(), [firstProviderId]);
     assert.equal((await call('OTHER', 'GET', `/v1/marketplace/providers/${secondProviderId}`)).status, 404);
     const booking = await call('OTHER', 'POST', '/v1/bookings', {
       providerId: secondProviderId,
@@ -581,7 +581,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
       blockedProviderId: firstProviderId,
     });
     const blocked = await call('OTHER', 'GET', `/v1/marketplace/providers?categoryId=${categoryId}`);
-    assert.deepEqual((blocked.json.data as Json[]).map(p => p.id).sort(), [secondProviderId, pendingProviderId].sort());
+    assert.deepEqual((blocked.json.data as Json[]).map(p => p.id).sort(), [secondProviderId]);
     assert.equal((await call('OTHER', 'GET', `/v1/marketplace/providers/${firstProviderId}`)).status, 404);
     await db.delete(schema.mobileUserBlocks).where(eq(schema.mobileUserBlocks.blockerMobileUserId, OTHER));
   });
@@ -601,22 +601,29 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
       call('OWNER', 'POST', `/v1/provider/businesses/${firstProviderId}/bookings/${bookingId}/action`, { action, ...extra });
 
     const firstStart = nextAvailableTime(0, 10);
+    const chargeable = await create(firstStart, 'Reformer class');
+    assert.equal(chargeable.status, 409);
+    assert.equal(chargeable.json.error.code, 'payment_required');
+    // Direct bookings are only available for free on-site offerings.
+    // Paid bookings use the Razorpay checkout covered by razorpay.integration.test.ts.
+    const { eq } = await import('drizzle-orm');
+    await db.update(schema.providerServiceOfferings).set({ pricingStartsAt: 0 })
+      .where(eq(schema.providerServiceOfferings.providerId, firstProviderId));
     const created = await create(firstStart, 'Reformer class');
     assert.equal(created.status, 201, JSON.stringify(created.json));
     const bookingId = created.json.booking.id as string;
     assert.equal(created.json.booking.status, 'pending');
-    assert.equal(created.json.booking.amount, 1500);
+    assert.equal(created.json.booking.amount, 0);
     assert.equal(created.json.booking.paymentStatus, 'pending');
     assert.equal(created.json.booking.bookingMode, 'on_site');
     assert.equal(created.json.booking.bookingType, 'appointment');
     assert.equal(created.json.booking.viewerRole, 'customer');
     assert.equal(created.json.booking.detail.providerName, `Lotus Pilates ${runId}`);
     {
-      const { eq } = await import('drizzle-orm');
       const [persisted] = await db.select().from(schema.bookings)
         .where(eq(schema.bookings.id, bookingId));
       assert.equal(persisted.status, 'pending');
-      assert.equal(persisted.amount, 1500);
+      assert.equal(persisted.amount, 0);
     }
 
     let ownerNotes = await notificationsFor(OWNER);
@@ -763,7 +770,6 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const reminderBooking = await create(nextAvailableTime(1, 13), 'Reminder session');
     assert.equal(reminderBooking.status, 201, JSON.stringify(reminderBooking.json));
     assert.equal((await act(reminderBooking.json.booking.id, 'accept')).status, 200);
-    const { eq } = await import('drizzle-orm');
     const reminderStart = new Date(Date.now() + 60 * 60_000);
     await db.update(schema.bookings).set({
       startsAt: reminderStart,
@@ -822,18 +828,114 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     assert.equal(reopened.location.pinConfirmed, true);
   });
 
-  it('gates a required fee and keeps review independent of publication payment', async () => {
+  it('blocks unpaid submissions and preserves the approval gate on earlier unpaid submissions', async () => {
     const id = await completeDraft(`Paid publication ${runId}`, 'individual');
     const { eq } = await import('drizzle-orm');
     await db.update(schema.providerApplications).set({ publicationAmountPaise: 99_900 }).where(eq(schema.providerApplications.id, id));
     const submission = await call('OWNER', 'POST', `/v1/provider/applications/${id}/submit`);
-    assert.equal(submission.status, 200);
-    assert.equal(submission.json.application.paymentStatus, 'required');
-    assert.equal(submission.json.application.visibility, 'private');
+    assert.equal(submission.status, 409);
+    assert.equal(submission.json.error.code, 'payment_required');
+    assert.equal((await call('admin', 'GET', `/admin/business-review/${id}`)).status, 404);
+    await db.update(schema.providerApplications).set({ status: 'pending_review', submittedAt: new Date() })
+      .where(eq(schema.providerApplications.id, id));
     const details = await call('admin', 'GET', `/admin/business-review/${id}`);
     assert.equal(details.json.data.allowedActions.includes('approve'), false);
     const attempt = await call('admin', 'POST', `/admin/business-review/${id}/review`, { action: 'approve', version: details.json.data.version });
     assert.equal(attempt.json.error.code, 'publication_blocked');
+  });
+
+  it('binds plan prices to the paying owner and reuses verified payment across review changes', async t => {
+    const { razorpay } = await import('../payments/razorpayGateway.js');
+    const { eq } = await import('drizzle-orm');
+    const config = {
+      KNOCK_RAZORPAY_MODE: 'test', KNOCK_RAZORPAY_ENABLE_BUSINESS_PUBLICATION: 'true',
+      RAZORPAY_TEST_KEY_ID: 'rzp_test_fixture', RAZORPAY_TEST_KEY_SECRET: 'fixture_secret',
+      RAZORPAY_TEST_WEBHOOK_SECRET: 'fixture_webhook',
+    };
+    const original = { ...process.env };
+    Object.assign(process.env, config);
+    t.after(() => {
+      for (const key of Object.keys(config)) {
+        if (original[key] === undefined) delete process.env[key];
+        else process.env[key] = original[key];
+      }
+    });
+    const [category] = await db.insert(schema.productCategories).values({ name: 'Fixture shops', slug: `shop-${runId}` }).returning();
+    t.after(async () => { await db.delete(schema.productCategories).where(eq(schema.productCategories.id, category.id)); });
+    t.mock.method(razorpay, 'ordersByReceipt', async () => undefined);
+    const orders = t.mock.method(razorpay, 'createOrder', async (_mode: string, receipt: string, amount: number) => ({
+      id: 'order_' + receipt.slice(4), receipt, amount, currency: 'INR', created_at: Math.floor(Date.now() / 1000),
+    }));
+    t.mock.method(razorpay, 'payments', async () => ({ items: [] }));
+    const start = (applicationId: string, fields: Json, who = 'OWNER') =>
+      call(who, 'POST', '/v1/payments/checkouts', { kind: 'business_publication', applicationId, ...fields }, { 'Idempotency-Key': randomUUID() });
+    for (const [planId, amountPaise] of [['starter', 120_000], ['professional', 249_900], ['enterprise', 499_900]] as const) {
+      const name = `${planId} ${runId}`;
+      const shop = planId === 'enterprise';
+      let id: string;
+      if (shop) {
+        const result = await call('OWNER', 'POST', '/v1/provider/applications', { businessType: 'ECOMMERCE_SELLER' });
+        id = result.json.application.id;
+        appIds.push(id);
+        assert.equal((await start(id, { planId })).json.error.code, 'application_incomplete');
+        const { basic, location } = completePayload(name).commonPayload;
+        const saved = await call('OWNER', 'PUT', `/v1/provider/applications/${id}/shop-draft`, {
+          expectedRevision: 0, draft: { stage: 'review', identity: { ...basic, name, categoryId: category.id }, location },
+        });
+        assert.equal(saved.json.application.readiness.complete, true, JSON.stringify(saved.json));
+      } else id = await completeDraft(name, 'individual', false);
+      const path = `/v1/provider/applications/${id}`;
+      const submit = () => call('OWNER', 'POST', path + '/submit');
+      assert.equal((await submit()).json.error.code, 'payment_required');
+      assert.equal((await start(id, {})).json.error.code, 'plan_required');
+      assert.equal((await start(id, { planId: 'other' })).status, 400);
+      assert.equal((await start(id, { planId, amountPaise: 1 })).status, 400);
+      assert.equal((await start(id, { planId }, 'OTHER')).status, 409);
+      const [first, retry] = await Promise.all([start(id, { planId }), start(id, { planId })]);
+      assert.equal(first.status, 201, JSON.stringify(first.json));
+      assert.equal(first.json.checkoutId, retry.json.checkoutId);
+      assert.equal(first.json.publicationSource, 'direct');
+      assert.equal(first.json.businessPlanId, planId);
+      assert.equal(first.json.amountPaise, amountPaise);
+      assert.equal((await start(id, { planId: shop ? 'starter' : 'enterprise' })).status, 409);
+      assert.equal((await submit()).json.error.code, 'payment_required');
+      const orderId = first.json.orderId;
+      const paymentId = 'pay_' + orderId.slice(6);
+      const verify = () => call('OWNER', 'POST', `/v1/payments/checkouts/${first.json.checkoutId}/verify`, {
+        razorpay_order_id: orderId, razorpay_payment_id: paymentId,
+        razorpay_signature: createHmac('sha256', config.RAZORPAY_TEST_KEY_SECRET).update(`${orderId}|${paymentId}`).digest('hex'),
+      });
+      let captured = false;
+      const payment = t.mock.method(razorpay, 'payment', async () => ({
+        id: paymentId, order_id: orderId, amount: amountPaise, currency: 'INR', amount_refunded: 0,
+        captured, status: captured ? 'captured' : 'authorized',
+      }));
+      assert.equal((await verify()).json.fulfillment, 'pending');
+      assert.equal((await submit()).json.error.code, 'payment_required');
+      captured = true;
+      assert.equal((await verify()).json.fulfillment, 'fulfilled');
+      assert.equal((await verify()).json.fulfillment, 'fulfilled');
+      payment.mock.restore();
+      assert.equal((await start(id, { planId })).status, 409);
+      const paid = (await call('OWNER', 'GET', path)).json.application;
+      assert.equal(paid.businessPlanId, planId);
+      assert.equal(paid.paymentStatus, 'verified');
+      assert.equal(paid.paymentAmountPaise, amountPaise);
+      const submitted = await submit();
+      assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+      assert.equal(submitted.json.application.status, 'pending_review');
+      if (shop) assert.equal(submitted.json.application.visibility, 'private');
+      const review = (action: string) => call('admin', 'POST', `/admin/provider/applications/${id}/review`, {
+        action, ...(action === 'request_changes' ? { infoRequestMessage: 'Confirm your details' } : {}),
+      });
+      assert.equal((await review('request_changes')).status, 200);
+      assert.equal((await submit()).status, 200);
+      const approved = await review('approve');
+      assert.equal(approved.status, 200, JSON.stringify(approved.json));
+      assert.equal(approved.json.application.businessPlanId, planId);
+      assert.ok((await listOwnedPublishers(OWNER)).some((item: Json) => item.ref.id === approved.json.application.providerId));
+    }
+    assert.equal(orders.mock.callCount(), 3);
   });
 
   it('publishes only one pending listing when identical drafts submit concurrently', async () => {
@@ -893,7 +995,9 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     }
   });
 
-  it('keeps a paid referral draft with the influencer until verified Razorpay capture', async () => {
+  for (const legacy of [false, true]) it(`hands off a referral only after verified ${legacy ? 'legacy fee' : 'plan'} capture`, async () => {
+    const amount = legacy ? 99_900 : 249_900;
+    const plan = legacy ? {} : { planId: 'professional' };
     const { eq } = await import('drizzle-orm');
     const { influencerApplications } = await import('../db/influencerApplicationSchema.js');
     await db.insert(influencerApplications).values({ mobileUserId: REFERRER, status: 'approved', legalName: 'Referrer',
@@ -904,14 +1008,14 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     const id = created.json.application.id as string;
     appIds.push(id);
     const path = `/v1/provider/applications/${id}`;
-    const name = `Paid referral ${runId}`;
+    const name = `Paid referral ${amount} ${runId}`;
     const incomplete = await call('REFERRER', 'POST', `/v1/influencers/businesses/${id}/select-owner`, { ownerId: OWNER });
     assert.equal(incomplete.status, 400);
     const intro = await upload('REFERRER', id, 'profile.introVideo', 'profile', 'video');
     const profile = completePayload(name).commonPayload;
     assert.equal((await call('REFERRER', 'PATCH', path, { commonPayload: { ...profile, profile: { ...profile.profile, introVideoMediaId: intro.mediaId } } })).status, 200);
     assert.equal((await call('REFERRER', 'PUT', `${path}/services`, { categoryIds: [categoryId] })).status, 200);
-    await db.update(schema.providerApplications).set({ publicationAmountPaise: 99_900 }).where(eq(schema.providerApplications.id, id));
+    if (legacy) await db.update(schema.providerApplications).set({ publicationAmountPaise: amount }).where(eq(schema.providerApplications.id, id));
     const selected = await call('REFERRER', 'POST', `/v1/influencers/businesses/${id}/select-owner`, { ownerId: OWNER });
     assert.equal(selected.json.business.ownerStatus, 'selected');
     assert.equal(selected.json.business.paymentStatus, 'required');
@@ -929,8 +1033,8 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
     process.env.RAZORPAY_TEST_KEY_ID = 'rzp_test_fixture';
     process.env.RAZORPAY_TEST_KEY_SECRET = 'fixture_secret';
     process.env.RAZORPAY_TEST_WEBHOOK_SECRET = 'fixture_webhook';
-    const gatewayOrderId = `order_${runId}`;
-    const gatewayPaymentId = `pay_${runId}`;
+    const gatewayOrderId = `order_${runId}${amount}`;
+    const gatewayPaymentId = `pay_${runId}${amount}`;
     let receipt = '';
     const gatewayRequests: string[] = [];
     global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -941,21 +1045,28 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
       if (url.includes('/orders?')) return json({ items: [] });
       if (url.endsWith('/orders') && init?.method === 'POST') {
         receipt = JSON.parse(String(init.body)).receipt;
-        return json({ id: gatewayOrderId, receipt, amount: 99_900, currency: 'INR', created_at: Math.floor(Date.now() / 1000) });
+        return json({ id: gatewayOrderId, receipt, amount, currency: 'INR', created_at: Math.floor(Date.now() / 1000) });
       }
       if (url.endsWith(`/orders/${gatewayOrderId}/payments`)) return json({ items: [] });
       if (url.endsWith(`/payments/${gatewayPaymentId}`)) return json({
-        id: gatewayPaymentId, order_id: gatewayOrderId, amount: 99_900, currency: 'INR',
+        id: gatewayPaymentId, order_id: gatewayOrderId, amount, currency: 'INR',
         captured: true, status: 'captured', amount_refunded: 0,
       });
       throw new Error(`Unexpected payment request: ${url}`);
     }) as typeof fetch;
     try {
+      if (!legacy) {
+        const missingPlan = await call('REFERRER', 'POST', '/v1/payments/checkouts',
+          { kind: 'business_publication', applicationId: id }, { 'Idempotency-Key': randomUUID() });
+        assert.equal(missingPlan.json.error.code, 'plan_required');
+      }
       const checkout = await call('REFERRER', 'POST', '/v1/payments/checkouts',
-        { kind: 'business_publication', applicationId: id }, { 'Idempotency-Key': randomUUID() });
+        { kind: 'business_publication', applicationId: id, ...plan }, { 'Idempotency-Key': randomUUID() });
       assert.equal(checkout.status, 201, JSON.stringify(checkout.json));
       assert.equal(checkout.json.kind, 'business_publication');
-      assert.equal(checkout.json.amountPaise, 99_900);
+      assert.equal(checkout.json.amountPaise, amount);
+      assert.equal(checkout.json.publicationSource, 'influencer');
+      assert.equal(checkout.json.businessPlanId, legacy ? null : 'professional');
       assert.equal(checkout.json.status, 'pending', JSON.stringify(gatewayRequests));
       const deletion = await call('REFERRER', 'DELETE', path);
       assert.equal(deletion.status, 409);
@@ -981,6 +1092,7 @@ describe('provider onboarding flow (integration)', { skip: !TEST_DATABASE_URL },
         { kind: 'business_publication', applicationId: id }, { 'Idempotency-Key': randomUUID() })).status, 409);
       const [stored] = await db.select().from(schema.providerApplications).where(eq(schema.providerApplications.id, id));
       assert.equal(stored.mobileUserId, OWNER);
+      assert.equal(stored.businessPlanId, legacy ? null : 'professional');
       assert.equal(stored.referrerId, REFERRER);
       assert.ok(stored.publicationPaymentVerifiedAt);
       assert.ok(stored.providerId);

@@ -1,3 +1,4 @@
+import { BusinessPlanIdSchema } from './business-plans.js';
 import { z } from 'zod';
 import { OptionalAnalyticsAttributionSchema } from './analytics.js';
 import { BusinessTypeSchema, ShopApplicationDraftSchema } from './business-partner.js';
@@ -345,6 +346,7 @@ export const ProviderApplicationSummarySchema = z.object({
   source: z.enum(['direct', 'influencer']).optional(),
   isReferralAuthor: z.boolean().optional(),
   paymentStatus: z.enum(['not_required', 'required', 'verified']).optional(),
+  businessPlanId: BusinessPlanIdSchema.nullable().optional(),
   paymentAmountPaise: z.number().int().nonnegative().optional(),
   visibility: z.enum(['private', 'public']).optional(),
   id: z.string().uuid(),

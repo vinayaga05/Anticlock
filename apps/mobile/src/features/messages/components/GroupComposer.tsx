@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { IconName } from '@/shared/components/AppIcon';
+import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { GlassBackdrop } from '@/shared/components/GlassSurface';
 import { IconButton } from '@/shared/components/IconButton';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -127,6 +127,8 @@ export function GroupComposer({
   );
   const sendDisabled = Boolean(busy || picking || suspended || !hasMessage);
   const placeholder = firstMessage ? 'Write the first message' : 'Message';
+  const composerAccent =
+    theme.mode === 'dark' ? palette.sky : theme.colors.primary;
   const progress =
     typeof uploadProgress === 'number' && Number.isFinite(uploadProgress)
       ? Math.round(100 * Math.max(0, Math.min(1, uploadProgress)))
@@ -229,43 +231,64 @@ export function GroupComposer({
             contentContainerStyle={styles.attachmentList}
             keyboardShouldPersistTaps="handled"
           >
-            {attachments.map(item => (
-              <View
-                key={item.localId}
-                style={[
-                  styles.attachment,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderRadius: theme.radius.md,
-                  },
-                ]}
-              >
-                {item.thumbnailUri ? (
-                  <Image
-                    source={{ uri: item.thumbnailUri }}
-                    style={styles.thumbnail}
-                  />
-                ) : null}
-                <Text
-                  numberOfLines={2}
+            {attachments.map(item => {
+              const thumbnail =
+                item.thumbnailUri ??
+                (item.type.startsWith('image/') ? item.uri : undefined);
+              const icon = item.type.startsWith('audio/')
+                ? 'music'
+                : item.type.startsWith('video/')
+                ? 'video'
+                : 'file-text';
+              return (
+                <View
+                  key={item.localId}
                   style={[
-                    theme.typography.caption,
-                    styles.attachmentName,
-                    { color: theme.colors.textPrimary },
+                    styles.attachment,
+                    {
+                      backgroundColor: theme.colors.surfaceMuted,
+                      borderRadius: theme.radius.md,
+                    },
                   ]}
                 >
-                  {item.name}
-                </Text>
-                <IconButton
-                  name="x"
-                  accessibilityLabel={`Remove ${item.name}`}
-                  onPress={() => onRemoveAttachment(item.localId)}
-                  disabled={editingDisabled}
-                  color={theme.colors.textSecondary}
-                  variant="plain"
-                />
-              </View>
-            ))}
+                  {thumbnail ? (
+                    <Image
+                      source={{ uri: thumbnail }}
+                      style={styles.thumbnail}
+                      accessibilityIgnoresInvertColors
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.thumbnail,
+                        styles.attachmentIcon,
+                        { backgroundColor: theme.colors.primarySoft },
+                      ]}
+                    >
+                      <AppIcon name={icon} size={17} color={composerAccent} />
+                    </View>
+                  )}
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      theme.typography.caption,
+                      styles.attachmentName,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  >
+                    {item.name}
+                  </Text>
+                  <IconButton
+                    name="x"
+                    accessibilityLabel={`Remove ${item.name}`}
+                    onPress={() => onRemoveAttachment(item.localId)}
+                    disabled={editingDisabled}
+                    color={theme.colors.textSecondary}
+                    variant="plain"
+                  />
+                </View>
+              );
+            })}
           </ScrollView>
           {onAttachmentsChange ? (
             <GroupButton
@@ -337,8 +360,11 @@ export function GroupComposer({
               Keyboard.dismiss();
               setMenu('sources');
             }}
-            style={styles.composerButton}
-            color={theme.colors.primary}
+            style={[
+              styles.composerButton,
+              { backgroundColor: theme.colors.primarySoft },
+            ]}
+            color={composerAccent}
             variant="plain"
           />
           <TextInput
@@ -365,8 +391,9 @@ export function GroupComposer({
             accessibilityLabel="Record voice note"
             disabled={editingDisabled || !available}
             onPress={record}
-            style={{ ...styles.composerButton, backgroundColor: theme.colors.primarySoft }}
-            color={theme.colors.primary}
+            style={styles.composerButton}
+            variant="plain"
+            color={composerAccent}
           />
           {hasMessage || busy || locked ? (
             <IconButton
@@ -377,7 +404,10 @@ export function GroupComposer({
               disabled={sendDisabled}
               loading={busy}
               onPress={onSend}
-              style={{ ...styles.composerButton, backgroundColor: theme.colors.primary }}
+              style={{
+                ...styles.composerButton,
+                backgroundColor: theme.colors.primary,
+              }}
               color={palette.white}
             />
           ) : null}
@@ -387,8 +417,7 @@ export function GroupComposer({
         title={menu === 'camera' ? 'Camera' : 'Share'}
         visible={!suspended && menu !== null}
         onClose={() => setMenu(null)}
-        compact
-        share={menu === 'sources'}
+        share
         actions={
           menu === 'camera'
             ? [
@@ -431,7 +460,7 @@ export function GroupComposer({
                 },
                 {
                   title: 'Document',
-                  icon: 'clipboard',
+                  icon: 'file-text',
                   disabled: !available,
                   onPress: () => file('file'),
                 },
@@ -492,6 +521,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   thumbnail: { width: 32, height: 32, borderRadius: 5 },
+  attachmentIcon: { alignItems: 'center', justifyContent: 'center' },
   attachmentName: { flexShrink: 1 },
   progress: { height: 4, borderRadius: 2, overflow: 'hidden' },
 });

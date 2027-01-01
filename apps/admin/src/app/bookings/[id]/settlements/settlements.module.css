@@ -4,16 +4,26 @@
   min-width: 0;
 }
 .sections h2 {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+  letter-spacing: -.02em;
 }
 .bookingId {
   margin: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 0 16px;
+  gap: 4px 16px;
   border: 0;
   padding: 0;
   margin: 0;

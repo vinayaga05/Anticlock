@@ -1,4 +1,5 @@
 import type { DirectoryListing } from '@/shared/api/localDirectory';
+import type { JobListing } from '@/features/jobs/jobsApi';
 import type { ReelItem } from '@/shared/types';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { ChatRichPayload, FollowSuggestionsSurface, GroupProfile } from '@anticlock/contracts';
@@ -116,7 +117,11 @@ export type RootStackParamList = SharedSettingsRoutes & {
     q?: string;
     areaLabel?: string;
     sort?: string;
+    showRecruitmentDirectory?: boolean;
   };
+  JobsExplorer: undefined;
+  JobDetails: { job: JobListing };
+  JobApplications: undefined;
   UniversalDetail: {
     entityType: 'provider' | 'event' | 'course' | 'product';
     entityId: string;
@@ -253,6 +258,7 @@ type SharedSettingsRoutes = {
   ComingSoon: { title: string };
   SavedHub: undefined;
   ProviderApplicationStart: { applicationId?: string; source?: 'influencer'; businessType?: import('@anticlock/contracts').BusinessType; resumeExisting?: boolean } | undefined;
+  BusinessPlans: { applicationId: string; businessName: string };
   ShopApplicationDraft: { applicationId: string };
   ProviderApplicationServices: { applicationId: string };
   ProviderApplicationForm: { applicationId: string; focusField?: string };

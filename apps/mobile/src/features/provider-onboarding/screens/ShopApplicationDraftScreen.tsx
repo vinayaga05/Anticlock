@@ -15,6 +15,7 @@ import {
 } from '@react-navigation/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  BUSINESS_PLANS,
   ShopApplicationDraftSchema,
   type ShopApplicationDraft,
 } from '@anticlock/contracts';
@@ -22,7 +23,7 @@ import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import { Button } from '@/shared/components/Button';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { useProviderApplicationQuery } from '@/shared/api/providerHooks';
+import { useProviderApplicationQuery, useSubmitProviderApplicationMutation } from '@/shared/api/providerHooks';
 import { useProductCategoriesQuery } from '@/shared/api/shopHooks';
 import { apiRequest } from '@/shared/api/client';
 import type { RootStackParamList } from '@/shared/navigation/types';
@@ -34,7 +35,7 @@ const titles = {
   identity: 'Shop identity',
   location: 'Location and fulfilment',
   catalogue: 'Set up your catalogue',
-  review: 'Your saved shop draft',
+  review: 'Review your shop',
 };
 
 export function ShopApplicationDraftScreen() {
@@ -45,6 +46,7 @@ export function ShopApplicationDraftScreen() {
   const cache = useQueryClient();
   const query = useProviderApplicationQuery(params.applicationId);
   const categories = useProductCategoriesQuery();
+  const submit = useSubmitProviderApplicationMutation(params.applicationId);
   const [draft, setDraft] = useState<ShopApplicationDraft>(() =>
     ShopApplicationDraftSchema.parse({}),
   );
@@ -191,6 +193,8 @@ export function ShopApplicationDraftScreen() {
     );
   const editable = ['draft', 'changes_requested'].includes(query.data.status);
   const index = stages.indexOf(draft.stage);
+  const application = query.data;
+  const needsPlan = application.paymentStatus === 'required';
   return (
     <ScreenContainer padded={false} tabAware={false}>
       <ScrollView
@@ -223,7 +227,7 @@ export function ShopApplicationDraftScreen() {
             cannot be edited.
           </Text>
         ) : (
-          <View style={{ gap: 16 }} pointerEvents={save.isPending ? 'none' : 'auto'}>
+          <View style={{ gap: 16 }} pointerEvents={save.isPending || submit.isPending ? 'none' : 'auto'}>
             {draft.stage === 'identity' ? (
               <>
                 {field('Shop name', draft.identity.name, value =>
@@ -520,10 +524,29 @@ export function ShopApplicationDraftScreen() {
                   {draft.catalogue.setup.replace(/_/g, ' ')}
                 </Text>
                 <Text style={{ color: colors.textSecondary }}>
-                  Your application is private. Complete verification and choose a
-                  plan before submitting. Submission will be available when shop
-                  registration opens.
+                  Your shop will be visible after admin approval.
                 </Text>
+                {application.readiness?.missing.map(item => (
+                  <Text key={item.key} style={{ color: colors.error }}>{item.message}</Text>
+                ))}
+                {application.businessPlanId && application.paymentStatus === 'verified' ? (
+                  <Text style={{ color: colors.success }}>{BUSINESS_PLANS[application.businessPlanId].name} plan · Paid</Text>
+                ) : null}
+                <Button
+                  title={needsPlan ? 'Choose a business plan' : 'Submit for review'}
+                  disabled={!application.readiness?.complete || save.isPending || submit.isPending || dirty}
+                  loading={submit.isPending}
+                  onPress={() => {
+                    if (needsPlan) {
+                      navigation.navigate('BusinessPlans', { applicationId: application.id, businessName: application.businessName });
+                      return;
+                    }
+                    submit.mutate(undefined, {
+                      onSuccess: () => navigation.replace('ProviderApplicationStatus', { applicationId: application.id }),
+                      onError: problem => setError(problem.message),
+                    });
+                  }}
+                />
               </>
             ) : null}
             {error ? (

@@ -135,8 +135,12 @@ test('private direct shares reuse one Stream message and protect audio, static p
   assert.deepEqual((await data(get(peer, direct + '/' + poll.messageId))).payload, pollBody);
   const votePath = `${root}/polls/direct/${channelId}/${poll.messageId}`;
   const unread = (await stream.getUnreadCount(owner)).total_unread_count;
-  assert.deepEqual(await data(json(peer, votePath, { choices: [1] }, 'PUT')), { counts: [0, 1], voterCount: 1, choices: [1] });
-  assert.deepEqual(await data(get(owner, votePath)), { counts: [0, 1], voterCount: 1, choices: [] });
+  const vote = await data(json(peer, votePath, { choices: [1] }, 'PUT'));
+  const votedAt = vote.voters[0]?.votedAt;
+  assert.ok(Number.isFinite(Date.parse(votedAt)));
+  const voters = [{ profile: { ...profile(peer), displayName: 'Knock Direct Sharing QA', avatarUrl: null }, choices: [1], votedAt }];
+  assert.deepEqual(vote, { options: pollBody.options, canAddOptions: false, counts: [0, 1], voterCount: 1, choices: [1], voters });
+  assert.deepEqual(await data(get(owner, votePath)), { options: pollBody.options, canAddOptions: true, counts: [0, 1], voterCount: 1, choices: [], voters });
   assert.equal((await stream.getUnreadCount(owner)).total_unread_count, unread);
   await data(get(outsider, votePath), 404);
 

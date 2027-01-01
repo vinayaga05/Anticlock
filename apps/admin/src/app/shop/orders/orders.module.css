@@ -34,7 +34,7 @@
 .empty {
   color: var(--muted);
   text-align: center;
-  padding: 22px 0;
+  padding: 32px 0;
 }
 
 .more {
@@ -42,13 +42,14 @@
 }
 
 .dialog {
-  max-width: min(570px, calc(100% - 24px));
+  width: min(570px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0;
   color: var(--ink);
   background: var(--surface);
+  box-shadow: var(--shadow-lg);
 }
 
 .dialog::backdrop {
@@ -56,22 +57,27 @@
 }
 
 .dialogHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
   gap: 12px;
-  padding: 18px;
+  padding: 16px clamp(14px, 3vw, 22px);
+  background: var(--surface);
 }
 
 .dialogHead h2 {
   margin: 0 0 8px;
-  font-size: 1.2rem;
+  font-size: 1.15rem;
+  letter-spacing: -.025em;
   overflow-wrap: anywhere;
 }
 
 .dialogBody {
-  padding: 18px;
+  padding: clamp(14px, 3vw, 22px);
 }
 
 .dialogBody h3 {
@@ -89,10 +95,13 @@
   display: grid;
   grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr);
   gap: 8px;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
 }
 
 .details dt {
   color: var(--muted);
+  font-size: .82rem;
 }
 
 .details dd {

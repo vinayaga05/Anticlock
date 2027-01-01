@@ -115,6 +115,13 @@ describe('clipEditModel', () => {
     });
   });
 
+  it('requests a text render only for annotated clips', () => {
+    const edit = createEditState([source('a', 3_000)]);
+    const annotation = { text: 'Evening walk', position: 0.26 };
+    expect(buildExportOptions(edit)).not.toHaveProperty('annotation');
+    expect(buildExportOptions({ ...edit, annotation }).annotation).toEqual(annotation);
+  });
+
   it('formats helpers', () => {
     expect(maxMusicStartMs(30_000, 45_000)).toBe(0);
     expect(maxMusicStartMs(120_000, 15_000)).toBe(105_000);

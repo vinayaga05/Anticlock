@@ -3,8 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import styles from './notifications.module.css';
 
 type Notification = {
   id: string;
@@ -77,24 +80,16 @@ export default function NotificationsPage() {
         method: 'POST',
         body: JSON.stringify(input),
       }),
-    onSuccess: ({ pushSent }) => {
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'notifications'] });
       setNotificationTitle('');
       setNotificationBody('');
-      alert(pushSent
-        ? 'Saved to Knock and accepted by Firebase for push delivery.'
-        : 'Saved to Knock. Firebase accepted no push deliveries. Check Recent Notifications for details.');
-    },
-    onError: () => {
-      alert('Could not save the test notification.');
     },
   });
 
+  const canSend = hasPermission('catalog.write') && selectedUserId && notificationTitle && notificationBody;
   const handleSendTest = () => {
-    if (!selectedUserId || !notificationTitle || !notificationBody) {
-      alert('Please select a user and enter title and body');
-      return;
-    }
+    if (!canSend || sendTestNotification.isPending) return;
 
     sendTestNotification.mutate({
       userId: selectedUserId,
@@ -106,168 +101,98 @@ export default function NotificationsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Test notifications</h1></div>
+      <PageHeader icon="bell" tone="amber" title="Test notifications" />
 
-      <div className="grid-2">
-        <div className="card">
-          <h3>Send Test Notification</h3>
-
-          <div style={{ marginBottom: 16 }}>
-            <label>
-              <div style={{ marginBottom: 4 }}>Search User by Phone or Name</div>
-              <input
-                type="text"
-                className="input"
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder="Enter phone or name..."
-              />
-            </label>
-          </div>
-
-          {users.data && users.data.data.length > 0 && (
-            <div style={{ marginBottom: 16 }}>
-              <label>
-                <div style={{ marginBottom: 4 }}>Select User</div>
-                <select
-                  className="input"
-                  value={selectedUserId}
-                  onChange={(e) => setSelectedUserId(e.target.value)}
-                >
-                  <option value="">-- Select a user --</option>
-                  {users.data.data.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.displayName} ({user.phone})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
-
-          {users.isLoading && <p className="muted">Loading users...</p>}
-
-          <div style={{ marginBottom: 16 }}>
-            <label>
-              <div style={{ marginBottom: 4 }}>Notification Type</div>
+      <div className={`grid-2 ${styles.workspace}`}>
+        <form className="card" aria-labelledby="test-compose" onSubmit={event => { event.preventDefault(); handleSendTest(); }}>
+          <h2 className="card-title" id="test-compose">Compose</h2>
+          <label className="field">
+            Find user
+            <input type="search" value={userQuery} disabled={sendTestNotification.isPending} onChange={event => {
+              setUserQuery(event.target.value);
+              setSelectedUserId('');
+              sendTestNotification.reset();
+            }} placeholder="Name or phone" />
+          </label>
+          {users.data?.data.length ? (
+            <label className="field">
+              Recipient
               <select
-                className="input"
-                value={notificationType}
-                onChange={(e) => setNotificationType(e.target.value)}
+                required
+                disabled={sendTestNotification.isPending}
+                value={selectedUserId}
+                onChange={event => { setSelectedUserId(event.target.value); sendTestNotification.reset(); }}
               >
-                {NOTIFICATION_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
+                <option value="">Select a user</option>
+                {users.data.data.map((user) => (
+                  <option key={user.id} value={user.id}>{user.displayName} ({user.phone})</option>
                 ))}
               </select>
             </label>
-          </div>
-
-          <div style={{ marginBottom: 16 }}>
-            <label>
-              <div style={{ marginBottom: 4 }}>Title</div>
-              <input
-                type="text"
-                className="input"
-                value={notificationTitle}
-                onChange={(e) => setNotificationTitle(e.target.value)}
-                placeholder="Notification title"
-                maxLength={100}
-              />
-            </label>
-          </div>
-
-          <div style={{ marginBottom: 16 }}>
-            <label>
-              <div style={{ marginBottom: 4 }}>Body</div>
-              <textarea
-                className="input"
-                value={notificationBody}
-                onChange={(e) => setNotificationBody(e.target.value)}
-                placeholder="Notification body"
-                maxLength={500}
-                rows={4}
-              />
-            </label>
-          </div>
-
-          <button
-            type="button"
-            className="btn"
-            disabled={
-              !hasPermission('catalog.write') ||
-              !selectedUserId ||
-              !notificationTitle ||
-              !notificationBody ||
-              sendTestNotification.isPending
-            }
-            onClick={handleSendTest}
-          >
-            {sendTestNotification.isPending ? 'Sending...' : 'Send Test Notification'}
+          ) : null}
+          {users.isLoading && <p className="muted" role="status">Searching…</p>}
+          {users.isError && <p role="alert" className="notice error">{users.error.message}</p>}
+          {users.data?.data.length === 0 && <p className="muted">No matching users.</p>}
+          <label className="field">
+            Type
+            <select value={notificationType} onChange={event => setNotificationType(event.target.value)}>
+              {NOTIFICATION_TYPES.map(type => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            Title
+            <input required value={notificationTitle} onChange={event => setNotificationTitle(event.target.value)} maxLength={100} />
+          </label>
+          <label className="field">
+            Message
+            <textarea required rows={4} value={notificationBody} onChange={event => setNotificationBody(event.target.value)} maxLength={500} />
+          </label>
+          <button type="submit" className="btn" disabled={!canSend || sendTestNotification.isPending}>
+            <Icon name="bell" size={16} /> {sendTestNotification.isPending ? 'Sending…' : 'Send test'}
           </button>
-
           {sendTestNotification.isError && (
-            <p className="error" style={{ marginTop: 8 }}>
-              {(sendTestNotification.error as Error).message}
+            <p className="notice error" role="alert">{sendTestNotification.error.message}</p>
+          )}
+          {sendTestNotification.isSuccess && (
+            <p className={`notice${sendTestNotification.data.pushSent ? ' success' : ''}`} role="status">
+              {sendTestNotification.data.pushSent ? 'Saved to Knock. Firebase accepted the push.' : 'Saved to Knock. Firebase accepted no pushes.'}
             </p>
           )}
-        </div>
+        </form>
 
-        <div className="card">
-          <h3>Recent Notifications</h3>
-          {!selectedUserId && (
-            <p className="muted">Select a user to view their recent notifications</p>
-          )}
-
+        <section className="card" aria-labelledby="test-history">
+          <h2 className="card-title" id="test-history">Recent notifications</h2>
+          {!selectedUserId && <div className={styles.empty}><Icon name="inbox" size={22} /> Select a recipient.</div>}
           {selectedUserId && recentNotifications.isLoading && (
-            <p className="muted">Loading...</p>
+            <p className="muted" role="status">Loading…</p>
           )}
-
           {selectedUserId && recentNotifications.error && (
-            <p className="error">
-              {(recentNotifications.error as Error).message}
-            </p>
+            <p className="notice error" role="alert">{recentNotifications.error.message}</p>
           )}
-
           {selectedUserId && recentNotifications.data && (
             <>
-              <p className="muted" style={{ marginBottom: 12 }}>
-                Unread: {recentNotifications.data.unreadCount} | Total:{' '}
-                {recentNotifications.data.notifications.length}
-              </p>
-              <div style={{ maxHeight: 500, overflowY: 'auto' }}>
-                {recentNotifications.data.notifications.length === 0 && (
-                  <p className="muted">No notifications found</p>
-                )}
+              <p className="muted">{recentNotifications.data.unreadCount} unread · {recentNotifications.data.notifications.length} recent</p>
+              {recentNotifications.data.notifications.length === 0 && <div className={styles.empty}><Icon name="inbox" size={22} /> No notifications yet.</div>}
+              <ul className={styles.history}>
                 {recentNotifications.data.notifications.map((notif) => (
-                  <div
-                    key={notif.id}
-                    style={{
-                      padding: 12,
-                      marginBottom: 8,
-                      border: '1px solid #ddd',
-                      borderRadius: 4,
-                      backgroundColor: notif.readAt ? '#fff' : '#f0f8ff',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <li key={notif.id} className={styles.item} data-unread={!notif.readAt || undefined}>
+                    <div className={styles.itemHeading}>
                       <strong>{notif.title}</strong>
-                      <span className="badge">{notif.type}</span>
+                      <span className="badge">{notif.type.replaceAll('_', ' ')}</span>
                     </div>
-                    <p style={{ margin: '4px 0', color: '#666' }}>{notif.body}</p>
-                    <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
-                      {new Date(notif.createdAt).toLocaleString()}
-                      {notif.readAt && ' • Read'}
-                      {notif.pushDelivery ? ` • Push ${notif.pushDelivery.status.replaceAll('_', ' ')} (${notif.pushDelivery.accepted ?? 0} accepted, ${notif.pushDelivery.failed ?? 0} failed)` : ''}
-                      {notif.pushDelivery?.errors?.length ? ` • ${notif.pushDelivery.errors.join(', ')}` : ''}
+                    <p>{notif.body}</p>
+                    <div className={styles.meta}>
+                      <time dateTime={notif.createdAt}>{new Date(notif.createdAt).toLocaleString()}</time>
+                      {notif.readAt ? ' · Read' : ' · Unread'}
+                      {notif.pushDelivery ? ` · Push ${notif.pushDelivery.status.replaceAll('_', ' ')} (${notif.pushDelivery.accepted ?? 0} accepted, ${notif.pushDelivery.failed ?? 0} failed)` : ''}
+                      {notif.pushDelivery?.errors?.length ? ` · ${notif.pushDelivery.errors.join(', ')}` : ''}
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </>
           )}
-        </div>
+        </section>
       </div>
     </AdminShell>
   );

@@ -8,6 +8,7 @@ import { PressableScale } from '@/shared/components/PressableScale';
 
 export function SearchBar({
   placeholder = healthFeaturesEnabled ? 'Search services, doctors, products...' : 'Search services, shops, products...',
+  placeholderTextColor,
   showFilter,
   emphasized = true,
   showVoiceControls = true,
@@ -20,6 +21,7 @@ export function SearchBar({
   iconColor,
 }: {
   placeholder?: string;
+  placeholderTextColor?: string;
   showFilter?: boolean;
   /** Teal outlined treatment used on the Knock bookings screen. */
   emphasized?: boolean;
@@ -68,7 +70,7 @@ export function SearchBar({
           value={searchValue}
           onChangeText={updateValue}
           placeholder={placeholder}
-          placeholderTextColor={theme.colors.textTertiary}
+          placeholderTextColor={placeholderTextColor ?? theme.colors.textTertiary}
           accessibilityLabel={placeholder}
           style={[
             theme.typography.body,

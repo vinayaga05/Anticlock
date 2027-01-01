@@ -1,4 +1,4 @@
-.back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--accent); font-weight: 600; }
 .back:hover { text-decoration: underline; }
 .fields { min-width: 0; padding: 0; margin: 0; border: 0; }
 .fieldRow {
@@ -6,13 +6,18 @@
   grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(104px, .6fr) auto;
   gap: 12px;
   align-items: flex-end;
-  border-top: 1px solid var(--line);
-  padding: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
 }
-.fieldRow:last-child { padding-bottom: 0; }
+.fieldRow + .fieldRow { margin-top: 8px; }
 .fieldRow label { margin: 0; color: var(--muted); font-weight: 600; font-size: .8rem; }
 .fieldRow input, .fieldRow select { min-width: 0; color: var(--ink); font-weight: 400; }
-.required { display: flex; align-items: center; gap: 5px; min-height: 44px; }
+.required { display: flex; align-items: center; gap: 6px; min-height: 42px; }
 @media (max-width: 700px) {
   .fieldRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .fieldRow { grid-template-columns: minmax(0, 1fr); }
 }

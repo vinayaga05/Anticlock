@@ -71,6 +71,9 @@ export const groupInboxSchema = z.object({
   canCreate: z.boolean(),
 });
 export const groupMessagePageSchema = z.object({ messages: z.array(groupMessageSchema), hasMore: z.boolean(), joinedSequence: sequence });
+export const groupMessageReadersSchema = z.object({
+  readers: z.array(groupProfileSchema.extend({ readAt: z.string().datetime().optional() })),
+});
 
 const viewer = z.object({ viewerProfile: groupProfileRefSchema });
 export const groupMessageReactionSchema = viewer.extend({ reaction: groupMessageReactionTypeSchema.nullable() });
@@ -121,6 +124,7 @@ export type GroupSummary = z.infer<typeof groupSummarySchema>;
 export type GroupInvitation = z.infer<typeof groupInvitationSchema>;
 export type GroupInbox = z.infer<typeof groupInboxSchema>;
 export type GroupMessagePage = z.infer<typeof groupMessagePageSchema>;
+export type GroupMessageReaders = z.infer<typeof groupMessageReadersSchema>;
 export type CreateGroupRequest = z.infer<typeof createGroupSchema>;
 export type SendGroupMessageRequest = z.infer<typeof sendGroupMessageSchema>;
 export type GroupManagementRequest = z.infer<typeof groupManagementSchema>;

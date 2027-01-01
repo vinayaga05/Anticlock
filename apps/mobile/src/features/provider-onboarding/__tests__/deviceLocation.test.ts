@@ -23,6 +23,15 @@ test('Android approximate access can locate the business before manual adjustmen
   mockPosition.mockImplementation(yes => yes({ coords: { latitude: 13, longitude: 80 } }));
   await expect(readCurrentPosition()).resolves.toEqual({ latitude: 13, longitude: 80 });
   expect(request).toHaveBeenCalledWith([PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION, PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION]);
+  expect(mockPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ enableHighAccuracy: false }));
+});
+test.each(['android', 'ios'] as const)('%s uses high-accuracy location when precise access is available', async platform => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+  jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+  if (platform === 'ios') mockAuthorization.mockImplementationOnce(yes => yes());
+  mockPosition.mockImplementationOnce(yes => yes({ coords: { latitude: 13, longitude: 80 } }));
+  await expect(readCurrentPosition()).resolves.toEqual({ latitude: 13, longitude: 80 });
+  expect(mockPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ enableHighAccuracy: true }));
 });
 test('iOS permission denial leaves manual placement available', async () => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });

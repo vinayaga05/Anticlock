@@ -1090,7 +1090,7 @@ export const serviceCategories: ServiceCategory[] = releaseRecords<ServiceCatego
     treeId: 'home_services',
     order: 73,
     name: 'Job Opportunities',
-    description: 'Find local providers and request this service.',
+    description: 'Search job listings and browse recruitment agencies.',
     icon: 'clipboard',
     actionType: 'service_request',
     features: [...homeFeatures],

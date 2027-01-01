@@ -40,7 +40,8 @@ function directoryRoutes(admin: boolean) {
   routes.get('/:id/google', async (c) => {
     c.header('Cache-Control', 'private, no-store');
     const id = z.string().uuid().parse(c.req.param('id')).toLowerCase();
-    return c.json(await shopGoogleDetails(id));
+    const failedPhoto = z.string().regex(/^[a-f0-9]{24}$/).optional().parse(c.req.query('failedPhoto'));
+    return c.json(await shopGoogleDetails(id, undefined, failedPhoto));
   });
   routes.get('/options', async (c) => c.json(await shopDirectoryOptions()));
   return routes;

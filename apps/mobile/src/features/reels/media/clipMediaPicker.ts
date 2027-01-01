@@ -202,14 +202,14 @@ export async function pickClipVideo(): Promise<PickedClipVideo | null> {
 }
 
 /** Opens the system camera for a vertical, short-form Clip recording. */
-export async function captureClipVideo(): Promise<PickedClipVideo | null> {
+export async function captureClipVideo(durationLimit = MAX_CLIP_DURATION_SECONDS): Promise<PickedClipVideo | null> {
   if (registeredAdapter?.captureVideo) return registeredAdapter.captureVideo();
   const asset = selectedAsset(
     await launchCamera({
       mediaType: 'video',
       cameraType: 'back',
       videoQuality: 'high',
-      durationLimit: MAX_CLIP_DURATION_SECONDS,
+      durationLimit,
       saveToPhotos: false,
       formatAsMp4: false,
       assetRepresentationMode: 'current',

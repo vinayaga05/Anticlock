@@ -15,8 +15,7 @@ export function LocationBar({ onBookNearby }: LocationBarProps) {
 
   return (
     <View style={styles.row}>
-      <PressableScale
-        accessibilityLabel="Change location"
+      <View
         style={[
           styles.box,
           {
@@ -41,7 +40,7 @@ export function LocationBar({ onBookNearby }: LocationBarProps) {
             {area}
           </Text>
         </View>
-      </PressableScale>
+      </View>
       <PressableScale
         onPress={onBookNearby}
         accessibilityLabel="Book nearby clinics"

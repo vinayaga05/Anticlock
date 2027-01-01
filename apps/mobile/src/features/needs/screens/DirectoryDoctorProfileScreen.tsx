@@ -56,7 +56,6 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
     name,
     initials,
     gazette,
-    registration,
     qualification,
     subtitle,
     location,
@@ -97,13 +96,15 @@ export function DirectoryDoctorProfileScreen({ route, navigation }: Props) {
           name={name}
           initials={initials}
           badge={<UnverifiedBadge dark={dark} />}
-          category={gazette ? registration ?? 'Gazette registration' : subtitle}
+          category={subtitle}
           tagline={null}
           brand={brand}
           coverUrl={null}
           logoUrl={null}
           location={gazette ? '' : location}
           distance={businessDistance(route.params.distanceKm)}
+          directoryPhoto={google?.photo}
+          onDirectoryPhotoError={google?.onPhotoError}
           googleRating={<GoogleRating google={google} color={colors.ink} />}
           rating={listing.rating}
           reviewCount={listing.reviewCount ?? 0}

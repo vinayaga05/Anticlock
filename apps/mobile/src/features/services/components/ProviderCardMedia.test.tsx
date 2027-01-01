@@ -5,8 +5,10 @@ jest.mock('@/shared/api/config', () => ({ isApiEnabled: true }));
 let client: QueryClient;
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { AppState, Image } from 'react-native';
+import { AppState, Image, Linking, Text, View } from 'react-native';
 import { ProviderCardMedia } from './ProviderCardMedia';
+import { HealthcarePhotoPlaceholder } from './HealthcarePhotoPlaceholder';
+import { ProviderRatingAndPhotoCredit, type ProviderPhotoCredit } from './ProviderPhotoAttribution';
 let mockFocused = true;
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
@@ -116,6 +118,17 @@ test('slow video and providers without videos retain their image', () => {
   expect(videos()).toHaveLength(0);
 });
 
+test('keeps the hospital placeholder visible if the listing image fails', () => {
+  update({ videoUrl: undefined, fallbackImageUrl: '', placeholder: <HealthcarePhotoPlaceholder hospital /> });
+  const image = tree.root.findByType(Image);
+  act(() => {
+    image.props.onError();
+    jest.advanceTimersByTime(1);
+  });
+  expect(tree.root.findAllByType(Image)).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: 'hospital-photo-placeholder' }).length).toBeGreaterThan(0);
+});
+
 test('late callbacks from a scrolled-away player cannot reveal or fail its replacement', () => {
   update();
   const old = videos()[0].props;
@@ -176,6 +189,69 @@ test('loads a visible place photo only after both local images fail and shares t
   expect(tree.root.findAllByType(Image)).toHaveLength(0);
   await settle();
   expect(apiRequest).toHaveBeenCalledTimes(1);
+});
+test('a listing shows the selected photo credit with its rating and leaves the image clean', () => {
+  const source = 'https://maps.google.com/?photo=1';
+  const author = 'Alexandria Medical Photography Associates';
+  const authorPage = 'https://maps.google.com/?author=1';
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const renderWithPhotoCredit = (media: React.ReactNode, photo?: ProviderPhotoCredit) => (
+    <View>
+      <View testID="thumbnail">{media}</View>
+      <ProviderRatingAndPhotoCredit
+        rating={<Text>4.2 ★ · Google Maps</Text>}
+        googleRatingShown
+        photo={photo}
+      />
+    </View>
+  );
+  update({
+    imageUrl: props.imageUrl,
+    fallbackImageUrl: '',
+    videoUrl: undefined,
+    directoryPhoto: {
+      src: 'https://example.test/directory.jpg',
+      googleMapsUri: source,
+      authorAttributions: [{ displayName: author, uri: authorPage }],
+    },
+    renderWithPhotoCredit,
+  });
+  const links = () => tree.root.findAllByType(Text).filter(node => node.props.accessibilityRole === 'link');
+  expect(tree.root.findByType(Image).props.source.uri).toBe(props.imageUrl);
+  expect(links()).toHaveLength(0);
+  act(() => {
+    tree.root.findByType(Image).props.onError();
+    jest.advanceTimersByTime(1);
+  });
+  const thumbnail = tree.root.findAllByProps({ testID: 'thumbnail' })[0];
+  expect(thumbnail.findByType(Image).props.source.uri).toBe('https://example.test/directory.jpg');
+  expect(thumbnail.findAllByType(Text).some(node => node.props.accessibilityRole === 'link')).toBe(false);
+  expect(links().map(link => link.props.children)).toEqual(['Photo', author]);
+  for (const link of links()) {
+    act(() => link.props.onPress({ stopPropagation: jest.fn() }));
+  }
+  expect(open.mock.calls).toEqual([[source], [authorPage]]);
+  act(() => tree.root.findByType(Image).props.onError());
+  expect(links()).toHaveLength(0);
+});
+test('a listing with a Google photo and no rating identifies the photo source', () => {
+  update({
+    imageUrl: '',
+    fallbackImageUrl: '',
+    videoUrl: undefined,
+    directoryPhoto: {
+      src: 'https://example.test/directory.jpg',
+      googleMapsUri: 'https://maps.google.com/?photo=1',
+      authorAttributions: [],
+    },
+    renderWithPhotoCredit: (media: React.ReactNode, photo?: ProviderPhotoCredit) => (
+      <View>
+        {media}
+        <ProviderRatingAndPhotoCredit photo={photo} />
+      </View>
+    ),
+  });
+  expect(tree.root.findAllByType(Text).find(node => node.props.accessibilityRole === 'link')?.props.children).toBe('Google Maps');
 });
 test('skips hidden profiles, playable video and demo IDs; a new provider never shows the last photo', async () => {
   (apiRequest as jest.Mock).mockResolvedValue(google);

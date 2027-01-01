@@ -49,7 +49,7 @@
   gap: 16px 20px;
   margin-bottom: 18px;
   padding: clamp(16px, 2vw, 26px);
-  box-shadow: 0 2px 5px #17243a0d;
+  background: linear-gradient(120deg, var(--accent-soft), var(--surface) 48%);
 }
 
 .summary .avatar {
@@ -155,6 +155,7 @@
   margin: 0;
   padding: 15px clamp(14px, 2vw, 22px);
   border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
   color: var(--ink);
   font-size: 1.13rem;
   font-weight: 700;
@@ -162,8 +163,16 @@
 }
 
 .panelHeading > svg {
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--accent-soft);
   color: var(--accent);
 }
+
+.panelHeading[id='privacy-heading'] > svg { background: var(--success-soft); color: var(--success); }
+.panelHeading[id='activity-heading'] > svg { background: #f1edfc; color: #6844aa; }
 
 .profileRows,
 .privacyRows {
@@ -237,8 +246,8 @@
 }
 
 .privacyBadge[data-tone='positive'] {
-  background: #e4f6e9;
-  color: #126131;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .timeline {

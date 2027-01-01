@@ -25,6 +25,7 @@ import {
 import { shopAdminRoutes, shopMobileRoutes } from './routes/shop.js';
 import { shopQuoteAdminRoutes, shopQuoteRoutes } from './routes/shop-quotes.js';
 import { adminShopDirectoryRoutes } from './routes/shop-directory.js';
+import { directoryManagementRoutes } from './routes/directory-management.js';
 import { shopDiscoveryRoutes } from './routes/shop-discovery.js';
 import { shopOfferAdminRoutes, shopOfferRoutes } from './routes/shop-offers.js';
 import { influencerAdminRoutes, influencerMobileRoutes, influencerPublicRoutes } from './routes/influencers.js';
@@ -286,6 +287,7 @@ app.route('/v1/fitness', fitnessMediaRoutes);
 app.route('/v1/fitness', fitnessExpertRoutes);
 app.route('/v1/fitness', fitnessMobileRoutes);
 app.route('/v1/courses', coursesMobileRoutes);
+app.route('/admin/directory-management', directoryManagementRoutes);
 app.use('/admin/*', requireAuth, requireAdminSession);
 app.route('/admin', adminRoutes);
 app.route('/admin/dashboard', adminDashboardRoutes);

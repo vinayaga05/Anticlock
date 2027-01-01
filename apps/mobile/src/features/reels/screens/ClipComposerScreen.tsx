@@ -4,14 +4,14 @@ import {
   Alert,
   BackHandler,
   Image,
-  KeyboardAvoidingView,
-  Platform,
+  ScrollView,
+  useWindowDimensions,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/KeyboardAwareScrollView';
 import { useIsFocused, useNavigation, useNavigationState, useRoute, type RouteProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -19,8 +19,8 @@ import type { MainTabParamList, RootStackParamList } from '@/shared/navigation/t
 import { ClipUploadSwipeContext } from '@/shared/navigation/ClipUploadSwipeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoPlayer } from '@/features/video/components/VideoPlayer';
-import { Button } from '@/shared/components/Button';
-import { Card } from '@/shared/components/Card';
+import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { ProfileSwitcherSheet, identityAvatarUrl } from '@/shared/publishing/ProfileSwitcherSheet';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import {
@@ -30,7 +30,6 @@ import {
   UploadCancelledError,
   usePublishContentMutation,
 } from '@/shared/api/publishingHooks';
-import { PostingAsCard } from '@/shared/publishing/PostingAsCard';
 import { usePublisherSelection } from '@/shared/publishing/usePublisherSelection';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { ClipSettings } from '@anticlock/contracts';
@@ -51,12 +50,14 @@ import { storage } from '@/shared/services/storage';
 import type { ClipExportResult } from '@anticlock/react-native-clip-editor';
 import type { CreationMode } from '@/features/reels/components/CreationCameraShell';
 import { ClipCameraScreen, ClipCameraSwipePreview } from '@/features/reels/camera/ClipCameraScreen';
-import { ReelEditor } from '@/features/reels/components/ReelEditor';
-import { CLIP_AUDIENCES, ClipComposerButton, ClipComposerPanel, ClipOptionRow, ClipPublishOptions, type ClipLocation, type ClipOption } from '@/features/reels/components/ClipPublishOptions';
+import { ReelEditor, type ClipEditorTool } from '@/features/reels/components/ReelEditor';
+import { CLIP_AUDIENCES, ClipComposerButton, ClipOptionRow, ClipPublishOptions, type ClipLocation, type ClipOption } from '@/features/reels/components/ClipPublishOptions';
+import { ClipComposerPanel, ClipSuggestionGroup } from '@/features/reels/components/ClipComposerPanel';
 import {
   MAX_CLIP_DURATION_MS,
   MAX_CLIP_SEGMENTS,
   buildEditMetadata,
+  formatClock,
   createEditState,
   totalDurationMs,
   type ClipEditMetadata,
@@ -226,12 +227,13 @@ function ClipComposer({ params, hosted }: {
   const [coverMode, setCoverMode] = useState<CoverMode>('generated');
   const [cover, setCover] = useState<PickedClipCover | null>(null);
   const [caption, setCaption] = useState('');
+  const [captionDraft, setCaptionDraft] = useState('');
   const [hashtagsInput, setHashtagsInput] = useState('');
   const [taggedUserIdsInput, setTaggedUserIdsInput] = useState('');
   const [taggedNames, setTaggedNames] = useState<Record<string, string>>({});
   const [location, setLocation] = useState<ClipLocation | null>(null);
   const [clipSettings, setClipSettings] = useState<ClipSettings>({});
-  const [panel, setPanel] = useState<ClipOption | 'preview' | 'cover' | null>(null);
+  const [panel, setPanel] = useState<ClipOption | 'caption' | 'profile' | 'cover' | null>(null);
   const [visibility, setVisibility] = useState<PostVisibility>('public');
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     phase: 'idle',
@@ -243,7 +245,9 @@ function ClipComposer({ params, hosted }: {
   const uploadPhaseRef = useRef(uploadStatus.phase);
   uploadPhaseRef.current = uploadStatus.phase;
   const mountedRef = useRef(true);
-  const scrollRef = useRef<ScrollView>(null);
+  const window = useWindowDimensions();
+  const [editorTool, setEditorTool] = useState<ClipEditorTool | null>(null);
+  const [previewPaused, setPreviewPaused] = useState(false);
   useEffect(
     () => () => {
       mountedRef.current = false;
@@ -335,11 +339,12 @@ function ClipComposer({ params, hosted }: {
     if (!close || !focused) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (stage === 'editor') setStage('capture');
+      else if (stage === 'publish' && !isPublishing) setStage('editor');
       else closeCreator();
       return true;
     });
     return () => back.remove();
-  }, [close, closeCreator, focused, stage]);
+  }, [close, closeCreator, focused, stage, isPublishing]);
 
   // Leaving mid-upload would orphan the upload (and its draft) and could let
   // a second upload reuse the same draft. Ask first; cancelling discards it.
@@ -435,6 +440,8 @@ function ClipComposer({ params, hosted }: {
     setVideo(videoFromExport(result));
     setGeneratedCover(coverFromExport(result));
     setExportedEdit(buildEditMetadata(edit));
+    setEditorTool(null);
+    setPreviewPaused(false);
     setStage('publish');
   };
 
@@ -499,8 +506,6 @@ function ClipComposer({ params, hosted }: {
     };
     try {
       setUploadStatus({ phase: 'preparing', progress: uploadProgressPercent('preparing') });
-      // Bring the progress (and Cancel) into view.
-      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
       // Draft first: owner + publisher are fixed before any upload, and a
       // retry continues the same draft for the same profile. `identity` is
       // captured here, so switching profile later cannot change this post.
@@ -597,13 +602,12 @@ function ClipComposer({ params, hosted }: {
       const pendingReview = result?.post.contentStatus === 'pending_review';
       if (hosted) hosted.finish();
       else finishCreation(navigation, 'clip');
-      Alert.alert(
-        pendingReview ? 'Clip submitted' : 'Clip published',
-        pendingReview
-          ? `Your clip from ${identity.name} will appear once it is reviewed.`
-          : `Your clip is live on ${identity.name}.`,
-        [{ text: 'Done' }],
-      );
+      const message = pendingReview
+        ? `Your clip from ${identity.name} will appear once it is reviewed.`
+        : visibility === 'only_me'
+          ? 'Only you can see this clip.'
+          : `Your clip is live on ${identity.name}.`;
+      Alert.alert(pendingReview ? 'Clip submitted' : 'Clip published', message, [{ text: 'Done' }]);
     } catch (error) {
       if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
       if (error instanceof UploadCancelledError || signal.aborted) return;
@@ -674,6 +678,8 @@ function ClipComposer({ params, hosted }: {
     return (
       <ReelEditor
         edit={edit}
+        profileId={identity?.id}
+        initialTool={editorTool}
         onEditChange={changeEdit}
         onBack={() => setStage('capture')}
         onAddClip={chooseFromGallery}
@@ -696,244 +702,186 @@ function ClipComposer({ params, hosted }: {
     setTaggedNames(current => ({ ...current, [person.id]: person.displayName }));
   };
   const closePanel = () => setPanel(null);
-  const editClip = () => {
+  const editClip = (tool: ClipEditorTool | null = null) => {
     closePanel();
+    setEditorTool(tool);
     setStage(edit ? 'editor' : 'capture');
   };
-  const optionAccent = theme.mode === 'dark' ? theme.colors.textPrimary : theme.colors.primary;
-  const quickOptions: { option: ClipOption; icon: IconName; label: string; configured: boolean }[] = [
-    { option: 'hashtags', icon: 'file-text', label: 'Hashtags', configured: Boolean(hashtagsInput) },
-    { option: 'poll', icon: 'chart-columns', label: 'Poll', configured: Boolean(clipSettings.poll) },
-    { option: 'prompt', icon: 'message-circle', label: 'Prompt', configured: Boolean(clipSettings.prompt) },
+  const audienceLabel = CLIP_AUDIENCES.find(audience => audience.id === visibility)?.label ?? 'Only me';
+  const canSwitch = !requestedPublisherId && (identities?.length ?? 0) > 1;
+  const tools: { panel: ClipOption; icon: IconName; label: string; name: string; value?: string }[] = [
+    { panel: 'hashtags', icon: 'hash', label: 'Tags', name: 'Hashtags', value: hashtagsInput },
+    { panel: 'people', icon: 'users', label: 'People', name: 'Tag people', value: selectedIds.map(id => taggedNames[id] ?? '1 tagged').join(', ') },
+    { panel: 'location', icon: 'map-pin', label: 'Place', name: 'Add location', value: location?.name },
+    { panel: 'extras', icon: 'more', label: 'More', name: 'Clip options', value: Object.values(clipSettings).some(Boolean) ? 'Configured' : undefined },
   ];
-
+  const stageHeight = Math.max(170, Math.min(window.height - insets.top - insets.bottom - 263, 640));
+  const previewWidth = Math.min(window.width - 32, stageHeight * 9 / 16);
+  const status = phaseTitle(uploadStatus);
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 4, borderColor: theme.colors.border }]}>
-        <View style={styles.headerInner}>
-          <Button icon="back" variant="icon" accessibilityLabel="Back to clip editor"
-            disabled={isPublishing} onPress={editClip} />
-          <Text accessibilityRole="header" style={[theme.typography.section, styles.headerTitle, { color: theme.colors.textPrimary }]}>
-            Post a Clip
-          </Text>
-          <Button icon="close" variant="icon" accessibilityLabel="Close Clip creator" onPress={closeCreator} />
-        </View>
+    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {focused !== false ? <StatusBar barStyle="light-content" /> : null}
+      <View style={styles.header}>
+        <PressableScale accessibilityLabel="Back to clip editor" disabled={isPublishing} style={styles.roundButton} onPress={() => editClip()}>
+          <AppIcon name="back" size={24} color="#fff" />
+        </PressableScale>
+        <Text accessibilityRole="header" style={styles.heading}>New clip</Text>
+        <PressableScale accessibilityLabel="Close Clip creator" style={styles.roundButton} onPress={closeCreator}>
+          <AppIcon name="close" size={20} color="#fff" />
+        </PressableScale>
       </View>
-      <ScrollView ref={scrollRef} style={styles.root}
-        keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={[styles.mediaCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <PressableScale accessibilityRole="button" accessibilityLabel="Preview clip"
-            disabled={!video || isPublishing} onPress={() => setPanel('preview')} style={styles.coverTile}>
-            {coverPreview ? <Image source={imageSource(coverPreview.previewSource)} style={styles.coverImage} /> : null}
-            <View style={styles.playBadge}><AppIcon name="play" size={20} color="#fff" /></View>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={[styles.media, { width: previewWidth, height: stageHeight }]}>
+          {video ? <VideoPlayer uri={video.previewSource}
+            poster={generatedCover?.localUri ?? undefined}
+            paused={previewPaused || Boolean(panel) || isPublishing || focused === false} onPausedChange={setPreviewPaused}
+            centeredControls resizeMode="contain" muted={false} /> : null}
+          <PressableScale accessibilityLabel="Change clip cover" disabled={isPublishing}
+            onPress={() => setPanel('cover')} style={styles.coverButton}>
+            <AppIcon name="image" size={15} color="#fff" />
+            <Text style={styles.coverText}>Cover</Text>
           </PressableScale>
-          <View style={styles.mediaCopy}>
-            <Text style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>Your video</Text>
-            {exportedEdit?.music ? (
-              <Text numberOfLines={2} style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
-                Music · {exportedEdit.music.title}
-              </Text>
-            ) : null}
-            <ClipComposerButton title="Edit video" icon="video" variant="secondary" onPress={editClip} disabled={isPublishing} />
-            <ClipComposerButton title="Edit cover" icon="image" variant="secondary"
-              onPress={() => setPanel('cover')} disabled={isPublishing} />
-          </View>
+          {edit ? <View pointerEvents="none" style={styles.duration}><Text style={styles.coverText}>
+            {formatClock(edit.trimEndMs - edit.trimStartMs)}
+          </Text></View> : null}
         </View>
-
-        <View style={[styles.formCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>Caption</Text>
-          <TextInput accessibilityLabel="Clip caption" value={caption} onChangeText={setCaption}
-            maxLength={2200} editable={!isPublishing} multiline placeholder="Write a caption…"
-            placeholderTextColor={theme.colors.textSecondary}
-            style={[theme.typography.body, styles.textArea, { color: theme.colors.textPrimary }]} />
-          <View style={styles.quickOptions}>
-            {quickOptions.map(({ option, icon, label, configured }) => (
-              <PressableScale key={option} accessibilityRole="button" accessibilityLabel={label}
-                accessibilityState={{ selected: configured }} disabled={isPublishing}
-                onPress={() => setPanel(option)}
-                style={[styles.quickOption, { backgroundColor: configured ? theme.colors.primarySoft : theme.colors.surfaceMuted }]}>
-                <AppIcon name={icon} size={17} color={configured ? optionAccent : theme.colors.textPrimary} />
-                <Text style={[theme.typography.bodySmall, { color: configured ? optionAccent : theme.colors.textPrimary }]}>{label}</Text>
+        <View style={styles.details}>
+          <View style={styles.byline}>
+            <PressableScale accessibilityLabel={`Posting as ${identity?.name ?? 'unavailable'}`}
+              accessibilityState={{disabled: !canSwitch || isPublishing}} disabled={!canSwitch || isPublishing}
+              onPress={() => setPanel('profile')} style={styles.publisher}>
+              {identity ? <ProfileAvatar name={identity.name} uri={identityAvatarUrl(identity)} size={26} plain /> : null}
+              <Text style={styles.publisherName} numberOfLines={1}>{identity?.name ?? (publisher.isLoading ? 'Loading profile…' : 'Profile unavailable')}</Text>
+              {canSwitch ? <AppIcon name="chevron-down" size={13} color="#bdc3cd" /> : null}
+            </PressableScale>
+            <PressableScale accessibilityLabel={`Audience, ${audienceLabel}`} disabled={isPublishing} style={styles.audience} onPress={() => setPanel('audience')}>
+              <AppIcon name={visibility === 'public' ? 'globe' : visibility === 'followers' ? 'users' : 'lock'} size={14} color="#d0d9e4" />
+              <Text style={styles.audienceText}>{audienceLabel}</Text><AppIcon name="chevron-down" size={12} color="#bdc3cd" />
+            </PressableScale>
+          </View>
+          {publisher.fallbackApplied ? <Text style={styles.warning}>Previous profile unavailable</Text> : null}
+          <PressableScale accessibilityLabel="Edit caption" disabled={isPublishing} style={styles.captionButton} onPress={() => {
+            setCaptionDraft(caption);
+            setPanel('caption');
+          }}>
+            <Text numberOfLines={2} style={[styles.caption, !caption && styles.placeholder]}>{caption || 'Add a caption…'}</Text>
+            <AppIcon name="edit" size={16} color="#aab2c2" />
+          </PressableScale>
+          <View style={styles.tools}>
+            {tools.map(tool => (
+              <PressableScale key={tool.panel} accessibilityLabel={tool.value ? `${tool.name}, ${tool.value}` : tool.name}
+                accessibilityState={{selected: Boolean(tool.value)}} disabled={isPublishing} style={[styles.tool, Boolean(tool.value) && styles.toolSet]}
+                onPress={() => setPanel(tool.panel)}>
+                <AppIcon name={tool.icon} size={16} color={tool.value ? '#a5dbc9' : '#e6e8ec'} />
+                <Text numberOfLines={1} style={[styles.toolText, Boolean(tool.value) && styles.toolTextSet]}>{tool.label}</Text>
               </PressableScale>
             ))}
           </View>
         </View>
-
-        <View style={[styles.formCard, styles.optionCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <ClipOptionRow icon="user" label="Tag people"
-            value={selectedIds.length ? `${selectedIds.length} tagged` : undefined}
-            disabled={isPublishing} onPress={() => setPanel('people')} />
-          <ClipOptionRow icon="map-pin" label="Add location" value={location?.name}
-            disabled={isPublishing} onPress={() => setPanel('location')} />
-          <ClipOptionRow icon="globe" label="Add link" value={clipSettings.linkUrl ? 'Added' : undefined}
-            disabled={isPublishing} onPress={() => setPanel('link')} />
-          <ClipOptionRow icon="eye" label="Audience"
-            value={CLIP_AUDIENCES.find(audience => audience.id === visibility)?.label}
-            disabled={isPublishing} onPress={() => setPanel('audience')} />
-          <ClipOptionRow icon="settings" label="More options" disabled={isPublishing} onPress={() => setPanel('more')} />
-        </View>
-
-        <PostingAsCard identities={identities} identity={identity} onSelect={publisher.select}
-          isLoading={publisher.isLoading} fallbackApplied={publisher.fallbackApplied}
-          disabled={isPublishing || Boolean(requestedPublisherId)} />
-
-        {uploadStatus.phase !== 'idle' ? (
-          <Card
-            style={{
-              ...styles.uploadStatus,
-              backgroundColor:
-                uploadStatus.phase === 'error'
-                  ? theme.colors.error + '12'
-                  : theme.colors.primarySoft,
-            }}
-          >
-            <Text
-              style={[
-                theme.typography.bodySmall,
-                styles.uploadStatusLabel,
-                {
-                  color:
-                    uploadStatus.phase === 'error'
-                      ? theme.colors.error
-                      : theme.colors.textPrimary,
-                },
-              ]}
-            >
-              {phaseTitle(uploadStatus)}
-            </Text>
-            {canCancelUpload(uploadStatus.phase) ? (
-              <PressableScale
-                onPress={cancelUpload}
-                accessibilityLabel="Cancel upload"
-                style={styles.cancelUpload}
-              >
-                <AppIcon name="close" size={16} color={theme.colors.textSecondary} />
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  Cancel
-                </Text>
-              </PressableScale>
-            ) : null}
-            {uploadStatus.phase !== 'error' ? (
-              <View
-                style={[
-                  styles.progressTrack,
-                  {
-                    backgroundColor: theme.colors.backgroundElevated,
-                    borderRadius: theme.radius.pill,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${uploadStatus.progress}%`,
-                      backgroundColor: theme.colors.primary,
-                      borderRadius: theme.radius.pill,
-                    },
-                  ]}
-                />
-              </View>
-            ) : null}
-          </Card>
-        ) : null}
       </ScrollView>
-
-      <View
-        style={[
-          styles.footer,
-          {
-            paddingBottom: Math.max(insets.bottom, 16),
-            borderTopColor: theme.colors.border,
-            backgroundColor: theme.colors.backgroundElevated,
-          },
-        ]}
-      >
+      <View style={styles.footer}>
+        {status ? <View style={styles.upload} accessibilityLiveRegion="polite">
+          <Text style={styles.status}>{status}</Text>
+          {canCancelUpload(uploadStatus.phase) ? <PressableScale accessibilityLabel="Cancel upload" onPress={cancelUpload} style={styles.cancel}>
+            <Text style={styles.toolText}>Cancel</Text></PressableScale> : null}
+        </View> : null}
         <View style={styles.footerActions}>
+          <ClipComposerButton title="Draft" accessibilityLabel="Save draft" variant="secondary" icon="bookmark"
+            style={styles.draft} foregroundColor="#fff" onPress={saveDraft} disabled={isPublishing} />
           <View style={styles.actionButton}>
-            <ClipComposerButton title="Save draft" variant="secondary" onPress={saveDraft} disabled={isPublishing} />
-          </View>
-          <View style={styles.actionButton}>
-            <ClipComposerButton
-              title={uploadStatus.phase === 'complete' ? 'Published' : 'Publish clip'}
-              onPress={publish}
-              loading={isPublishing || publishContent.isPending}
-              disabled={!video || !identity || uploadStatus.phase === 'complete'}
-            />
+            <ClipComposerButton title={uploadStatus.phase === 'complete' ? 'Posted' : 'Post clip'} icon="arrow-right" iconPosition="right"
+              style={styles.post} foregroundColor="#112c28" onPress={publish} loading={isPublishing || publishContent.isPending}
+              disabled={!video || !identity || uploadStatus.phase === 'complete'} />
           </View>
         </View>
       </View>
-
-      {panel === 'preview' && video ? (
-        <ClipComposerPanel title="Clip preview" onClose={closePanel}>
-          <View style={styles.fullPreview}>
-            <VideoPlayer uri={video.previewSource} resizeMode="contain" muted={false} />
-          </View>
+      {panel === 'caption' ? (
+        <ClipComposerPanel title="Caption" variant="caption" onClose={closePanel} done={() => {
+          setCaption(captionDraft);
+          closePanel();
+        }}>
+          <TextInput
+            multiline
+            accessibilityLabel="Clip caption"
+            value={captionDraft}
+            onChangeText={setCaptionDraft}
+            maxLength={2200}
+            placeholder="Add a caption…"
+            placeholderTextColor={theme.colors.textSecondary}
+            style={[styles.captionInput, {
+              color: theme.colors.textPrimary,
+              backgroundColor: theme.colors.surfaceMuted,
+              borderColor: theme.colors.border,
+            }]}
+          />
+          {!captionDraft.trim() ? (
+            <ClipSuggestionGroup title="Caption starters" items={CAPTION_STARTERS} label={item => item}
+              onChoose={item => setCaptionDraft(item)} />
+          ) : <Text style={[styles.captionCount, { color: theme.colors.textSecondary }]}>{captionDraft.length}/2200</Text>}
         </ClipComposerPanel>
       ) : null}
+      {panel === 'profile' ? <ProfileSwitcherSheet visible onClose={closePanel} title="Post as"
+        identities={identities} activeId={identityId} onSelect={publisher.select} /> : null}
       {panel === 'cover' ? (
-        <ClipComposerPanel title="Clip cover" onClose={closePanel}>
+        <ClipComposerPanel title="Clip cover" variant="cover" onClose={closePanel}>
           {coverPreview ? <Image source={imageSource(coverPreview.previewSource)} style={styles.coverSample} /> : null}
           <ClipOptionRow icon="image" label="Choose from photos" onPress={() => { void chooseCover(); }} />
-          <ClipOptionRow icon="video" label="Choose a video frame" onPress={() => { setCoverMode('generated'); editClip(); }} />
+          <ClipOptionRow icon="video" label="Choose a video frame" onPress={() => { setCoverMode('generated'); editClip('cover'); }} />
           {coverMode === 'custom' ? (
             <ClipComposerButton title="Use the video cover" variant="secondary" onPress={() => { setCoverMode('generated'); closePanel(); }} />
           ) : null}
         </ClipComposerPanel>
       ) : null}
-      {panel && panel !== 'preview' && panel !== 'cover' ? (
+      {panel && panel !== 'caption' && panel !== 'profile' && panel !== 'cover' ? (
         <ClipPublishOptions key={panel} option={panel} onClose={closePanel}
           viewer={identity ? { id: identity.id, type: identityProfileType(identity) } : null}
           selectedIds={selectedIds} taggedNames={taggedNames} onTag={toggleTag}
-          hashtags={hashtagsInput} onHashtags={setHashtagsInput}
+          caption={caption} hashtags={hashtagsInput} onHashtags={setHashtagsInput}
           location={location} onLocation={setLocation} audience={visibility} onAudience={setVisibility}
           settings={clipSettings} onSettings={setClipSettings} />
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
+const CAPTION_STARTERS = [
+  'A little behind the scenes.',
+  'A moment worth sharing.',
+  'What would you do here?',
+  'Wait for the ending.',
+];
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  content: { padding: 16, gap: 14, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  header: { borderBottomWidth: StyleSheet.hairlineWidth },
-  headerInner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 6, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  headerTitle: { flex: 1, textAlign: 'center' },
-  actionButton: { flex: 1 },
-  mediaCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 22 },
-  coverTile: { width: '35%', aspectRatio: 9 / 16, maxHeight: 210, borderRadius: 16, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#14171c' },
-  coverImage: { width: '100%', height: '100%', position: 'absolute', resizeMode: 'cover' },
-  playBadge: { backgroundColor: '#000a', width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  mediaCopy: { flex: 1, minWidth: 0, gap: 8, alignItems: 'stretch' },
-  fullPreview: { width: '100%', maxWidth: 320, aspectRatio: 9 / 16, alignSelf: 'center', borderRadius: 20, overflow: 'hidden', backgroundColor: '#000' },
+  root: { flex: 1, backgroundColor: '#111419' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, height: 50 },
+  roundButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  heading: { color: '#fff', fontSize: 18, fontWeight: '700' },
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 16 },
+  media: { backgroundColor: '#050607', overflow: 'hidden', borderRadius: 20 },
+  coverButton: { position: 'absolute', bottom: 10, left: 10, minHeight: 44, paddingHorizontal: 12, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#101319cf' },
+  duration: { position: 'absolute', right: 12, bottom: 18, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: '#101319bf' },
+  coverText: { color: '#fff', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  details: { width: '100%', maxWidth: 560 },
+  byline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  publisher: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 7 },
+  publisherName: { color: '#fff', fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  audience: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44 },
+  audienceText: { color: '#d0d9e4', fontSize: 13, fontWeight: '600' },
+  captionButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingBottom: 2 },
+  caption: { color: '#fff', flex: 1, fontSize: 16 }, placeholder: { color: '#b7becb' },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 3 },
+  tool: { flexGrow: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, backgroundColor: '#252a32', borderRadius: 14 },
+  toolSet: { backgroundColor: '#203d37' }, toolTextSet: { color: '#b9efdf' },
+  toolText: { color: '#e6e8ec', fontWeight: '600', fontSize: 13 },
+  warning: { color: '#f5bc72', fontSize: 12 },
+  footer: { width: '100%', maxWidth: 592, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 10 },
+  footerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actionButton: { flex: 1 }, draft: { backgroundColor: '#2b3039', borderRadius: 26, minHeight: 50 },
+  post: { backgroundColor: '#a8e6d1', borderRadius: 26, minHeight: 50, shadowOpacity: 0, elevation: 0 },
+  upload: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6 },
+  status: { color: '#fff', flex: 1, fontSize: 13 }, cancel: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
+  captionInput: { fontSize: 17, minHeight: 86, maxHeight: 176, textAlignVertical: 'top',
+    paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth },
+  captionCount: { fontSize: 12, alignSelf: 'flex-end', fontVariant: ['tabular-nums'] },
   coverSample: { width: 130, aspectRatio: 9 / 16, alignSelf: 'center', borderRadius: 16 },
-  formCard: { padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, gap: 8 },
-  optionCard: { paddingVertical: 4, gap: 0 },
-  textArea: { minHeight: 92, paddingVertical: 6, textAlignVertical: 'top' },
-  quickOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  quickOption: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 10, borderRadius: 13 },
-  uploadStatus: { gap: 9 },
-  uploadStatusLabel: { fontWeight: '700' },
-  cancelUpload: {
-    position: 'absolute',
-    right: 14,
-    top: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  progressTrack: { height: 8, overflow: 'hidden' },
-  progressFill: { height: '100%' },
-  footer: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  footerActions: { flexDirection: 'row', gap: 10, width: '100%', maxWidth: 608, alignSelf: 'center' },
 });

@@ -3,6 +3,7 @@ import { Text, View, StyleSheet, Pressable } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { DirectoryFeedback } from '@/shared/components/DirectoryFeedback';
 import {
   validPoint,
   type BusinessCoordinates as Coordinates,
@@ -81,10 +82,17 @@ export function ProviderMap({
         ]
       : [],
   );
-  if (!pins.length)
-    return (
+  if (!pins.length) {
+    return profile ? (
       <Text style={{ color: colors.textSecondary }}>No mapped locations</Text>
+    ) : (
+      <DirectoryFeedback
+        kind="empty"
+        title="No locations to pin yet"
+        description="Switch to the list or try a different location."
+      />
     );
+  }
   const lat = pins.map(p => p.coordinate.latitude),
     lng = pins.map(p => p.coordinate.longitude);
   const region = {

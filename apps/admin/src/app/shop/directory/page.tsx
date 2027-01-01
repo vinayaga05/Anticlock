@@ -11,22 +11,57 @@ import {
   type ShopDirectoryOptions,
 } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon, type IconName } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import styles from '../../service-directory/directory.module.css';
+import styles from './directory.module.css';
 import { ShopGoogle, MerchantImage } from './ShopMedia';
 
 export default function Page() {
   return (
-    <AdminShell>
-      <Suspense fallback={<p>Loading shops…</p>}>
+    <AdminShell breadcrumbs={[{ label: 'Shop directory' }]}>
+      <Suspense fallback={<p className="placeholder" role="status">Loading shops…</p>}>
         <Directory />
       </Suspense>
     </AdminShell>
   );
 }
-const keys = ['search', 'district', 'category', 'source', 'products'] as const;
+const keys = ['search', 'district', 'category', 'source', 'products', 'google'] as const;
 const size = 25;
+
+const overviewMetrics = [
+  { label: 'Visible listings', icon: 'shopping-bag', tone: 'blue' },
+  { label: 'Districts represented', icon: 'map-pin', tone: 'teal' },
+  { label: 'Categories', icon: 'layers', tone: 'violet' },
+  { label: 'With online products', icon: 'globe', tone: 'amber' },
+] as const satisfies ReadonlyArray<{ label: string; icon: IconName; tone: string }>;
+
+function formatCount(value?: number) {
+  return value?.toLocaleString('en-IN') ?? '—';
+}
+
+function DataSnapshots() {
+  return (
+    <details className={styles.snapshots}>
+      <summary className="btn secondary">
+        <Icon name="arrow-down" size={16} />
+        Data snapshots
+        <Icon name="chevron-down" size={14} />
+      </summary>
+      <div className={styles.snapshotMenu}>
+        <a href="/directory-data/tn-shops/records.jsonl">
+          <span>Download Tamil Nadu shop snapshot</span>
+          <Icon name="arrow-down" size={16} />
+        </a>
+        <a href="/directory-data/py-shops/records.jsonl">
+          <span>Download Puducherry shop snapshot</span>
+          <Icon name="arrow-down" size={16} />
+        </a>
+      </div>
+    </details>
+  );
+}
+
 function Directory() {
   const router = useRouter();
   const params = useSearchParams();
@@ -74,69 +109,97 @@ function Directory() {
   }
   const data = result.data;
   const stats = options.data;
+  const overviewValues = [
+    stats?.total,
+    stats?.districts.length,
+    stats?.categories.length,
+    stats?.withProducts,
+  ];
+
   return (
     <div className={styles.workspace}>
-      <h1 className="page-title">Shop directory</h1>
+      <header className={styles.heading}>
+        <div>
+          <h1 className="page-title">Shop directory</h1>
+          <p>Unverified shop listings across Tamil Nadu and Puducherry.</p>
+        </div>
+        {read && (
+          <div className={styles.headingActions}>
+            <DataSnapshots />
+            <Link href="/directory-management?kind=shop" className="btn secondary">Manage listings</Link>
+          </div>
+        )}
+      </header>
       {!read ? (
-        <p role="alert">You don’t have permission to view shops.</p>
+        <p className="notice" role="alert">You don’t have permission to view shops.</p>
       ) : (
         <>
-          <p className="muted">
-            Tamil Nadu · Unverified business listings. Merchant links open
-            online stores. Branch stock is unknown.
-          </p>
-          <p className="muted">
-            <a href="https://www.openstreetmap.org/copyright">
-              © OpenStreetMap contributors
-            </a>{' '}
-            ·{' '}
-            <a href="https://opendatacommons.org/licenses/odbl/1-0/">
-              ODbL 1.0
-            </a>{' '}
-            ·{' '}
-            <a href="/directory-data/tn-shops/records.jsonl">
-              Download OpenStreetMap directory snapshot
-            </a>{' '}
-            · TringoBiz listings are labelled separately.
-          </p>
-          <div className={styles.summary}>
-            {(
-              [
-                ['Visible listings', stats?.total],
-                ['Districts represented', stats?.districts.length],
-                ['Categories', stats?.categories.length],
-                ['With online products', stats?.withProducts],
-              ] as const
-            ).map(([label, count]) => (
-              <div className={'card ' + styles.stat} key={label}>
-                <strong>{count?.toLocaleString('en-IN') ?? '—'}</strong>
-                <span className="muted">{label}</span>
+          <dl className={styles.summary} aria-label="Directory overview">
+            {overviewMetrics.map(({ label, icon, tone }, index) => (
+              <div className={styles.stat} key={label}>
+                <dt>{label}</dt>
+                <dd>{formatCount(overviewValues[index])}</dd>
+                <span className={styles.statIcon} data-tone={tone} aria-hidden="true">
+                  <Icon name={icon} size={18} />
+                </span>
               </div>
             ))}
-          </div>
-          {options.isError && (
-            <button
-              className="btn secondary"
-              onClick={() => void options.refetch()}
-            >
-              Retry filters
-            </button>
-          )}
+          </dl>
+          <section className={styles.coverage} aria-labelledby="directory-coverage">
+            <h2 id="directory-coverage">
+              <Icon name="map-pin" size={16} />
+              Google Maps coverage
+            </h2>
+            <dl>
+              {([
+                ['Eligible for lookup', stats?.googleEligible],
+                ['Lookups completed', stats?.googleChecked],
+                ['Confirmed branches', stats?.googleMatched],
+                ['With photos', stats?.googlePhotos],
+                ['With ratings', stats?.googleRated],
+                ['With review counts', stats?.googleCounts],
+              ] as const).map(([label, count]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{formatCount(count)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
           <form
             key={params.toString() + Boolean(stats)}
             onSubmit={submit}
-            className="card"
+            className={styles.filterPanel}
+            aria-labelledby="directory-filters"
           >
+            <div className={styles.filterHeader}>
+              <h2 id="directory-filters">
+                <Icon name="settings" size={16} />
+                Filter listings
+              </h2>
+              {options.isError && (
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => void options.refetch()}
+                >
+                  Retry filters
+                </button>
+              )}
+            </div>
             <div className={styles.filters}>
               <label>
                 Search
-                <input
-                  name="search"
-                  type="search"
-                  maxLength={120}
-                  placeholder="Shop, locality or product"
-                  defaultValue={params.get('search') ?? ''}
-                />
+                <span className={styles.searchInput}>
+                  <Icon name="search" size={17} />
+                  <input
+                    name="search"
+                    type="search"
+                    maxLength={120}
+                    placeholder="Shop, locality or product"
+                    defaultValue={params.get('search') ?? ''}
+                  />
+                </span>
               </label>
               {(
                 [
@@ -170,25 +233,44 @@ function Directory() {
                   <option value="available">With online products</option>
                 </select>
               </label>
+              <label>
+                Google details
+                <select
+                  aria-label="Google details"
+                  name="google"
+                  defaultValue={params.get('google') ?? ''}
+                >
+                  <option value="">All shops</option>
+                  <option value="complete">Photo, rating and review count</option>
+                  <option value="partial">Matched with missing fields</option>
+                  <option value="missing-photo">Missing Google photo</option>
+                  <option value="unmatched">No confirmed branch</option>
+                  <option value="pending">Awaiting lookup</option>
+                </select>
+              </label>
             </div>
             <div className={styles.actions}>
-              <button className="btn primary" type="submit">
-                Apply filters
-              </button>
               <Link className="btn secondary" href="/shop/directory">
                 Clear filters
               </Link>
+              <button className="btn primary" type="submit">
+                Apply filters
+              </button>
             </div>
           </form>
-          <section className={'card ' + styles.results}>
-            {result.isFetching && <p role="status">Loading shops…</p>}
+          <section className={styles.results} aria-label="Shop directory results">
+            {result.isFetching && <p className={styles.state} role="status">Loading shops…</p>}
             {result.isError && (
-              <button
-                className="btn secondary"
-                onClick={() => void result.refetch()}
-              >
-                Retry shop directory
-              </button>
+              <div className={styles.state}>
+                <p>Shop listings could not be loaded.</p>
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => void result.refetch()}
+                >
+                  Retry shop directory
+                </button>
+              </div>
             )}
             {data && !result.isError && (
               <>
@@ -197,32 +279,35 @@ function Directory() {
                     {data.total.toLocaleString('en-IN')} matching listing
                     {data.total === 1 ? '' : 's'}
                   </h2>
+                  <p>Online stores · Branch stock unknown</p>
                 </div>
                 {!data.entries.length ? (
-                  <p>No matching shops on this page.</p>
+                  <div className={styles.state}>
+                    <span className={styles.emptyIcon}><Icon name="search" size={20} /></span>
+                    <p>No matching shops on this page.</p>
+                  </div>
                 ) : (
-                  <div className="table-wrap">
+                  <div className={styles.tableWrap} role="region" aria-label="Shop listings" tabIndex={0}>
                     <table
                       aria-label="Shop directory"
+                      role="table"
                       className={'table ' + styles.table}
                     >
-                      <thead>
-                        <tr>
-                          <th>Shop &amp; category</th>
-                          <th>District &amp; address</th>
-                          <th>Contact &amp; hours</th>
-                          <th>Online products</th>
-                          <th>Listing source</th>
+                      <thead role="rowgroup">
+                        <tr role="row">
+                          <th scope="col" role="columnheader">Shop &amp; category</th>
+                          <th scope="col" role="columnheader">Saved Google details</th>
+                          <th scope="col" role="columnheader">District &amp; address</th>
+                          <th scope="col" role="columnheader">Contact &amp; hours</th>
+                          <th scope="col" role="columnheader">Online products</th>
+                          <th scope="col" role="columnheader">Listing source</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {data.entries.map((s) => (
-                          <tr key={s.id}>
-                            <td>
-                              {data.googleAvailable && (
-                                <ShopGoogle id={s.id} name={s.name} />
-                              )}
-                              <strong>{s.name}</strong>
+                          <tr key={s.id} role="row">
+                            <td role="cell" className={styles.shop}>
+                              <strong className={styles.shopName}>{s.name}</strong>
                               {[s.tamilName, s.details.englishName]
                                 .filter((n) => n && n !== s.name)
                                 .map((n) => (
@@ -230,7 +315,7 @@ function Directory() {
                                     {n}
                                   </div>
                                 ))}
-                              <div className={styles.sub}>
+                              <div className={styles.category}>
                                 {s.category.replace(/[-_]/g, ' ')}
                               </div>
                               {s.details.website && (
@@ -242,12 +327,24 @@ function Directory() {
                                     rel="noreferrer"
                                   >
                                     Shop website
+                                    <Icon name="arrow-up-right" size={13} />
                                   </a>
                                 </p>
                               )}
                             </td>
-                            <td>
-                              {s.district || s.city || '—'}
+                            <td role="cell">
+                              <span className={styles.mobileLabel} aria-hidden="true">Google details</span>
+                              <ShopGoogle
+                                id={s.id}
+                                name={s.name}
+                                listing={s}
+                                lookupAvailable={!!data.googleAvailable}
+                                showStatus
+                              />
+                            </td>
+                            <td role="cell">
+                              <span className={styles.mobileLabel} aria-hidden="true">District &amp; address</span>
+                              <strong className={styles.district}>{s.district || s.city || '—'}</strong>
                               <div className={styles.sub}>
                                 {s.address || s.details.locality || s.city}
                               </div>
@@ -262,9 +359,11 @@ function Directory() {
                                 className={styles.name}
                               >
                                 Search Google Maps
+                                <Icon name="arrow-up-right" size={13} />
                               </a>
                             </td>
-                            <td>
+                            <td role="cell">
+                              <span className={styles.mobileLabel} aria-hidden="true">Contact &amp; hours</span>
                               {s.details.phone || '—'}
                               <div>{s.details.email}</div>
                               <div className={styles.sub}>
@@ -279,12 +378,14 @@ function Directory() {
                                   ))}
                               </div>
                             </td>
-                            <td>
+                            <td role="cell">
+                              <span className={styles.mobileLabel} aria-hidden="true">Online products</span>
                               {s.merchantProducts.length ? (
-                                <details>
+                                <details className={styles.products}>
                                   <summary>
                                     {s.merchantProducts.length} product link
                                     {s.merchantProducts.length === 1 ? '' : 's'}
+                                    <Icon name="chevron-down" size={14} />
                                   </summary>
                                   {s.merchantProducts.map((p) => (
                                     <p key={p.url}>
@@ -323,7 +424,8 @@ function Directory() {
                                 '—'
                               )}
                             </td>
-                            <td>
+                            <td role="cell" className={styles.source}>
+                              <span className={styles.mobileLabel} aria-hidden="true">Listing source</span>
                               <a
                                 href={s.sourceUrl}
                                 className={styles.name}
@@ -331,6 +433,7 @@ function Directory() {
                                 rel="noreferrer"
                               >
                                 {s.sourceName}
+                                <Icon name="arrow-up-right" size={13} />
                               </a>
                               <div className={styles.sub}>
                                 Retrieved {s.retrievedAt.slice(0, 10)}
@@ -344,28 +447,37 @@ function Directory() {
                   </div>
                 )}
                 <nav className={styles.pagination} aria-label="Shop pages">
-                  {offset > 0 && (
-                    <Link
-                      href={page(Math.max(0, offset - size))}
-                      className="btn secondary"
-                    >
-                      Previous
-                    </Link>
-                  )}
                   <span>
-                    {data.entries.length ? offset + 1 : 0}–
-                    {data.entries.length ? offset + data.entries.length : 0} of{' '}
-                    {data.total}
+                    {formatCount(data.entries.length ? offset + 1 : 0)}–
+                    {formatCount(data.entries.length ? offset + data.entries.length : 0)} of{' '}
+                    {formatCount(data.total)}
                   </span>
-                  {offset + size < data.total && (
-                    <Link href={page(offset + size)} className="btn secondary">
-                      Next
-                    </Link>
-                  )}
+                  <div>
+                    {offset > 0 && (
+                      <Link
+                        href={page(Math.max(0, offset - size))}
+                        className="btn secondary"
+                      >
+                        <Icon name="arrow-left" size={15} />
+                        Previous
+                      </Link>
+                    )}
+                    {offset + size < data.total && (
+                      <Link href={page(offset + size)} className="btn secondary">
+                        Next
+                        <Icon name="arrow-right" size={15} />
+                      </Link>
+                    )}
+                  </div>
                 </nav>
               </>
             )}
           </section>
+          <footer className={styles.attribution}>
+            <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+            <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>
+            <span>TringoBiz listings are labelled separately.</span>
+          </footer>
         </>
       )}
     </div>

@@ -1,4 +1,4 @@
-import React, { PropsWithChildren } from 'react';
+import React, { PropsWithChildren, useRef } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -17,6 +17,8 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { healthTheme } from '@/shared/theme/healthTheme';
 import { getTabBarBottomInset } from '@/shared/navigation/tabBarInset';
 
+const scrollEndThreshold = 144;
+
 interface ScreenContainerProps extends PropsWithChildren {
   scrollable?: boolean;
   padded?: boolean;
@@ -30,6 +32,7 @@ interface ScreenContainerProps extends PropsWithChildren {
   refreshControl?: React.ComponentProps<typeof ScrollView>['refreshControl'];
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onViewportLayout?: (event: LayoutChangeEvent) => void;
+  onEndReached?: () => void;
 }
 
 export function ScreenContainer({
@@ -44,6 +47,7 @@ export function ScreenContainer({
   refreshControl,
   onScroll,
   onViewportLayout,
+  onEndReached,
 }: ScreenContainerProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -55,6 +59,22 @@ export function ScreenContainer({
   // Stack screens already get top inset from the native header — don't double it.
   const resolvedEdges: Edge[] =
     edges ?? (tabAware ? ['top', 'left', 'right'] : ['left', 'right']);
+
+  const scrollMetrics = useRef({
+    offset: 0,
+    contentHeight: 0,
+    viewportHeight: 0,
+  });
+  const checkScrollEnd = () => {
+    const { offset, contentHeight, viewportHeight } = scrollMetrics.current;
+    if (
+      contentHeight > 0 &&
+      viewportHeight > 0 &&
+      contentHeight - Math.max(0, offset) - viewportHeight <= scrollEndThreshold
+    ) {
+      onEndReached?.();
+    }
+  };
 
   const content = (
     <View
@@ -89,8 +109,38 @@ export function ScreenContainer({
         <ScrollView
           ref={scrollRef}
           refreshControl={refreshControl}
-          onScroll={onScroll}
-          onLayout={onViewportLayout}
+          onScroll={
+            !onEndReached
+              ? onScroll
+              : event => {
+                  onScroll?.(event);
+                  const { contentOffset, contentSize, layoutMeasurement } =
+                    event.nativeEvent;
+                  scrollMetrics.current = {
+                    offset: contentOffset.y,
+                    contentHeight: contentSize.height,
+                    viewportHeight: layoutMeasurement.height,
+                  };
+                  checkScrollEnd();
+                }
+          }
+          onLayout={
+            !onEndReached
+              ? onViewportLayout
+              : event => {
+                  onViewportLayout?.(event);
+                  scrollMetrics.current.viewportHeight =
+                    event.nativeEvent.layout.height;
+                  checkScrollEnd();
+                }
+          }
+          onContentSizeChange={
+            onEndReached &&
+            ((_width, height) => {
+              scrollMetrics.current.contentHeight = height;
+              checkScrollEnd();
+            })
+          }
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

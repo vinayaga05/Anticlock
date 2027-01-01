@@ -1,4 +1,7 @@
 import { onlineProducts } from "../shop/onlineProducts.js";
+import { googlePhotosEnabled } from "../discovery/googlePlaces.js";
+import { branchKeySql, googleCacheColumns, serviceWithGoogleDetails } from "./serviceGoogleCache.js";
+import { directoryDistrict, directorySearch } from "./regions.js";
 import {
   serviceDirectoryCategoryNames,
   type ServiceDirectoryRecord,
@@ -13,10 +16,11 @@ export const serviceFilters = z
     q: z.string().trim().max(150).default(""),
     categoryId: z.string().max(150).default(""),
     treeId: z.string().max(150).default(""),
-    district: z.string().trim().max(100).default(""),
+    district: z.string().trim().max(100).default("").transform(directoryDistrict),
     ward: z.string().trim().max(100).default(""),
     locality: z.string().trim().max(100).default(""),
     radiusKm: z.coerce.number().positive().max(100).optional(),
+    google: z.enum(["all", "complete", "partial", "unmatched", "pending", "missing-photo"]).default("all"),
     source: z.string().max(250).default(""),
     visibility: z.enum(["all", "published", "withheld"]).default("published"),
     location: z
@@ -34,14 +38,16 @@ export const serviceFilters = z
     "Nearest order needs a location"
   );
 export type ServiceFilters = z.infer<typeof serviceFilters>;
-const columns = sql`id, external_key AS "externalKey", kind, name, category, subcategory,
+const columns = () => sql`id, external_key AS "externalKey", kind, name, category, subcategory,
  service_category_ids AS "serviceCategoryIds", details, district, district_code AS "districtCode",
  local_body AS "localBody", ward, ward_code AS "wardCode", search_area AS "searchArea", address,
  phone, email, latitude, longitude, source_url AS "sourceUrl", source_name AS "sourceName",
  source_links AS "sourceLinks", license, location_evidence AS "locationEvidence",
  source_observed_at AS "observedAt", updated_at AS "updatedAt", publishable,
  rating, review_count AS "reviewCount", rating_source_url AS "ratingSourceUrl",
- rating_source_name AS "ratingSourceName", rating_license AS "ratingLicense"`;
+ rating_source_name AS "ratingSourceName", rating_license AS "ratingLicense"
+ ${googlePhotosEnabled() ? sql`, ${googleCacheColumns},
+   (SELECT automatic FROM discovery_photo_settings WHERE singleton) AS automatic` : sql.empty()}`;
 function distanceSql(v: ServiceFilters) {
   return v.lat != null && v.lng != null
     ? sql`CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN
@@ -57,10 +63,34 @@ function exactArea(v: ServiceFilters) {
     return sql`(lower(search_area)=lower(${v.locality}) OR lower(local_body)=lower(${v.locality}))`;
 }
 
+// Categorized mapped practices use one row across Needs and Doctors. Never
+// include registrations or other uncategorized entries in the services feed.
+const serviceRecord = sql`cardinality(service_category_ids)>0 AND
+  (kind='business' OR (kind='practice' AND category='Doctors' AND registration_number IS NULL
+    AND service_category_ids @> ARRAY['health.doctors']::text[]))`;
+
+// Mapped doctor practices also appear in the dedicated Doctors feed.
+export const mappedService = sql`((kind='business' AND cardinality(service_category_ids)>0) OR
+  (kind='practice' AND source_url ~ '^https://www[.]openstreetmap[.]org/(node|way|relation)/[0-9]+$'
+    AND registration_number IS NULL))`;
+const adminRecord = sql`(${serviceRecord} OR ${mappedService})`;
+const checked = sql`coalesce(split_part(google_lookup_key, ':', 1) = ${branchKeySql}, false)`;
+const saved = sql`coalesce(google_details->>'branchKey' = ${branchKeySql}
+  AND google_details->>'placeId' = google_place_id, false)`;
+const hasPhoto = sql`(${saved} AND google_details#>>'{photo,src}' IS NOT NULL)`;
+const hasRating = sql`(${saved} AND google_details->>'rating' IS NOT NULL)`;
+const hasCount = sql`(${saved} AND google_details->>'userRatingCount' IS NOT NULL)`;
+const complete = sql`(${hasPhoto} AND ${hasRating} AND ${hasCount})`;
+
 function where(v: ServiceFilters, admin: boolean, areas = false) {
-  const conditions: SQL[] = areas
-    ? []
-    : [sql`kind='business'`, sql`cardinality(service_category_ids)>0`];
+  const conditions: SQL[] = areas ? [] : [admin ? adminRecord : serviceRecord];
+  if (admin && !areas) {
+    if (v.google === "complete") conditions.push(complete);
+    if (v.google === "partial") conditions.push(sql`${checked} AND google_place_id IS NOT NULL AND NOT ${complete}`);
+    if (v.google === "unmatched") conditions.push(sql`${checked} AND google_place_id IS NULL`);
+    if (v.google === "pending") conditions.push(sql`NOT ${checked}`);
+    if (v.google === "missing-photo") conditions.push(sql`NOT ${hasPhoto}`);
+  }
   if (!admin || v.visibility === "published") conditions.push(sql`publishable`);
   if (admin && v.visibility === "withheld")
     conditions.push(sql`NOT publishable`);
@@ -101,12 +131,10 @@ function where(v: ServiceFilters, admin: boolean, areas = false) {
     conditions.push(sql`latitude IS NULL OR longitude IS NULL`);
   if (v.location === "ward-coded") conditions.push(sql`ward_code IS NOT NULL`);
   if (v.q) {
-    const tokens = v.q.normalize("NFKC").match(/[\p{L}\p{M}\p{N}]+/gu);
+    const search = directorySearch(v.q);
     conditions.push(
-      tokens
-        ? sql`searchable @@ to_tsquery('pg_catalog.simple',${tokens
-            .map((x) => x + ":*")
-            .join(" & ")})`
+      search
+        ? sql`searchable @@ to_tsquery('pg_catalog.simple',${search})`
         : sql`false`
     );
   }
@@ -134,7 +162,7 @@ export async function serviceList(
       ? sql`rating DESC NULLS LAST, review_count DESC NULLS LAST, lower(name), id`
       : sql`lower(name), id`;
   const [data, counts] = await Promise.all([
-    run(sql`SELECT ${columns}, ${distance} AS "distanceKm" FROM local_directory_listings
+    run<ServiceDirectoryRecord>(sql`SELECT ${columns()}, ${distance} AS "distanceKm" FROM local_directory_listings
     WHERE ${filter} ORDER BY ${priority} ${order} LIMIT ${v.limit} OFFSET ${v.offset}`),
     run<{ total: number }>(
       sql`SELECT count(*)::int AS total FROM local_directory_listings WHERE ${filter}`
@@ -142,7 +170,7 @@ export async function serviceList(
   ]);
   const total = counts[0]?.total ?? 0;
   return {
-    data,
+    data: data.map(serviceWithGoogleDetails),
     total,
     nextOffset:
       data.length && v.offset + data.length < total
@@ -166,6 +194,10 @@ export async function serviceOptions(run: Query, admin = false) {
     unnest(service_category_ids) AS category_id WHERE ${filter} GROUP BY category_id ORDER BY category_id`),
     run(sql`SELECT count(*)::int AS total,count(*) FILTER(WHERE rating IS NOT NULL)::int AS rated,
     count(*) FILTER(WHERE details->'image' IS NOT NULL AND details->'image'<>'null'::jsonb)::int AS images,
+    ${admin ? sql`count(*) FILTER (WHERE ${checked})::int AS "googleChecked",
+      count(*) FILTER (WHERE ${hasPhoto})::int AS "googlePhotos",
+      count(*) FILTER (WHERE ${hasRating})::int AS "googleRated",
+      count(*) FILTER (WHERE ${hasCount})::int AS "googleCounts",` : sql.empty()}
     min(source_observed_at) AS "oldestFetch",max(source_observed_at) AS "latestFetch"
     FROM local_directory_listings WHERE ${filter}`),
   ]);
@@ -181,14 +213,14 @@ export async function serviceOptions(run: Query, admin = false) {
 }
 export async function serviceDetail(run: Query, id: string, admin = false) {
   const [row] =
-    await run<ServiceDirectoryRecord>(sql`SELECT ${columns} FROM local_directory_listings WHERE id=${id}::uuid
-  AND kind='business' AND cardinality(service_category_ids)>0 AND (${admin} OR publishable)`);
+    await run<ServiceDirectoryRecord>(sql`SELECT ${columns()} FROM local_directory_listings WHERE id=${id}::uuid
+  AND ${admin ? adminRecord : serviceRecord} AND (${admin} OR publishable)`);
   if (!row) throw new ApiError(404, "not_found", "Service record not found");
   const merchantProducts =
     row.publishable && row.externalKey.startsWith("tn-needs-osm:")
       ? await onlineProducts(run, row.name, row.details?.website, row.sourceUrl)
       : [];
-  return { ...row, merchantProducts };
+  return { ...serviceWithGoogleDetails(row), merchantProducts };
 }
 
 // Offer only published locations. A recorded point can anchor a nearby search,

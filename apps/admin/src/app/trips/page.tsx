@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TripWithImages } from '@anticlock/contracts';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -74,7 +75,7 @@ export default function TripsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Trips</h1></div>
+      <PageHeader icon="map-pin" tone="violet" title="Trips" />
 
       <div className="card">
         {isLoading ? <p className="muted">Loading trips…</p> : null}

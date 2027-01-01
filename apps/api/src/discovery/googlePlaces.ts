@@ -32,7 +32,8 @@ async function placesFetch(
   }
 }
 
-const endpoint = 'https://places.googleapis.com/v1/places:searchText';
+const placesUrl = 'https://places.googleapis.com/v1/places';
+const endpoint = placesUrl + ':searchText';
 
 export type GooglePhoto = {
   name: string;
@@ -45,6 +46,7 @@ type GooglePlace = {
   displayName?: { text?: string };
   formattedAddress?: string;
   location?: { latitude?: number; longitude?: number };
+  businessStatus?: string;
   googleMapsUri?: string;
   websiteUri?: string;
   nationalPhoneNumber?: string;
@@ -62,8 +64,59 @@ export function googlePhotosEnabled() {
   return process.env.GOOGLE_PLACES_DIRECTORY_PERMITTED === 'true' && Boolean(key());
 }
 
+type ServicePlace = GooglePlace & {
+  addressComponents?: { longText?: string; shortText?: string; types?: string[] }[];
+  attributions?: { provider?: string; providerUri?: string }[];
+};
+
+// One category search, with the same quota backoff as other Places calls.
+export async function searchServicePlaces(textQuery: string): Promise<ServicePlace[]> {
+  if (!googlePhotosEnabled()) throw new ApiError(503, 'places_disabled', 'Google Maps is unavailable.');
+  try {
+    const response = await placesFetch('Google search', endpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'Cache-Control': 'no-store',
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key()!,
+        'X-Goog-FieldMask': [
+          'id', 'displayName', 'formattedAddress', 'addressComponents', 'businessStatus',
+          'location', 'rating', 'userRatingCount', 'attributions', 'photos',
+        ].map(f => 'places.' + f).join(','),
+      },
+      body: JSON.stringify({ textQuery, languageCode: 'en', regionCode: 'IN', pageSize: 10 }),
+    });
+    if (!response.ok) throw new Error('Places query failed');
+    const data = await response.json() as { places?: ServicePlace[] };
+    return data.places ?? [];
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(503, 'places_unavailable', 'Google Maps is temporarily unavailable.');
+  }
+}
+
+// Fetch current photo metadata only when a result is shown. The transient
+// photo names from Text Search never leave the server or get saved for reuse.
+export async function servicePlacePhoto(id: string) {
+  if (!googlePhotosEnabled()) return null;
+  const response = await placesFetch('Google details', placesUrl + '/' + encodeURIComponent(id), {
+    signal: AbortSignal.timeout(6000),
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Goog-Api-Key': key()!,
+      'X-Goog-FieldMask': 'id,photos',
+    },
+  });
+  if (!response.ok) return null;
+  const place = await response.json() as GooglePlace;
+  if (place.id !== id || !place.photos?.length) return null;
+  const { photos } = await livePhotos(place, false);
+  return photos[0] ?? null;
+}
+
 const normalized = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-type PlaceCandidate = {
+export type PlaceCandidate = {
   name: string; address: string; pincode: string | null; phone: string | null;
   latitude?: number | null; longitude?: number | null;
   shop?: boolean; practice?: boolean; city?: string | null; district?: string | null;
@@ -113,27 +166,35 @@ export function matchesCandidate(
   );
 }
 
-export async function lookupPlace(
-  name: string,
-  address: string,
-  id: string | null,
+export type PlaceFields = {
+  photo: boolean;
+  rating: boolean;
+  userRatingCount: boolean;
+};
+
+function placeLookupFields(
   gallery: boolean,
-  candidate?: PlaceCandidate
+  candidate?: PlaceCandidate,
+  requested?: PlaceFields
 ) {
-  if (!googlePhotosEnabled()) return null;
-  const fields = [
+  return [
     'id',
     'displayName',
     'formattedAddress',
     'location',
-    ...(candidate?.shop ? ['rating', 'userRatingCount'] : ['nationalPhoneNumber']),
-    'googleMapsUri',
-    'photos',
+    ...(candidate?.shop ? [] : ['nationalPhoneNumber']),
+    ...(candidate?.shop && requested?.rating !== false ? ['rating'] : []),
+    ...(candidate?.shop && requested?.userRatingCount !== false ? ['userRatingCount'] : []),
+    ...(!requested || requested.photo || requested.rating || requested.userRatingCount ? ['googleMapsUri'] : []),
+    ...(requested?.photo !== false ? ['photos'] : []),
     ...(gallery ? ['websiteUri', 'regularOpeningHours'] : []),
   ];
+}
+
+async function placeLookupRequest(id: string | null, fields: string[], body?: object) {
   const response = await placesFetch(
     id ? 'Google details' : 'Google search',
-    id ? 'https://places.googleapis.com/v1/places/' + encodeURIComponent(id) : endpoint,
+    id ? placesUrl + '/' + encodeURIComponent(id) : endpoint,
     {
       method: id ? 'GET' : 'POST',
       signal: AbortSignal.timeout(8000),
@@ -143,19 +204,7 @@ export async function lookupPlace(
         'X-Goog-Api-Key': key()!,
         'X-Goog-FieldMask': fields.map((f) => (id ? f : 'places.' + f)).join(','),
       },
-      body: id
-        ? undefined
-        : JSON.stringify({
-            textQuery: name + ', ' + (address.includes('mapped point only') ? 'Puducherry' : address),
-            languageCode: 'en',
-            maxResultCount: candidate ? 5 : 1,
-            ...(candidate?.latitude != null && candidate.longitude != null ? {
-              locationBias: { circle: {
-                center: { latitude: candidate.latitude, longitude: candidate.longitude },
-                radius: 1000,
-              } },
-            } : {}),
-          }),
+      body: id ? undefined : JSON.stringify(body),
     }
   );
   if (id && response.status === 404) return null;
@@ -165,8 +214,32 @@ export async function lookupPlace(
       'google_places_unavailable',
       'Google photo search is temporarily unavailable.'
     );
-  const data = (await response.json()) as GooglePlace & { places?: GooglePlace[] };
+  return await response.json() as GooglePlace & { places?: GooglePlace[] };
+}
+
+export async function lookupPlace(
+  name: string,
+  address: string,
+  id: string | null,
+  gallery: boolean,
+  candidate?: PlaceCandidate,
+  requested?: PlaceFields
+) {
+  if (!googlePhotosEnabled()) return null;
+  const data = await placeLookupRequest(id, placeLookupFields(gallery, candidate, requested), {
+    textQuery: name + ', ' + (address.includes('mapped point only') ? 'Puducherry' : address),
+    languageCode: 'en',
+    maxResultCount: candidate ? 5 : 1,
+    ...(candidate?.latitude != null && candidate.longitude != null ? {
+      locationBias: { circle: {
+        center: { latitude: candidate.latitude, longitude: candidate.longitude },
+        radius: 1000,
+      } },
+    } : {}),
+  });
+  if (!data) return null;
   if (candidate?.shop) {
+    if (id && data.id !== id) return null;
     const matches = (id ? [data] : data.places ?? []).filter((place) =>
       matchesCandidate(candidate, place)
     );
@@ -176,6 +249,88 @@ export async function lookupPlace(
     ? data.places?.find((place) => matchesCandidate(candidate, place)) ?? null
     : data.places?.[0] ?? null;
 }
+
+type AddressCandidate = PlaceCandidate & { sourceAddress?: string | null };
+
+function streetName(address: string) {
+  for (const segment of address.split(',')) {
+    const match = segment.trim().match(/^(.*?)[ .]+(?:street|st|road|rd|lane|ln|avenue|ave|salai|theru)\b/i);
+    if (!match) continue;
+    const name = normalized(match[1]!.replace(/^(?:no[. ]+)?\d+[a-z]?[ .\/-]+/i, ''));
+    if (name.length >= 4) return name;
+  }
+  return '';
+}
+
+function alternateName(name: string, practice: boolean) {
+  const value = name.normalize('NFKC').trim().replace(/&/g, ' and ');
+  return (practice ? value.replace(/^dr(?:\s+|\.\s*)/i, '') : value)
+    .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+}
+
+function matchesAddressCandidate(row: AddressCandidate, place: GooglePlace) {
+  if (place.businessStatus === 'CLOSED_PERMANENTLY') return false;
+  const localStreet = streetName(row.sourceAddress ?? '');
+  const googleStreet = streetName(place.formattedAddress ?? '');
+  const sameStreet = !!(localStreet && googleStreet &&
+    (localStreet.includes(googleStreet) || googleStreet.includes(localStreet)));
+  if (localStreet && googleStreet && !sameStreet) return false;
+  const localName = alternateName(row.name, !!row.practice);
+  const googleName = alternateName(place.displayName?.text ?? '', !!row.practice);
+  if (!localName || !googleName) return false;
+  const localitySuffix = !row.practice && [row.city, row.district].some(
+    area => area && googleName === localName + alternateName(area, false)
+  );
+  const extendedName = !row.practice && sameStreet &&
+    localName.length >= 14 && googleName.startsWith(localName);
+  if (localName !== googleName && !localitySuffix && !extendedName) return false;
+  return matchesCandidate(
+    { ...row, shop: true },
+    { ...place, displayName: { text: row.name } }
+  );
+}
+
+// The first pass searches the full address with a broad bias. A second pass
+// can recover results obscured by district/state text or long OSM addresses.
+// Verify the branch locally because Google may return results outside the bias.
+export async function lookupPlaceNearAddress(
+  row: AddressCandidate,
+  requested?: PlaceFields,
+  id: string | null = null
+) {
+  if (!googlePhotosEnabled() || row.latitude == null || row.longitude == null ||
+      !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) return null;
+  const name = row.name.trim();
+  if (!normalized(name)) return null;
+  const addressParts = (row.sourceAddress ?? '')
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part && !/mapped point only|^india$|^tamil nadu$/i.test(part) &&
+      normalized(part) !== normalized(name));
+  const streetIndex = addressParts.findIndex(part => !!streetName(part));
+  const addressHint = streetIndex < 0
+    ? addressParts.slice(0, 2)
+    : addressParts.slice(Math.max(0, streetIndex - 1), streetIndex + 1);
+  const candidate = { ...row, shop: true };
+  const data = await placeLookupRequest(id, [
+    ...placeLookupFields(false, candidate, requested), 'businessStatus',
+  ], {
+    textQuery: [name, ...addressHint].join(', '),
+    languageCode: 'en',
+    regionCode: 'IN',
+    pageSize: 20,
+    locationBias: { circle: {
+      center: { latitude: row.latitude, longitude: row.longitude },
+      radius: 250,
+    } },
+  });
+  if (id) return data?.id === id && matchesAddressCandidate(candidate, data) ? data : null;
+  const matches = new Map((data?.places ?? [])
+    .filter(place => matchesAddressCandidate(candidate, place))
+    .map(place => [place.id, place]));
+  return matches.size === 1 ? matches.values().next().value ?? null : null;
+}
+
 function describePlace(place: GooglePlace) {
   return {
     name: place.displayName?.text ?? '',
@@ -188,7 +343,7 @@ function describePlace(place: GooglePlace) {
 }
 
 // Exchange names immediately. Only temporary display URLs and attribution reach the browser.
-export async function livePhotos(place: GooglePlace, gallery: boolean) {
+export async function livePhotos(place: GooglePlace, gallery: boolean, requireResponse = false) {
   const photos = [];
   if (!googlePhotosEnabled()) throw new Error('Disabled');
   const items = (place.photos ?? []).slice(0, gallery ? 6 : 2);
@@ -205,7 +360,11 @@ export async function livePhotos(place: GooglePlace, gallery: boolean) {
         signal: AbortSignal.timeout(6000),
       }
     );
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (requireResponse && response.status !== 400 && response.status !== 404)
+        throw new ApiError(503, 'google_photo_unavailable', 'Google photo lookup failed.');
+      return null;
+    }
     const { photoUri } = (await response.json()) as { photoUri?: string };
     if (!photoUri?.startsWith('https://')) return null;
     return {
@@ -222,7 +381,7 @@ export async function livePhotos(place: GooglePlace, gallery: boolean) {
     const results = await Promise.all(
       items.slice(i, i + batch).map((item) =>
         resolve(item).catch((err) => {
-          if (err instanceof ApiError && err.status === 429) throw err;
+          if (requireResponse || (err instanceof ApiError && err.status === 429)) throw err;
           return null;
         })
       )
@@ -233,8 +392,7 @@ export async function livePhotos(place: GooglePlace, gallery: boolean) {
   return { place: describePlace(place), photos };
 }
 
-// Reviews and ratings are returned only for the active request. Google Maps
-// Content is never persisted in our directory database.
+// This separate full-review response is live only. Review bodies are never cached.
 export async function liveReviews(id: string) {
   if (!googlePhotosEnabled()) throw new Error('Disabled');
   const response = await placesFetch(

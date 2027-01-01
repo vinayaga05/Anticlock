@@ -10,9 +10,10 @@ import {
 } from "@anticlock/contracts";
 import { ShopGoogle, MerchantImage } from "../../shop/directory/ShopMedia";
 import { AdminShell } from "@/components/AdminShell";
+import { PageTitle } from '@/components/PageTitle';
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import styles from "../directory.module.css";
+import styles from "@/components/DirectoryWorkspace.module.css";
 function Source({ url, label }: { url?: string | null; label?: string }) {
   try {
     const u = new URL(url ?? "");
@@ -44,11 +45,13 @@ function Record() {
         : "/service-directory";
   const query = useQuery({
     queryKey: ["admin", "service-directory", "detail", id],
+    gcTime: 0,
+    meta: { persist: false },
     enabled: read,
     queryFn: ({ signal }) =>
       apiFetch<ServiceDirectoryRecord>(
         "/admin/service-directory/" + encodeURIComponent(id),
-        { signal }
+        { signal, cache: "no-store" }
       ),
   });
   const r = query.data,
@@ -125,12 +128,12 @@ function Record() {
       ) : (
         r && (
           <>
-            <h1 className="page-title">{r.name}</h1>
+            <PageTitle icon="map-pin" tone="teal" title={r.name} />
             <span className="badge" data-tone="warning">
               Unverified
             </span>
             {r.googleAvailable && r.publishable && r.latitude != null && r.longitude != null && (
-              <ShopGoogle directory="service" id={r.id} name={r.name} />
+              <ShopGoogle directory="service" id={r.id} name={r.name} listing={r} />
             )}
             <p className="notice">
               {directoryAvailabilityNote(d)} Source edit and retrieval dates do

@@ -1,0 +1,60 @@
+{
+  "retrievedAt": "2026-12-30T17:37:29.597009+00:00",
+  "rawUniqueObjects": 2924,
+  "records": 1147,
+  "districts": {
+    "Karaikal": 50,
+    "Mahe": 32,
+    "Puducherry": 1051,
+    "Yanam": 14
+  },
+  "recordTypes": {
+    "service_provider": 318,
+    "accommodation_provider": 130,
+    "food_business": 340,
+    "shop": 207,
+    "venue": 70,
+    "sports_location": 3,
+    "education_provider": 33,
+    "sports_or_fitness_facility": 40,
+    "training_provider": 6
+  },
+  "categoriesWithMatches": 33,
+  "categoriesReported": 130,
+  "imageCandidates": 0,
+  "rated": 0,
+  "images": 0,
+  "jobVacancies": 0,
+  "availableRentals": 0,
+  "source": "OpenStreetMap",
+  "rejected": {
+    "no evidenced category": 1696,
+    "no identifiable provider": 15,
+    "district not uniquely matched": 9,
+    "uncertain public accommodation": 37,
+    "conflicting practice type": 3,
+    "private or closed": 3,
+    "conflicting address": 3,
+    "possible nearby duplicate": 11
+  },
+  "fields": {
+    "address": 532,
+    "phone": 160,
+    "email": 20,
+    "ward": 0,
+    "wardCode": 0,
+    "latitude": 1147,
+    "website": 68
+  },
+  "genericRestaurants": 178,
+  "sourceCheckDates": 158,
+  "sourceEditRange": [
+    "2009-01-04T06:17:28Z",
+    "2026-12-30T16:18:41Z"
+  ],
+  "geometryTypes": {
+    "node": 940,
+    "relation": 3,
+    "way": 204
+  }
+}

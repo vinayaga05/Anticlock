@@ -42,6 +42,7 @@ export function chatContentShareRecipientKey(recipient: ChatContentShareRecipien
 
 export const CHAT_ATTACHMENT_LIMIT = 10;
 export const MAX_CHAT_ATTACHMENT_BYTES = 40 * 1024 * 1024;
+export const CHAT_VOICE_WAVEFORM_BARS = 40;
 export const chatAttachmentKindSchema = z.enum(['image', 'video', 'audio', 'voice_note', 'file']);
 export const chatAttachmentSchema = z.object({
   id: uuid,
@@ -51,6 +52,7 @@ export const chatAttachmentSchema = z.object({
   size: z.number().int().positive(),
   caption: z.string().nullable().optional(),
   durationMs: z.number().int().positive().nullable().optional(),
+  waveform: z.array(z.number().int().min(0).max(100)).min(1).max(CHAT_VOICE_WAVEFORM_BARS).nullable().optional(),
   hasThumbnail: z.boolean().optional(),
 });
 export const chatUploadSessionSchema = z.object({

@@ -1,11 +1,12 @@
 import React from 'react';
-import type { ShopGoogleDetails } from '@anticlock/contracts';
-import { GoogleRating } from '@/shared/components/GoogleRating';
-import { LiveDirectoryCard } from '@/features/services/components/ProviderGoogle';
+import { GoogleRating, googleScore } from '@/shared/components/GoogleRating';
+import { LiveDirectoryCard, type DirectoryDisplay } from '@/features/services/components/ProviderGoogle';
+import { ProviderRatingAndPhotoCredit, type ProviderPhotoCredit } from '@/features/services/components/ProviderPhotoAttribution';
+import { HealthcarePhotoPlaceholder } from '@/features/services/components/HealthcarePhotoPlaceholder';
 import { StyleSheet, Text, View } from 'react-native';
 import { businessDistance } from '@/features/business-profile/businessProfileModel';
 import { ProviderCardLayout } from '@/features/services/components/ProviderCard';
-import { providerThumbnailStyle } from '@/features/services/components/ProviderCardMedia';
+import { ProviderCardMedia, providerThumbnailStyle } from '@/features/services/components/ProviderCardMedia';
 import type { DirectoryListing } from '@/shared/api/localDirectory';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -43,91 +44,134 @@ export function DirectoryDoctorCard({
   listing,
   distanceKm,
   onPress,
+  compact = false,
+  onGoogleRating,
 }: {
   listing: DirectoryListing;
   distanceKm?: number;
   onPress: () => void;
+  compact?: boolean;
+  onGoogleRating?: (id: string, rating: number) => void;
 }) {
   const theme = useTheme();
   const { name, initials, gazette, subtitle, location } =
     doctorPresentation(listing);
-  const distance = businessDistance(distanceKm);
+  const hospital = /\b(hospital|nursing home)\b/i.test(subtitle);
+  const distance = businessDistance(distanceKm, compact ? 'km' : 'auto');
+  const metadata = [theme.typography.caption, styles.metadata, compact && { color: theme.colors.textSecondary }];
   const place = [
     location,
     !gazette && listing.ward ? `Ward ${listing.ward}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
-  const card = (google?: ShopGoogleDetails | null) => (
-    <ProviderCardLayout
-      health
-      name={name}
-      nameLines={2}
-      onPress={onPress}
-      accessibilityLabel={[
-        `Open ${name} profile`,
-        'Unverified',
-        subtitle,
-        place,
-        distance,
-      ]
-        .filter(Boolean)
-        .join(', ')}
-      media={
-        <View style={[providerThumbnailStyle, styles.thumbnail]}>
-          <Text style={styles.initials}>{initials}</Text>
-          <View style={styles.symbol}>
-            <AppIcon name="doctor" size={15} color={healthTheme.navy} />
-          </View>
-        </View>
-      }
-      trailing={
-        <AppIcon name="chevron-right" size={16} color={healthTheme.textMuted} />
-      }
-    >
-      <Text
-        style={[theme.typography.caption, styles.metadata]}
-        numberOfLines={2}
+  const card = (google?: DirectoryDisplay | null) => {
+    const googleRating = <GoogleRating google={google} color={compact ? theme.colors.textPrimary : healthTheme.navy} />;
+    const hasGoogleRating = Boolean(googleScore(google));
+    const storedRating = listing.rating != null && (!compact || google?.rating == null) ? (
+      <View style={styles.place}>
+        <AppIcon name="star" size={13} color={theme.colors.warning} />
+        <Text style={metadata}>
+          {listing.rating.toFixed(1)}
+          {listing.reviewCount != null ? ` (${listing.reviewCount})` : ''}
+          {compact && listing.ratingSourceName ? ` · ${listing.ratingSourceName}` : ''}
+        </Text>
+      </View>
+    ) : null;
+    const renderCard = (media: React.ReactNode, photoCredit?: ProviderPhotoCredit) => (
+      <ProviderCardLayout
+        health
+        listing={compact}
+        name={name}
+        nameLines={2}
+        onPress={onPress}
+        accessibilityLabel={[
+          `Open ${name} profile`,
+          'Unverified',
+          subtitle,
+          place,
+          distance,
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        media={media}
+        trailing={
+          <AppIcon name="chevron-right" size={16} color={healthTheme.textMuted} />
+        }
       >
-        {subtitle}
-      </Text>
-      {place ? (
-        <View style={styles.place}>
-          <AppIcon
-            name={gazette ? 'file-text' : 'location'}
-            size={13}
-            color={healthTheme.textMuted}
-          />
-          <Text
-            style={[theme.typography.caption, styles.metadata]}
-            numberOfLines={2}
-          >
-            {place}
-          </Text>
-        </View>
-      ) : null}
-      <GoogleRating google={google} color={healthTheme.navy} />
-      <View style={styles.footer}>
-        <UnverifiedBadge />
-        {distance && (
-          <Text style={[theme.typography.caption, styles.distance]}>
-            {distance}
-          </Text>
-        )}
-        {listing.rating != null ? (
+        <Text
+          style={metadata}
+          numberOfLines={2}
+        >
+          {subtitle}
+        </Text>
+        {place ? (
           <View style={styles.place}>
-            <AppIcon name="star" size={13} color={theme.colors.warning} />
-            <Text style={[theme.typography.caption, styles.metadata]}>
-              {listing.rating.toFixed(1)}
-              {listing.reviewCount != null ? ` (${listing.reviewCount})` : ''}
+            <AppIcon
+              name={gazette ? 'file-text' : 'location'}
+              size={13}
+              color={compact ? theme.colors.textSecondary : healthTheme.textMuted}
+            />
+            <Text
+              style={metadata}
+              numberOfLines={2}
+            >
+              {place}
             </Text>
           </View>
         ) : null}
-      </View>
-    </ProviderCardLayout>
-  );
+        {photoCredit ? (
+          <ProviderRatingAndPhotoCredit
+            rating={hasGoogleRating ? googleRating : storedRating}
+            googleRatingShown={hasGoogleRating || (Boolean(storedRating) && listing.ratingSourceName?.trim() === 'Google Maps')}
+            photo={photoCredit}
+          />
+        ) : googleRating}
+        {!compact && mappedPractice(listing) && (
+          <Text style={[theme.typography.caption, styles.metadata]}>
+            © OpenStreetMap contributors · ODbL
+          </Text>
+        )}
+        <View style={styles.footer}>
+          <UnverifiedBadge dark={compact && theme.mode === 'dark'} />
+          {distance && (
+            <Text style={[theme.typography.caption, styles.distance,
+              compact && { color: theme.colors.textPrimary }]}>
+              {distance}
+            </Text>
+          )}
+          {(!photoCredit || hasGoogleRating) && storedRating}
+        </View>
+      </ProviderCardLayout>
+    );
+    if (google?.photo) {
+      const media = (
+        <ProviderCardMedia
+          directoryPhoto={google.photo}
+          onDirectoryPhotoError={google.onPhotoError}
+          renderWithPhotoCredit={compact ? renderCard : undefined}
+          placeholder={compact ? <HealthcarePhotoPlaceholder hospital={hospital} /> : undefined}
+          imageUrl=""
+          active={false}
+          name={name}
+        />
+      );
+      return compact ? media : renderCard(media);
+    }
+    if (compact) return renderCard(<HealthcarePhotoPlaceholder hospital={hospital} standalone />);
+    return renderCard(
+      <View style={[providerThumbnailStyle, styles.thumbnail]}>
+        <Text style={styles.initials}>{initials}</Text>
+        <View style={styles.symbol}>
+          <AppIcon name="doctor" size={15} color={healthTheme.navy} />
+        </View>
+      </View>,
+    );
+  };
   return mappedPractice(listing) ? (
-    <LiveDirectoryCard id={listing.id}>{card}</LiveDirectoryCard>
+    <LiveDirectoryCard id={listing.id} onGoogleRating={onGoogleRating}>
+      {card}
+    </LiveDirectoryCard>
   ) : (
     card()
   );

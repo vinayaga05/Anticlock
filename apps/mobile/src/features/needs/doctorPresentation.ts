@@ -27,6 +27,8 @@ export function doctorPresentation(listing: DirectoryListing) {
       ]
         .filter(Boolean)
         .join(' · ')
+    : gazette
+    ? 'Gazette registration'
     : specialty || 'Doctor';
   const district =
     listing.district === 'Not specified' ? null : listing.district;
@@ -44,7 +46,6 @@ export function doctorPresentation(listing: DirectoryListing) {
     name,
     initials,
     gazette,
-    registration,
     qualification,
     subtitle,
     location,

@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
+  TextInput,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -15,14 +17,18 @@ import {
   isClipEditorAvailable,
   type ClipExportResult,
 } from '@anticlock/react-native-clip-editor';
+import { useTheme } from '@/shared/hooks/useTheme';
+import { ClipComposerPanel, ClipSuggestionGroup } from './ClipComposerPanel';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { GlassFill, GlassIconButton, HIT } from '@/features/reels/ui/GlassIconButton';
 import { ClipPreview } from '@/features/reels/editor/ClipPreview';
 import { EditorSlider } from '@/features/reels/editor/EditorSlider';
 import { MusicPickerSheet } from '@/features/reels/editor/MusicPickerSheet';
+import { AudioArtwork } from '@/features/reels/editor/AudioArtwork';
 import { TrimTimeline } from '@/features/reels/editor/TrimTimeline';
 import {
+  CLIP_TEXT_LIMIT,
   buildExportOptions,
   clampTrim,
   formatClock,
@@ -34,16 +40,12 @@ import {
   totalDurationMs,
   trimmedDurationMs,
   type ClipEditState,
-  type MusicTrackOption,
 } from '@/features/reels/editor/clipEditModel';
 
-type Tab = 'trim' | 'music' | 'volume' | 'cover';
+export type ClipEditorTool = 'trim' | 'music' | 'volume' | 'cover' | 'text';
 
-/**
- * v1 tools. Text, Effects, Speed and Voiceover are intentionally hidden until
- * they are implemented end to end (see docs/reels-instagram-editor-plan.md).
- */
-const TABS: { id: Tab; icon: IconName; label: string }[] = [
+const TABS: { id: ClipEditorTool; icon: IconName; label: string }[] = [
+  { id: 'text', icon: 'captions', label: 'Text' },
   { id: 'trim', icon: 'scissors', label: 'Trim' },
   { id: 'music', icon: 'music', label: 'Music' },
   { id: 'volume', icon: 'volume', label: 'Volume' },
@@ -51,9 +53,17 @@ const TABS: { id: Tab; icon: IconName; label: string }[] = [
 ];
 
 const THUMBNAIL_COUNT = 10;
+const TEXT_STARTERS = ['Behind the scenes', 'Wait for it', 'A closer look'];
+const TEXT_POSITIONS = [
+  { name: 'Top', y: 0.26 },
+  { name: 'Center', y: 0.5 },
+  { name: 'Bottom', y: 0.72 },
+];
 
 type Props = {
   edit: ClipEditState;
+  profileId?: string;
+  initialTool?: ClipEditorTool | null;
   onEditChange: (edit: ClipEditState) => void;
   onBack: () => void;
   onAddClip: () => void;
@@ -70,19 +80,24 @@ function errorCode(error: unknown) {
 
 export function ReelEditor({
   edit,
+  profileId,
   onEditChange,
   onBack,
   onAddClip,
   onRemoveSource,
   onExported,
   paused = false,
+  initialTool = null,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>('trim');
+  const { colors } = useTheme();
+  const [tab, setTab] = useState<ClipEditorTool | null>(initialTool);
+  const [labelText, setLabelText] = useState(edit.annotation?.text ?? '');
+  const [labelPosition, setLabelPosition] = useState(edit.annotation?.position ?? 0.5);
   const [thumbnails, setThumbnails] = useState<string[]>([]);
   const [playheadMs, setPlayheadMs] = useState<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
-  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(initialTool === 'music' && !edit.music);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const editorAvailable = isClipEditorAvailable();
@@ -147,19 +162,6 @@ export function ReelEditor({
     });
   };
 
-  const selectTrack = (track: MusicTrackOption) => {
-    const current = editRef.current;
-    update({
-      music: { track, startMs: 0, volume: current.music?.volume ?? 0.8 },
-      // Duck the original sound so the music is audible by default.
-      originalVolume: current.music
-        ? current.originalVolume
-        : Math.min(current.originalVolume, 0.5),
-    });
-    setMusicOpen(false);
-    setTab('music');
-  };
-
   const runExport = async () => {
     if (!editorAvailable) {
       Alert.alert(
@@ -209,32 +211,13 @@ export function ReelEditor({
 
   return (
     <View style={styles.root}>
-      <View style={StyleSheet.absoluteFill}>
-        {edit.sources.length > 0 ? (
-          <ClipPreview
-            sources={edit.sources}
-            trimStartMs={edit.trimStartMs}
-            trimEndMs={edit.trimEndMs}
-            originalVolume={edit.originalVolume}
-            music={edit.music}
-            paused={paused || scrubbing || exporting || musicOpen}
-            onTimeUpdate={setPlayheadMs}
-          />
-        ) : null}
-      </View>
-
+      {!paused ? <StatusBar barStyle="light-content" /> : null}
       <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-        <GlassIconButton
-          icon="back"
-          accessibilityLabel="Back to camera"
-          onPress={onBack}
-          disabled={exporting}
-          iconSize={26}
-        />
+        <PressableScale accessibilityLabel="Back to camera" onPress={onBack} disabled={exporting} style={styles.back}>
+          <AppIcon name="back" size={24} color="#fff" />
+        </PressableScale>
         <View style={styles.topCenter} pointerEvents="none">
-          <View style={styles.durationPill}>
-            <Text style={styles.durationText}>{formatSeconds(lengthMs)}</Text>
-          </View>
+          <Text accessibilityRole="header" style={styles.heading}>Clip preview</Text>
           {music ? (
             <View style={styles.musicBadge}>
               <AppIcon name="music" size={12} color="#fff" strokeWidth={2.25} />
@@ -256,8 +239,25 @@ export function ReelEditor({
         </PressableScale>
       </View>
 
+      <View style={styles.previewFrame}>
+        {edit.sources.length > 0 && !musicOpen ? (
+          <ClipPreview
+            sources={edit.sources}
+            trimStartMs={edit.trimStartMs}
+            trimEndMs={edit.trimEndMs}
+            annotation={edit.annotation}
+            originalVolume={edit.originalVolume}
+            music={edit.music}
+            paused={paused || scrubbing || exporting || tab === 'text'}
+            onTimeUpdate={tab === 'trim' ? setPlayheadMs : undefined}
+          />
+        ) : null}
+        <View pointerEvents="none" style={styles.durationPill}><AppIcon name="film" size={13} color="#fff" />
+          <Text style={styles.durationText}>{formatSeconds(lengthMs)}</Text></View>
+      </View>
+
       <View style={styles.bottom} pointerEvents="box-none">
-        <View style={styles.panel}>
+        {(tab && tab !== 'text' || !editorAvailable) ? <View style={styles.panel}>
           <GlassFill radius={22} tint="rgba(0,0,0,0.38)" androidTint="rgba(10,10,12,0.78)" />
           {!editorAvailable ? (
             <View
@@ -322,9 +322,7 @@ export function ReelEditor({
               {music ? (
                 <>
                   <View style={styles.musicRow}>
-                    <View style={styles.musicArt}>
-                      <AppIcon name="music" size={18} color="#fff" strokeWidth={2} />
-                    </View>
+                    <AudioArtwork track={music.track} size={40} />
                     <View style={styles.musicCopy}>
                       <Text style={styles.musicTitle} numberOfLines={1}>
                         {music.track.title}
@@ -462,27 +460,33 @@ export function ReelEditor({
               </View>
             </View>
           ) : null}
-        </View>
+        </View> : null}
 
         <View
           style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 12) }]}
-          accessibilityRole="tablist"
         >
           {TABS.map(item => {
             const active = item.id === tab;
             return (
               <PressableScale
                 key={item.id}
-                onPress={() =>
-                  item.id === 'music' && !music
-                    ? setMusicOpen(true)
-                    : setTab(item.id)
-                }
+                onPress={() => {
+                  if (item.id === 'text') {
+                    setLabelText(edit.annotation?.text ?? '');
+                    setLabelPosition(edit.annotation?.position ?? 0.5);
+                    setTab('text');
+                  } else if (item.id === 'music' && !music) {
+                    setMusicOpen(true);
+                  } else {
+                    setTab(active ? null : item.id);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
                 accessibilityLabel={item.label}
                 style={styles.tab}
               >
                 <View style={[styles.tabIcon, active && styles.tabIconActive]}>
-                  {!active ? <GlassFill radius={22} /> : null}
                   <AppIcon
                     name={item.icon}
                     size={21}
@@ -499,16 +503,46 @@ export function ReelEditor({
         </View>
       </View>
 
-      <MusicPickerSheet
-        visible={musicOpen}
-        selectedId={music?.track.id ?? null}
-        onSelect={selectTrack}
-        onRemove={() => {
-          update(removeMusic(editRef.current));
-          setMusicOpen(false);
-        }}
-        onClose={() => setMusicOpen(false)}
-      />
+      {tab === 'text' ? (
+        <ClipComposerPanel title="On-screen text" variant="text"
+          onClose={() => setTab(null)} done={() => {
+            const text = labelText.trim();
+            update({ annotation: text ? { text, position: labelPosition } : undefined });
+            setTab(null);
+          }}>
+          <TextInput accessibilityLabel="On-screen text" value={labelText}
+            maxLength={CLIP_TEXT_LIMIT} placeholder="Write on your clip…" placeholderTextColor={colors.textSecondary}
+            style={[styles.labelInput, { color: colors.textPrimary, backgroundColor: colors.surfaceMuted }]}
+            onChangeText={setLabelText} returnKeyType="done" />
+          <View style={styles.positions}>
+            {TEXT_POSITIONS.map(item => {
+              const selected = labelPosition === item.y;
+              return (
+                <PressableScale key={item.name} accessibilityState={{ selected }}
+                  accessibilityLabel={item.name} onPress={() => setLabelPosition(item.y)}
+                  style={[styles.position, { backgroundColor: selected ? colors.primarySoft : colors.surfaceMuted }]}>
+                  <Text style={[styles.positionText, { color: colors.textPrimary }]}>{item.name}</Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+          {!labelText.trim() ? (
+            <ClipSuggestionGroup title="Text starters" items={TEXT_STARTERS} label={item => item}
+              onChoose={item => setLabelText(item)} />
+          ) : null}
+        </ClipComposerPanel>
+      ) : null}
+      {musicOpen ? (
+        <MusicPickerSheet key={profileId} edit={edit} profileId={profileId}
+          thumbnail={coverThumb ?? undefined} paused={paused}
+          onApply={next => {
+            onEditChange(next);
+            setTab(next.music ? 'music' : 'volume');
+            setMusicOpen(false);
+          }}
+          onClose={() => setMusicOpen(false)}
+        />
+      ) : null}
 
       {exporting ? (
         <View style={styles.exportOverlay}>
@@ -535,25 +569,14 @@ export function ReelEditor({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
-  top: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-  },
-  topCenter: { flex: 1, alignItems: 'center', gap: 6, paddingTop: 8, paddingHorizontal: 8 },
-  durationPill: {
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: 13,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
+  root: { flex: 1, backgroundColor: '#111419' },
+  back: { width: 64, minHeight: 44, justifyContent: 'center', paddingLeft: 6 },
+  heading: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  previewFrame: { flex: 1, backgroundColor: '#050607', borderRadius: 22, overflow: 'hidden', marginHorizontal: 10 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 8 },
+  topCenter: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 6 },
+  durationPill: { position: 'absolute', bottom: 12, left: 12, flexDirection: 'row', gap: 6, alignItems: 'center',
+    paddingVertical: 6, paddingHorizontal: 10, borderRadius: 13, backgroundColor: 'rgba(15,18,24,0.78)' },
   durationText: { color: '#fff', fontWeight: '800', fontSize: 12, fontVariant: ['tabular-nums'] },
   musicBadge: {
     maxWidth: '100%',
@@ -574,10 +597,10 @@ const styles = StyleSheet.create({
     paddingLeft: 18,
     paddingRight: 14,
     borderRadius: 22,
-    backgroundColor: '#fff',
+    backgroundColor: '#a8e6d1',
   },
   nextText: { color: '#111', fontWeight: '800', fontSize: 15 },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  bottom: { paddingTop: 6 },
   panel: {
     marginHorizontal: 10,
     paddingHorizontal: 14,
@@ -588,6 +611,10 @@ const styles = StyleSheet.create({
     minHeight: 132,
     justifyContent: 'center',
   },
+  labelInput: { fontWeight: '700', fontSize: 19, minHeight: 52, paddingHorizontal: 14, borderRadius: 14 },
+  positions: { flexDirection: 'row', gap: 6 },
+  position: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
+  positionText: { fontWeight: '600' },
   panelBody: { gap: 10 },
   audioToggle: {
     alignSelf: 'flex-start',
@@ -629,14 +656,6 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   musicRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  musicArt: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: '#6d4aff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   musicCopy: { flex: 1, gap: 1 },
   musicTitle: { color: '#fff', fontWeight: '700', fontSize: 14 },
   musicMeta: { color: 'rgba(255,255,255,0.6)', fontSize: 12 },
@@ -657,19 +676,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     paddingTop: 10,
-    paddingHorizontal: 24,
+    paddingHorizontal: 12,
   },
   tab: { alignItems: 'center', gap: 3, minWidth: HIT },
   tabIcon: {
     width: HIT,
     height: HIT,
-    borderRadius: 22,
+    backgroundColor: '#252a32',
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   tabIconActive: { backgroundColor: '#fff' },
-  tabText: { color: 'rgba(255,255,255,0.6)', fontSize: 10, fontWeight: '600' },
+  tabText: { color: '#d6dae2', fontSize: 12, fontWeight: '600' },
   tabTextActive: { color: '#fff' },
   exportOverlay: {
     ...StyleSheet.absoluteFill,

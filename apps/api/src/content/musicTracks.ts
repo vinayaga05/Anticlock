@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import {
   MAX_CLIP_DURATION_MS,
   type ContentEditMetadata,
@@ -6,7 +6,7 @@ import {
   type MusicTrack,
 } from "@anticlock/contracts";
 import { db } from "../db/client.js";
-import { musicTracks } from "../db/schema.js";
+import { contentPosts, musicTracks } from "../db/schema.js";
 import { mediaService } from "../media/MediaService.js";
 
 type MusicTrackRow = typeof musicTracks.$inferSelect;
@@ -76,6 +76,25 @@ export async function listActiveMusicTracks(): Promise<MusicTrack[]> {
     .where(and(eq(musicTracks.isActive, true)))
     .orderBy(asc(musicTracks.sortOrder), asc(musicTracks.title))
     .limit(200);
+  if (!rows.length) return [];
+  // Use catalog IDs only. Never count private drafts, expired posts or bundled
+  // tracks whose local identifier happens to match a remote catalog entry.
+  const now = new Date();
+  const counts = await db
+    .select({ id: contentPosts.musicTrackId, uses: count() })
+    .from(contentPosts)
+    .where(and(
+      eq(contentPosts.format, "clip"),
+      eq(contentPosts.status, "published"),
+      eq(contentPosts.visibility, "public"),
+      gte(contentPosts.publishedAt, new Date(now.getTime() - 7 * 86400000)),
+      lte(contentPosts.publishedAt, now),
+      or(isNull(contentPosts.expiresAt), gt(contentPosts.expiresAt, now)),
+      inArray(contentPosts.musicTrackId, rows.map(row => row.id)),
+      sql`${contentPosts.edit}->'music'->>'source' = 'remote'`,
+    ))
+    .groupBy(contentPosts.musicTrackId);
+  const uses = new Map(counts.map(row => [row.id, row.uses]));
   const tracks = await Promise.all(
     rows.map(async (row) => {
       const url = row.mediaId
@@ -84,5 +103,5 @@ export async function listActiveMusicTracks(): Promise<MusicTrack[]> {
       return mapMusicTrackRow(row, url);
     })
   );
-  return tracks.filter((track): track is MusicTrack => track !== null);
+  return tracks.flatMap(track => track ? [{ ...track, weeklyClipCount: uses.get(track.id) ?? 0 }] : []);
 }

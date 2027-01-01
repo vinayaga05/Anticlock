@@ -21,6 +21,8 @@ type Props = {
   onSelect: (type: GroupMessageReactionType) => void;
   onClose: () => void;
   onCopy?: () => void;
+  onInfo?: () => void;
+  onReply?: () => void;
 };
 
 export function GroupMessageReactionPicker({
@@ -28,10 +30,12 @@ export function GroupMessageReactionPicker({
   onSelect,
   onClose,
   onCopy,
+  onInfo,
+  onReply,
 }: Props) {
   const theme = useTheme();
   const { reduceMotion } = useGlassAccessibility();
-  const [picker, setPicker] = useState<'quick' | 'dismissing' | 'catalog'>('quick');
+  const [picker, setPicker] = useState<'quick' | 'dismissing' | 'catalog' | 'info'>('quick');
   const handled = useRef(false);
   const selectedReaction = summary?.viewerReaction;
   const selectedEmoji = selectedReaction
@@ -66,6 +70,7 @@ export function GroupMessageReactionPicker({
       onRequestClose={onClose}
       onDismiss={() => {
         if (picker === 'dismissing') setPicker('catalog');
+        if (picker === 'info') onInfo?.();
       }}
     >
       <View
@@ -92,7 +97,7 @@ export function GroupMessageReactionPicker({
                 { color: theme.colors.textPrimary },
               ]}
             >
-              React to message
+              Message actions
             </Text>
             <IconButton
               name="x"
@@ -144,8 +149,27 @@ export function GroupMessageReactionPicker({
               <AppIcon name="plus" size={22} color={theme.colors.primary} />
             </PressableScale>
           </View>
+          {onReply ? (
+            <PressableScale accessibilityRole="button" onPress={onReply} style={styles.action}>
+              <AppIcon name="undo" size={18} color={theme.colors.primary} />
+              <Text style={[theme.typography.bodyBold, { color: theme.colors.primary }]}>Reply</Text>
+            </PressableScale>
+          ) : null}
+          {onInfo ? (
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => {
+                if (Platform.OS === 'ios') setPicker('info');
+                else onInfo();
+              }}
+              style={styles.action}
+            >
+              <AppIcon name="info" size={18} color={theme.colors.primary} />
+              <Text style={[theme.typography.bodyBold, { color: theme.colors.primary }]}>Message info</Text>
+            </PressableScale>
+          ) : null}
           {onCopy ? (
-            <PressableScale onPress={onCopy} style={styles.copy}>
+            <PressableScale onPress={onCopy} style={styles.action}>
               <Text
                 style={[
                   theme.typography.bodyBold,
@@ -240,7 +264,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emoji: { fontSize: 26 },
-  copy: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  action: { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   badges: {
     minHeight: 48,
     flexDirection: 'row',

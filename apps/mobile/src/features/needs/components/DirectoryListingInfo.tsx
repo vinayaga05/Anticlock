@@ -156,7 +156,12 @@ export function DirectorySources({ listing }: Props) {
       {listing.license === 'ODbL-1.0' && 'serviceCategoryIds' in listing ? (
         <DetailLink
           label="Download the ODbL service directory"
-          url="https://admin.anticlock.online/directory-data/tn-needs/index.html"
+          url={
+            'externalKey' in listing &&
+            String(listing.externalKey).startsWith('py-needs-osm:')
+              ? 'https://admin.anticlock.online/directory-data/py-needs/records.jsonl'
+              : 'https://admin.anticlock.online/directory-data/tn-needs/index.html'
+          }
         />
       ) : listing.license === 'ODbL-1.0' ? (
         <DetailLink

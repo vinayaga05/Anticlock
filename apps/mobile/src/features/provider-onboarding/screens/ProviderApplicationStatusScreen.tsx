@@ -1,3 +1,4 @@
+import { BUSINESS_PLANS } from '@anticlock/contracts';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback } from 'react';
 import { Alert, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -59,7 +60,7 @@ export function ProviderApplicationStatusScreen() {
   }
 
   const canEdit = app.status === 'draft' || app.status === 'changes_requested';
-  const canDelete = app.status !== 'approved' && !app.providerId;
+  const canDelete = app.status !== 'approved' && !app.providerId && app.paymentStatus !== 'verified';
   const onReopen = () => {
     reopen.mutate(undefined, {
       onSuccess: () =>
@@ -121,7 +122,8 @@ export function ProviderApplicationStatusScreen() {
   const reviewLabel = app.status === 'pending_review' ? 'Pending admin review'
     : app.status === 'approved' ? 'Admin Approved' : statusLabel(app.status);
   const publicationWaiting = app.paymentStatus === 'required';
-  const publicListing = app.visibility === 'public' ? app.providerId : null;
+  const publicListing = app.visibility === 'public' && (app.status === 'approved' || app.source === 'influencer')
+    ? app.providerId : null;
 
   return (
     <ScreenContainer tabAware={false}>
@@ -154,6 +156,13 @@ export function ProviderApplicationStatusScreen() {
               ? 'Your listing is public and awaiting admin review.'
               : STATUS_COPY[app.status] ?? ''}
         </Text>
+        {app.businessPlanId && app.paymentStatus === 'verified' ? (
+          <Text style={{ color: theme.colors.success }}>{BUSINESS_PLANS[app.businessPlanId].name} plan · Paid {money(app.paymentAmountPaise ?? 0)}</Text>
+        ) : null}
+        {publicationWaiting && app.source === 'direct' && (app.status === 'pending_review' || (canEdit && app.readiness?.complete)) ? (
+          <Button title="Choose a business plan" onPress={() =>
+            navigation.navigate('BusinessPlans', { applicationId: app.id, businessName: app.businessName })} />
+        ) : null}
         {publicListing ? (
           <Button title="View public listing" variant="secondary" onPress={() =>
             navigation.navigate('BusinessProfile', { providerId: publicListing })} />
@@ -204,7 +213,7 @@ export function ProviderApplicationStatusScreen() {
           <Button title="Edit & resubmit" onPress={resumeEditing} />
         ) : canEdit ? (
           <Button
-            title={app.categoryIds.length === 0 ? 'Choose services' : 'Continue editing'}
+            title={app.businessType === 'ECOMMERCE_SELLER' ? 'Continue shop application' : app.categoryIds.length === 0 ? 'Choose services' : 'Continue editing'}
             onPress={resumeEditing}
           />
         ) : null}

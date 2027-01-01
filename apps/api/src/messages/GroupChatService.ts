@@ -1,13 +1,13 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type {
   ChatShareScope, CreateGroupRequest, GroupInbox, GroupManagementRequest, GroupMessage,
-  GroupMessagePage, GroupMessageQuery, GroupMessageReactionSummary, GroupMessageReactionType,
+  GroupMessagePage, GroupMessageQuery, GroupMessageReactionSummary, GroupMessageReactionType, GroupMessageReaders,
   GroupProfile, GroupProfileRef, GroupSummary, SendGroupMessageRequest,
 } from '@anticlock/contracts';
 import { chatSharePreview } from '@anticlock/contracts';
 import { db } from '../db/client.js';
 import { recordClipShare } from '../content/recordClipShare.js';
-import { directMessageReports, groupAttachments, groupConversations, groupInvitations, groupMemberships, groupMessages, groupMessageReactions, notifications } from '../db/schema.js';
+import { directMessageReports, groupAttachments, groupConversations, groupInvitations, groupMemberships, groupMessages, groupMessageReactions, groupReadAdvances, notifications } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
 import { enqueueGroupMessagePush } from '../notifications/groupMessagePush.js';
 import { loadPublishers, publisherKey, type OwnedPublisher } from '../publishing/publisher.js';
@@ -15,7 +15,7 @@ import { publishGroupChange } from '../realtime/groupEvents.js';
 import { getProfilePrivacy, hasAcceptedFollowEitherDirection, lockProfiles } from '../social/ProfileFollowService.js';
 import { bindChatAttachments, chatAttachmentFields } from './chatAttachments.js';
 import { bindChatLocation, revokeGroupLocationMembership } from './ChatLocationService.js';
-import { confirmChatContentAudience, confirmChatContentRetry, participantsAreBlocked, type ChatParticipant } from './chatContentShareAccess.js';
+import { confirmChatContentAudience, confirmChatContentRetry, participantsAreBlocked, visibleChatParticipants, type ChatParticipant } from './chatContentShareAccess.js';
 
 export type GroupTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type GroupViewer = OwnedPublisher & { userId: string };
@@ -402,6 +402,54 @@ export function getGroupMessages(groupId: string, ref: GroupProfileRef, input: G
   });
 }
 
+export async function getGroupMessageReaders(groupId: string, messageId: string, viewer: GroupProfileRef): Promise<GroupMessageReaders> {
+  const readers = await db.transaction(async tx => {
+    const { member } = await groupAccess(tx, groupId, viewer, 'share');
+    const [message] = await tx.select({ sequence: groupMessages.sequence }).from(groupMessages).where(and(
+      eq(groupMessages.groupId, groupId),
+      eq(groupMessages.id, messageId),
+      eq(groupMessages.kind, 'message'),
+      gte(groupMessages.sequence, member.joinSequence),
+      eq(groupMessages.senderProfileId, viewer.id),
+      eq(groupMessages.senderProfileType, viewer.type),
+    ));
+    if (!message) throw new ApiError(404, 'group_message_unavailable', 'This message is no longer available.');
+
+    // Keep receipts from the membership interval that could see the message.
+    const confirmedRead = tx.select({ readAt: groupReadAdvances.readAt, afterSequence: groupReadAdvances.afterSequence })
+      .from(groupReadAdvances)
+      .where(and(
+        eq(groupReadAdvances.membershipId, groupMemberships.id),
+        gte(groupReadAdvances.throughSequence, message.sequence),
+      ))
+      .orderBy(asc(groupReadAdvances.throughSequence))
+      .limit(1)
+      .as('confirmed_read');
+    const recipients = await tx.select({
+      profile: groupMemberships.profile,
+      userId: groupMemberships.userId,
+      readAt: confirmedRead.readAt,
+    }).from(groupMemberships).leftJoinLateral(confirmedRead, lt(confirmedRead.afterSequence, message.sequence)).where(and(
+      eq(groupMemberships.groupId, groupId),
+      ne(groupMemberships.userId, member.userId),
+      lte(groupMemberships.joinSequence, message.sequence),
+      or(isNull(groupMemberships.leaveSequence), gte(groupMemberships.leaveSequence, message.sequence)),
+      gte(groupMemberships.readSequence, message.sequence),
+    )).orderBy(asc(groupMemberships.joinSequence), asc(groupMemberships.id));
+    return visibleChatParticipants(tx, member, recipients);
+  });
+  const publishers = await loadPublishers(readers.map(reader => reader.profile));
+  return { readers: readers.flatMap(({ profile, readAt }) => {
+    const current = publishers.get(publisherKey(profile));
+    if (!current) return [];
+    const { displayName, handle, avatarUrl } = current;
+    return [{
+      id: profile.id, type: profile.type, displayName, handle, avatarUrl,
+      ...(readAt ? { readAt: readAt.toISOString() } : {}),
+    }];
+  }) };
+}
+
 export function getGroupSharedItems(groupId: string, ref: GroupProfileRef, before?: number) {
   return db.transaction(async tx => {
     const { member } = await groupAccess(tx, groupId, ref, 'share');
@@ -517,6 +565,12 @@ export async function markGroupRead(groupId: string, viewer: GroupViewer, sequen
       throw new ApiError(409, 'group_read_unavailable', 'Refresh the group before marking it as read.');
     }
     if (sequence > member.readSequence) {
+      await tx.insert(groupReadAdvances).values({
+        membershipId: member.id,
+        afterSequence: member.readSequence,
+        throughSequence: sequence,
+        readAt: new Date(),
+      });
       await tx.update(groupMemberships).set({ readSequence: sequence }).where(eq(groupMemberships.id, member.id));
       await clearNotificationReads(tx, member, sequence);
     }

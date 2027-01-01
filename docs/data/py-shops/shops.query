@@ -1,0 +1,1 @@
+[out:json][timeout:75];area["ISO3166-2"="IN-PY"]->.py;nwr(area.py)["shop"][~"^name(:en|:ta)?$"~"."];out center meta;

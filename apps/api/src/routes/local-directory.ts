@@ -3,10 +3,11 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { query, type Query } from '../discovery/coverage.js';
 import { httpError } from '../lib/httpError.js';
+import { directoryDistrict, directorySearch } from '../directory/regions.js';
 
 const searchInput = z.object({
   q: z.string().trim().max(150).optional(),
-  district: z.string().trim().max(100).optional(),
+  district: z.string().trim().max(100).transform(directoryDistrict).optional(),
   ward: z.string().trim().max(100).optional(),
   category: z.string().trim().max(150).optional(),
   kind: z.enum(['business', 'practice']).optional(),
@@ -52,16 +53,16 @@ export function createLocalDirectoryRoutes(run: Query = query) {
     try {
       const input = searchInput.parse(c.req.query());
       // Service snapshots have their own API, clients and complete licensed export.
-      const filters: SQL[] = [sql`publishable`, sql`external_key NOT LIKE 'tn-needs-osm:%'`];
+      const filters: SQL[] = [sql`publishable`, sql`external_key NOT LIKE 'tn-needs-osm:%'`,
+        sql`(kind='practice' OR external_key NOT LIKE 'py-needs-osm:%')`];
       if (input.district) filters.push(sql`lower(district) = lower(${input.district})`);
       if (input.category) filters.push(sql`lower(category) = lower(${input.category})`);
       if (input.ward) filters.push(sql`(lower(ward) = lower(${input.ward}) OR ward_code = ${input.ward})`);
       if (input.kind) filters.push(sql`kind = ${input.kind}`);
       if (input.license) filters.push(sql`license = ${input.license}`);
       if (input.q) {
-        const tokens = input.q.normalize('NFKC').match(/[\p{L}\p{M}\p{N}]+/gu);
-        if (!tokens) return c.json({ data: [], nextOffset: null });
-        const search = tokens.map((token) => `${token}:*`).join(' & ');
+        const search = directorySearch(input.q);
+        if (!search) return c.json({ data: [], nextOffset: null });
         filters.push(sql`searchable @@ to_tsquery('pg_catalog.simple', ${search})`);
       }
       // Include the source key and geographic derivation in the ODbL data download.

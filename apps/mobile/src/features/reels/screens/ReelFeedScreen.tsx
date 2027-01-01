@@ -1,6 +1,7 @@
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
 import { useClipSaveStatus, useSetClipSavedMutation } from '@/shared/api/clipSaves';
 import { useGenieScreen } from '@/features/assistant/search/useGenieScreen';
+import { ClipMetadataPreview, ClipPublishedDetails } from '../components/ClipPublishedDetails';
 import { navigateToProfile } from '@/shared/navigation/businessNavigation';
 import { businessProfileLink } from '@/features/business-profile/businessProfileModel';
 import React, {
@@ -445,6 +446,7 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 80 }).current;
   const [, setMediaStateVersion] = useState(0);
   const [blockingAlertCount, setBlockingAlertCount] = useState(0);
+  const [metadataDetails, setMetadataDetails] = useState<ReelItem['contentMetadata']>();
   const [clipDialog, setClipDialog] = useState<{ kind: 'poll' | 'videos'; postId: string } | null>(null);
   const [likedBy, setLikedBy] = useState<{ postId: string; surface: 'flash' | 'clip'; likeCount: number; viewCount?: number } | null>(null);
   useEffect(() => {
@@ -547,7 +549,7 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
   );
   const playbackAllowed = isFocused && appActive && (!commentsOpen || commentsPreviewPlaying) && !assistantOpen &&
     !menuReelId && !reportTarget && !sharedItem && !externalShareOpen &&
-    !clipDialog && !likedBy && blockingAlertCount === 0 && !isPullRefreshing;
+    !clipDialog && !metadataDetails && !likedBy && blockingAlertCount === 0 && !isPullRefreshing;
   const playbackAllowedRef = useRef(playbackAllowed);
   playbackAllowedRef.current = playbackAllowed;
   const openComments = useCommentsSheetStore(s => s.openComments);
@@ -2126,6 +2128,11 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
                 onMore={() => openClipCaption(item, clipActionsAvailable)}
               />
             ) : null}
+            {item.sourceFormat !== 'flash' && item.contentMetadata ? (
+              <ClipMetadataPreview details={item.contentMetadata} viewer={activeViewer}
+                active={isCurrentPage && isFocused}
+                onOpen={() => setMetadataDetails(item.contentMetadata)} />
+            ) : null}
             {settings?.prompt || settings?.poll || settings?.linkUrl || flashVideoCount > 1 ? (
               <View style={styles.postActions} pointerEvents="box-none">
                 {flashVideoCount > 1 ? (
@@ -2422,6 +2429,14 @@ export function ReelFeedScreen({ header, showCreateAction = false, reserveTabBar
           shareLink={sharedClipLink || undefined}
           onShareExternally={sharedClipLink ? caption => shareExternally(sharedItem, sharedClipLink, caption) : undefined}
         />
+      ) : null}
+      {metadataDetails && isFocused ? (
+        <ClipPublishedDetails details={metadataDetails} viewer={activeViewer}
+          onClose={() => setMetadataDetails(undefined)}
+          onProfile={id => {
+            setMetadataDetails(undefined);
+            navigateToProfile(navigation, { id, type: 'personal' });
+          }} />
       ) : null}
       {clipDialog?.kind === 'poll' ? (
         <ClipPollDialog

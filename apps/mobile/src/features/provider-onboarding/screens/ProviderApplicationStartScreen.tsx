@@ -58,10 +58,10 @@ export function ProviderApplicationStartScreen() {
       .then(application => {
         if (active)
           navigation.replace(
-            application.businessType === 'ECOMMERCE_SELLER'
-              ? 'ShopApplicationDraft'
-              : !['draft', 'changes_requested'].includes(application.status)
+            !['draft', 'changes_requested'].includes(application.status)
               ? 'ProviderApplicationStatus'
+              : application.businessType === 'ECOMMERCE_SELLER'
+              ? 'ShopApplicationDraft'
               : application.categoryIds?.length
               ? 'ProviderApplicationForm'
               : 'ProviderApplicationServices',

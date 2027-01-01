@@ -25,6 +25,7 @@ export type ClipExportOptions = {
   music?: ClipMusicMix | null;
   /** 0..1; 0 drops the original audio. */
   originalVolume: number;
+  annotation?: { text: string; position: number };
   /** Optional explicit size limit. Omitted keeps the source resolution. */
   maxLongSide?: number;
   /** Create an H.264 compatibility copy even when there are no edits. */
@@ -116,6 +117,11 @@ export async function exportClip(
   options: ClipExportOptions,
   onProgress?: (progress: number) => void,
 ): Promise<ClipExportResult> {
+  const { annotation } = options;
+  if (annotation && (!Number.isFinite(annotation.position) ||
+    annotation.position < 0 || annotation.position > 1)) {
+    throw new RangeError('Choose a position inside the video for your text.');
+  }
   const mod = native();
   const payload = JSON.stringify({
     ...options,
@@ -134,6 +140,9 @@ export async function exportClip(
     : null;
   try {
     const raw = (await mod.exportClip(payload)) as Record<string, unknown>;
+    if (options.annotation?.text && raw.annotationApplied !== true) {
+      throw new Error('Update Knock to export a clip with on-screen text.');
+    }
     const result: ClipExportResult = {
       uri: String(raw.uri),
       durationMs: Math.round(num(raw.durationMs)),

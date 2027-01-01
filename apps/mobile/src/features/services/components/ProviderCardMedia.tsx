@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppState,
   Image,
-  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,11 +14,14 @@ import Video, { ViewType } from 'react-native-video';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useProviderImageResolver } from './useProviderImageResolver';
+import { photoAttributionLink, type ProviderPhotoCredit } from './ProviderPhotoAttribution';
 
 /** Silent list preview; the parent card owns the media tap action. */
 export function ProviderCardMedia({
   directoryPhoto,
+  onDirectoryPhotoError,
   detail = false,
+  renderWithPhotoCredit,
   visible = true,
   placeholder,
   onImagePress,
@@ -33,7 +35,9 @@ export function ProviderCardMedia({
   onPreviewFailed,
 }: {
   directoryPhoto?: ShopGoogleDetails['photo'];
+  onDirectoryPhotoError?: () => void;
   detail?: boolean;
+  renderWithPhotoCredit?: (media: React.ReactNode, photo?: ProviderPhotoCredit) => React.ReactNode;
   visible?: boolean;
   placeholder?: React.ReactNode;
   onImagePress?: (url: string) => void;
@@ -118,25 +122,25 @@ export function ProviderCardMedia({
     const timeout = setTimeout(failPreview, 10_000);
     return () => clearTimeout(timeout);
   }, [playing, ready, failPreview]);
-  const attribution =
-    place && poster ? (
-      <View style={detail ? styles.detailCredit : styles.cardCredit}>
-        <Text
-          style={[
-            styles.creditText,
-            !detail && { color: theme.colors.textSecondary },
-          ]}
-        >
-          Place photo · {credit('Google Maps', place.googleMapsUri)}
-          {place.authorAttributions?.map((author, index) => (
-            <Text key={index}>
-              {' '}
-              · {credit(author.displayName || 'Contributor', author.uri)}
-            </Text>
-          ))}
-        </Text>
-      </View>
-    ) : null;
+  const showPoster = Boolean(poster && !(playing && ready));
+  const attribution = !renderWithPhotoCredit && place && poster ? (
+    <View style={detail ? styles.detailCredit : styles.cardCredit}>
+      <Text
+        style={[
+          styles.creditText,
+          !detail && { color: theme.colors.textSecondary },
+        ]}
+      >
+        {photoAttributionLink('Google Maps', place.googleMapsUri)}
+        {place.authorAttributions?.map((author, index) => (
+          <Text key={index}>
+            {' · '}
+            {photoAttributionLink(author.displayName || 'Contributor', author.uri)}
+          </Text>
+        ))}
+      </Text>
+    </View>
+  ) : null;
   const media = (
     <View
       pointerEvents="box-none"
@@ -185,14 +189,17 @@ export function ProviderCardMedia({
           onError={failPreview}
         />
       ) : null}
-      {poster && !(playing && ready) ? (
+      {showPoster ? (
         <Image
           key={poster}
           testID={detail ? 'provider-hero-image' : 'provider-card-image'}
           source={place ? { uri: poster, cache: 'reload' } : { uri: poster }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
-          onError={live ? () => setFailedPhoto(live.src) : onImageError}
+          onError={live ? () => {
+            setFailedPhoto(live.src);
+            onDirectoryPhotoError?.();
+          } : onImageError}
         />
       ) : null}
       {poster && !place && !playing && onImagePress ? (
@@ -213,6 +220,9 @@ export function ProviderCardMedia({
       ) : null}
     </View>
   );
+  if (renderWithPhotoCredit) {
+    return <>{renderWithPhotoCredit(media, showPoster ? place ?? undefined : undefined)}</>;
+  }
   return !detail && attribution ? (
     <View>
       {media}
@@ -220,23 +230,6 @@ export function ProviderCardMedia({
     </View>
   ) : (
     media
-  );
-}
-
-function credit(label: string, link?: string | null) {
-  const url = link?.startsWith('//') ? 'https:' + link : link;
-  if (!url?.startsWith('https://')) return label;
-  return (
-    <Text
-      accessibilityRole="link"
-      style={{ textDecorationLine: 'underline' }}
-      onPress={event => {
-        event.stopPropagation();
-        void Linking.openURL(url).catch(() => undefined);
-      }}
-    >
-      {label}
-    </Text>
   );
 }
 

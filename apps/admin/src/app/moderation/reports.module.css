@@ -39,17 +39,18 @@
 .empty {
   color: var(--muted);
   text-align: center;
-  padding: 22px 0;
+  padding: 32px 0;
 }
 
 .dialog {
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  max-width: min(600px, calc(100% - 24px));
+  width: min(600px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   padding: 0;
   background: var(--surface);
   color: var(--ink);
+  box-shadow: var(--shadow-lg);
 }
 
 .dialog::backdrop {
@@ -57,21 +58,27 @@
 }
 
 .dialogHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  padding: 18px;
+  padding: 16px clamp(14px, 3vw, 22px);
   border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .dialogHeader h2 {
   margin: 0 0 8px;
-  font-size: 1.2rem;
+  font-size: 1.15rem;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
 }
 
 .dialogBody {
-  padding: 18px;
+  padding: clamp(14px, 3vw, 22px);
 }
 
 .dialogBody h3 {
@@ -88,7 +95,8 @@
 .preview {
   margin: 12px 0;
   background: var(--bg);
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -110,10 +118,13 @@
   display: grid;
   grid-template-columns: minmax(105px, 1fr) minmax(0, 2fr);
   gap: 8px;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
 }
 
 .details dt {
   color: var(--muted);
+  font-size: .82rem;
 }
 
 .details dd {

@@ -3,6 +3,8 @@
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon, type IconName } from '@/components/Icon';
+import { PageHeader } from '@/components/PageHeader';
 import { useAuth } from '@/lib/auth';
 import { ApplicationsPanel } from './ApplicationsPanel';
 import { CampaignsPanel } from './CampaignsPanel';
@@ -11,7 +13,7 @@ import { OrdersPanel, PayoutsPanel } from './CommercePanels';
 export default function InfluencersPage() {
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Influencers</h1></div>
+      <PageHeader icon="sparkles" tone="amber" title="Influencers" />
       <Suspense
         fallback={<p className="muted">Loading influencer operations…</p>}
       >
@@ -31,15 +33,15 @@ function InfluencerOperations() {
     Boolean(
       user?.roles.some((role) => role === 'finance' || role === 'super_admin')
     );
-  const tabs = [
+  const tabs: { id: string; label: string; icon: IconName }[] = [
     ...(hasPermission('influencers.identity_review')
-      ? [{ id: 'applications', label: 'Influencer Applications' }]
+      ? [{ id: 'applications', label: 'Applications', icon: 'user' as const }]
       : []),
     ...(hasPermission('catalog.read')
-      ? [{ id: 'campaigns', label: 'Campaigns and moderation' }]
+      ? [{ id: 'campaigns', label: 'Campaigns', icon: 'flag' as const }]
       : []),
-    ...(canManageOrders ? [{ id: 'orders', label: 'Order attribution' }] : []),
-    ...(canReconcile ? [{ id: 'payouts', label: 'Payouts' }] : []),
+    ...(canManageOrders ? [{ id: 'orders', label: 'Order attribution', icon: 'shopping-bag' as const }] : []),
+    ...(canReconcile ? [{ id: 'payouts', label: 'Payouts', icon: 'credit-card' as const }] : []),
   ];
   const preferred = selected ?? (initialOrderNumber
     ? 'orders'
@@ -50,23 +52,22 @@ function InfluencerOperations() {
 
   return (
     <>
-      <nav
-        aria-label="Influencer operations"
-        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            className={`btn${active === tab.id ? '' : ' secondary'}`}
-            type="button"
-            aria-pressed={active === tab.id}
-            onClick={() => setSelected(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
-      <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
+      <div className="toolbar">
+        <nav className="tabs" aria-label="Influencer views">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              className={`tab${active === tab.id ? ' active' : ''}`}
+              type="button"
+              aria-pressed={active === tab.id}
+              onClick={() => setSelected(tab.id)}
+            >
+              <Icon name={tab.icon} size={16} /> {tab.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+      <div className="page-stack">
         {active === 'applications' && <ApplicationsPanel />}
         {active === 'campaigns' && (
           <CampaignsPanel

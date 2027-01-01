@@ -11,7 +11,7 @@ import { providerApplicationService } from './ProviderApplicationService.js';
 import { assignSelectedBusinessOwner } from './businessOwnerAssignment.js';
 import {
   findBusinessDuplicates, hasReferralDraftProgress, isPublicationOwnerActive, listingDetails, loadReferralReviewSnapshot, loadApplicationCategories, notifyBusinessReferral, ownerStatus,
-  publicationBlockers, publicationFee, summarizePublication, type PublicationApplication, type PublicationTransaction,
+  publicationBlockers, summarizePublication, type PublicationApplication, type PublicationTransaction,
 } from './businessPublication.js';
 
 const PAGE_SIZE = 30;
@@ -119,20 +119,19 @@ export async function selectBusinessOwner(referrerId: string, id: string, ownerI
     }
     const [checkout] = await tx.select({ id: checkouts.id }).from(checkouts)
       .where(and(eq(checkouts.kind, 'business_publication'), eq(checkouts.purchaseId, id))).limit(1);
+    if (checkout && current.intendedOwnerId === ownerId) return current;
     if (checkout) throw new ApiError(409, 'payment_started', 'Owner selection is locked after payment starts.');
     const details = listingDetails(current);
     if (details.name === 'New business') throw new ApiError(400, 'application_incomplete', 'Add a business name before selecting the owner.');
-    const readiness = await providerApplicationService.referralReadiness(tx, current);
+    const readiness = await providerApplicationService.applicationReadiness(tx, current);
     if (!readiness.complete) throw new ApiError(400, 'application_incomplete', readiness.missing.map(item => item.message).join('; '));
     const updatedAt = nextUpdate(current);
-    const amountPaise = await publicationFee(tx, current);
     const [updated] = await tx.update(providerApplications).set({
       intendedOwnerId: ownerId, ownerInviteState: null, ownerInviteExpiresAt: null, updatedAt,
-      publicationAmountPaise: amountPaise,
       influencerConfirmedVersion: current.referralVersion,
     }).where(eq(providerApplications.id, id)).returning();
     await recordReferralDecision(tx, updated!, referrerId, 'owner_selected_and_details_confirmed');
-    return amountPaise === 0 ? assignSelectedBusinessOwner(tx, updated!) : updated!;
+    return updated!.publicationAmountPaise === 0 ? assignSelectedBusinessOwner(tx, updated!) : updated!;
   });
   return projectOne(row);
 }

@@ -10,6 +10,7 @@ import type {
 } from "@anticlock/contracts";
 import { useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from "@/components/Icon";
 import { MediaPicker } from "@/components/media/MediaPicker";
 import { ReelMobilePreview } from "@/components/reels/ReelMobilePreview";
@@ -380,7 +381,7 @@ export default function ReelsPage() {
   return (
     <AdminShell>
       <div className="page-header">
-        <h1 className="page-title">Clips</h1>
+        <PageTitle icon="film" tone="rose" title="Clips" />
         {canWrite ? (
           <button type="button" className="btn" onClick={() => {
             setShowForm(true);

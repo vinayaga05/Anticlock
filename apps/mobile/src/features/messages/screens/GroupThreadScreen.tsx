@@ -11,6 +11,7 @@ import {
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -18,6 +19,7 @@ import {
   View,
   type ViewToken,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -64,6 +66,7 @@ import { groupChatKeys } from '../groupInbox';
 import { saveGroupDocument } from '../groupDocuments';
 import { useGroupConversation } from '../useGroupConversation';
 import { ChatAttachmentView, pauseChatPlayback } from '../components/ChatAttachmentView';
+import { GroupMessageInfoSheet } from '../components/MessageInfoSheet';
 import { ChatSharedPayload, useChatDraftExtras } from '../chatDraftExtras';
 import { confirmChatLiveLocationSent } from '../chatLiveLocation';
 import { uploadChatFiles } from '../chatSharingClient';
@@ -96,6 +99,38 @@ const keepVisible = { minIndexForVisible: 0, autoscrollToTopThreshold: 48 };
 
 function hasMessageText(message: GroupMessage) {
   return Boolean(message.text && (!message.payload || message.text !== chatSharePreview(message.payload)));
+}
+
+function getMessageLink(text: string) {
+  const match = text.trim().match(/^https?:\/\/[^\s<>"']+$/i);
+  if (!match) return undefined;
+  try {
+    const url = new URL(match[0]);
+    if (url.hostname && !url.username && !url.password) return url;
+  } catch {
+    return undefined;
+  }
+}
+
+function openMessageLink(url: URL) {
+  void Linking.openURL(url.href).catch(() => Alert.alert('Couldn’t open link'));
+}
+
+function linkedMessageText(text: string, color: string, onLongPress: () => void) {
+  return text.split(/(https?:\/\/[^\s<>"']+)/gi).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const destination = part.replace(/[.,!?;:)]+$/, '');
+    const url = getMessageLink(destination);
+    return url ? (
+      <React.Fragment key={index}>
+        <Text accessibilityRole="link" onPress={() => openMessageLink(url)} onLongPress={onLongPress}
+          style={{ color, textDecorationLine: 'underline' }}>
+          {destination}
+        </Text>
+        {part.slice(destination.length)}
+      </React.Fragment>
+    ) : part;
+  });
 }
 
 function groupBubbleSurface(own: boolean, dark: boolean) {
@@ -170,6 +205,7 @@ function GroupThread({
   const [visibleSequence, setVisibleSequence] = useState(0);
   const [visibleMessageIds, setVisibleMessageIds] = useState<string[]>([]);
   const [reactionMessageId, setReactionMessageId] = useState<string>();
+  const [infoMessageId, setInfoMessageId] = useState<string>();
   const [readInFlight, setReadInFlight] = useState(false);
   const lastRead = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -195,6 +231,7 @@ function GroupThread({
 
   const canViewGroup = Boolean(group);
   const reactionMessage = messages?.find(message => message.id === reactionMessageId);
+  const infoMessage = messages?.find(message => message.id === infoMessageId);
   const reactionIds = useMemo(() => {
     const ids = visibleMessageIds.length ? visibleMessageIds : (messages ?? [])
       .filter(message => message.kind === 'message')
@@ -206,7 +243,10 @@ function GroupThread({
     useGroupMessageReactions(id, viewer, reactionIds, focused && canViewGroup, interval);
   useEffect(() => {
     if (!canViewGroup) pauseChatPlayback();
-    if (!canViewGroup || !focused) setReactionMessageId(undefined);
+    if (!canViewGroup || !focused) {
+      setReactionMessageId(undefined);
+      setInfoMessageId(undefined);
+    }
   }, [canViewGroup, focused]);
 
   useEffect(
@@ -614,25 +654,36 @@ function GroupThread({
               <ActivityIndicator color={theme.colors.primary} />
             ) : null
           }
-          renderItem={({ item }) =>
+          renderItem={({ item, index }) =>
             item.message ? (
-              <GroupBubble
-                message={item.message}
-                own={profileKey(item.message.sender) === profileKey(viewer)}
-                viewer={viewer}
-                conversationId={id}
-                reactionSummary={reactionsById[item.message.id] ?? item.message.reactions}
-                onReact={() => {
-                  Keyboard.dismiss();
-                  clearReactionError();
-                  setReactionMessageId(item.message!.id);
-                }}
-                savingAttachment={savingAttachment}
-                onOpenDocument={openDocument}
-                onReply={() => {
-                  if (!pending) setReply(item.message!);
-                }}
-              />
+              <View>
+                {new Date(item.message.createdAt).toDateString() !==
+                  new Date(rows[index + 1]?.message?.createdAt ?? 0).toDateString() ? (
+                  <Text style={[theme.typography.caption, styles.dayDivider, {
+                    color: theme.colors.textSecondary,
+                    backgroundColor: theme.colors.surfaceMuted,
+                  }]}>
+                    {new Date(item.message.createdAt).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+                  </Text>
+                ) : null}
+                <GroupBubble
+                  message={item.message}
+                  own={profileKey(item.message.sender) === profileKey(viewer)}
+                  viewer={viewer}
+                  conversationId={id}
+                  reactionSummary={reactionsById[item.message.id] ?? item.message.reactions}
+                  onReact={() => {
+                    Keyboard.dismiss();
+                    clearReactionError();
+                    setReactionMessageId(item.message!.id);
+                  }}
+                  savingAttachment={savingAttachment}
+                  onOpenDocument={openDocument}
+                  onReply={() => {
+                    if (!pending) setReply(item.message!);
+                  }}
+                />
+              </View>
             ) : (
               <View
                 style={[
@@ -662,6 +713,11 @@ function GroupThread({
                     {file.name}
                   </Text>
                 ))}
+                {item.pending?.payload ? (
+                  <Text style={[theme.typography.bodyBold, { color: theme.colors.textPrimary }]}>
+                    {chatSharePreview(item.pending.payload)}
+                  </Text>
+                ) : null}
                 <Text
                   style={[
                     theme.typography.caption,
@@ -735,6 +791,14 @@ function GroupThread({
         <GroupMessageReactionPicker
           summary={reactionsById[reactionMessage.id] ?? reactionMessage.reactions}
           onClose={() => setReactionMessageId(undefined)}
+          onReply={!pending ? () => {
+            setReply(reactionMessage);
+            setReactionMessageId(undefined);
+          } : undefined}
+          onInfo={profileKey(reactionMessage.sender) === profileKey(viewer) ? () => {
+            setReactionMessageId(undefined);
+            setInfoMessageId(reactionMessage.id);
+          } : undefined}
           onSelect={type => {
             setReactionMessageId(undefined);
             toggleReaction(reactionMessage.id, type, reactionMessage.reactions);
@@ -745,6 +809,20 @@ function GroupThread({
                 setReactionMessageId(undefined);
               }
             : undefined}
+        />
+      ) : null}
+      {focused && group && infoMessageId ? (
+        <GroupMessageInfoSheet
+          conversationId={id}
+          messageId={infoMessageId}
+          viewer={viewer}
+          preview={infoMessage ? {
+            text: infoMessage.payload?.kind === 'poll'
+              ? infoMessage.payload.question
+              : infoMessage.text || chatSharePreview(infoMessage.payload, infoMessage.attachments),
+            sentAt: infoMessage.createdAt,
+          } : undefined}
+          onClose={() => setInfoMessageId(undefined)}
         />
       ) : null}
     </GroupPage>
@@ -773,6 +851,14 @@ function GroupBubble({
   onOpenDocument: (attachment: GroupAttachment) => void;
 }) {
   const theme = useTheme();
+  const replyGesture = Gesture.Pan()
+    .activeOffsetX(20)
+    .failOffsetX(-14)
+    .failOffsetY([-12, 12])
+    .runOnJS(true)
+    .onEnd(event => {
+      if (event.translationX >= 48) onReply();
+    });
   if (message.kind === 'system')
     return (
       <Text
@@ -789,6 +875,8 @@ function GroupBubble({
     hour: 'numeric',
     minute: '2-digit',
   });
+  const hasShare = Boolean(message.payload || message.attachments.length);
+  const link = hasShare ? undefined : getMessageLink(message.text);
   return (
     <View style={[styles.messageRow, own && styles.ownRow]}>
       {!own ? (
@@ -800,93 +888,115 @@ function GroupBubble({
           business={message.sender.type === 'business'}
         />
       ) : null}
-      <Pressable
-        testID={`group-message-${message.id}`}
-        accessible={false}
-        onLongPress={onReact}
-        style={[
-          styles.bubble,
-          groupBubbleSurface(own, theme.mode === 'dark'),
-        ]}
-      >
-        {!own ? (
-          <Text
-            style={[
-              theme.typography.label,
-              { color: theme.colors.textPrimary },
-            ]}
-          >
-            {message.sender.displayName}
-          </Text>
-        ) : null}
-        {message.replyTo ? (
-          <View style={[styles.quoted, { borderColor: theme.colors.primary }]}>
+      <GestureDetector gesture={replyGesture}>
+        <Pressable
+          testID={`group-message-${message.id}`}
+          accessible={false}
+          onLongPress={onReact}
+          style={[
+            styles.bubble,
+            groupBubbleSurface(own, theme.mode === 'dark'),
+            hasShare && (message.payload?.kind === 'poll' ? styles.pollBubble : styles.shareBubble),
+            own ? styles.ownCorner : styles.incomingCorner,
+          ]}
+        >
+          {!own ? (
             <Text
               style={[
                 theme.typography.label,
+                hasShare && styles.shareHeader,
                 { color: theme.colors.textPrimary },
               ]}
             >
-              {message.replyTo.sender.displayName}
+              {message.sender.displayName}
             </Text>
+          ) : null}
+          {message.replyTo ? (
+            <View style={[styles.quoted, hasShare && styles.shareHeader, {
+              borderColor: theme.colors.primary, backgroundColor: theme.colors.primarySoft,
+            }]}>
+              <Text
+                style={[
+                  theme.typography.label,
+                  { color: theme.colors.textPrimary },
+                ]}
+              >
+                {message.replyTo.sender.displayName}
+              </Text>
+              <Text
+                numberOfLines={3}
+                style={[
+                  theme.typography.caption,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {message.replyTo.text || 'Attachment'}
+              </Text>
+            </View>
+          ) : null}
+          {link ? (
+            <PressableScale
+              accessibilityRole="link"
+              accessibilityLabel={`Open link to ${link.hostname}`}
+              onPress={() => openMessageLink(link)}
+              onLongPress={onReact}
+              style={[styles.link, { backgroundColor: theme.colors.surfaceMuted }]}
+            >
+              <View style={styles.linkTitle}>
+                <AppIcon name="globe" size={16} color={theme.colors.link} />
+                <Text style={[theme.typography.bodyBold, styles.linkText, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+                  {link.hostname}
+                </Text>
+                <AppIcon name="chevron-right" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <Text style={[theme.typography.caption, { color: theme.colors.link }]} numberOfLines={2}>
+                {message.text.trim()}
+              </Text>
+            </PressableScale>
+          ) : hasMessageText(message) ? (
             <Text
-              numberOfLines={3}
+              style={[theme.typography.body, hasShare && styles.shareHeader, { color: theme.colors.textPrimary }]}
+            >
+              {linkedMessageText(message.text, theme.colors.link, onReact)}
+            </Text>
+          ) : null}
+          {hasShare ? <View style={styles.shareBody}>
+            {message.attachments.length ? <ChatAttachmentView
+              items={message.attachments.map(item => ({
+                ...item, source: groupMediaSource(viewer, conversationId, item.id),
+                thumbnail: item.hasThumbnail ? groupMediaSource(viewer, conversationId, item.id, true) : undefined,
+              }))}
+              savingAttachmentId={savingAttachment}
+              onOpenDocument={item => {
+                const attachment = message.attachments.find(file => file.id === item.id);
+                if (attachment) onOpenDocument(attachment);
+              }}
+            /> : null}
+            <ChatSharedPayload payload={message.payload} viewer={viewer} scope={{ type: 'group', conversationId }} messageId={message.id} />
+          </View> : null}
+          <GroupMessageReactionBadges summary={reactionSummary} onPress={onReact} />
+          <View style={styles.bubbleFooter}>
+            <Text
               style={[
                 theme.typography.caption,
                 { color: theme.colors.textSecondary },
               ]}
             >
-              {message.replyTo.text || 'Attachment'}
+              {time}
             </Text>
-          </View>
-        ) : null}
-        {hasMessageText(message) ? (
-          <Text
-            style={[theme.typography.body, { color: theme.colors.textPrimary }]}
-          >
-            {message.text}
-          </Text>
-        ) : null}
-        {message.attachments.length ? <ChatAttachmentView
-          items={message.attachments.map(item => ({
-            ...item, source: groupMediaSource(viewer, conversationId, item.id),
-            thumbnail: item.hasThumbnail ? groupMediaSource(viewer, conversationId, item.id, true) : undefined,
-          }))}
-          savingAttachmentId={savingAttachment}
-          onOpenDocument={item => {
-            const attachment = message.attachments.find(file => file.id === item.id);
-            if (attachment) onOpenDocument(attachment);
-          }}
-        /> : null}
-        <ChatSharedPayload payload={message.payload} viewer={viewer} scope={{ type: 'group', conversationId }} messageId={message.id} />
-        <GroupMessageReactionBadges summary={reactionSummary} onPress={onReact} />
-        <View style={styles.bubbleFooter}>
-          <Text
-            style={[
-              theme.typography.caption,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {time}
-          </Text>
-          <View style={styles.bubbleActions}>
+            {own ? <AppIcon name="check" accessibilityLabel="Sent" color={theme.colors.textSecondary} size={13} /> : null}
             <PressableScale
-              accessibilityLabel={`React to ${own ? 'your message' : `${message.sender.displayName}’s message`}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Actions for ${own ? 'your message' : `${message.sender.displayName}’s message`}`}
               onPress={onReact}
               style={styles.messageAction}
+              hitSlop={9}
             >
-              <Text style={[theme.typography.caption, { color: theme.colors.textPrimary }]}>React</Text>
-            </PressableScale>
-            <PressableScale
-              accessibilityLabel={`Reply to ${own ? 'your message' : message.sender.displayName}`}
-              onPress={onReply}
-              style={styles.messageAction}
-            >
-              <Text style={[theme.typography.caption, { color: theme.colors.textPrimary }]}>Reply</Text>
+              <AppIcon name="more" color={theme.colors.textSecondary} size={15} />
             </PressableScale>
           </View>
-        </View>
-      </Pressable>
+        </Pressable>
+      </GestureDetector>
     </View>
   );
 }
@@ -904,6 +1014,7 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1, minWidth: 0, gap: 2 },
   list: { padding: 12, gap: 10 },
+  dayDivider: { alignSelf: 'center', marginBottom: 8, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
   empty: { textAlign: 'center', padding: 20 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   ownRow: { justifyContent: 'flex-end' },
@@ -917,6 +1028,12 @@ const styles = StyleSheet.create({
     borderRadius: glassTokens.radius.card,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  incomingCorner: { borderBottomStartRadius: 6 },
+  ownCorner: { borderBottomEndRadius: 6 },
+  shareBubble: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 0 },
+  pollBubble: { paddingTop: 12, paddingBottom: 4 },
+  shareHeader: { marginHorizontal: 8, marginTop: 5 },
+  shareBody: { gap: 6 },
   own: { alignSelf: 'flex-end' },
   system: {
     alignSelf: 'center',
@@ -924,21 +1041,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 6,
   },
-  quoted: { borderLeftWidth: 2, paddingLeft: 8, gap: 2 },
+  quoted: { borderStartWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, gap: 2 },
+  link: { width: 246, maxWidth: '100%', gap: 4, padding: 10, borderRadius: 10 },
+  linkTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  linkText: { flex: 1, minWidth: 0 },
   bubbleFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    justifyContent: 'flex-end',
+    columnGap: 4,
+    paddingStart: 8,
   },
   messageAction: {
-    minHeight: 48,
-    minWidth: 48,
+    minHeight: 26,
+    minWidth: 26,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  bubbleActions: { flexDirection: 'row', gap: 8 },
   media: {
     width: 220,
     maxWidth: '100%',

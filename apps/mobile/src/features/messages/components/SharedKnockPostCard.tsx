@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { GroupProfileRef } from '@anticlock/contracts';
 import { AppIcon } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { ProfileAvatar } from '@/shared/publishing/ProfileAvatar';
+import { palette } from '@/shared/theme/colors';
 import { knockItemLabel } from '../chatRichModel';
 import {
   isSharedPostUnavailable,
@@ -27,16 +29,17 @@ export function SharedKnockPostCard({
   const query = useSharedKnockPost(kind, id, viewer, 'preview');
   const opening = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [failedImage, setFailedImage] = useState<string>();
+  const [failedImages, setFailedImages] = useState<string[]>([]);
   const label = knockItemLabel[kind];
   const icon = kind === 'clip' ? 'clapperboard' : 'zap';
+  const accent = theme.mode === 'dark' ? palette.sky : theme.colors.primary;
   const post = query.isError ? undefined : query.data;
   const isUnavailable = isSharedPostUnavailable(query.error);
   const frame = [
     styles.card,
     {
-      backgroundColor: theme.colors.backgroundElevated,
-      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderStrong,
       borderRadius: theme.radius.lg,
     },
   ];
@@ -55,17 +58,26 @@ export function SharedKnockPostCard({
         ? 'Content unavailable'
         : 'Could not load preview';
     const content = (
-      <View style={styles.line}>
-        <AppIcon name={icon} size={20} color={theme.colors.primary} />
-        <Text
-          style={[
-            theme.typography.label,
-            styles.grow,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
-          {status}
-        </Text>
+      <View style={styles.details}>
+        <View style={styles.authorRow}>
+          <View
+            style={[
+              styles.statusIcon,
+              { backgroundColor: theme.colors.primarySoft },
+            ]}
+          >
+            <AppIcon name={icon} size={18} color={accent} />
+          </View>
+          <Text
+            style={[
+              theme.typography.bodySmall,
+              styles.grow,
+              { color: theme.colors.textPrimary },
+            ]}
+          >
+            {status}
+          </Text>
+        </View>
       </View>
     );
     return query.isError && !query.isFetching && !isUnavailable ? (
@@ -84,16 +96,26 @@ export function SharedKnockPostCard({
   }
 
   const author = post.publisher?.displayName || post.author.name;
-  const avatar = post.publisher?.avatarUrl ?? post.author.avatarUrl;
+  const avatar = post.publisher
+    ? post.publisher.avatarUrl
+    : post.author.avatarUrl;
   const media = post.media?.find(
     item => item.kind === 'image' || item.kind === 'video',
   );
-  const thumbnail =
-    post.posterUrl ||
-    media?.posterUrl ||
-    (media?.kind === 'image' ? media.url : null);
-  const hasThumbnail = thumbnail && thumbnail !== failedImage;
+  const thumbnails = [
+    post.posterUrl,
+    media?.posterUrl,
+    media?.kind === 'image' ? media.url : null,
+  ];
+  const thumbnail = thumbnails.find((uri): uri is string =>
+    Boolean(uri && !failedImages.includes(uri)),
+  );
+  const isVideo =
+    kind === 'clip' || post.mediaType === 'video' || media?.kind === 'video';
+  const hasCover = isVideo || thumbnails.some(Boolean);
   const caption = post.caption?.trim();
+  const duration = isVideo ? videoDuration(media?.durationMs) : null;
+  const action = isVideo ? `Watch ${label}` : `View ${label}`;
   const open = async () => {
     if (opening.current) return;
     opening.current = true;
@@ -116,7 +138,7 @@ export function SharedKnockPostCard({
 
   return (
     <PressableScale
-      accessibilityLabel={`Open ${label}${author ? ` by ${author}` : ''}${
+      accessibilityLabel={`${action}${author ? ` by ${author}` : ''}${
         caption ? `. ${caption.slice(0, 140)}` : ''
       }`}
       accessibilityState={{ busy, disabled: busy }}
@@ -124,133 +146,194 @@ export function SharedKnockPostCard({
       onPress={open}
       style={frame}
     >
-      <View style={styles.line}>
-        <ProfileAvatar
-          name={author}
-          uri={avatar}
-          size={28}
-          plain
-          business={
-            post.publisher?.type === 'business' ||
-            post.author.type === 'provider'
-          }
-        />
-        <View style={styles.grow}>
-          <Text
-            numberOfLines={1}
-            style={[
-              theme.typography.label,
-              { color: theme.colors.textPrimary },
-            ]}
-          >
-            {author}
-          </Text>
-          <Text
-            style={[
-              theme.typography.caption,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {label}
-          </Text>
-        </View>
-        <AppIcon name={icon} size={18} color={theme.colors.primary} />
-      </View>
-      {hasThumbnail || kind === 'clip' || media?.kind === 'video' ? (
+      {hasCover ? (
         <View
           style={[
-            styles.thumbnail,
-            {
-              aspectRatio: kind === 'clip' ? 4 / 5 : 4 / 3,
-              backgroundColor: theme.colors.surfaceMuted,
-            },
+            styles.cover,
+            { aspectRatio: kind === 'clip' ? 7 / 8 : 4 / 3 },
           ]}
         >
-          {hasThumbnail ? (
+          {thumbnail ? (
             <Image
+              key={thumbnail}
               source={{ uri: thumbnail }}
               resizeMode="cover"
               accessible={false}
               accessibilityIgnoresInvertColors
-              onError={() => setFailedImage(thumbnail)}
-              style={styles.image}
+              onError={() =>
+                setFailedImages(current => [...current, thumbnail])
+              }
+              style={StyleSheet.absoluteFill}
             />
+          ) : (
+            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+              <Defs>
+                <LinearGradient id="cover" x1="0" y1="0" x2="100%" y2="100%">
+                  <Stop offset="0" stopColor={palette.navy} />
+                  <Stop offset="1" stopColor={palette.cobalt} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#cover)" />
+            </Svg>
+          )}
+          {isVideo || !thumbnail ? (
+            <View style={styles.play}>
+              {busy && isVideo ? (
+                <ActivityIndicator size="small" color={palette.white} />
+              ) : (
+                <AppIcon
+                  name={isVideo ? 'play' : 'image'}
+                  size={23}
+                  color={palette.white}
+                  fill={isVideo ? palette.white : undefined}
+                />
+              )}
+            </View>
           ) : null}
-          {kind === 'clip' || media?.kind === 'video' ? (
-            <View
-              style={[
-                styles.play,
-                { backgroundColor: theme.colors.backgroundElevated },
-              ]}
-            >
-              <AppIcon
-                name="play"
-                size={22}
-                color={theme.colors.textPrimary}
-                fill={theme.colors.textPrimary}
-              />
+          {duration ? (
+            <View style={styles.coverBadge}>
+              <Text style={[theme.typography.caption, styles.coverLabel]}>
+                {duration}
+              </Text>
             </View>
           ) : null}
         </View>
       ) : null}
-      <View style={styles.line}>
-        <Text
-          numberOfLines={3}
-          style={[
-            theme.typography.body,
-            styles.grow,
-            {
-              color: caption
-                ? theme.colors.textPrimary
-                : theme.colors.textSecondary,
-            },
-          ]}
-        >
-          {caption || 'Open original'}
-        </Text>
-        {busy ? (
-          <ActivityIndicator size="small" color={theme.colors.primary} />
-        ) : (
-          <AppIcon
-            name="chevron-right"
-            size={18}
-            color={theme.colors.textSecondary}
+      <View style={styles.details}>
+        <View style={styles.authorRow}>
+          <ProfileAvatar
+            name={author}
+            uri={avatar}
+            size={30}
+            plain
+            business={
+              post.publisher
+                ? post.publisher.type === 'business'
+                : post.author.type === 'provider'
+            }
           />
+          <View style={styles.grow}>
+            <Text
+              numberOfLines={1}
+              style={[
+                theme.typography.bodyBold,
+                { color: theme.colors.textPrimary },
+              ]}
+            >
+              {author}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                theme.typography.caption,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {label}
+            </Text>
+          </View>
+        </View>
+        {caption ? (
+          <Text
+            numberOfLines={2}
+            style={[
+              theme.typography.bodySmall,
+              { color: theme.colors.textSecondary },
+            ]}
+          >
+            {caption}
+          </Text>
+        ) : null}
+      </View>
+      <View
+        style={[styles.action, { borderTopColor: theme.colors.borderSoft }]}
+      >
+        <Text
+          style={[
+            theme.typography.bodyBold,
+            styles.actionLabel,
+            { color: accent },
+          ]}
+          numberOfLines={1}
+        >
+          {action}
+        </Text>
+        {busy && !isVideo ? (
+          <ActivityIndicator size="small" color={accent} />
+        ) : (
+          <AppIcon name="chevron-right" size={17} color={accent} />
         )}
       </View>
     </PressableScale>
   );
 }
 
+function videoDuration(durationMs?: number | null) {
+  if (!durationMs || !Number.isFinite(durationMs) || durationMs <= 0)
+    return null;
+  const seconds = Math.max(1, Math.floor(durationMs / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 const styles = StyleSheet.create({
   card: {
-    width: 212,
+    width: 256,
     maxWidth: '100%',
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
   },
-  line: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    minHeight: 48,
+  details: { padding: 11, gap: 6 },
+  authorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   grow: { flex: 1, minWidth: 0 },
-  thumbnail: { width: '100%', alignItems: 'center', justifyContent: 'center' },
-  image: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
+  cover: {
     width: '100%',
-    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.navy,
+  },
+  coverBadge: {
+    position: 'absolute',
+    bottom: 9,
+    end: 9,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    backgroundColor: 'rgba(11, 11, 15, 0.78)',
+  },
+  coverLabel: {
+    color: palette.white,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   play: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.46)',
+    backgroundColor: 'rgba(11, 11, 15, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  statusIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  action: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 38,
+    gap: 5,
+    paddingHorizontal: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  actionLabel: { flexShrink: 1 },
 });

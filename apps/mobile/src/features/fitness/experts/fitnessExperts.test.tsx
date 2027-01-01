@@ -17,6 +17,9 @@ let mockParams: any = {},
   mockData: Record<string, any> = {},
   mockErrors: Record<string, Error> = {};
 const mockQueryPaths: string[] = [];
+jest.mock('@/shared/location/LocationPicker', () => ({
+  LocationPicker: (props: any) => require('react').createElement('location-picker', props, props.footer),
+}));
 jest.mock(
   'lucide-react-native',
   () => new Proxy({}, { get: () => () => null }),
@@ -638,13 +641,17 @@ it('keeps real nextOffset paging and resets it when applying a custom search out
   expect(mockQueryPaths.at(-1)).toBe('/experts?offset=50');
   await act(async () => button('Filters').props.onPress());
   await act(async () =>
-    button('Search another speciality or place').props.onPress(),
+    button('Search another speciality or language').props.onPress(),
   );
   await act(async () => {
     field('Other speciality').props.onChangeText('Postnatal mobility');
     field('Other language').props.onChangeText('Tamil');
-    field('Other city or area').props.onChangeText('Madurai');
   });
+  await act(async () => button('City or area · Any').props.onPress());
+  await act(async () => button('Search another city or area').props.onPress());
+  await act(async () => field('Other city or area').props.onChangeText('Madurai'));
+  await act(async () => button('Use typed area').props.onPress());
+  expect(mockQueryPaths.at(-1)).toBe('/experts?offset=50');
   await act(async () => button('Apply filters').props.onPress());
   expect(mockQueryPaths.at(-1)).toBe(
     '/experts?language=Tamil&location=Madurai&speciality=Postnatal%20mobility',

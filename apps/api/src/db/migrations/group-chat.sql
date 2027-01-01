@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS group_memberships (
 CREATE UNIQUE INDEX IF NOT EXISTS group_memberships_active_profile ON group_memberships (group_id, profile_type, profile_id) WHERE left_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS group_memberships_active_account ON group_memberships (group_id, user_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS group_memberships_inbox ON group_memberships (profile_type, profile_id, group_id) WHERE left_at IS NULL;
+CREATE INDEX IF NOT EXISTS group_memberships_group_join_idx ON group_memberships (group_id, join_sequence);
 
 CREATE TABLE IF NOT EXISTS group_invitations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -75,6 +76,15 @@ CREATE TABLE IF NOT EXISTS group_messages (
   CONSTRAINT group_messages_client_key UNIQUE (group_id, sender_profile_type, sender_profile_id, client_message_id),
   CONSTRAINT group_messages_sequence_check CHECK (sequence > 0),
   CONSTRAINT group_messages_kind_check CHECK (kind IN ('message', 'system'))
+);
+
+CREATE TABLE IF NOT EXISTS group_read_advances (
+  membership_id uuid NOT NULL REFERENCES group_memberships(id) ON DELETE CASCADE,
+  after_sequence integer NOT NULL,
+  through_sequence integer NOT NULL,
+  read_at timestamptz NOT NULL,
+  PRIMARY KEY (membership_id, through_sequence),
+  CONSTRAINT group_read_advances_sequence_check CHECK (through_sequence > after_sequence)
 );
 
 CREATE TABLE IF NOT EXISTS group_attachments (

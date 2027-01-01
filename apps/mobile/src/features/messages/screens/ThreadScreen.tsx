@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, BackHandler, Keyboard, Share, StyleSheet, Tex
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Channel, MessageComposer, MessageList, WithComponents } from 'stream-chat-react-native';
-import type { Channel as StreamChannel } from 'stream-chat';
+import type { Channel as StreamChannel, LocalMessage } from 'stream-chat';
 import { ConversationChatProvider, useStreamChat } from '@/shared/providers/StreamChatProvider';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { RootStackParamList } from '@/shared/navigation/types';
@@ -27,6 +27,7 @@ import { DirectChatGroups } from '../components/DirectChatGroups';
 import { GroupActions } from '../components/GroupChatUI';
 import { DirectChatHistory } from '../components/DirectChatHistory';
 import { directMessageActions } from '../directChatMessageActions';
+import { DirectMessageInfoSheet } from '../components/MessageInfoSheet';
 import { exportDirectChat, markDirectHistoryCleared } from '../directChatHistory';
 import { conversationAccents, updateConversationPreferences, useConversationPreferences, type ConversationPreferences } from '../directConversationPreferences';
 import { freeChatTempStorage } from '../groupDocuments';
@@ -64,6 +65,7 @@ export function ThreadScreen() {
   const detailsOpen = panel !== 'chat';
   const [menu, setMenu] = useState<'theme' | 'report' | null>(null);
   const [targetMessageId, setTargetMessageId] = useState<string>();
+  const [messageInfo, setMessageInfo] = useState<{ cid: string; message: LocalMessage }>();
   const [muted, setMuted] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const currentAction = useRef<AbortController | null>(null);
@@ -71,6 +73,10 @@ export function ThreadScreen() {
   const preferences = useConversationPreferences(client?.userID);
   const preference = preferences[channel?.id ?? ''];
   const readReceipt = useConversationReadReceipt(channel, panel === 'chat');
+  const closeMessageInfo = useCallback(() => setMessageInfo(undefined), []);
+  useEffect(() => {
+    if (!readReceipt.visible) closeMessageInfo();
+  }, [closeMessageInfo, readReceipt.visible]);
   const backFromPanel = useCallback(() => {
     Keyboard.dismiss();
     setPanel(current => current === 'details' ? 'chat' : 'details');
@@ -351,7 +357,10 @@ export function ThreadScreen() {
       <WithComponents overrides={directReactionComponents}>
       <Channel
         channel={channel}
-        messageActions={sharedFrame ? directMessageActions(sharedFrame.viewer, channel) : undefined}
+        messageActions={directMessageActions(shareViewer, channel, message => {
+          Keyboard.dismiss();
+          setMessageInfo({ cid: channel.cid, message });
+        })}
         supportedReactions={directMessageReactions}
         enforceUniqueReaction
         reactionListPosition="bottom"
@@ -372,6 +381,14 @@ export function ThreadScreen() {
       </WithComponents>
       </ConversationChatProvider> : null}
       </View>
+      {readReceipt.visible && messageInfo?.cid === channel.cid ? (
+        <DirectMessageInfoSheet
+          channel={channel}
+          message={messageInfo.message}
+          peer={peer && peerProfile?.user_id ? { userId: peerProfile.user_id, profile: peer } : undefined}
+          onClose={closeMessageInfo}
+        />
+      ) : null}
       {panel !== 'chat' ? <View style={styles.chatBody}>
         {panel === 'details' ? <DirectConversationDetails
           name={title}

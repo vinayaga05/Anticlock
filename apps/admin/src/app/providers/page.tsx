@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { ProviderApplicationSummary } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -53,7 +54,7 @@ function ProvidersWorkspace() {
 
   return (
     <>
-      <header className="page-header"><h1 className="page-title">Providers</h1></header>
+      <PageHeader icon="users" tone="teal" title="Providers" />
       {!canRead ? (
         <p className="notice error" role="alert">You don’t have permission to view providers.</p>
       ) : (

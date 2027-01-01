@@ -20,8 +20,12 @@ export async function ensureLocationPermission() {
 export async function readCurrentPosition(): Promise<MapPoint> {
   const allowed = await ensureLocationPermission();
   if (!allowed) {
-    throw new Error('Location permission was denied. You can still search or place the pin manually.');
+    throw new DeviceLocationError('denied', 'Location permission was denied. You can still search or place the pin manually.');
   }
+  // The Android geolocation module picks a provider based on this flag. GPS
+  // requires fine access, while approximate access uses the network provider.
+  const enableHighAccuracy = Platform.OS !== 'android' ||
+    await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
   return new Promise((resolve, reject) => {
     Geolocation.getCurrentPosition(
       position => {
@@ -30,10 +34,17 @@ export async function readCurrentPosition(): Promise<MapPoint> {
           longitude: position.coords.longitude,
         });
       },
-      () => {
-        reject(new Error('GPS is unavailable. You can still search or place the pin manually.'));
+      error => {
+        reject(new DeviceLocationError(error?.code === 3 ? 'timeout' : error?.code === 1 ? 'denied' : 'unavailable',
+          'GPS is unavailable. You can still search or place the pin manually.'));
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
+      { enableHighAccuracy, timeout: 15000, maximumAge: 10000 },
     );
   });
+}
+
+class DeviceLocationError extends Error {
+  constructor(readonly code: 'denied' | 'timeout' | 'unavailable', message: string) {
+    super(message);
+  }
 }

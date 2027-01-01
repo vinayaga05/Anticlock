@@ -10,6 +10,7 @@ import type {
 } from '@anticlock/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -78,7 +79,7 @@ function Communities() {
   return (
     <>
       <div className="page-header">
-        <h1 className="page-title">Communities</h1>
+        <PageTitle icon="users" tone="rose" title="Communities" />
       </div>
       {!canRead ? (
         <p className="notice error" role="alert">

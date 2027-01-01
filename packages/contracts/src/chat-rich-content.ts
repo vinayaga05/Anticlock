@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { chatProfileRefSchema } from './chat-location.js';
 
 const uuid = z.string().uuid();
 const compactText = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -11,10 +12,15 @@ export const chatKnockItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('profile'), id: uuid, profileType: z.enum(['personal', 'business']) }),
 ]);
 
+export const CHAT_POLL_MAX_OPTIONS = 10;
+export const CHAT_POLL_OPTION_MAX_LENGTH = 80;
+export const chatPollOptionSchema = compactText(CHAT_POLL_OPTION_MAX_LENGTH);
+const chatPollOptionsSchema = z.array(chatPollOptionSchema).min(2).max(CHAT_POLL_MAX_OPTIONS);
+
 export const chatPollSchema = z.object({
   kind: z.literal('poll'),
   question: compactText(200),
-  options: z.array(compactText(80)).min(2).max(10),
+  options: chatPollOptionsSchema,
   multiple: z.boolean(),
 });
 
@@ -44,17 +50,29 @@ export const chatRichPayloadSchema = z.discriminatedUnion('kind', [
   }
 });
 
-export const chatPollChoicesSchema = z.array(z.number().int().min(0).max(9)).max(10)
+export const chatPollChoicesSchema = z.array(z.number().int().min(0).max(CHAT_POLL_MAX_OPTIONS - 1)).max(CHAT_POLL_MAX_OPTIONS)
   .refine(choices => new Set(choices).size === choices.length, 'Choose each option once.');
+
+export const chatPollVoterSchema = z.object({
+  profile: chatProfileRefSchema.extend({ displayName: z.string(), avatarUrl: z.string().nullable() }),
+  choices: chatPollChoicesSchema,
+  // The voter's most recent selection change. Older responses can omit it.
+  votedAt: z.string().datetime().optional(),
+});
 
 export const chatPollResultsSchema = z.object({
   counts: z.array(z.number().int().nonnegative()),
   voterCount: z.number().int().nonnegative(),
   choices: chatPollChoicesSchema,
+  // Responses from earlier backends can omit these fields.
+  voters: z.array(chatPollVoterSchema).optional(),
+  options: chatPollOptionsSchema.optional(),
+  canAddOptions: z.boolean().optional(),
 });
 
 export type ChatRichPayload = z.infer<typeof chatRichPayloadSchema>;
 export type ChatKnockItem = z.infer<typeof chatKnockItemSchema>;
 export type ChatPoll = z.infer<typeof chatPollSchema>;
+export type ChatPollVoter = z.infer<typeof chatPollVoterSchema>;
 export type ChatPollResults = z.infer<typeof chatPollResultsSchema>;
 export type ChatCatalogItemId = Extract<ChatRichPayload, { kind: 'gif' | 'sticker' }>['id'];

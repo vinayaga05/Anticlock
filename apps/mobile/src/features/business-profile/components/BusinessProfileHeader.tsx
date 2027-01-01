@@ -27,6 +27,7 @@ import { businessInitials, type BusinessBrand } from '../businessProfileModel';
 type HeaderProps = {
   liveBadge?: React.ReactNode;
   directoryPhoto?: ShopGoogleDetails['photo'];
+  onDirectoryPhotoError?: () => void;
   googleRating?: React.ReactNode;
   onCover?: () => void;
   onLogo?: () => void;
@@ -135,6 +136,7 @@ export function BusinessProfileHeader(props: Props) {
             props.logoUrl,
           ].join(':')}
           directoryPhoto={props.directoryPhoto}
+          onDirectoryPhotoError={props.onDirectoryPhotoError}
           detail
           active={props.mediaActive ?? true}
           visible={props.mediaActive ?? true}

@@ -1,3 +1,4 @@
+import { BusinessPlanIdSchema } from './business-plans.js';
 import { z } from 'zod';
 import { CreateBookingRequestSchema } from './booking.js';
 import { OptionalAnalyticsAttributionSchema } from './analytics.js';
@@ -25,7 +26,7 @@ export const PaymentCheckoutRequestSchema = z.discriminatedUnion('kind', [
     quoteRecipientId: CheckoutIdSchema.optional(),
     quotePricePaise: PaiseSchema.min(100).optional(),
   }), analyticsAttribution: OptionalAnalyticsAttributionSchema }).strict(),
-  z.object({ kind: z.literal('business_publication'), applicationId: CheckoutIdSchema }).strict(),
+  z.object({ kind: z.literal('business_publication'), applicationId: CheckoutIdSchema, planId: BusinessPlanIdSchema.optional() }).strict(),
 ]);
 export type PaymentCheckoutRequest = z.infer<typeof PaymentCheckoutRequestSchema>;
 
@@ -46,6 +47,8 @@ export const PaymentPurchaseSchema = z.object({
   checkoutId: CheckoutIdSchema,
   kind: z.enum(['booking', 'shop', 'business_publication']),
   purchaseId: CheckoutIdSchema,
+  businessPlanId: BusinessPlanIdSchema.nullable().optional(),
+  publicationSource: z.enum(['direct', 'influencer']).optional(),
   reference: z.string(),
   title: z.string(),
   merchant: z.string().nullable(),

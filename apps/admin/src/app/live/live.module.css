@@ -25,7 +25,18 @@
 .sectionHeader h2 {
   margin: 0;
   font-size: 1.1rem;
+  letter-spacing: -.02em;
 }
+
+.tabs {
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tabs :global(.btn.secondary) { border-color: transparent; }
 
 .pagination {
   justify-content: flex-end;
@@ -59,7 +70,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 14px 0;
+  padding: 16px 0;
   border-top: 1px solid var(--line);
   min-width: 0;
 }
@@ -81,6 +92,10 @@
   display: grid;
   gap: 6px;
   margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 .facts {
@@ -111,4 +126,7 @@
   .item {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .tabs { width: 100%; }
+  .tabs :global(.btn) { flex: 1 1 auto; }
 }

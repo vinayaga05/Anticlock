@@ -83,6 +83,11 @@ export type ShopDirectoryEntry = {
     shopTag?: string;
   };
   merchantProducts: ShopDirectoryProduct[];
+  googleDetails?: ShopGoogleDetails;
+  googleLookupNeeded?: boolean;
+  googleChecked?: boolean;
+  googleMatched?: boolean;
+  googleEligible?: boolean;
 };
 
 export type ShopDirectoryPage = {
@@ -92,13 +97,15 @@ export type ShopDirectoryPage = {
   offset: number;
   limit: number;
 };
-// Live display data only. Never merge these fields into the saved shop record.
+// Google display data and credits, separate from merchant and directory source fields.
 export type ShopGoogleDetails = {
   googleMapsUri: string | null;
   rating: number | null;
   userRatingCount: number | null;
   photo: {
     src: string;
+    /** Opaque version for reporting an unusable temporary photo without sending its URL. */
+    revision?: string;
     googleMapsUri: string | null;
     authorAttributions: Array<{ displayName?: string; uri?: string }>;
   } | null;
@@ -109,10 +116,28 @@ export type ShopDirectoryOptions = {
   sources: string[];
   total: number;
   withProducts: number;
+  googleEligible?: number;
+  googleChecked?: number;
+  googleMatched?: number;
+  googlePhotos?: number;
+  googleRated?: number;
+  googleCounts?: number;
 };
 
+const puducherryShopDistricts = new Set([
+  'puducherry', 'pondicherry', 'pondichery', 'puduchery',
+  'karaikal', 'mahe', 'mahé', 'yanam',
+]);
+
 export function shopMapsSearch(shop: ShopDirectoryEntry) {
-  const query = [shop.name, shop.address || shop.city, shop.district, 'Tamil Nadu', 'India']
+  const location = shop.address || shop.city;
+  const district = (shop.district || shop.city || '').trim().toLowerCase();
+  const region = puducherryShopDistricts.has(district) ? 'Puducherry' : 'Tamil Nadu';
+  const place = [location, shop.district];
+  if (region === 'Tamil Nadu' || !place.some((part) => part?.trim().toLowerCase() === 'puducherry')) {
+    place.push(region);
+  }
+  const query = [shop.name, ...place, 'India']
     .filter(Boolean).join(', ');
   return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
 }

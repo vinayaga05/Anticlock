@@ -249,6 +249,20 @@ test('does not attach photo actions when only business placeholders are shown', 
   expect(actions('Open business logo')).toHaveLength(0);
 });
 
+test('matches the selected Needs offering and category order in the profile header', () => {
+  mockDiscoverySurface = 'needs';
+  mockCategoryId = 'fitness.training';
+  mockBusiness = businessFixture({
+    categories: [
+      { id: 'fitness.pilates', name: 'Pilates', treeId: 'fitness' },
+      { id: 'fitness.yoga', name: 'Yoga', treeId: 'fitness' },
+      { id: mockCategoryId, name: 'Personal training', treeId: 'fitness' },
+    ],
+  });
+  render();
+  expect(renderedText()).toContain('Personal training · Pilates');
+});
+
 test.each(['approved', 'pending_review'] as const)('customer can book an available %s storefront without owner controls', async reviewStatus => {
   mockBusiness = businessFixture({ reviewStatus, verified: reviewStatus === 'approved' });
   render();

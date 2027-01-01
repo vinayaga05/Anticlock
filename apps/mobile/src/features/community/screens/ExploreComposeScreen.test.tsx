@@ -1,3 +1,4 @@
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, TextInput } from 'react-native';

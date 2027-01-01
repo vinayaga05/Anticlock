@@ -7,6 +7,8 @@ import { AppHeader } from '@/shared/components/AppHeader';
 import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { locationLabel } from '@/shared/location/locationLabel';
 import { useCommunityStore } from '@/shared/data/community';
 
 export function CreateClubScreen() {
@@ -72,6 +74,8 @@ export function CreateClubScreen() {
           />
         </Field>
         <Field label="Location">
+          <LocationPickerButton label="Choose team area" title="Team location"
+            currentLabel={location} onSelect={area => setLocation(locationLabel(area))} />
           <TextInput
             value={location}
             onChangeText={setLocation}

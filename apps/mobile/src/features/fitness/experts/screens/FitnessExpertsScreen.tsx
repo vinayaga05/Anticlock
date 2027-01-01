@@ -3,6 +3,8 @@ import { Pressable, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { FitnessExpert } from '@anticlock/contracts';
 import { navigateToProvider } from '@/shared/navigation/businessNavigation';
+import { LocationPicker } from '@/shared/location/LocationPicker';
+import { restoreLocation } from '@/shared/location/locationData';
 import { useFitnessQuery } from '../../api/fitnessApi';
 import { localFitnessDate } from '../../fitnessModel';
 import {
@@ -74,6 +76,8 @@ export function FitnessExpertsScreen() {
   }));
   const [draft, setDraft] = useState(applied);
   const [showFilters, setShowFilters] = useState(false);
+  const [showLocation, setShowLocation] = useState(false);
+  const [locationDraft, setLocationDraft] = useState('');
   const [offset, setOffset] = useState(0);
   const [loaded, setLoaded] = useState<FitnessExpert[]>([]);
   const filterQuery = queryFor(applied);
@@ -124,19 +128,22 @@ export function FitnessExpertsScreen() {
       ]);
   }, [result.data]);
   const options = (
-    key: 'specialities' | 'languages' | 'city',
+    key: 'specialities' | 'languages',
     selected: string,
   ) => [
     ...new Set([
       'Any',
       ...(selected === 'Any' ? [] : [selected]),
-      ...known.flatMap(expert =>
-        key === 'city' ? (expert.city ? [expert.city] : []) : expert[key],
-      ),
+      ...known.flatMap(expert => expert[key]),
     ]),
   ];
   const change = <K extends keyof Filters>(key: K, value: Filters[K]) =>
     setDraft(current => ({ ...current, [key]: value }));
+  const applyLocation = (value: string) => {
+    change('location', value.trim() || 'Any');
+    setShowLocation(false);
+  };
+  const knownCities = [...new Set(known.flatMap(expert => expert.city ? [expert.city] : []))];
   const count = Object.keys(applied).filter(
     key =>
       applied[key as keyof Filters] !== emptyFilters[key as keyof Filters] &&
@@ -402,14 +409,51 @@ export function FitnessExpertsScreen() {
           selected={draft.language}
           onChange={value => change('language', value)}
         />
-        <FitnessChoices
-          label="City or area"
-          options={options('city', draft.location)}
-          selected={draft.location}
-          onChange={value => change('location', value)}
+        <FitnessAction
+          secondary
+          label={`City or area · ${draft.location}`}
+          onPress={() => {
+            setLocationDraft(draft.location === 'Any' ? '' : draft.location);
+            setShowLocation(true);
+          }}
         />
+        {showLocation ? (
+          <LocationPicker
+            title="Fitness expert location"
+            current={draft.location === 'Any' ? undefined : restoreLocation({ area: draft.location })}
+            allowBroaderArea
+            canSelect={node => node.kind !== 'ward'}
+            onSelect={selection => applyLocation(selection.locality ?? selection.city ?? selection.name)}
+            onClear={() => applyLocation('Any')}
+            clearLabel="Any city or area"
+            onClose={() => setShowLocation(false)}
+            footer={(
+              <>
+                {knownCities.length ? (
+                  <FitnessChoices
+                    label="Cities in these results"
+                    options={knownCities}
+                    selected={draft.location}
+                    onChange={applyLocation}
+                  />
+                ) : null}
+                <FitnessDisclosure title="Search another city or area">
+                  <FitnessField
+                    label="Other city or area"
+                    value={locationDraft}
+                    placeholder="Enter a city or area"
+                    onChangeText={setLocationDraft}
+                  />
+                  <FitnessAction secondary label="Use typed area" onPress={() => {
+                    if (locationDraft.trim()) applyLocation(locationDraft);
+                  }} />
+                </FitnessDisclosure>
+              </>
+            )}
+          />
+        ) : null}
         <FitnessDisclosure
-          title="Search another speciality or place"
+          title="Search another speciality or language"
           subtitle="For options beyond the results shown"
         >
           <FitnessField
@@ -426,14 +470,6 @@ export function FitnessExpertsScreen() {
             placeholder="Enter a language"
             onChangeText={value =>
               change('language', value.trim() ? value : 'Any')
-            }
-          />
-          <FitnessField
-            label="Other city or area"
-            value={draft.location === 'Any' ? '' : draft.location}
-            placeholder="Enter a city or area"
-            onChangeText={value =>
-              change('location', value.trim() ? value : 'Any')
             }
           />
         </FitnessDisclosure>

@@ -1,12 +1,42 @@
 import type { DirectoryListing } from '@/shared/api/localDirectory';
 import type { MarketplaceProvider } from '@/shared/data/services/serviceTypes';
 import {
+  currentDistrict,
+  districtMatches,
   doctorQuery,
   districtName,
   matchingDoctors,
   rankDoctors,
   withDoctorWard,
 } from './doctorSearch';
+
+test('matches Pondicherry aliases and resolves individual Puducherry regions', () => {
+  expect(districtMatches('Puducherry', 'PonDi')).toBe(true);
+  expect(districtName('Pondicherry District')).toBe('Puducherry');
+  expect(districtName('Pondy')).toBe('Puducherry');
+  const local = { ...clinic, category: 'Doctors', district: 'Puducherry' };
+  expect(matchingDoctors([local], [], 'Pondy Test', {})).toHaveLength(1);
+  for (const district of ['Karaikal', 'Mahe', 'Yanam', 'Puducherry']) {
+    expect(currentDistrict({ state: 'Pondicherry', district })).toBe(district);
+  }
+  expect(
+    currentDistrict({
+      state: 'Puducherry',
+      district: 'Puducherry',
+      city: 'Mahé',
+    }),
+  ).toBe('Mahe');
+  expect(currentDistrict({ state: 'Puducherry', city: 'Pondicherry' })).toBe(
+    'Puducherry',
+  );
+  expect(
+    currentDistrict({ state: 'Tamil Nadu', district: 'Puducherry' }),
+  ).toBeUndefined();
+  expect(
+    currentDistrict({ state: 'Puducherry', district: 'Cuddalore' }),
+  ).toBeUndefined();
+  expect(currentDistrict({ state: 'Puducherry' })).toBeUndefined();
+});
 
 const origin = { latitude: 13.038, longitude: 80.26 };
 const clinic = {

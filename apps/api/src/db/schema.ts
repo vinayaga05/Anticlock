@@ -1182,6 +1182,7 @@ export const providerApplications = pgTable("provider_applications", {
   ownerInviteExpiresAt: timestamp("owner_invite_expires_at", { withTimezone: true }),
   referralVersion: integer("referral_version").notNull().default(1),
   influencerConfirmedVersion: integer("influencer_confirmed_version"),
+  businessPlanId: text('business_plan_id').$type<import('@anticlock/contracts').BusinessPlanId>(),
   publicationAmountPaise: integer("publication_amount_paise"),
   publicationPaymentVerifiedAt: timestamp("publication_payment_verified_at", { withTimezone: true }),
   publicationVisibility: text("publication_visibility").$type<'private' | 'public'>().notNull().default('private'),

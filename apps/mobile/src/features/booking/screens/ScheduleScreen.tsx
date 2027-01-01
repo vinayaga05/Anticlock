@@ -11,6 +11,9 @@ import {
   useScheduleState,
 } from '@/shared/components/SchedulePicker';
 import { Button } from '@/shared/components/Button';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import { addressInArea, locationLabel } from '@/shared/location/locationLabel';
+import type { LocationSelection } from '@/shared/location/locationData';
 import { Glass } from '@/shared/components/Glass';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { healthTheme } from '@/shared/theme/healthTheme';
@@ -47,6 +50,7 @@ export function ScheduleScreen() {
   const useRazorpay = mode !== 'online' && (paymentAvailability.data?.booking ?? true);
   const [notes, setNotes] = React.useState('');
   const [address, setAddress] = React.useState('');
+  const [visitArea, setVisitArea] = React.useState<LocationSelection | null>(null);
   const { selectedDate, selectedTime, setSelectedDate, setSelectedTime } =
     useScheduleState();
   const credits = useBookingCredits(
@@ -62,8 +66,13 @@ export function ScheduleScreen() {
       Alert.alert('Select schedule', 'Please choose a date and time slot.');
       return;
     }
-    if (mode === 'home' && !address.trim()) {
+    const visitAddress = addressInArea(address, visitArea);
+    if (mode === 'home' && !visitAddress) {
       Alert.alert('Add an address', 'Enter the address for this home visit.');
+      return;
+    }
+    if (mode === 'home' && visitAddress.length > 500) {
+      Alert.alert('Address too long', 'Keep the service address under 500 characters.');
       return;
     }
     const place =
@@ -97,7 +106,7 @@ export function ScheduleScreen() {
           detail: {
             providerName: title,
             serviceTitle: title,
-            locationLabel: mode === 'home' ? address.trim() : place,
+            locationLabel: mode === 'home' ? visitAddress : place,
             ...(notes.trim() ? { notes: notes.trim() } : {}),
           },
         };
@@ -174,17 +183,21 @@ export function ScheduleScreen() {
         onSelectTime={setSelectedTime}
       />
       {mode === 'home' ? (
-        <TextInput
-          value={address}
-          onChangeText={setAddress}
-          placeholder="Service address"
-          placeholderTextColor={theme.colors.textTertiary}
-          multiline
-          style={[
-            styles.input,
-            { color: theme.colors.textPrimary, borderColor: theme.colors.borderSoft },
-          ]}
-        />
+        <>
+          <LocationPickerButton label={visitArea ? locationLabel(visitArea) : 'Choose visit area'}
+            title="Home visit area" current={visitArea} disabled={preparing} onSelect={setVisitArea} />
+          <TextInput
+            value={address}
+            onChangeText={setAddress}
+            placeholder="Service address"
+            placeholderTextColor={theme.colors.textTertiary}
+            multiline
+            style={[
+              styles.input,
+              { color: theme.colors.textPrimary, borderColor: theme.colors.borderSoft },
+            ]}
+          />
+        </>
       ) : null}
       <TextInput
         value={notes}

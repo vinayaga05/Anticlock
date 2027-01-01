@@ -12,7 +12,7 @@ import { chatAttachmentResponse } from '../messages/chatAttachments.js';
 import { requireAuth, type AppEnv } from '../middleware/auth.js';
 import {
   createGroup, getGroup, getGroupInbox, getGroupMessages, getGroupSharedItems, getGroupUnread, loadGroupAttachment, manageGroup,
-  getGroupMessageReactions, markGroupRead, postGroupMessage, respondToGroupInvite, setGroupMessageReaction,
+  getGroupMessageReactions, getGroupMessageReaders, markGroupRead, postGroupMessage, respondToGroupInvite, setGroupMessageReaction,
 } from '../messages/GroupChatService.js';
 import { MAX_GROUP_UPLOAD_BYTES, stageGroupUpload } from '../messages/groupChatMedia.js';
 import { resolveOwnedPublisher } from '../publishing/publisher.js';
@@ -78,6 +78,8 @@ groupChatRoutes.get('/:id/messages', async c => {
   return c.json(await getGroupMessages(uuid.parse(c.req.param('id')), (await viewer(c)).ref, query));
 });
 
+groupChatRoutes.get('/:id/messages/:messageId/readers', async c =>
+  c.json(await getGroupMessageReaders(uuid.parse(c.req.param('id')), uuid.parse(c.req.param('messageId')), (await viewer(c)).ref)));
 groupChatRoutes.get('/:id/reactions', async c => {
   const ids = groupMessageReactionQuerySchema.parse(c.req.queries('messageId') ?? []);
   return c.json(await getGroupMessageReactions(uuid.parse(c.req.param('id')), (await viewer(c)).ref, ids));

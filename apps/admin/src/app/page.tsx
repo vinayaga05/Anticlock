@@ -37,11 +37,13 @@ const shortcuts: (NavItem & { icon: IconName })[] = [
   { href: '/catalog/categories', label: 'Service categories', icon: 'layers', permission: 'catalog.read' },
   { href: '/bookings', label: 'Service bookings', icon: 'calendar', permission: 'catalog.read' },
   { href: '/reels', label: 'Manage Clips', icon: 'film', permission: 'cms.read' },
+  { href: '/shop/directory', label: 'Shop directory', icon: 'map-pin', permission: 'catalog.read' },
   { href: '/shop/orders', label: 'Shop orders', icon: 'shopping-bag', permission: 'orders.manage' },
-  { href: '/payments', label: 'Payments', icon: 'shopping-bag', permission: 'orders.manage' },
+  { href: '/payments', label: 'Payments', icon: 'credit-card', permission: 'orders.manage' },
 ];
 
 const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const refreshTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -58,7 +60,7 @@ export default function DashboardPage() {
 
   return (
     <AdminShell>
-      <div className="page-header">
+      <div className={`page-header ${styles.heading}`}>
         <h1 className="page-title">Dashboard</h1>
         <button className="btn secondary" type="button" onClick={() => void dashboard.refetch()} disabled={dashboard.isFetching}>
           <Icon name="refresh" size={16} /> {dashboard.isFetching ? 'Refreshing…' : 'Refresh'}
@@ -67,26 +69,34 @@ export default function DashboardPage() {
       <section className={styles.section} aria-labelledby="attention">
         <div className={styles.sectionHeader}>
           <h2 id="attention">Needs attention</h2>
-          {dashboard.isError && <span className="muted" role="status">Some data may be out of date.</span>}
+          {dashboard.isError ? (
+            <span className={styles.updateStatus} role="status">
+              {dashboard.data ? 'Unable to refresh. Showing the last update.' : 'Dashboard data is unavailable.'}
+            </span>
+          ) : allowedQueues.length > 0 && dashboard.dataUpdatedAt > 0 && (
+            <span className={styles.updateStatus}>
+              <Icon name="clock" size={14} />
+              <time dateTime={new Date(dashboard.dataUpdatedAt).toISOString()}>
+                Updated {refreshTime.format(dashboard.dataUpdatedAt)}
+              </time>
+            </span>
+          )}
         </div>
         {allowedQueues.length > 0 ? (
           <div className={styles.queueGrid}>
             {allowedQueues.map(queue => {
               const total = dashboard.data?.queues[queue.key];
               return (
-                <Link className={styles.queue} key={queue.key} href={queue.href}>
+                <Link className={styles.queue} data-queue={queue.key} key={queue.key} href={queue.href}>
                   <span className={styles.queueTop}>
-                    <span className={styles.queueIcon}><Icon name={queue.icon} size={20} /></span>
-                    <Icon name="arrow-right" size={17} />
+                    <span className={styles.queueIcon}><Icon name={queue.icon} size={19} /></span>
+                    <span className={styles.queueArrow}><Icon name="arrow-up-right" size={18} /></span>
                   </span>
                   <span className={styles.queueLabel}>{queue.label}</span>
                   {total == null
-                    ? <span className={styles.pendingCount}>{dashboard.isError ? 'Unavailable' : 'Loading…'}</span>
+                    ? <span className={styles.pendingCount}>{dashboard.isPending ? 'Loading…' : 'Unavailable'}</span>
                     : <strong className={styles.queueCount}>{total.toLocaleString()}</strong>}
-                  <span className={styles.queueDescription}>
-                    <span className={total ? styles.dotActive : styles.dot} />
-                    {queue.description}
-                  </span>
+                  <span className={styles.queueDescription} data-active={Boolean(total)}>{queue.description}</span>
                 </Link>
               );
             })}
@@ -99,15 +109,15 @@ export default function DashboardPage() {
         {canReadActivity && (
           <section className={styles.panel} aria-labelledby="recent-activity">
             <div className={styles.panelHeader}>
-              <h2 id="recent-activity">Recent activity</h2>
+              <h2 id="recent-activity"><Icon name="activity" size={18} /> Recent activity</h2>
               <Link className={styles.textLink} href="/audit">View audit log <Icon name="arrow-up-right" size={14} /></Link>
             </div>
             {dashboard.data?.activity?.length ? (
               <ul className={styles.activity}>
                 {dashboard.data.activity.map(item => (
                   <li key={item.id}>
-                    <span className={styles.activityIcon}><Icon name="clock" size={16} /></span>
-                    <span>{item.label}</span>
+                    <span className={styles.activityMarker} aria-hidden="true" />
+                    <span className={styles.rowLabel}>{item.label}</span>
                     <time dateTime={item.createdAt}>{activityDate.format(new Date(item.createdAt))}</time>
                   </li>
                 ))}
@@ -122,13 +132,13 @@ export default function DashboardPage() {
         )}
         {allowedShortcuts.length > 0 && (
           <section className={styles.panel} aria-labelledby="quick-actions">
-            <div className={styles.panelHeader}><h2 id="quick-actions">Quick actions</h2></div>
+            <div className={styles.panelHeader}><h2 id="quick-actions"><Icon name="dashboard" size={18} /> Quick actions</h2></div>
             <ul className={styles.shortcuts}>
               {allowedShortcuts.map(shortcut => (
                 <li key={shortcut.href}>
                   <Link href={shortcut.href}>
-                    <span className={styles.activityIcon}><Icon name={shortcut.icon} size={18} /></span>
-                    <span>{shortcut.label}</span><Icon name="chevron-right" size={16} />
+                    <span className={styles.activityIcon} data-icon={shortcut.icon}><Icon name={shortcut.icon} size={18} /></span>
+                    <span className={styles.rowLabel}>{shortcut.label}</span><Icon name="chevron-right" size={16} />
                   </Link>
                 </li>
               ))}

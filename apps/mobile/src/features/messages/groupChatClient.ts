@@ -6,6 +6,7 @@ import type {
   GroupManagementRequest,
   GroupMessage,
   GroupMessagePage,
+  GroupMessageReaders,
   GroupMessageReactionSummary,
   GroupMessageReactionType,
   GroupProfileRef,
@@ -139,6 +140,11 @@ export const groupChatClient = {
       reactions: Record<string, GroupMessageReactionSummary>;
     }>(`${groupPath(id)}/reactions?${params}`, { signal });
   },
+  messageReaders: (id: string, messageId: string, viewer: GroupViewer, signal?: AbortSignal) =>
+    apiClient.get<GroupMessageReaders>(
+      `${groupPath(id)}/messages/${encodeURIComponent(messageId)}/readers?${viewerParams(viewer)}`,
+      { signal },
+    ),
   setReaction: (
     id: string,
     messageId: string,

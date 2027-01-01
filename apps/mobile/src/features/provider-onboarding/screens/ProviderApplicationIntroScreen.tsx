@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import type { BusinessType } from '@anticlock/contracts';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { Button } from '@/shared/components/Button';
 import { AppIcon } from '@/shared/components/AppIcon';
@@ -13,12 +12,12 @@ import { PressableScale } from '@/shared/components/PressableScale';
 export function ProviderApplicationIntroScreen() {
   const theme = useTheme();
   const navigation = useNavigation<any>();
-  const insets = useSafeAreaInsets();
   const [selected, setSelected] = useState<BusinessType>();
   return (
     <ScreenContainer
+      scrollable
+      padded={false}
       tabAware={false}
-      contentStyle={{ paddingTop: insets.top + 16 }}
     >
       <View style={styles.content}>
         <View

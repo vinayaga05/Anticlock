@@ -1,4 +1,4 @@
-"""Produce attributed shop records from a complete Tamil Nadu Overpass response."""
+"""Produce attributed shop records from a complete Overpass response."""
 import collections
 import csv
 import hashlib
@@ -33,7 +33,7 @@ class Districts:
         for f in features:
             geo, props = f['geometry'], f['properties']
             name = props['dtname']
-            self.codes[name] = str(props['dist_lgd'])
+            self.codes[name] = str(props.get('dist_lgd') or props['Dist_LGD'])
             for poly in geo['coordinates'] if geo['type'] == 'MultiPolygon' else [geo['coordinates']]:
                 xs, ys = zip(*[p[:2] for p in poly[0]])
                 self.shapes.append((min(xs), min(ys), max(xs), max(ys), poly, name))

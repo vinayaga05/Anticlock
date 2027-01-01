@@ -31,15 +31,38 @@ export function MerchantImage({ src }: { src: string }) {
   );
 }
 
-export function ShopGoogle({ id, name, directory = 'shop' }: {
+type GoogleListing = {
+  googleDetails?: ShopGoogleDetails;
+  googleLookupNeeded?: boolean;
+  googleChecked?: boolean;
+  googleEligible?: boolean;
+  googleMatched?: boolean;
+};
+
+export function ShopGoogle({
+  id,
+  name,
+  directory = 'shop',
+  listing,
+  lookupAvailable = true,
+  showStatus = false,
+}: {
   id: string;
   name: string;
   directory?: 'shop' | 'service';
+  listing?: GoogleListing;
+  lookupAvailable?: boolean;
+  showStatus?: boolean;
 }) {
   const base = directory === 'shop' ? '/admin/shop/directory' : '/admin/service-directory';
   const anchor = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const [failure, setFailure] = useState<{ id: string; revision: string }>();
+  const failedPhoto = failure?.id === id ? failure.revision : undefined;
+  const saved = listing?.googleDetails;
+  const lookup = lookupAvailable &&
+    (!!failedPhoto || listing?.googleLookupNeeded !== false);
   useEffect(() => {
     if (!anchor.current || typeof IntersectionObserver === 'undefined') return;
     let timer: ReturnType<typeof setTimeout>;
@@ -54,14 +77,17 @@ export function ShopGoogle({ id, name, directory = 'shop' }: {
       observer.disconnect();
     };
   }, []);
-  const { data } = useQuery({
-    queryKey: ['admin', directory + '-directory-google', id],
+  const { data: fetched, isError, isFetching } = useQuery({
+    queryKey: ['admin', directory + '-directory-google', id, failedPhoto],
     queryFn: ({ signal }) =>
-      apiFetch<ShopGoogleDetails | null>(`${base}/${encodeURIComponent(id)}/google`, {
+      apiFetch<ShopGoogleDetails | null>(`${base}/${encodeURIComponent(id)}/google` +
+        (failedPhoto ? '?failedPhoto=' + encodeURIComponent(failedPhoto) : ''), {
         signal,
         cache: 'no-store',
       }),
-    enabled: visible,
+    placeholderData: (previous, query) =>
+      failedPhoto && query?.queryKey[2] === id ? previous : undefined,
+    enabled: visible && lookup,
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
@@ -69,21 +95,47 @@ export function ShopGoogle({ id, name, directory = 'shop' }: {
     refetchOnReconnect: false,
     meta: { persist: false },
   });
-  const photo = !failed && secureLink(data?.photo?.src);
+  const data = lookup && fetched !== undefined ? fetched : saved;
+  const photo = data?.photo?.src !== failed && secureLink(data?.photo?.src);
   const count = data?.userRatingCount;
   const maps = secureLink(data?.googleMapsUri ?? data?.photo?.googleMapsUri);
+  let status: string | undefined;
+  if (showStatus) {
+    if (data) {
+      status = [
+        !photo && 'No photo',
+        data.rating == null && 'No rating',
+        count == null && 'No review count',
+      ].filter(Boolean).join(' · ') || 'Complete';
+    } else if (listing?.googleEligible === false) {
+      status = 'Location evidence unavailable';
+    } else if (listing?.googleMatched) {
+      status = 'Confirmed branch · No details available';
+    } else if (listing?.googleChecked || fetched !== undefined) {
+      status = 'No confirmed branch';
+    } else if (!lookupAvailable || isError) {
+      status = 'Lookup unavailable';
+    } else {
+      status = isFetching ? 'Checking Google Maps…' : 'Awaiting lookup';
+    }
+  }
   return (
-    <div ref={anchor}>
+    <div ref={anchor} className={styles.entry}>
       {data && (photo || data.rating != null || count != null) && (
         <div className={styles.live}>
           {photo && (
             <img
               src={photo}
               alt={name + ' on Google Maps'}
+              loading="lazy"
               referrerPolicy="no-referrer"
               width={112}
               height={76}
-              onError={() => setFailed(true)}
+              onError={() => {
+                setFailed(photo);
+                const revision = data.photo?.revision;
+                if (revision && !failedPhoto) setFailure({ id, revision });
+              }}
             />
           )}
           {(data.rating != null || count != null) && (
@@ -98,7 +150,7 @@ export function ShopGoogle({ id, name, directory = 'shop' }: {
                 .join(' · ')}
             </b>
           )}
-          <a href={maps} target="_blank" rel="noreferrer">
+          <a className={styles.maps} href={maps} target="_blank" rel="noreferrer">
             Google Maps
           </a>
           {photo &&
@@ -115,6 +167,11 @@ export function ShopGoogle({ id, name, directory = 'shop' }: {
               </span>
             ))}
         </div>
+      )}
+      {status && (
+        <span className={styles.status} data-tone={status === 'Complete' ? 'success' : undefined}>
+          {status}
+        </span>
       )}
     </div>
   );

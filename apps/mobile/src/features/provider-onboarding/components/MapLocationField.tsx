@@ -4,6 +4,9 @@ import { KeyboardAwareScrollView as ScrollView } from '@/shared/components/Keybo
 import MapView, { PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/shared/components/Button';
+import { LocationPicker, type LocationPickerHandle } from '@/shared/location/LocationPicker';
+import { restoreLocation, type LocationSelection } from '@/shared/location/locationData';
+import { locationLabel } from '@/shared/location/locationLabel';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { readCurrentPosition } from '../utils/deviceLocation';
 import { parseLocationValue } from '../utils/formValues';
@@ -57,6 +60,9 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
   const saved = parseLocationValue(value);
   const confirmed = Boolean(saved && (value as { pinConfirmed?: boolean })?.pinConfirmed === true);
   const [open, setOpen] = useState(false);
+  const [pickingArea, setPickingArea] = useState(false);
+  const [returnToMap, setReturnToMap] = useState(false);
+  const [area, setArea] = useState<LocationSelection | null>(null);
   const [draft, setDraft] = useState<MapPoint>(saved ?? FALLBACK);
   const [selected, setSelected] = useState(false);
   const [query, setQuery] = useState('');
@@ -71,12 +77,41 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
   const [mapVersion, setMapVersion] = useState(0);
   const [moveVersion, setMoveVersion] = useState(0);
   const generation = useRef(0);
+  const areaPicker = useRef<LocationPickerHandle>(null);
   useEffect(() => () => { generation.current++; }, []);
   const close = () => { generation.current++; setBusy(false); setOpen(false); };
+  const showMap = () => {
+    setMapLoaded(false);
+    setMapFailed(false);
+    setPickingArea(false);
+  };
   const openMap = () => {
     generation.current++; setDraft(saved ?? FALLBACK); setSelected(Boolean(saved)); setAddress(saved ? addressParts?.address?.trim() || (value as Partial<ConfirmedBusinessLocation>)?.address?.trim() || addressQuery : '');
     setDetails(saved ? addressParts ?? {} : {}); setQuery(addressQuery); setResults([]); setStatus(null); setRetryAction(null); setBusy(false);
-    setMoveVersion(0); setMapLoaded(false); setMapFailed(false); setMapVersion(version => version + 1); setOpen(true);
+    setMoveVersion(0); setMapLoaded(false); setMapFailed(false); setMapVersion(version => version + 1);
+    setArea(null); setReturnToMap(false); setPickingArea(!saved); setOpen(true);
+  };
+  const chooseArea = (choice: LocationSelection) => {
+    const request = ++generation.current;
+    const label = locationLabel(choice);
+    setArea(choice);
+    setQuery(label);
+    setResults([]);
+    setAddress('');
+    setDetails({});
+    setSelected(false);
+    setMoveVersion(0);
+    setBusy(false);
+    setRetryAction(null);
+    setStatus('Find the street address or move the pin to the exact entrance before confirming.');
+    showMap();
+    setMapVersion(version => version + 1);
+    if (choice.point) setDraft(choice.point);
+    else {
+      void searchPlaces(`${label}, India`).then(matches => {
+        if (request === generation.current && matches[0]) setDraft(matches[0]);
+      }).catch(() => {});
+    }
   };
   const selectPlace = (place: BusinessPlace) => {
     generation.current++; setMoveVersion(0); setDraft(place); setSelected(true); setAddress(place.address); setDetails(place); setResults([]); setBusy(false); setStatus('Move the pin to the exact entrance, then confirm.'); setRetryAction(null);
@@ -131,9 +166,25 @@ export function MapLocationField({ value, addressQuery, addressParts, onChange }
     <Text style={{ color: colors.textSecondary }}>{confirmed ? 'Confirmed entrance' : saved ? 'Saved pin — confirm it before submitting' : 'No confirmed location'}</Text>
     {saved ? <Text style={{ color: colors.textPrimary }}>{formatCoordinates(saved)}</Text> : null}
     <Button title={saved ? 'Adjust on map' : 'Choose on map'} onPress={openMap} />
-    <Modal visible={open} animationType="slide" onRequestClose={close}>
-      {open ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24, gap: 12, backgroundColor: colors.background, flexGrow: 1 }}>
+    <Modal visible={open} animationType="slide" onRequestClose={() => {
+      if (areaPicker.current) areaPicker.current.requestBack();
+      else if (pickingArea && returnToMap) showMap();
+      else close();
+    }}>
+      {open && pickingArea ? (
+        <LocationPicker
+          presentation="inline"
+          pickerRef={areaPicker}
+          title="Business area"
+          current={area ?? restoreLocation({ city: addressParts?.city, area: addressParts?.area })}
+          allowBroaderArea
+          onSelect={chooseArea}
+          onClose={returnToMap ? showMap : close}
+          footer={<Button title="Choose directly on map" variant="secondary" onPress={showMap} />}
+        />
+      ) : open ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24, gap: 12, backgroundColor: colors.background, flexGrow: 1 }}>
         <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: '700', color: colors.textPrimary }}>Business Location</Text>
+        <Button title={area ? `Change area · ${area.name}` : 'Browse business areas'} variant="ghost" onPress={() => { setReturnToMap(true); setPickingArea(true); }} />
         <TextInput accessibilityLabel="Search business address" value={query} onChangeText={text => { generation.current++; setQuery(text); setBusy(false); setResults([]); }} placeholder="Street, area, city or pincode" placeholderTextColor={colors.textTertiary} style={inputStyle} onSubmitEditing={() => void search()} returnKeyType="search" />
         <Button title="Find address" onPress={() => void search()} disabled={busy || query.trim().length < 3} />
         {results.map((place, index) => <Button key={`${place.latitude}-${place.longitude}-${index}`} title={place.address} variant="secondary" onPress={() => selectPlace(place)} />)}

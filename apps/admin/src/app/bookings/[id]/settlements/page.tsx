@@ -8,6 +8,7 @@ import {
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatLocalDate, formatPaise, parseRupees } from '@/lib/adminFormats';
@@ -37,7 +38,7 @@ export default function BookingSettlementPage() {
       ]}
     >
       <div className="page-header">
-        <h1 className="page-title">Booking settlements</h1>
+        <PageTitle icon="credit-card" tone="teal" title="Booking settlements" />
       </div>
       {hasPermission('orders.manage') ? (
         <BookingSettlements id={id} />

@@ -5,6 +5,7 @@ import type { BookingAdminListItem } from '@anticlock/contracts';
 import Link from 'next/link';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -75,7 +76,7 @@ export default function BookingsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Service bookings</h1></div>
+      <PageHeader icon="calendar" tone="violet" title="Service bookings" />
 
       <div className="card">
         {isLoading ? <p className="muted">Loading bookings…</p> : null}

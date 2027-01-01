@@ -53,6 +53,7 @@ export type ProviderApplicationDetail = {
   source?: 'direct' | 'influencer';
   isReferralAuthor?: boolean;
   paymentStatus?: 'not_required' | 'required' | 'verified';
+  businessPlanId?: import('@anticlock/contracts').BusinessPlanId | null;
   paymentAmountPaise?: number;
   visibility?: 'private' | 'public';
   status: ProviderApplicationStatus;

@@ -7,6 +7,7 @@ import {
   locateInSources,
   segmentOffsets,
   type ClipSource,
+  type ClipAnnotation,
   type SelectedMusic,
 } from './clipEditModel';
 
@@ -18,6 +19,10 @@ type Props = {
   music: SelectedMusic | null;
   /** Pauses playback (e.g. while scrubbing or exporting). */
   paused: boolean;
+  onTogglePlayback?: () => void;
+  onMusicLoad?: (durationMs: number) => void;
+  onMusicError?: () => void;
+  annotation?: ClipAnnotation;
   /** Time on the full concatenated timeline. */
   onTimeUpdate?: (timelineMs: number) => void;
 };
@@ -36,7 +41,11 @@ export function ClipPreview({
   originalVolume,
   music,
   paused,
+  onTogglePlayback,
+  onMusicLoad,
+  onMusicError,
   onTimeUpdate,
+  annotation,
 }: Props) {
   const videoRef = useRef<VideoRef>(null);
   const musicRef = useRef<VideoRef>(null);
@@ -47,6 +56,7 @@ export function ClipPreview({
   );
   const [segmentIndex, setSegmentIndex] = useState(start.index);
   const pendingSeekMs = useRef<number | null>(start.localMs);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [userPaused, setUserPaused] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
@@ -96,12 +106,24 @@ export function ClipPreview({
   const source = sources[segmentIndex];
   const isPaused = paused || userPaused;
 
+  const first = sources[start.index];
+  const ratio = first?.width && first.height ? first.width / first.height : 9 / 16;
+  const frameWidth = Math.min(bounds.width, bounds.height * ratio);
+  const frameHeight = frameWidth / ratio;
+  const unit = Math.min(frameWidth, frameHeight);
+  const videoFrame = {
+    width: frameWidth,
+    height: frameHeight,
+    left: (bounds.width - frameWidth) / 2,
+    top: (bounds.height - frameHeight) / 2,
+  };
   if (!source) return <View style={styles.root} />;
 
   return (
     <Pressable
       style={styles.root}
-      onPress={() => setUserPaused(value => !value)}
+      onLayout={({ nativeEvent }) => setBounds(nativeEvent.layout)}
+      onPress={onTogglePlayback ?? (() => setUserPaused(value => !value))}
       accessibilityRole="button"
       accessibilityLabel={isPaused ? 'Play preview' : 'Pause preview'}
     >
@@ -109,7 +131,7 @@ export function ClipPreview({
         key={`${segmentIndex}-${source.uri}`}
         ref={videoRef}
         source={{ uri: source.uri }}
-        style={styles.video}
+        style={[styles.video, first?.width && first.height && unit > 0 ? videoFrame : null]}
         resizeMode="contain"
         paused={isPaused}
         repeat={false}
@@ -140,6 +162,18 @@ export function ClipPreview({
           );
         }}
       />
+      {annotation?.text && unit > 0 ? (
+        <View pointerEvents="none" style={[styles.labelRow, {
+          top: videoFrame.top + frameHeight * annotation.position - unit * 0.09,
+          height: unit * 0.18, left: videoFrame.left, width: frameWidth,
+        }]}>
+          <View style={{ maxWidth: frameWidth * 0.884, paddingHorizontal: unit * 0.032,
+            paddingVertical: unit * 0.016, borderRadius: unit * 0.018, backgroundColor: 'rgba(15,15,15,0.82)' }}>
+            <Text adjustsFontSizeToFit allowFontScaling={false} numberOfLines={1}
+              style={{ color: 'white', fontWeight: 'bold', fontSize: unit * 0.058 }}>{annotation.text}</Text>
+          </View>
+        </View>
+      ) : null}
       {music ? (
         <Video
           key={`music-${music.track.source}-${music.track.id}`}
@@ -153,7 +187,11 @@ export function ClipPreview({
           playWhenInactive={false}
           ignoreSilentSwitch="ignore"
           mixWithOthers="mix"
-          onLoad={() => musicRef.current?.seek(music.startMs / 1000)}
+          onLoad={({ duration }) => {
+            musicRef.current?.seek(music.startMs / 1000);
+            onMusicLoad?.(Math.round(duration * 1000));
+          }}
+          onError={onMusicError}
         />
       ) : null}
       {loading && !failed ? (
@@ -166,7 +204,7 @@ export function ClipPreview({
           <Text style={styles.failText}>{failed}</Text>
         </View>
       ) : null}
-      {userPaused && !failed ? (
+      {(userPaused || (onTogglePlayback && paused)) && !failed ? (
         <View style={styles.overlay} pointerEvents="none">
           <View style={styles.playButton}>
             <AppIcon name="play" size={34} color="#fff" fill="#fff" strokeWidth={0} />
@@ -180,6 +218,7 @@ export function ClipPreview({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   video: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
+  labelRow: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   hidden: { width: 0, height: 0, position: 'absolute' },
   overlay: {
     ...StyleSheet.absoluteFill,

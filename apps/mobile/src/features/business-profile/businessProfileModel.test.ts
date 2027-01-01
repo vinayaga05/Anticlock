@@ -55,6 +55,15 @@ test('distance needs valid viewer coordinates and uses real geographic distance'
   expect(businessDistance(0.4)).toBe('400 m away');
   expect(businessDistance(4.25)).toBe('4.3 km away');
 });
+test('kilometer-only distances keep one decimal when needed and preserve small positive values', () => {
+  expect(businessDistance(0.23, 'km')).toBe('0.2 km away');
+  expect(businessDistance(2, 'km')).toBe('2 km away');
+  expect(businessDistance(11.26, 'km')).toBe('11.3 km away');
+  expect(businessDistance(0.025, 'km')).toBe('<0.1 km away');
+  expect(businessDistance(0, 'km')).toBe('0 km away');
+  expect(businessDistance(undefined, 'km')).toBeNull();
+  expect(businessDistance(-1, 'km')).toBeNull();
+});
 test('directions and share links preserve the actual business identity and address', () => {
   expect(businessProfileLink('business / 1')).toBe(
     'https://anticlock.online/business/business%20%2F%201',

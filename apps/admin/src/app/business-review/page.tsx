@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
@@ -38,7 +39,7 @@ function BusinessReviewQueue() {
 
   return (
     <>
-      <header className="page-header"><h1 className="page-title">Business Review</h1></header>
+      <PageHeader icon="clipboard" tone="blue" title="Business Review" />
       {canRead ? (
         <div className={styles.stack}>
           <div className={styles.controls}>

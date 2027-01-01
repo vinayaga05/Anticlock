@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { ApiClientError, apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
@@ -178,7 +179,7 @@ function BusinessSubmission({ id }: { id: string }) {
   return (
     <>
       <header className="page-header">
-        <h1 className="page-title">{business?.name ?? 'Business submission'}</h1>
+        <PageTitle icon="clipboard" tone="blue" title={business?.name ?? 'Business submission'} />
         {business ? <span className="badge" data-tone={statusTone(business.reviewStatus)}>{reviewStatuses[business.reviewStatus]}</span> : null}
       </header>
       {!canRead ? <p className="notice error" role="alert">You don’t have permission to view this submission.</p> : (

@@ -143,6 +143,7 @@ export class R2ObjectStorageProvider implements ObjectStorageProvider {
     key: string;
     body: Buffer;
     contentType: string;
+    cacheControl?: string;
     signal?: AbortSignal;
   }): Promise<void> {
     await this.client.send(
@@ -151,6 +152,7 @@ export class R2ObjectStorageProvider implements ObjectStorageProvider {
         Key: input.key,
         Body: input.body,
         ContentType: input.contentType,
+        CacheControl: input.cacheControl,
       }),
       { abortSignal: input.signal },
     );

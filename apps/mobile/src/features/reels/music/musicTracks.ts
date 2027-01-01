@@ -15,6 +15,7 @@ export type ApiMusicTrack = {
   url: string;
   license: string;
   attribution: string | null;
+  weeklyClipCount?: number;
 };
 
 /** Metro serves assets on the host; the Android emulator reaches it via 10.0.2.2. */
@@ -41,6 +42,7 @@ export function bundledMusicTracks(): MusicTrackOption[] {
       durationMs: track.durationMs,
       source: 'bundled' as const,
       playback: track.asset,
+      artwork: track.artwork,
       exportUri: rewriteMetroHost(resolved?.uri ?? ''),
       license: track.license,
       attribution: track.attribution,
@@ -58,6 +60,8 @@ export function remoteMusicTrackOption(track: ApiMusicTrack): MusicTrackOption |
     durationMs: track.durationMs,
     source: 'remote',
     playback: track.url,
+    weeklyClipCount: Number.isSafeInteger(track.weeklyClipCount) && track.weeklyClipCount! >= 0
+      ? track.weeklyClipCount : undefined,
     exportUri: track.url,
     license: track.license,
     attribution: track.attribution,

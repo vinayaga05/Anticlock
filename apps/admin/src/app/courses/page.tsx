@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Course } from '@anticlock/contracts';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -74,7 +75,7 @@ export default function CoursesPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Courses</h1></div>
+      <PageHeader icon="graduation-cap" tone="violet" title="Courses" />
 
       <div className="card">
         {isLoading ? <p className="muted">Loading courses…</p> : null}

@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { userRoles, users } from '../db/schema.js';
 import { verifyToken, type AuthClaims } from '../lib/auth.js';
+import { MobileSessionLookupError } from '../lib/mobileSessions.js';
 import type { RequestLoggerEnv } from './requestLogger.js';
 
 export type AppEnv = RequestLoggerEnv & {
@@ -36,7 +37,10 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       return c.json({ error: { code: 'forbidden', message: 'Studio session required.' } }, 403);
     }
     c.set('auth', claims);
-  } catch {
+  } catch (error) {
+    if (error instanceof MobileSessionLookupError) {
+      return c.json({ error: { code: 'session_unavailable', message: 'Could not verify session. Please retry.' } }, 503);
+    }
     return c.json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
   await next();
@@ -82,10 +86,13 @@ export const optionalAuth = createMiddleware<AppEnv>(async (c, next) => {
   }
   try {
     c.set('auth', await verifyToken(token));
-    await next();
-  } catch {
+  } catch (error) {
+    if (error instanceof MobileSessionLookupError) {
+      return c.json({ error: { code: 'session_unavailable', message: 'Could not verify session. Please retry.' } }, 503);
+    }
     return c.json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
+  await next();
 });
 
 export function requirePermission(...needed: Permission[]) {

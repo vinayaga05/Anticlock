@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ManagedShopOffer, ShopOfferStatus, ShopQuoteAdminEnquiry } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { Icon } from '@/components/Icon';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -21,13 +23,15 @@ export default function LocalShopAdminPage() {
   const [section, setSection] = useState<'offers' | 'enquiries'>('offers');
   return (
     <AdminShell>
-      <header className="page-header"><h1 className="page-title">Local Shop</h1></header>
+      <PageHeader icon="store" tone="amber" title="Local Shop" />
       {!hasPermission('catalog.read') ? <p className="notice error" role="alert">You don’t have access to Local Shop.</p> : <>
-        <div className="actions" style={{ marginBottom: 16 }}>
-          <button className={section === 'offers' ? 'btn' : 'btn secondary'} type="button"
-            aria-pressed={section === 'offers'} onClick={() => setSection('offers')}>Offers</button>
-          <button className={section === 'enquiries' ? 'btn' : 'btn secondary'} type="button"
-            aria-pressed={section === 'enquiries'} onClick={() => setSection('enquiries')}>Enquiries</button>
+        <div className="toolbar">
+          <nav className="tabs" aria-label="Local Shop views">
+            <button className={`tab${section === 'offers' ? ' active' : ''}`} type="button"
+              aria-pressed={section === 'offers'} onClick={() => setSection('offers')}><Icon name="gift" size={16} /> Offers</button>
+            <button className={`tab${section === 'enquiries' ? ' active' : ''}`} type="button"
+              aria-pressed={section === 'enquiries'} onClick={() => setSection('enquiries')}><Icon name="inbox" size={16} /> Enquiries</button>
+          </nav>
         </div>
         {section === 'offers' ? <Offers canWrite={hasPermission('catalog.write')} /> : <Enquiries canWrite={hasPermission('moderation.act')} />}
       </>}
@@ -61,9 +65,9 @@ function Offers({ canWrite }: { canWrite: boolean }) {
     onSuccess: () => { setOffer(null); setNote(''); void client.invalidateQueries({ queryKey: offersKey }); },
   });
 
-  return <>
+  return <div className="page-stack">
     <section className="card" aria-label="Local offers">
-      <div className="field">
+      <div className="field filter-field">
         <label htmlFor="offer-status">Offer status</label>
         <select id="offer-status" value={filter} onChange={event => {
           setFilter(event.target.value as ShopOfferStatus | '');
@@ -76,10 +80,11 @@ function Offers({ canWrite }: { canWrite: boolean }) {
       {query.isPending && <p role="status">Loading offers…</p>}
       {query.error && <p className="notice error" role="alert">{query.error.message}</p>}
       {query.data?.offers.length === 0 && <p>No offers match this status.</p>}
-      {query.data?.offers.length ? <div className="table-wrap"><table>
+      {query.data?.offers.length ? <div className="table-wrap"><table className="table">
         <thead><tr><th>Offers</th><th>Shop</th><th>Status</th><th>Reports</th><th>Redemptions</th><th>Actions</th></tr></thead>
         <tbody>{query.data.offers.map(row => <tr key={row.id}>
-          <td>{row.title}</td><td>{row.shopName} · {row.branch.name}</td><td>{labels[row.status]}</td>
+          <td><strong>{row.title}</strong></td><td>{row.shopName} · {row.branch.name}</td>
+          <td><span className="badge" data-tone={row.status === 'active' ? 'success' : row.status === 'pending_review' ? 'warning' : undefined}>{labels[row.status]}</span></td>
           <td>{row.reportCount}</td><td>{row.redemptionCount}</td>
           <td><button type="button" className="btn secondary small" onClick={() => {
             setOffer(row); setNote(''); update.reset();
@@ -117,7 +122,7 @@ function Offers({ canWrite }: { canWrite: boolean }) {
         </div>
       </>}
     </section>}
-  </>;
+  </div>;
 }
 
 function Enquiries({ canWrite }: { canWrite: boolean }) {
@@ -138,7 +143,7 @@ function Enquiries({ canWrite }: { canWrite: boolean }) {
     {query.error && <p className="notice error" role="alert">{query.error.message}</p>}
     {update.error && <p className="notice error" role="alert">{update.error.message}</p>}
     {query.data?.enquiries.length === 0 && <p>No local enquiries yet.</p>}
-    {query.data?.enquiries.length ? <div className="table-wrap"><table>
+    {query.data?.enquiries.length ? <div className="table-wrap"><table className="table">
       <thead><tr><th>Enquiry</th><th>Locality</th><th>Replies</th><th>First reply</th><th>Expires</th><th>Shop enquiry access</th></tr></thead>
       <tbody>{query.data.enquiries.map(row => <tr key={row.id}>
         <td><code>{row.id}</code></td><td>{row.locality}</td><td>{row.replyCount} / {row.recipientCount}</td>

@@ -6,9 +6,10 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminDoctor } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { apiFetch, ApiClientError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import styles from '../doctors.module.css';
+import styles from '@/components/DirectoryWorkspace.module.css';
 
 function safeUrl(value: string | null) {
   try {
@@ -51,7 +52,7 @@ function Doctor() {
       <button className="btn secondary" onClick={() => void record.refetch()}>Retry doctor</button>
     </div> : doctor ? <>
       <header className={styles.heading} style={{marginTop: 24}}>
-        <div><h1 className="page-title">{doctor.name}</h1>
+        <div><PageTitle icon="heart" tone="teal" title={doctor.name} />
           <div className={styles.badges}><span className="badge" data-tone="warning">Unverified</span>
             <span className="badge">{doctor.publishable ? 'In mobile directory' : 'Withheld from mobile'}</span></div></div>
       </header>

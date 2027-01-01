@@ -83,7 +83,9 @@ const ratingColumns = ['rating', 'review_count', 'rating_source_url', 'rating_so
 
 async function upsertBatch(tx: TransactionSql, entries: Entry[], replaceRating: boolean) {
   if (!entries.length) return 0;
-  const ignoreColumns = ['id', 'updated_at', 'searchable', ...(replaceRating ? [] : ratingColumns),
+  // Lookup state is owned by the directory API, not the import snapshot.
+  const ignoreColumns = ['id', 'updated_at', 'searchable', 'google_place_id', 'google_details', 'google_lookup_key', 'google_recheck_key',
+    ...(replaceRating ? [] : ratingColumns),
     ...(!entries.some(e => e.serviceCategoryIds !== undefined) ? ['service_category_ids'] : []),
     ...(!entries.some(e => e.details != null) ? ['details'] : [])];
   const [result] = await tx<{ changed: number }[]>`
@@ -145,10 +147,11 @@ const batchSize = 1000;
 
 class ImportError extends Error {}
 
-async function processFile(path: string, tx?: TransactionSql, firstServiceImport = false) {
+async function processFile(path: string, tx?: TransactionSql, firstServiceImport = false, insertOnly = false) {
   const stream = createReadStream(path, { encoding: 'utf8' });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const keys = new Set<string>();
+  const sources = new Set<string>();
   const report = { records: 0, publishable: 0, staged: 0, rated: 0, changed: 0, unchanged: 0 };
   const withRating: Entry[] = [];
   const withoutRating: Entry[] = [];
@@ -156,6 +159,22 @@ async function processFile(path: string, tx?: TransactionSql, firstServiceImport
 
   const writeBatch = async () => {
     if (!tx) return;
+    // The caller holds a write lock for this mode. Preserve edited and withheld
+    // rows, including objects imported under another region's external key.
+    if (insertOnly) {
+      const batch = [...withRating, ...withoutRating];
+      if (!batch.length) return;
+      const existing = await tx`SELECT external_key,source_url FROM local_directory_listings
+        WHERE external_key IN ${tx(batch.map(e => e.externalKey))}
+           OR source_url IN ${tx(batch.map(e => e.sourceUrl))}`;
+      const existingKeys = new Set(existing.map(row => row.external_key));
+      const existingSources = new Set(existing.map(row => row.source_url));
+      for (const rows of [withRating, withoutRating]) {
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (existingKeys.has(rows[i]!.externalKey) || existingSources.has(rows[i]!.sourceUrl)) rows.splice(i, 1);
+        }
+      }
+    }
     report.changed += await upsert(tx, withRating, true);
     report.changed += await upsert(tx, withoutRating, false);
     withRating.length = 0;
@@ -189,6 +208,10 @@ async function processFile(path: string, tx?: TransactionSql, firstServiceImport
       )) throw new ImportError(`Line ${lineNumber}: outside the approved service snapshot.`);
       if (keys.has(entry.externalKey)) throw new ImportError(`Line ${lineNumber}: duplicate externalKey.`);
       keys.add(entry.externalKey);
+      if (insertOnly) {
+        if (sources.has(entry.sourceUrl)) throw new ImportError(`Line ${lineNumber}: duplicate sourceUrl.`);
+        sources.add(entry.sourceUrl);
+      }
       report.records++;
       if (entry.publishable) report.publishable++;
       else report.staged++;
@@ -212,10 +235,10 @@ async function processFile(path: string, tx?: TransactionSql, firstServiceImport
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { file: { type: 'string' }, apply: { type: 'boolean' }, 'first-service-import': { type: 'boolean' } } });
+  const { values } = parseArgs({ options: { file: { type: 'string' }, apply: { type: 'boolean' }, 'first-service-import': { type: 'boolean' }, 'insert-only': { type: 'boolean' } } });
   if (!values.file) throw new ImportError('Usage: importLocalDirectory --file <listings.jsonl> [--apply]');
   if (!values.apply) {
-    const { changed: _changed, unchanged: _unchanged, ...validation } = await processFile(values.file, undefined, values['first-service-import']);
+    const { changed: _changed, unchanged: _unchanged, ...validation } = await processFile(values.file, undefined, values['first-service-import'], values['insert-only']);
     console.log(JSON.stringify({ dryRun: true, ...validation }));
     return;
   }
@@ -227,13 +250,15 @@ async function main() {
     const report = await connection.begin(async (tx) => {
       await tx`SET LOCAL lock_timeout = '5s'`;
       await tx`SELECT pg_advisory_xact_lock(hashtext('local-directory-import'))`;
-      if (values['first-service-import']) {
+      if (values['first-service-import'] || values['insert-only']) {
         await tx`LOCK TABLE local_directory_listings IN SHARE ROW EXCLUSIVE MODE`;
+      }
+      if (values['first-service-import']) {
         const [existing] = await tx`SELECT EXISTS (SELECT 1 FROM local_directory_listings
           WHERE external_key LIKE 'tn-needs-osm:%' OR cardinality(service_category_ids)>0) AS present`;
         if (existing.present) throw new ImportError('Existing service data found. First import aborted.');
       }
-      return processFile(path, tx, values['first-service-import']);
+      return processFile(path, tx, values['first-service-import'], values['insert-only']);
     });
     console.log(JSON.stringify({ dryRun: false, ...report }));
   } finally {

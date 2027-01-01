@@ -19,6 +19,10 @@ const districtAliases: Record<string, string> = {
   kancheepuram: 'Kanchipuram',
   kanyakumari: 'Kanniyakumari',
   'the nilgiris': 'Nilgiris',
+  pondicherry: 'Puducherry',
+  pondichery: 'Puducherry',
+  pondy: 'Puducherry',
+  mahé: 'Mahe',
   pudukottai: 'Pudukkottai',
   thiruvallur: 'Tiruvallur',
   thiruvarur: 'Tiruvarur',
@@ -27,7 +31,9 @@ const districtAliases: Record<string, string> = {
   villupuram: 'Viluppuram',
   tuticorin: 'Thoothukudi',
 };
+const puducherryRegions = ['Puducherry', 'Karaikal', 'Mahe', 'Yanam'];
 export const districts = [
+  ...puducherryRegions,
   'Ariyalur',
   'Chengalpattu',
   'Chennai',
@@ -66,7 +72,43 @@ export const districts = [
   'Vellore',
   'Viluppuram',
   'Virudhunagar',
-];
+].sort();
+
+export function districtMatches(name: string, input: string) {
+  const term = input.trim().toLowerCase();
+  return (
+    name.toLowerCase().includes(term) ||
+    Object.keys(districtAliases).some(
+      alias => districtAliases[alias] === name && alias.includes(term),
+    )
+  );
+}
+
+export function currentDistrict(
+  place?: { state?: string; district?: string; city?: string } | null,
+) {
+  if (!place?.state) return;
+  const district = districtName(place.district);
+  if (districtName(place.state) === 'Puducherry') {
+    // Mahe and Yanam can be returned under the larger Puducherry district.
+    const city = districtName(place.city);
+    if (
+      city &&
+      puducherryRegions.includes(city) &&
+      (!district || district === 'Puducherry')
+    )
+      return city;
+    return district && puducherryRegions.includes(district)
+      ? district
+      : undefined;
+  }
+  if (
+    place.state === 'Tamil Nadu' &&
+    district &&
+    !puducherryRegions.includes(district)
+  )
+    return district;
+}
 
 export function districtName(text?: string) {
   const key = text
@@ -233,7 +275,15 @@ export function matchingDoctors(
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      if (!tokens.every(token => haystack.includes(token))) continue;
+      if (
+        !tokens.every(
+          token =>
+            haystack.includes(token) ||
+            (Object.hasOwn(districtAliases, token) &&
+              districtAliases[token] === row.district),
+        )
+      )
+        continue;
     }
     found.set(row.id, row);
   }

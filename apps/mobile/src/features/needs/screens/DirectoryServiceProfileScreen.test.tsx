@@ -122,6 +122,23 @@ test('uses the shared profile header and labels property contacts without rental
   expect(tree.root.findAllByType('map-marker' as any)).toHaveLength(0);
   expect(text()).toContain('Public contact not recorded');
 });
+test('uses the hospital classification for the provider profile category', () => {
+  mockQuery = {
+    data: {
+      ...listing,
+      name: 'Government General Hospital',
+      kind: 'practice',
+      category: 'Doctors',
+      subcategory: 'Hospital',
+      details: { ...listing.details, recordType: 'service_provider' },
+    },
+  };
+  render();
+  const header = tree.root.findByType('directory-header' as any);
+  expect(header.props.category).toBe('Hospital');
+  expect(text()).toContain('Record type Service provider Category Hospital');
+  expect(text()).not.toContain('Doctors');
+});
 test('shows licensed image attribution and keeps unknown dietary subtypes absent', () => {
   mockQuery = {
     data: {

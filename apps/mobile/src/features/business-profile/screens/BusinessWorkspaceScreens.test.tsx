@@ -1,6 +1,12 @@
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
+jest.mock('@/features/payments/paymentApi', () => ({
+  usePaymentAvailability: () => ({ data: { booking: false } }),
+  useStartPayment: () => jest.fn(),
+}));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, Text, TextInput } from 'react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BusinessBookingScreen } from './BusinessBookingScreen';
 import { BusinessManageScreen } from './BusinessManageScreen';
 import { businessFixture } from '../businessTestFixture';
@@ -140,10 +146,14 @@ function render(kind: 'booking' | 'manage' = 'booking') {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
     renderer = ReactTestRenderer.create(
-      kind === 'booking' ? <BusinessBookingScreen /> : <BusinessManageScreen />,
+      kind === 'booking' ? <BusinessBookingScreen /> : <ManagedBusiness />,
     );
   });
   return renderer;
+}
+function ManagedBusiness() {
+  const [queryClient] = React.useState(() => new QueryClient());
+  return <QueryClientProvider client={queryClient}><BusinessManageScreen /></QueryClientProvider>;
 }
 function button(renderer: ReactTestRenderer.ReactTestRenderer, title: string) {
   return renderer.root.findAll(
@@ -435,7 +445,7 @@ test('owner account changes abort pending media and cannot PATCH another account
   const signal = mockUpload.mock.calls[0][2];
   mockUser = { id: 'user-2' };
   mockToken = 'token-2';
-  ReactTestRenderer.act(() => renderer.update(<BusinessManageScreen />));
+  ReactTestRenderer.act(() => renderer.update(<ManagedBusiness />));
   expect(signal.aborted).toBe(true);
   await ReactTestRenderer.act(async () => uploaded.resolve('media-old'));
   expect(mockSaveProfile).not.toHaveBeenCalled();
@@ -448,7 +458,7 @@ test('owner dirty drafts survive unrelated profile refresh and prompt before lea
     ...mockBusiness,
     stats: { ...mockBusiness.stats, followers: 99 },
   };
-  ReactTestRenderer.act(() => renderer.update(<BusinessManageScreen />));
+  ReactTestRenderer.act(() => renderer.update(<ManagedBusiness />));
   expect(field(renderer, 'Business name').props.value).toBe('Mira Atelier');
   mockPrevention.callback({ data: { action: { type: 'GO_BACK' } } });
   expect(Alert.alert).toHaveBeenCalledWith(

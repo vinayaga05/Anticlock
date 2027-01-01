@@ -12,11 +12,17 @@ export async function createMobileSession(userId: string, context: OtpContext & 
   if (!rows.length) throw new Error('Active mobile account required');
   return { id, expiresAt: expiresAt.toISOString() };
 }
+export class MobileSessionLookupError extends Error {}
+
 export async function isMobileSessionActive(userId: string, sid: string): Promise<boolean> {
   if (!uuid(userId) || !uuid(sid)) return false;
-  const rows = await sql`SELECT s.id FROM mobile_auth_sessions s JOIN mobile_users u ON u.id = s.user_id
-    WHERE s.id = ${sid} AND s.user_id = ${userId} AND s.revoked_at IS NULL AND s.expires_at > now() AND u.is_active = true LIMIT 1`;
-  return rows.length === 1;
+  try {
+    const rows = await sql`SELECT s.id FROM mobile_auth_sessions s JOIN mobile_users u ON u.id = s.user_id
+      WHERE s.id = ${sid} AND s.user_id = ${userId} AND s.revoked_at IS NULL AND s.expires_at > now() AND u.is_active = true LIMIT 1`;
+    return rows.length === 1;
+  } catch (cause) {
+    throw new MobileSessionLookupError('Session verification unavailable', { cause });
+  }
 }
 export async function revokeMobileSession(userId: string, sid: string): Promise<void> {
   if (!uuid(userId) || !uuid(sid)) return;

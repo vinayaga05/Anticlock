@@ -42,6 +42,7 @@ export const groupMemberships = pgTable('group_memberships', {
   uniqueIndex('group_memberships_active_profile').on(table.groupId, table.profileType, table.profileId).where(sql`${table.leftAt} IS NULL`),
   uniqueIndex('group_memberships_active_account').on(table.groupId, table.userId).where(sql`${table.leftAt} IS NULL`),
   index('group_memberships_inbox').on(table.profileType, table.profileId, table.groupId).where(sql`${table.leftAt} IS NULL`),
+  index('group_memberships_group_join_idx').on(table.groupId, table.joinSequence),
   check('group_memberships_role_check', sql`${table.role} IN ('admin', 'member')`),
   check('group_memberships_sequence_check', sql`${table.joinSequence} > 0 AND ${table.readSequence} >= ${table.joinSequence} - 1 AND ((${table.leftAt} IS NULL AND ${table.leaveSequence} IS NULL) OR (${table.leftAt} IS NOT NULL AND ${table.leaveSequence} IS NOT NULL AND ${table.leaveSequence} >= ${table.readSequence}))`),
 ]);
@@ -83,6 +84,17 @@ export const groupMessages = pgTable('group_messages', {
   unique('group_messages_client_key').on(table.groupId, table.senderProfileType, table.senderProfileId, table.clientMessageId),
   check('group_messages_sequence_check', sql`${table.sequence} > 0`),
   check('group_messages_kind_check', sql`${table.kind} IN ('message', 'system')`),
+]);
+
+// A cursor advance records one interval, even when it covers many messages.
+export const groupReadAdvances = pgTable('group_read_advances', {
+  membershipId: uuid('membership_id').notNull().references(() => groupMemberships.id, { onDelete: 'cascade' }),
+  afterSequence: integer('after_sequence').notNull(),
+  throughSequence: integer('through_sequence').notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }).notNull(),
+}, table => [
+  primaryKey({ columns: [table.membershipId, table.throughSequence], name: 'group_read_advances_pkey' }),
+  check('group_read_advances_sequence_check', sql`${table.throughSequence} > ${table.afterSequence}`),
 ]);
 
 export const groupMessageReactions = pgTable('group_message_reactions', {
@@ -134,6 +146,7 @@ export const groupAttachments = pgTable('group_attachments', {
   objectKey: text('object_key'),
   thumbnailKey: text('thumbnail_key'),
   durationMs: integer('duration_ms'),
+  waveform: integer('waveform').array(),
   caption: text('caption'),
   uploadStatus: text('upload_status').$type<'pending' | 'ready'>().notNull().default('ready'),
   expectedSize: integer('expected_size'),

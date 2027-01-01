@@ -75,8 +75,16 @@ export function businessPrice(value: number | null | undefined) {
     : 'Price on request';
 }
 
-export function businessDistance(km: number | null | undefined) {
+export function businessDistance(
+  km: number | null | undefined,
+  unit: 'auto' | 'km' = 'auto',
+) {
   if (typeof km !== 'number' || !Number.isFinite(km) || km < 0) return null;
+  if (unit === 'km') {
+    return km > 0 && km < 0.1
+      ? '<0.1 km away'
+      : `${Number(km.toFixed(1))} km away`;
+  }
   return km < 1
     ? `${Math.round(km * 1000)} m away`
     : `${km.toFixed(km < 10 ? 1 : 0)} km away`;

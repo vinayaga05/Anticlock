@@ -10,8 +10,9 @@
   min-width: 0;
   padding: clamp(16px, 2.5vw, 24px);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .card h4 {
@@ -22,9 +23,11 @@
 
 .sectionSummary {
   cursor: pointer;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 1.05rem;
+  font-weight: 650;
 }
+
+.sectionSummary::marker { color: var(--accent); }
 
 .sectionSummary + .form {
   margin-top: 12px;
@@ -95,9 +98,10 @@
 
 .counts {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
-  padding: 12px;
-  background: var(--profile-tint);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
   border-radius: 8px;
+  background: var(--bg);
 }
 
 .counts dt,
@@ -112,7 +116,9 @@
 }
 
 .counts dd {
-  font-size: 20px;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -.03em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -142,7 +148,10 @@
 
 .table th {
   white-space: nowrap;
-  background: var(--profile-tint);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: .77rem;
+  font-weight: 600;
 }
 
 .table tbody tr {
@@ -211,4 +220,5 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
+  background: var(--bg);
 }

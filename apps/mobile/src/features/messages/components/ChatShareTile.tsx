@@ -1,10 +1,9 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { AppIcon, type IconName } from '@/shared/components/AppIcon';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { palette } from '@/shared/theme/colors';
+import { palette, softFill } from '@/shared/theme/colors';
 
 export type ChatShareAction = {
   title: string;
@@ -13,63 +12,85 @@ export type ChatShareAction = {
   disabled?: boolean;
 };
 
-const appearances: Record<
-  string,
-  { label: string; icon: IconName; colors: readonly [string, string] }
-> = {
-  Camera: {
-    label: 'Camera',
-    icon: 'camera',
-    colors: [palette.like, palette.pinkDeep],
+type Appearance = {
+  label: string;
+  icon: IconName;
+  ink: string;
+  highlight: string;
+};
+
+const cameraAppearance = {
+  label: 'Camera',
+  icon: 'camera',
+  ink: '#A02B55',
+  highlight: '#FF9CB3',
+} satisfies Appearance;
+
+const appearances: Record<string, Appearance> = {
+  Camera: cameraAppearance,
+  'Take photo': { ...cameraAppearance, label: 'Take photo' },
+  'Record video': {
+    label: 'Record video',
+    icon: 'video',
+    ink: '#6740B5',
+    highlight: '#C3ACFF',
   },
   'Photos & videos': {
     label: 'Gallery',
     icon: 'images',
-    colors: [palette.lavender, palette.lavenderDeep],
+    ink: '#6740B5',
+    highlight: '#C3ACFF',
   },
   'Voice note': {
-    label: 'Voice',
+    label: 'Voice note',
     icon: 'mic',
-    colors: [palette.aqua, palette.aquaDeep],
+    ink: '#0D6A72',
+    highlight: '#72DBE2',
   },
   'Audio file': {
     label: 'Audio',
     icon: 'music',
-    colors: [palette.orange, palette.amberDeep],
+    ink: '#9E4B19',
+    highlight: '#FFB87F',
   },
   Document: {
     label: 'Files',
     icon: 'file-text',
-    colors: [palette.indigo, palette.indigoDeep],
+    ink: '#414C9C',
+    highlight: '#A9B6FF',
   },
   Location: {
     label: 'Location',
     icon: 'map-pin',
-    colors: [palette.success, palette.aquaDeep],
+    ink: '#1A704F',
+    highlight: '#7AD5A1',
   },
   Contact: {
     label: 'Contact',
     icon: 'user-round',
-    colors: [palette.sky, palette.skyDeep],
+    ink: '#09678E',
+    highlight: '#83D5F7',
   },
   'GIFs & stickers': {
-    label: 'Stickers',
+    label: 'GIFs & stickers',
     icon: 'sticker',
-    colors: [palette.amber, palette.amberDeep],
+    ink: '#8F5708',
+    highlight: '#FFD47C',
   },
   Poll: {
     label: 'Poll',
     icon: 'chart-columns',
-    colors: [palette.cyan, palette.aquaDeep],
+    ink: '#8D345F',
+    highlight: '#F7A9D7',
   },
   'Knock content': {
     label: 'Knock',
     icon: 'square-play',
-    colors: [palette.skyDeep, palette.cobalt],
+    ink: palette.cobalt,
+    highlight: '#8DB8FF',
   },
 };
 
-/** Visual labels stay short; accessibility retains the action's full meaning. */
 export function ChatShareTile({
   action,
   columns,
@@ -80,11 +101,15 @@ export function ChatShareTile({
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const gradientId = `share-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const appearance = appearances[action.title];
-  const colors = appearance?.colors ?? [palette.cobalt, palette.cobaltDeep];
+  const dark = theme.mode === 'dark';
+  const color = dark
+    ? appearance?.highlight ?? '#8DB8FF'
+    : appearance?.ink ?? palette.cobalt;
+
   return (
     <PressableScale
+      accessibilityRole="button"
       accessibilityLabel={action.title}
       accessibilityState={{ disabled: Boolean(action.disabled) }}
       disabled={action.disabled}
@@ -97,25 +122,25 @@ export function ChatShareTile({
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={styles.icon}
+        style={[
+          styles.icon,
+          { backgroundColor: softFill(color, dark ? 0.16 : 0.09) },
+        ]}
       >
-        <Svg width={52} height={52} style={StyleSheet.absoluteFill}>
-          <Defs>
-            <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor={colors[0]} />
-              <Stop offset="1" stopColor={colors[1]} />
-            </LinearGradient>
-          </Defs>
-          <Rect width={52} height={52} rx={17} fill={`url(#${gradientId})`} />
-        </Svg>
         <AppIcon
           name={appearance?.icon ?? action.icon ?? 'plus'}
-          size={29}
-          color={palette.white}
-          strokeWidth={2}
+          size={25}
+          color={color}
+          strokeWidth={1.9}
         />
       </View>
-      <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+      <Text
+        style={[
+          theme.typography.bodySmall,
+          styles.label,
+          { color: theme.colors.textPrimary },
+        ]}
+      >
         {appearance?.label ?? action.title}
       </Text>
     </PressableScale>
@@ -124,17 +149,17 @@ export function ChatShareTile({
 
 const styles = StyleSheet.create({
   tile: {
-    minHeight: 92,
-    paddingHorizontal: 2,
-    paddingVertical: 8,
+    minHeight: 82,
+    paddingHorizontal: 3,
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
   },
   icon: {
-    width: 52,
-    height: 52,
+    width: 48,
+    height: 48,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  label: { textAlign: 'center', fontWeight: '600' },
 });

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ContentType, ModerationReport, ReportStatus } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -79,7 +80,7 @@ function Reports() {
   return (
     <>
       <div className="page-header">
-        <h1 className="page-title">Content reports</h1>
+        <PageTitle icon="flag" tone="rose" title="Content reports" />
       </div>
       {!canReview ? (
         <p className="notice error" role="alert">

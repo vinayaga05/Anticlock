@@ -54,6 +54,15 @@ export async function apiRequest<T>(
   init: RequestInit = {},
   timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
+  return requestJson<T>(path, init, timeoutMs, true);
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit,
+  timeoutMs: number,
+  canRetrySearch: boolean,
+): Promise<T> {
   if (!isApiEnabled) {
     throw new ApiError(0, 'api_disabled', 'API_BASE_URL is not configured');
   }
@@ -122,7 +131,20 @@ export async function apiRequest<T>(
     }
     // A delayed response from an old account must not sign out a new session.
     if (res.status === 401 && requestToken && bearerToken === requestToken) {
-      onUnauthorized?.();
+      // Provider discovery is a read. Confirm the session before signing out
+      // the whole app, and only replay with the same authenticated viewer.
+      if (path === '/v1/marketplace/providers/search' && init.method === 'POST') {
+        if (canRetrySearch && !init.signal?.aborted) {
+          const me = await apiRequest<{ user: { id: string } }>(
+            '/auth/mobile/me', { signal: init.signal }, timeoutMs,
+          );
+          if (me?.user?.id && bearerToken === requestToken && !init.signal?.aborted) {
+            return requestJson<T>(path, init, timeoutMs, false);
+          }
+        }
+      } else {
+        onUnauthorized?.();
+      }
     }
     throw new ApiError(res.status, code, message, retryAfterSeconds);
   }

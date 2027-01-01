@@ -28,6 +28,7 @@ import { useTheme } from '@/shared/hooks/useTheme';
 import { ScreenContainer } from '@/shared/components/ScreenContainer';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Button } from '@/shared/components/Button';
+import { serviceDirectoryCategoryLabel } from '../directoryPresentation';
 import {
   DirectoryContacts,
   DirectoryRating,
@@ -44,6 +45,8 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
   const colors = profileColors(theme.mode === 'dark');
   const record = useQuery({
     queryKey: ['service-directory', 'detail', route.params.id],
+    gcTime: 0,
+    meta: { persist: false },
     queryFn: ({ signal }) =>
       apiRequest<ServiceDirectoryRecord>(
         '/v1/service-directory/' + encodeURIComponent(route.params.id),
@@ -59,6 +62,7 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
       !!listing?.googleAvailable &&
       listing.latitude != null &&
       listing.longitude != null,
+    listing,
   );
   if (!listing)
     return (
@@ -87,9 +91,10 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
       Alert.alert('Could not open', 'Please try again.'),
     );
   };
+  const category = serviceDirectoryCategoryLabel(listing);
   const facts = [
     ['Record type', directoryRecordLabel(details)],
-    ['Category', listing.category],
+    ['Category', category],
     ['Address', listing.address],
     ['District', listing.district],
     ['Locality', listing.searchArea],
@@ -127,11 +132,12 @@ export function DirectoryServiceProfileScreen({ route, navigation }: Props) {
             .slice(0, 2)
             .map(x => x[0])
             .join('')}
-          category={directoryRecordLabel(details)}
+          category={category}
           tagline={null}
           brand={brand}
           coverUrl={details?.image?.url ?? null}
           directoryPhoto={google?.photo}
+          onDirectoryPhotoError={google?.onPhotoError}
           googleRating={<GoogleRating google={google} color={colors.ink} />}
           logoUrl={null}
           location={listing.district}

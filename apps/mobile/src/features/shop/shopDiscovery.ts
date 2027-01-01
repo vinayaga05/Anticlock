@@ -18,6 +18,7 @@ import type { ShopProductCardItem } from './components/ShopProductCard';
 
 export type ShopCondition = 'new' | 'used';
 export type ShopArea = {
+  placeId?: string;
   district?: string;
   city?: string;
   area?: string;
@@ -65,7 +66,7 @@ export function useShopDiscovery(
     queryFn: async ({ pageParam }) => {
       const params = discoveryParams(viewer);
       for (const [key, value] of Object.entries(filters)) {
-        if (value != null && value !== '') params.set(key, String(value));
+        if (key !== 'placeId' && value != null && value !== '') params.set(key, String(value));
       }
       if (pageParam) params.set('productCursor', pageParam);
       return apiRequest<ShopDiscoveryResponse>(`/v1/shop/discovery?${params}`);
@@ -104,7 +105,8 @@ export function useShopDirectory(
   } else {
     if (area.district) params.set('district', area.district);
     else if (area.city) params.set('city', area.city);
-    if (area.area) params.set('area', area.area);
+    const locality = area.area ?? (area.district && area.city !== area.district ? area.city : undefined);
+    if (locality) params.set('area', locality);
   }
   if (search) params.set('search', search);
   if (filter === 'online') params.set('products', 'available');
@@ -183,6 +185,7 @@ export function loadShopArea(): ShopArea {
   try {
     const value = JSON.parse(raw) as ShopArea | null;
     return {
+      placeId: typeof value?.placeId === 'string' ? value.placeId : undefined,
       district:
         typeof value?.district === 'string' ? value.district : undefined,
       city: typeof value?.city === 'string' ? value.city : undefined,
@@ -199,6 +202,7 @@ export function saveShopArea(area: ShopArea) {
     storage.set(
       locationKey,
       JSON.stringify({
+        placeId: area.placeId,
         city: area.city,
         area: area.area,
         district: area.district,

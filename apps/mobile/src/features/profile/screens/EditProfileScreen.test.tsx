@@ -1,3 +1,7 @@
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
+jest.mock('@/shared/components/Button', () => ({
+  Button: (props: object) => require('react').createElement('profile-button', props),
+}));
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, Image, KeyboardAvoidingView, Linking, StyleSheet, Text, TextInput } from 'react-native';

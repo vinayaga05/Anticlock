@@ -1,0 +1,46 @@
+{
+  "raw": 643,
+  "accepted": 640,
+  "excluded": {
+    "no unique district match": 3
+  },
+  "duplicates": [],
+  "districts": 4,
+  "categories": 98,
+  "fields": {
+    "address": 290,
+    "phone": 85,
+    "email": 8,
+    "website": 43,
+    "openingHours": 155,
+    "ward": 0,
+    "locality": 2,
+    "tamilName": 43,
+    "approximate": 38
+  },
+  "boundarySha256": "d84af92b67a3b04c24b62015c7d3e97011bc3495e59423da4141cd425a095a57",
+  "source": {
+    "timestamp_osm_base": "2026-12-31T17:29:20Z",
+    "timestamp_areas_base": "2026-12-31T17:29:20Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "requests": [
+    {
+      "url": "https://raw.githubusercontent.com/datta07/INDIAN-SHAPEFILES/master/STATES/PUDUCHERRY/PUDUCHERRY_DISTRICTS.geojson",
+      "file": "districts.geojson",
+      "sha256": "d84af92b67a3b04c24b62015c7d3e97011bc3495e59423da4141cd425a095a57",
+      "bytes": 201099,
+      "retrievedAt": "2026-12-31T17:30:50.445252+00:00",
+      "ok": true
+    },
+    {
+      "url": "https://overpass-api.de/api/interpreter",
+      "file": "shops.json",
+      "sha256": "3558021aeb181aae8ffd6f08435207025a62ddf58a956cdab66855ef8c19e553",
+      "bytes": 259362,
+      "retrievedAt": "2026-12-31T17:30:59.264037+00:00",
+      "ok": true,
+      "querySha256": "62e10f52043356faf54aa1289ba4b3e04d8069c2b4a02e80af5974e46d4b4ee3"
+    }
+  ]
+}

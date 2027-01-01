@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { EnrollmentAdminListItem } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 
 export default function CourseEnrollmentsPage() {
@@ -48,7 +49,7 @@ export default function CourseEnrollmentsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">Course enrollments</h1></div>
+      <PageHeader icon="clipboard" tone="violet" title="Course enrollments" />
 
       <div className="card">
         {isLoading ? <p className="muted">Loading enrollments…</p> : null}

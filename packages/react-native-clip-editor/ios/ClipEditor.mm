@@ -24,10 +24,48 @@ static NSURL *_Nullable CEURLFromString(NSString *uri)
   return url;
 }
 
+// AVFoundation may write QuickTime bytes to a recorder URL ending in .mp4.
+static BOOL CEIsMP4(NSURL *url)
+{
+  NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url error:nil];
+  NSData *header = [file readDataUpToLength:12 error:nil];
+  [file closeFile];
+  if (header.length >= 12 && memcmp((const char *)header.bytes + 4, "ftyp", 4) == 0) {
+    return memcmp((const char *)header.bytes + 8, "qt  ", 4) != 0;
+  }
+  return [url.pathExtension.lowercaseString isEqualToString:@"mp4"];
+}
+
 static CGSize CEUprightSize(CGSize natural, CGAffineTransform transform)
 {
   CGRect rect = CGRectApplyAffineTransform(CGRectMake(0, 0, natural.width, natural.height), transform);
   return CGSizeMake(fabs(rect.size.width), fabs(rect.size.height));
+}
+
+// Rasterize only the label, keeping large source frames out of bitmap memory.
+static CALayer *CEAnnotationLayer(NSString *text, CGSize frame, CGFloat position)
+{
+  CGFloat unit = MIN(frame.width, frame.height);
+  UIFont *font = [UIFont boldSystemFontOfSize:unit * 0.058];
+  CGFloat measured = [text sizeWithAttributes:@{NSFontAttributeName:font}].width;
+  CGFloat maxWidth = frame.width * 0.82;
+  if (measured > maxWidth) font = [font fontWithSize:font.pointSize * maxWidth / measured];
+  NSDictionary *attributes = @{ NSFontAttributeName:font, NSForegroundColorAttributeName:UIColor.whiteColor };
+  CGSize ink = [text sizeWithAttributes:attributes];
+  CGSize size = CGSizeMake(ceil(ink.width + unit * 0.064), ceil(ink.height + unit * 0.032));
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+  format.scale = 1;
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+  UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [[UIColor colorWithWhite:0.06 alpha:0.82] setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size} cornerRadius:unit * 0.018] fill];
+    [text drawAtPoint:CGPointMake((size.width - ink.width) / 2, (size.height - ink.height) / 2) withAttributes:attributes];
+  }];
+  CALayer *label = [CALayer layer];
+  label.bounds = (CGRect){CGPointZero, size};
+  label.position = CGPointMake(frame.width / 2, frame.height * (1 - position));
+  label.contents = (__bridge id)image.CGImage;
+  return label;
 }
 
 static CGFloat CEEven(CGFloat value)
@@ -229,9 +267,12 @@ RCT_EXPORT_MODULE(ClipEditor)
     NSDictionary *music = [opts[@"music"] isKindOfClass:[NSDictionary class]] ? opts[@"music"] : nil;
     NSNumber *coverAtMs = [opts[@"coverAtMs"] isKindOfClass:[NSNumber class]] ? opts[@"coverAtMs"] : nil;
 
+    NSDictionary *annotation = [opts[@"annotation"] isKindOfClass:NSDictionary.class] ? opts[@"annotation"] : nil;
+    NSString *label = [annotation[@"text"] isKindOfClass:NSString.class] ? annotation[@"text"] : nil;
+
     // Uploading an untouched take must not run through AVAssetExportSession.
     // In particular, preserving its URI keeps HEVC, HDR, bitrate and 4K pixels.
-    if (sources.count == 1 && music == nil && originalVolume == 1 &&
+    if (sources.count == 1 && !label.length && music == nil && originalVolume == 1 &&
         trimStart == 0 && maxLong == 0 && ![opts[@"forceEncode"] boolValue]) {
       NSURL *sourceURL = CEURLFromString(sources.firstObject);
       AVURLAsset *source = sourceURL ? [AVURLAsset URLAssetWithURL:sourceURL options:nil] : nil;
@@ -253,7 +294,7 @@ RCT_EXPORT_MODULE(ClipEditor)
             if (written != nil) coverUri = written;
           }
           CMFormatDescriptionRef format = (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
-          BOOL isMP4 = [sourceURL.pathExtension.lowercaseString isEqualToString:@"mp4"];
+          BOOL isMP4 = CEIsMP4(sourceURL);
           BOOL isH264 = format && CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_H264;
           resolve(@{
             @"uri": sourceURL.absoluteString, @"durationMs": @(durationMs),
@@ -427,6 +468,16 @@ RCT_EXPORT_MODULE(ClipEditor)
     }
     instruction.layerInstructions = @[ layer ];
     videoComposition.instructions = @[ instruction ];
+    if (label.length) {
+      CALayer *canvas = [CALayer layer];
+      canvas.frame = (CGRect){CGPointZero, renderSize};
+      CALayer *footage = [CALayer layer];
+      footage.frame = canvas.bounds;
+      [canvas addSublayer:footage];
+      [canvas addSublayer:CEAnnotationLayer(label, renderSize, [annotation[@"position"] doubleValue])];
+      videoComposition.animationTool = [AVVideoCompositionCoreAnimationTool
+          videoCompositionCoreAnimationToolWithPostProcessingAsVideoLayer:footage inLayer:canvas];
+    }
 
     NSString *outPath = [CETempDirectory(@"clip-export")
         stringByAppendingPathComponent:[NSString stringWithFormat:@"clip-%@.mp4", [NSUUID UUID].UUIDString]];
@@ -488,6 +539,7 @@ RCT_EXPORT_MODULE(ClipEditor)
         }
         resolve(@{
           @"uri" : outURL.absoluteString,
+          @"annotationApplied" : @(label.length > 0),
           @"durationMs" : @(CMTimeGetSeconds(output.duration) * 1000.0),
           @"width" : @(outSize.width),
           @"height" : @(outSize.height),

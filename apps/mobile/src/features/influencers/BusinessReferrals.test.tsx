@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer from 'react-test-renderer';
-import { Alert, Text } from 'react-native';
+import { Alert } from 'react-native';
 import { Button } from '@/shared/components/Button';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { BusinessOwnerPicker, InfluencerBusinessesTab, InfluencerBusinessList, KnockBusinessOwnerPicker } from './BusinessReferrals';
@@ -110,5 +110,15 @@ test('assigned business opens the listing and has no draft actions', () => {
   expect(actions.some(item => String(item.props.accessibilityLabel).startsWith('Delete '))).toBe(false);
   Renderer.act(() => actions.find(item => item.props.accessibilityLabel === 'View Orbit Cleaning')!.props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('BusinessProfile', { providerId: 'provider-1' });
+  Renderer.act(() => tree.unmount());
+});
+
+test('a newly selected owner leads to plan selection before any charge', async () => {
+  mockSelectOwner.mockResolvedValue({ business: { ...mockReferral, paymentAmountPaise: 0 } });
+  let tree!: Renderer.ReactTestRenderer;
+  Renderer.act(() => { tree = Renderer.create(<BusinessOwnerPicker businessId={mockReferral.id} />); });
+  await tree.root.findByType(KnockBusinessOwnerPicker).props.onConfirm({ id: 'owner-1' });
+  expect(mockStartPayment).not.toHaveBeenCalled();
+  expect(mockNavigate).toHaveBeenCalledWith('BusinessPlans', { applicationId: mockReferral.id, businessName: mockReferral.name });
   Renderer.act(() => tree.unmount());
 });

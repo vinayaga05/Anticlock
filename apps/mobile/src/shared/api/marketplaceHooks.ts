@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { providerCategoryLabel } from '@/shared/data/services/providerCategoryLabel';
 import type { MarketplaceProviderCard, ProviderDiscoverySearch } from '@anticlock/contracts';
 import type {
   MarketplaceProvider,
@@ -51,7 +52,6 @@ export function mapMarketplaceCard(
     ACTION_TYPES.has(primary.actionType as ServiceActionType)
       ? (primary.actionType as ServiceActionType)
       : 'appointment';
-  const categoryNames = card.categories.map(c => c.name).filter(Boolean);
   return {
     id: card.id,
     name: card.name,
@@ -87,7 +87,7 @@ export function mapMarketplaceCard(
     priceFrom: card.priceFrom ?? undefined,
     verified: card.verified,
     reviewStatus: card.reviewStatus,
-    subtitle: [categoryNames.slice(0, 2).join(', '), card.city]
+    subtitle: [providerCategoryLabel(card.categories, primary?.id), card.city]
       .filter(Boolean)
       .join(' · '),
     tags: card.modes.map(m => MODE_LABELS[m] ?? m),

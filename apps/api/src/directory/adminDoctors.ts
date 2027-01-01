@@ -3,10 +3,11 @@ import { z } from 'zod';
 import type { AdminDoctor, AdminDoctorPage, AdminDoctorOptions } from '@anticlock/contracts';
 import type { Query } from '../discovery/coverage.js';
 import { ApiError } from '../lib/httpError.js';
+import { directoryDistrict, directorySearch } from './regions.js';
 
 export const doctorFilters = z.object({
   q: z.string().trim().max(150).default(''),
-  district: z.string().trim().max(100).default(''),
+  district: z.string().trim().max(100).default('').transform(directoryDistrict),
   ward: z.string().trim().max(100).default(''),
   source: z.string().trim().max(250).default(''),
   visibility: z.enum(['all', 'published', 'withheld']).default('all'),
@@ -38,10 +39,9 @@ function where(input: DoctorFilters) {
   if (input.location === 'ward-coded') filters.push(sql`ward_code IS NOT NULL`);
   if (input.q) {
     const text = input.q.normalize('NFKC').replace(/^(dr\.?|doctor)\s+/i, '');
-    const tokens = text.match(/[\p{L}\p{M}\p{N}]+/gu);
-    if (!tokens) filters.push(sql`false`);
+    const search = directorySearch(text);
+    if (!search) filters.push(sql`false`);
     else {
-      const search = tokens.map(token => token + ':*').join(' & ');
       filters.push(sql`(searchable @@ to_tsquery('pg_catalog.simple', ${search})
         OR registration_number = ${text})`);
     }

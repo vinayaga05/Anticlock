@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Channel } from 'stream-chat';
+import type { Channel, LocalMessage } from 'stream-chat';
 import {
   messageActions,
   type MessageActionsProp,
@@ -14,9 +14,15 @@ function StarMessageIcon() {
   return <AppIcon name="star" size={20} color={theme.colors.textPrimary} />;
 }
 
+function MessageInfoIcon() {
+  const theme = useTheme();
+  return <AppIcon name="info" size={20} color={theme.colors.textPrimary} />;
+}
+
 export function directMessageActions(
-  viewer: GroupProfileRef,
+  viewer: GroupProfileRef | null,
   channel: Channel,
+  onInfo: (message: LocalMessage) => void,
 ): MessageActionsProp {
   return args => {
     const actions = messageActions(args);
@@ -28,17 +34,26 @@ export function directMessageActions(
       args.message.status === 'failed'
     )
       return actions;
-    const id = args.message.id;
-    const starred = readStarredMessageIds(viewer, channel.cid).includes(id);
-    return [
-      {
+    const { message } = args;
+    if (viewer) {
+      const starred = readStarredMessageIds(viewer, channel.cid).includes(message.id);
+      actions.unshift({
         title: starred ? 'Unstar message' : 'Star message',
         icon: <StarMessageIcon />,
         type: 'standard',
         actionType: 'starMessage',
-        action: () => setMessageStar(viewer, channel.cid, id, !starred),
-      },
-      ...actions,
-    ];
+        action: () => setMessageStar(viewer, channel.cid, message.id, !starred),
+      });
+    }
+    if (args.isMyMessage && !args.isThreadMessage) {
+      actions.unshift({
+        title: 'Message info',
+        icon: <MessageInfoIcon />,
+        type: 'standard',
+        actionType: 'messageInfo',
+        action: () => onInfo(message),
+      });
+    }
+    return actions;
   };
 }

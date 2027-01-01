@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useIsFocused } from '@react-navigation/native';
-import { MessageComposer, MessageList, WithComponents, useChannelContext, useMessageContext, useMessageInputContext, useOwnCapabilitiesContext, useStateStore } from 'stream-chat-react-native';
-import type { Channel } from 'stream-chat';
+import { MessageComposer, MessageContent, MessageList, MessageProvider, WithComponents, useChannelContext, useMessageContext, useMessageInputContext, useOwnCapabilitiesContext, useStateStore, useTheme as useStreamTheme } from 'stream-chat-react-native';
+import type { Channel, LocalMessage } from 'stream-chat';
 import type { ChatAttachment, ChatRichPayload, ChatSharePayload, GroupProfileRef } from '@anticlock/contracts';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { ApiError } from '@/shared/api/client';
@@ -21,16 +21,57 @@ type Frame = { id: string; viewer: GroupProfileRef; name: string };
 type ShareDisplay = Frame & { openDocument: (shareId: string, item: ChatAttachment) => void; saving?: string };
 const DirectShareContext = createContext<ShareDisplay | null>(null);
 
+type ShareMessage = LocalMessage & { knock_share_id?: unknown; knock_share_preview?: unknown };
+
+function getShareId(message: ShareMessage) {
+  const shareId = message.knock_share_id;
+  return typeof shareId === 'string' && shareId === message.id && !message.deleted_at && message.type === 'regular'
+    ? shareId
+    : null;
+}
+
+function getShareCaption(message: ShareMessage) {
+  const { text, knock_share_preview: preview } = message;
+  if (!text || typeof preview !== 'string' || !preview) return text;
+  if (text === preview) return '';
+  const suffix = `\n${preview}`;
+  return text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
+}
+
+function DirectMessageContent(props: React.ComponentProps<typeof MessageContent>) {
+  const value = useMessageContext();
+  const frame = useContext(DirectShareContext);
+  if (!frame || !getShareId(value.message)) return <MessageContent {...props} />;
+
+  // The last line is the preview Stream uses for inboxes, notifications and older clients.
+  const { message, messageContentOrder } = value;
+  const text = getShareCaption(message);
+  const contentOrder = text ? messageContentOrder : messageContentOrder.filter(part => part !== 'text');
+  return (
+    <MessageProvider value={{
+      ...value,
+      message: text === message.text ? message : { ...message, text, i18n: undefined },
+      messageContentOrder: contentOrder,
+      hasInteractiveAccessibilityContent: true,
+    }}>
+      <MessageContent {...props} hidePaddingTop={!contentOrder.length} hidePaddingBottom />
+    </MessageProvider>
+  );
+}
+
 function DirectShareMessage() {
   const { message } = useMessageContext();
   const context = useContext(DirectShareContext);
-  const shareId = (message as typeof message & { knock_share_id?: unknown }).knock_share_id;
-  if (!context || shareId !== message.id || typeof shareId !== 'string' || message.deleted_at || message.type !== 'regular') return null;
+  const shareId = getShareId(message);
+  if (!context || !shareId) return null;
   return <DirectShareBody frame={context} shareId={shareId} />;
 }
 
 function DirectShareBody({ frame, shareId }: { frame: ShareDisplay; shareId: string }) {
   const theme = useTheme();
+  const { isMyMessage } = useMessageContext();
+  const { theme: { semantics } } = useStreamTheme();
+  const textColor = isMyMessage ? semantics.chatTextOutgoing : semantics.chatTextIncoming;
   const result = useQuery({
     queryKey: ['direct-chat-share', frame.id, frame.viewer.type, frame.viewer.id, shareId],
     queryFn: () => chatSharingClient.directShare(frame.id, shareId, frame.viewer),
@@ -38,10 +79,17 @@ function DirectShareBody({ frame, shareId }: { frame: ShareDisplay; shareId: str
     retry: (failureCount, cause) => failureCount < 1 && !(cause instanceof ApiError && cause.status >= 400 && cause.status < 500),
   });
   if (!result.data || result.isError) {
-    return result.isError ? <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>Shared item unavailable</Text> : null;
+    return (
+      <View style={styles.shareStatus}>
+        {!result.isError ? <ActivityIndicator size="small" color={textColor} /> : null}
+        <Text style={[theme.typography.caption, { color: textColor }]}>
+          {result.isError ? 'Shared item unavailable' : 'Loading shared item…'}
+        </Text>
+      </View>
+    );
   }
   const { attachments, payload } = result.data;
-  return <>
+  return <View style={styles.shareBody}>
     {attachments.length ? <ChatAttachmentView
       items={attachments.map(item => ({
         ...item, source: directMediaSource(frame.viewer, frame.id, shareId, item.id),
@@ -53,11 +101,17 @@ function DirectShareBody({ frame, shareId }: { frame: ShareDisplay; shareId: str
       }}
       savingAttachmentId={frame.saving}
     /> : null}
-    <ChatSharedPayload payload={payload} viewer={frame.viewer} scope={{ type: 'direct', conversationId: frame.id }} messageId={shareId} />
-  </>;
+    <ChatSharedPayload
+      payload={payload}
+      viewer={frame.viewer}
+      scope={{ type: 'direct', conversationId: frame.id }}
+      messageId={shareId}
+      messageTextColor={isMyMessage && typeof textColor === 'string' && /^#[\da-f]{6}$/i.test(textColor) ? textColor : undefined}
+    />
+  </View>;
 }
 
-const overrides = { MessageContentBottomView: DirectShareMessage };
+const overrides = { MessageContent: DirectMessageContent, MessageContentBottomView: DirectShareMessage };
 
 export function DirectChatContent({ channel, frame, visible, sharePayload, shareCaption, targetMessageId, onTargetMessageHandled }: {
   channel: Channel;
@@ -234,4 +288,6 @@ function DirectChatComposer({ channel, frame, visible, sharePayload, shareCaptio
 const styles = StyleSheet.create({
   hidden: { display: 'none' },
   error: { paddingHorizontal: 12, paddingBottom: 5 },
+  shareBody: { gap: 6, padding: 4 },
+  shareStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, minHeight: 48 },
 });

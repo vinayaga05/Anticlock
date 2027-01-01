@@ -1,0 +1,61 @@
+{
+  "artwork": "Original AI-assisted illustrations for Knock. Reference links identify the places depicted. No reference photographs are embedded.",
+  "width": 320,
+  "height": 320,
+  "locations": [
+    {
+      "id": "tn-ariyalur",
+      "landmark": "Gangaikonda Cholapuram",
+      "reference": "https://ariyalur.nic.in/tourist-place/gangaikonda-cholapuram/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-ariyalur.20fa2113b21d.webp"
+    },
+    {
+      "id": "tn-chengalpattu",
+      "landmark": "Shore Temple, Mamallapuram",
+      "reference": "https://chengalpattu.nic.in/tourist-place/mamallapuram/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-chengalpattu.f3211f364e95.webp"
+    },
+    {
+      "id": "tn-chennai",
+      "landmark": "Chennai Central railway station",
+      "reference": "https://tnidb.tn.gov.in/media/filer_public/93/ea/93ea15fb-371e-4fbe-8576-a946bb992943/tamil_nadu_vision_1_trillion_report-compressed.pdf#page=91",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-chennai.df9b0e33a64d.webp"
+    },
+    {
+      "id": "tn-coimbatore",
+      "landmark": "Marudhamalai hill temple",
+      "reference": "https://coimbatore.nic.in/tourist-place/arulmigu-subramaniaswamy-temple-maruthamalai/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-coimbatore.f0774edad8c1.webp"
+    },
+    {
+      "id": "tn-cuddalore",
+      "landmark": "Pichavaram mangroves",
+      "reference": "https://cuddalore.nic.in/tourist-place/pichavaram/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-cuddalore.7836095a1805.webp"
+    },
+    {
+      "id": "tn-dharmapuri",
+      "landmark": "Hogenakkal Falls",
+      "reference": "https://dharmapuri.nic.in/tourist-place/hogenakkal-falls/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-dharmapuri.1518b024ef91.webp"
+    },
+    {
+      "id": "tn-kanniyakumari",
+      "landmark": "Vivekananda Rock Memorial",
+      "reference": "https://www.incredibleindia.gov.in/en/tamil-nadu/kanniyakumari/what-to-see-eat-and-do-in-kanyakumari",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-kanniyakumari.b4aa58e383dc.webp"
+    },
+    {
+      "id": "tn-madurai",
+      "landmark": "Meenakshi Temple",
+      "reference": "https://madurai.nic.in/tourist-place/sri-meenakshi-sundareswarar-temple/",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/tn-madurai.8eb29871a1fe.webp"
+    },
+    {
+      "id": "py-puducherry",
+      "landmark": "Puducherry White Town",
+      "reference": "https://www.incredibleindia.gov.in/en/puducherry/puducherry/the-french-quarter",
+      "thumbnailUrl": "https://pub-27960762dc094de6aef7fc922fec002a.r2.dev/catalog/location-artwork/py-puducherry.bdc7abd97702.webp"
+    }
+  ]
+}

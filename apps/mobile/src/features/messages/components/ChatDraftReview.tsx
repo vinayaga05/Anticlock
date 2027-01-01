@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,8 +13,10 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/components/AppIcon';
+import { IconButton } from '@/shared/components/IconButton';
 import { PressableScale } from '@/shared/components/PressableScale';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { palette } from '@/shared/theme/colors';
 import { ChatAudio, ChatVideoPreview } from './ChatAttachmentView';
 import { GroupButton } from './GroupChatUI';
 import type { DraftAttachment } from './GroupComposer';
@@ -46,6 +49,7 @@ export function ChatDraftReview({
   onRetake: (kind: 'photo' | 'video') => void;
 }) {
   const theme = useTheme();
+  const accent = theme.mode === 'dark' ? palette.sky : theme.colors.primary;
   const captureAfterClose = useRef<'photo' | 'video' | undefined>(undefined);
   const [activeId, setActiveId] = useState<string>();
   const file =
@@ -87,16 +91,17 @@ export function ChatDraftReview({
         <SafeAreaProvider>
           <SafeAreaView
             accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
             style={[styles.root, { backgroundColor: theme.colors.background }]}
           >
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={styles.flex}
-            >
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.body}
-              >
+            <View style={[styles.header, { borderColor: theme.colors.border }]}>
+              <IconButton
+                name="x"
+                accessibilityLabel="Cancel"
+                variant="plain"
+                onPress={onClose}
+              />
+              <View style={styles.title}>
                 <Text
                   accessibilityRole="header"
                   style={[
@@ -109,9 +114,33 @@ export function ChatDraftReview({
                     : 'Review album'}
                 </Text>
                 {review.files.length > 1 ? (
+                  <Text
+                    style={[
+                      theme.typography.caption,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {index + 1} of {review.files.length}
+                  </Text>
+                ) : null}
+              </View>
+              {review.captureKind ? (
+                <GroupButton title="Retake" icon="camera" onPress={retake} />
+              ) : null}
+            </View>
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              style={styles.flex}
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.body}
+              >
+                {review.files.length > 1 ? (
                   <ScrollView
                     horizontal
-                    contentContainerStyle={styles.actions}
+                    contentContainerStyle={styles.thumbnails}
+                    showsHorizontalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
                   >
                     {review.files.map(item => {
@@ -129,9 +158,7 @@ export function ChatDraftReview({
                             {
                               borderRadius: theme.radius.md,
                               borderColor:
-                                item === file
-                                  ? theme.colors.primary
-                                  : theme.colors.border,
+                                item === file ? accent : theme.colors.border,
                               backgroundColor: theme.colors.surfaceMuted,
                             },
                           ]}
@@ -147,7 +174,7 @@ export function ChatDraftReview({
                                 kindOf(item) === 'video' ? 'video' : 'clipboard'
                               }
                               size={22}
-                              color={theme.colors.primary}
+                              color={accent}
                             />
                           )}
                         </PressableScale>
@@ -156,8 +183,9 @@ export function ChatDraftReview({
                   </ScrollView>
                 ) : null}
                 <Text
+                  numberOfLines={2}
                   style={[
-                    theme.typography.label,
+                    theme.typography.bodyBold,
                     { color: theme.colors.textPrimary },
                   ]}
                 >
@@ -167,7 +195,11 @@ export function ChatDraftReview({
                   <Image
                     source={{ uri: file.uri }}
                     accessibilityLabel={file.name}
-                    style={styles.preview}
+                    accessibilityIgnoresInvertColors
+                    style={[
+                      styles.preview,
+                      { backgroundColor: theme.colors.surfaceMuted },
+                    ]}
                     resizeMode="contain"
                   />
                 ) : kind === 'video' ? (
@@ -196,13 +228,46 @@ export function ChatDraftReview({
                       durationMs: file.durationMs,
                     }}
                   />
+                ) : (
+                  <View
+                    style={[
+                      styles.document,
+                      { backgroundColor: theme.colors.surfaceMuted },
+                    ]}
+                  >
+                    <AppIcon name="file-text" size={42} color={accent} />
+                  </View>
+                )}
+                {review.files.length > 1 ? (
+                  <View style={styles.actions}>
+                    <View style={styles.flex}>
+                      <GroupButton
+                        title="Move earlier"
+                        icon="chevron-left"
+                        disabled={index === 0}
+                        onPress={() => move(-1)}
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <GroupButton
+                        title="Move later"
+                        icon="chevron-right"
+                        disabled={index === review.files.length - 1}
+                        onPress={() => move(1)}
+                      />
+                    </View>
+                  </View>
                 ) : null}
+              </ScrollView>
+              <View
+                style={[styles.footer, { borderColor: theme.colors.border }]}
+              >
                 {kind === 'image' || kind === 'video' ? (
-                  <>
+                  <View style={styles.captionArea}>
                     <Text
                       style={[
-                        theme.typography.label,
-                        { color: theme.colors.textPrimary },
+                        theme.typography.caption,
+                        { color: theme.colors.textSecondary },
                       ]}
                     >
                       Caption
@@ -234,40 +299,18 @@ export function ChatDraftReview({
                         },
                       ]}
                     />
-                  </>
-                ) : null}
-                {review.files.length > 1 ? (
-                  <View style={styles.actions}>
-                    <GroupButton
-                      title="Move earlier"
-                      icon="chevron-left"
-                      disabled={index === 0}
-                      onPress={() => move(-1)}
-                    />
-                    <GroupButton
-                      title="Move later"
-                      icon="chevron-right"
-                      disabled={index === review.files.length - 1}
-                      onPress={() => move(1)}
-                    />
                   </View>
                 ) : null}
-                <View style={styles.actions}>
-                  <GroupButton title="Cancel" onPress={onClose} />
-                  {review.captureKind ? (
-                    <GroupButton
-                      title="Retake"
-                      icon="camera"
-                      onPress={retake}
-                    />
-                  ) : null}
-                  <GroupButton
-                    title={review.existing ? 'Apply changes' : 'Add to message'}
-                    variant="primary"
-                    onPress={onConfirm}
-                  />
-                </View>
-              </ScrollView>
+                <GroupButton
+                  title={review.existing ? 'Apply changes' : 'Add to message'}
+                  icon="check"
+                  variant="primary"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    onConfirm();
+                  }}
+                />
+              </View>
             </KeyboardAvoidingView>
           </SafeAreaView>
         </SafeAreaProvider>
@@ -279,22 +322,59 @@ export function ChatDraftReview({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
-  body: { gap: 12, padding: 16 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  title: { flex: 1, minWidth: 0 },
+  body: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    gap: 12,
+    padding: 16,
+  },
+  footer: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 8,
   },
-  preview: { height: 238, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  thumbnails: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  preview: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    maxHeight: 420,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  document: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    minHeight: 124,
+  },
   thumbnail: {
-    width: 56,
-    height: 56,
+    width: 60,
+    height: 60,
     borderWidth: 2,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  captionArea: { gap: 4 },
   caption: {
     minHeight: 48,
     maxHeight: 110,

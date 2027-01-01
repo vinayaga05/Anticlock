@@ -1,3 +1,4 @@
+import { BUSINESS_PLANS } from '@anticlock/contracts';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Image, StyleSheet, Text, View } from 'react-native';
@@ -120,6 +121,7 @@ export function ProviderApplicationReviewScreen() {
   const categoryNames =
     (app.categories ?? []).map(c => c.name).join(', ') ||
     app.categoryIds.join(', ');
+  const needsPlan = app.paymentStatus === 'required';
   const canSubmit = SUBMITTABLE.has(app.status) && checklist.complete && !applicationQuery.isFetching;
   const city = !workflow || visibleSchema?.sections.some(section => section.id === 'location')
     ? [values['location.area'], values['location.city']].filter(v => typeof v === 'string' && v).join(', ')
@@ -216,7 +218,7 @@ export function ProviderApplicationReviewScreen() {
             style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}
           >
             {checklist.complete
-              ? 'Ready to submit'
+              ? 'Business details complete'
               : `${checklist.completedCount} of ${checklist.requiredCount} required items done`}
           </Text>
           {checklist.missing.map(item => (
@@ -358,14 +360,19 @@ export function ProviderApplicationReviewScreen() {
                 })
               }
             />
+            {app.businessPlanId && app.paymentStatus === 'verified' ? (
+              <Text style={{ color: theme.colors.success }}>{BUSINESS_PLANS[app.businessPlanId].name} plan · Paid</Text>
+            ) : null}
             <Button
               title={
-                app.status === 'changes_requested'
+                needsPlan ? 'Choose a business plan' : app.status === 'changes_requested'
                   ? 'Resubmit application'
                   : 'Submit application'
               }
               disabled={!canSubmit}
-              onPress={() => void onSubmit()}
+              onPress={() => needsPlan
+                ? navigation.navigate('BusinessPlans', { applicationId: app.id, businessName: app.businessName })
+                : void onSubmit()}
               loading={submit.isPending}
             />
             {!checklist.complete ? (

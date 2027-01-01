@@ -72,7 +72,12 @@ export function ServiceCatalogSearchResults({ query,onGenieQuery }: { query: str
     ],
   }, next=>onGenieQuery?.(next.q ?? ''),Boolean(onGenieQuery));
   if (!normalizedQuery) return null;
-  const withDirectory = (content: React.ReactNode) => <View style={{gap:12}}>{content}<ServiceDirectorySection q={debouncedQuery} /></View>;
+  const withDirectory = (content: React.ReactNode) => (
+    <View style={{ gap: 12 }}>
+      {content}
+      <ServiceDirectorySection q={normalizedQuery} />
+    </View>
+  );
 
   if ((waitingForProviders || doctors.loading) && !resultCount) {
     return withDirectory(<Text style={{ color: theme.colors.textSecondary }}>Searching services…</Text>);

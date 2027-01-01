@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { useAuth } from '@/lib/auth';
 import { CatalogManager } from './CatalogManager';
@@ -12,7 +13,7 @@ export default function ShopCatalogPage() {
   return (
     <AdminShell>
       <div className="page-header">
-        <h1 className="page-title">Shop catalog</h1>
+        <PageTitle icon="layers" tone="amber" title="Shop catalog" />
         <Link className="btn secondary" href="/shop/products">
           <Icon name="arrow-left" /> Product review
         </Link>

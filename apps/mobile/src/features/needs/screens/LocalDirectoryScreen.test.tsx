@@ -1,6 +1,16 @@
 jest.mock('@/features/services/components/ProviderGoogle', () => ({
   useDirectoryGoogle: () => null,
-  LiveDirectoryCard: ({children}: any) => children(null),
+  LiveDirectoryCard: ({children}: any) => children(mockLiveDetails()),
+}));
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
+jest.mock('@/features/business-profile/businessLocation', () => ({
+  locateBusinessViewer: jest.fn(),
+}));
+jest.mock('@/features/provider-onboarding/utils/deviceLocation', () => ({
+  readCurrentPosition: jest.fn(),
+}));
+jest.mock('@/shared/api/serviceDirectory', () => ({
+  useDirectoryAreas: () => ({}),
 }));
 jest.mock('react-native-maps',()=>({__esModule:true,default:'native-map',Marker:'map-marker',PROVIDER_GOOGLE:'google'}));
 import React from 'react';
@@ -21,6 +31,7 @@ import { ProviderCardLayout } from '@/features/services/components/ProviderCard'
 import { BusinessProfileHeader } from '@/features/business-profile/components/BusinessProfileHeader';
 
 const mockNavigate = jest.fn();
+const mockLiveDetails = jest.fn();
 const mockGoBack = jest.fn();
 jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => true,
@@ -100,14 +111,22 @@ const mockListings: DirectoryListing[] = [
 ];
 
 const mockFetchNextPage = jest.fn();
+const mockRefetch = jest.fn();
 const mockPracticeAvailability = jest.fn(() => ({ data: true }));
-const mockReadDirectory = jest.fn((_: unknown) => ({
+const directoryResult = {
   data: { pages: [{ data: mockListings }] },
+  isError: false,
+  isFetching: false,
   isRefetching: false,
   isFetchingNextPage: false,
+  isFetchNextPageError: false,
   hasNextPage: true,
   fetchNextPage: mockFetchNextPage,
-}));
+  refetch: mockRefetch,
+};
+const mockReadDirectory = jest.fn<Partial<typeof directoryResult>, [unknown]>(
+  () => directoryResult,
+);
 
 jest.mock('@/shared/api/localDirectory', () => ({
   useDirectoryPracticeAvailability: () => mockPracticeAvailability(),
@@ -142,13 +161,18 @@ jest.mock('@/shared/components/SearchBar', () => ({
 jest.mock('@/shared/components/FilterPills', () => ({
   FilterPills: 'directory-pills',
 }));
-jest.mock('@/shared/components/EmptyState', () => ({
-  EmptyState: 'directory-empty',
+jest.mock('@/shared/components/DirectoryFeedback', () => ({
+  DirectoryFeedback: 'directory-feedback',
+}));
+jest.mock('@/shared/components/PaginationLoader', () => ({
+  PaginationLoader: 'pagination-loader',
 }));
 
 let tree: Renderer.ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLiveDetails.mockReset();
+  mockReadDirectory.mockReturnValue(directoryResult);
   Renderer.act(() => {
     tree = Renderer.create(<LocalDirectoryScreen />);
   });
@@ -162,6 +186,15 @@ function button(title: string) {
   return tree.root
     .findAllByType('directory-button' as any)
     .find(node => node.props.title === title)!;
+}
+
+function updateDirectoryResult(state: Partial<typeof directoryResult>) {
+  mockReadDirectory.mockReturnValue({ ...directoryResult, ...state });
+  Renderer.act(() => tree.update(<LocalDirectoryScreen />));
+}
+
+function directoryFeedback() {
+  return tree.root.findByType('directory-feedback' as any).props;
 }
 
 test('shows the directory without a Doctors filter when practices are unavailable', () => {
@@ -179,6 +212,54 @@ test('shows the directory without a Doctors filter when practices are unavailabl
   } finally {
     mockPracticeAvailability.mockReturnValue({ data: true });
   }
+});
+
+test('picker changes only the directory location draft until filters are applied', () => {
+  Renderer.act(() => button('District, ward and category').props.onPress());
+  Renderer.act(() => button('Location').props.onPress());
+  const picker = tree.root.findByType('location-picker' as any);
+  Renderer.act(() => picker.props.onSelect({
+    id: 'chennai-ward-54', name: 'Ward 54', district: 'Chennai', kind: 'ward', ward: '1053', source: 'manual',
+  }));
+  expect(mockReadDirectory).toHaveBeenLastCalledWith(expect.objectContaining({ district: '', ward: '' }));
+  expect(button('Chennai · Ward 1053')).toBeDefined();
+  Renderer.act(() => button('Apply filters').props.onPress());
+  expect(mockReadDirectory).toHaveBeenLastCalledWith(expect.objectContaining({ district: 'Chennai', ward: '1053' }));
+});
+
+test('native Back leaves the location picker with the directory filter draft intact', () => {
+  Renderer.act(() => button('District, ward and category').props.onPress());
+  const category = () => tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === 'Category')!;
+  Renderer.act(() => category().props.onChangeText('Food and drink'));
+  Renderer.act(() => button('Location').props.onPress());
+  Renderer.act(() => tree.root.findByType(Modal).props.onRequestClose());
+
+  expect(category().props.value).toBe('Food and drink');
+  expect(button('Location')).toBeDefined();
+  expect(mockReadDirectory).toHaveBeenLastCalledWith(expect.objectContaining({ district: '', ward: '', category: '' }));
+});
+
+test('shows the matched practice photo and review count on the card before a tap', () => {
+  const photo = { src: 'https://example.test/practice.jpg', authorAttributions: [] };
+  mockLiveDetails.mockReturnValue({ photo, rating: 4.2, userRatingCount: 19 });
+  const onPress = jest.fn();
+  Renderer.act(() => {
+    tree.update(<DirectoryDoctorCard listing={{ ...mockListings[0], latitude: 13, longitude: 80 }} onPress={onPress} />);
+  });
+  expect(tree.root.findByType(ProviderCardLayout).props.media.props.directoryPhoto).toEqual(photo);
+  expect(JSON.stringify(tree.toJSON())).toContain('4.2 ★ · 19 reviews');
+  expect(onPress).not.toHaveBeenCalled();
+});
+
+test.each([
+  [null, 'doctor-photo-placeholder'],
+  ['Nursing home', 'hospital-photo-placeholder'],
+])('shows a healthcare image placeholder for a compact listing with specialty %s', (subcategory, placeholder) => {
+  mockLiveDetails.mockReturnValue(null);
+  Renderer.act(() => {
+    tree.update(<DirectoryDoctorCard listing={{ ...mockListings[0], subcategory }} compact onPress={jest.fn()} />);
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain(placeholder);
 });
 
 test.each(['Chennai', 'Not specified'])(
@@ -225,7 +306,7 @@ test.each(['Chennai', 'Not specified'])(
     expect(text()).toEqual(
       expect.arrayContaining([
         'Unverified',
-        'TNMC 123456',
+        'TNMC 123456 · MBBS',
         'M.B.B.S., MEDICAL UNIVERSITY 2023',
         'Registered address district',
         district,
@@ -265,14 +346,10 @@ test('filters and pages the database directory by service and location', () => {
     tree.root.findByType('directory-pills' as any).props.onChange('practice'),
   );
   Renderer.act(() => button('District, ward and category').props.onPress());
-  const field = (label: string) =>
-    tree.root
-      .findAllByType(TextInput)
-      .find(node => node.props.accessibilityLabel === label)!;
-  Renderer.act(() => field('District').props.onChangeText(' Chennai '));
-  Renderer.act(() =>
-    field('Ward number or LGD code').props.onChangeText('179'),
-  );
+  Renderer.act(() => button('Location').props.onPress());
+  Renderer.act(() => tree.root.findByType('location-picker' as any).props.onSelect({
+    id: 'chennai-ward-179', name: 'Ward 179', district: 'Chennai', kind: 'ward', ward: '179', source: 'manual',
+  }));
   Renderer.act(() => button('Apply filters').props.onPress());
   expect(mockReadDirectory).toHaveBeenLastCalledWith({
     q: 'example',
@@ -282,8 +359,82 @@ test('filters and pages the database directory by service and location', () => {
     category: '',
   });
   expect(tree.root.findByType(FlatList).props.data).toEqual(mockListings);
-  Renderer.act(() => button('Load more').props.onPress());
+  Renderer.act(() => tree.root.findByType(FlatList).props.onEndReached());
   expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
+  expect(mockFetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+});
+
+test('shows pagination progress and retries a failed page only on demand', () => {
+  const list = () => tree.root.findByType(FlatList);
+  const reachEnd = () => Renderer.act(() => list().props.onEndReached());
+
+  reachEnd();
+  updateDirectoryResult({ isFetching: true, isFetchingNextPage: true });
+  expect(tree.root.findByType('pagination-loader' as any).props.label).toBe(
+    'Loading more listings…',
+  );
+  expect(list().props.data).toEqual(mockListings);
+  reachEnd();
+  expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
+
+  updateDirectoryResult({ isFetchNextPageError: true });
+  expect(tree.root.findAllByType('pagination-loader' as any)).toHaveLength(0);
+  expect(directoryFeedback()).toMatchObject({
+    kind: 'error',
+    compact: true,
+    title: 'More listings couldn’t be loaded',
+    actionLabel: 'Retry',
+  });
+  expect(list().props.data).toEqual(mockListings);
+  reachEnd();
+  expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
+  Renderer.act(() => directoryFeedback().onAction());
+  expect(mockFetchNextPage).toHaveBeenCalledTimes(2);
+  expect(mockFetchNextPage).toHaveBeenLastCalledWith({ cancelRefetch: false });
+
+  updateDirectoryResult({ hasNextPage: false });
+  reachEnd();
+  expect(mockFetchNextPage).toHaveBeenCalledTimes(2);
+  expect(list().props.ListFooterComponent).toBeNull();
+});
+
+test('offers an initial directory retry when no listings could be loaded', () => {
+  updateDirectoryResult({ data: undefined, isError: true, hasNextPage: false });
+  expect(directoryFeedback()).toMatchObject({
+    kind: 'error',
+    title: 'The directory couldn’t be loaded',
+    actionLabel: 'Retry',
+  });
+  Renderer.act(() => directoryFeedback().onAction());
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(mockFetchNextPage).not.toHaveBeenCalled();
+});
+
+test('offers to reset the directory when an active search has no matches', () => {
+  updateDirectoryResult({ data: { pages: [{ data: [] }] }, hasNextPage: false });
+  expect(directoryFeedback()).toMatchObject({
+    kind: 'empty',
+    title: 'No listings available yet',
+    actionLabel: undefined,
+  });
+
+  Renderer.act(() => {
+    tree.root.findByType('directory-search' as any).props.onChangeText('example');
+    tree.root.findByType('directory-pills' as any).props.onChange('practice');
+  });
+  expect(directoryFeedback()).toMatchObject({
+    kind: 'empty',
+    title: 'No listings match yet',
+    actionLabel: 'Browse all listings',
+  });
+  Renderer.act(() => directoryFeedback().onAction());
+  expect(mockReadDirectory).toHaveBeenLastCalledWith({
+    q: '',
+    kind: undefined,
+    district: '',
+    ward: '',
+    category: '',
+  });
 });
 
 test('opens contact actions and separate licensed sources without showing a booking action', () => {
@@ -368,11 +519,9 @@ test('business listings retain their own details without doctor badges', () => {
     { ...mockListings[0], kind: 'business' as const, name: 'Example shop' },
   ];
   mockReadDirectory.mockReturnValueOnce({
+    ...directoryResult,
     data: { pages: [{ data: rows }] },
-    isRefetching: false,
-    isFetchingNextPage: false,
     hasNextPage: false,
-    fetchNextPage: mockFetchNextPage,
   });
   Renderer.act(() => tree.update(<LocalDirectoryScreen />));
   const card = tree.root

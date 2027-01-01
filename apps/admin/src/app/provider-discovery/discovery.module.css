@@ -1,23 +1,19 @@
 .workspace {
-  --discovery-blue-50: #f0f5fc;
-  --discovery-blue-100: #e3ecf8;
-  --discovery-blue-800: #214c7b;
-  --discovery-teal-50: #edf7f4;
-  --discovery-teal-700: #246653;
-  --discovery-amber-50: #fff7e7;
-  --discovery-amber-700: #8a5c16;
+  --discovery-blue-50: var(--accent-soft);
+  --discovery-blue-100: var(--line);
+  --discovery-blue-800: var(--accent);
   --profile-tint: var(--discovery-blue-50);
   --profile-ink: var(--discovery-blue-800);
-  --positive-bg: var(--discovery-teal-50);
-  --positive-ink: var(--discovery-teal-700);
-  --warning-bg: var(--discovery-amber-50);
-  --warning-ink: var(--discovery-amber-700);
+  --positive-bg: var(--success-soft);
+  --positive-ink: var(--success);
+  --warning-bg: var(--warning-soft);
+  --warning-ink: var(--warning);
   color: var(--ink);
   max-width: 1320px;
   margin: 0 auto;
   min-width: 0;
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: .9rem;
+  line-height: 1.55;
 }
 .workspace *,
 .workspace *::before,
@@ -31,18 +27,18 @@
   line-height: 1.25;
 }
 .workspace h1 {
-  font-size: clamp(28px, 3vw, 36px);
-  font-weight: 600;
-  letter-spacing: -0.8px;
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: -.045em;
 }
 .workspace h2 {
-  font-size: 21px;
-  font-weight: 600;
-  letter-spacing: -0.3px;
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: -.025em;
 }
 .workspace h3 {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 650;
 }
 .workspace :is(button, input, select, textarea) {
   font: inherit;
@@ -89,10 +85,12 @@
   gap: 20px;
   padding: 4px 0 28px;
 }
-.pageHeading h1 {
-  margin: 9px 0 9px;
-}
-.pageHeading > div > p:last-child {
+.discoveryTitle { min-width: 0; }
+.discoveryRegion {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0 55px;
   color: var(--muted);
 }
 .discoveryNavigation {
@@ -104,12 +102,8 @@
 .eyebrow {
   color: var(--profile-ink);
   font-size: 11px;
-  letter-spacing: 1.7px;
-  font-weight: 600;
-}
-.eyebrow span {
-  margin: 0 7px;
-  color: var(--muted);
+  letter-spacing: .07em;
+  font-weight: 700;
 }
 .secondaryButton,
 .primaryButton {
@@ -142,10 +136,11 @@
 }
 .summaryStrip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
   margin-bottom: 28px;
   padding: 22px 8px;
 }
@@ -170,13 +165,17 @@
   color: var(--profile-ink);
   border-radius: 11px;
 }
+.stat:nth-child(2) .statIcon { background: var(--warning-bg); color: var(--warning-ink); }
+.stat:nth-child(3) .statIcon { background: var(--positive-bg); color: var(--positive-ink); }
+.stat:nth-child(4) .statIcon { background: #f1edfc; color: #6844aa; }
 .stat > div {
   display: grid;
 }
 .stat strong {
-  font-size: 25px;
-  font-weight: 600;
+  font-size: clamp(1.15rem, 2vw, 1.55rem);
+  font-weight: 700;
   line-height: 1.25;
+  letter-spacing: -.035em;
   font-variant-numeric: tabular-nums;
 }
 .stat > div > span {
@@ -187,8 +186,9 @@
 .directory {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 26px;
+  border-radius: var(--radius);
+  padding: clamp(16px, 2vw, 26px);
+  box-shadow: var(--shadow-sm);
 }
 .directoryHeading {
   display: flex;
@@ -330,15 +330,18 @@
   flex-direction: column;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   padding: 21px 22px 0;
   color: var(--ink);
   background: var(--surface);
-  transition: border-color 150ms, box-shadow 150ms;
 }
-.providerCard:hover {
+.providerCard:hover,
+.providerCard:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 7%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .providerCard { transition: border-color var(--ease-out), box-shadow var(--ease-out); }
 }
 .cardTop {
   display: flex;
@@ -349,8 +352,8 @@
 .avatar {
   display: grid;
   place-items: center;
-  width: 58px;
-  height: 62px;
+  width: 54px;
+  height: 54px;
   flex: none;
   border-radius: 9px;
   color: var(--profile-ink);
@@ -365,7 +368,7 @@
   min-width: 0;
 }
 .cardIdentity h3 {
-  font-size: 18px;
+  font-size: 1rem;
   line-height: 1.35;
   letter-spacing: -0.2px;
 }
@@ -538,8 +541,8 @@
   justify-content: center;
   min-height: 375px;
   border: 1px solid var(--discovery-blue-100);
-  border-radius: 14px;
-  background: var(--discovery-blue-100);
+  border-radius: var(--radius);
+  background: radial-gradient(ellipse at center, var(--surface), var(--profile-tint));
   overflow: hidden;
 }
 .portraitMonogram {
@@ -565,7 +568,7 @@
   background: #d9edf4;
 }
 .googlePhotosPanel { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--discovery-blue-100); }
-.googlePhotosHeading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.googlePhotosHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .googlePhotosHeading h3 { margin: 3px 0 0; font-size: 20px; }
 .googlePlaceDetails { margin-top: 10px; }
 .googlePlaceFacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 0; }
@@ -587,10 +590,11 @@
   color: var(--profile-ink);
 }
 .profileSummary {
-  background: var(--profile-tint);
+  background: var(--surface);
   border: 1px solid var(--discovery-blue-100);
-  padding: 32px;
-  border-radius: 14px;
+  padding: clamp(18px, 2.5vw, 32px);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
 }
 .profileSummary h1 {
   font-size: clamp(27px, 2.5vw, 34px);
@@ -653,8 +657,8 @@
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 50%;
-  background: var(--surface);
+  border-radius: 8px;
+  background: var(--profile-tint);
   color: var(--profile-ink);
 }
 .fact dt {
@@ -708,8 +712,9 @@
 .reviewPanel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   min-width: 0;
+  box-shadow: var(--shadow-sm);
 }
 .detailTabs {
   display: flex;
@@ -1072,9 +1077,6 @@
   .discoveryNavigation {
     justify-content: flex-start;
     margin-top: 18px;
-  }
-  .pageHeading > div > p:last-child {
-    font-size: 14px;
   }
   .summaryStrip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

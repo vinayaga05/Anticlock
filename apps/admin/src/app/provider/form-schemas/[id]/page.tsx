@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import type { FormFieldDefinition, ProviderFormSchema, ServiceCategory } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -85,7 +86,7 @@ export default function ProviderFormSchemaEditorPage() {
         if (schema && canWrite && draft && !save.isPending) save.mutate(schema);
       }}>
         <header className="page-header">
-          <h1 className="page-title">{title ?? 'Listing fields'}</h1>
+          <PageTitle icon="layers" tone="violet" title={title ?? 'Listing fields'} />
           {schema && canWrite && <button className="btn primary" type="submit" disabled={!draft || save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</button>}
         </header>
         {!canRead && <p className="notice" role="status">Your role cannot view listing fields.</p>}

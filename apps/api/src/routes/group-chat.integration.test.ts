@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
 import {
+  CHAT_VOICE_WAVEFORM_BARS,
+  chatAttachmentSchema,
   decodeMessageReactionEmoji,
   encodeMessageReactionEmoji,
   groupMessageReactionSummarySchema,
@@ -14,6 +16,29 @@ import { Hono } from 'hono';
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL);
 if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+function voiceFixture() {
+  const sampleRate = 8_000;
+  const samples = sampleRate * 2;
+  const bytes = Buffer.alloc(44 + samples * 2);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20); // PCM
+  bytes.writeUInt16LE(1, 22); // Mono
+  bytes.writeUInt32LE(sampleRate, 24);
+  bytes.writeUInt32LE(sampleRate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(samples * 2, 40);
+  for (let sample = 0; sample < samples; sample++) {
+    const amplitude = sample < sampleRate ? 2_000 : 12_000;
+    bytes.writeInt16LE(sample % 20 < 10 ? amplitude : -amplitude, 44 + sample * 2);
+  }
+  return new File([bytes], 'voice-note.wav', { type: 'audio/wav' });
+}
 
 test('group reaction contracts accept legacy IDs and complete Unicode emoji sequences', () => {
   for (const emoji of ['🚀', '👍🏽', '🧑🏾‍🚀', '🏳️‍🌈', '🇮🇳', '#️⃣']) {
@@ -83,6 +108,8 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
     await sql`INSERT INTO mobile_auth_sessions(id, user_id, expires_at) VALUES (${session}, ${id}, now() + interval '1 hour')`;
     tokens.set(id, await signToken({ sub: id, sid: session, name: 'Knock QA', email: '', roles: [], kind: 'mobile' }));
   }
+  const peerAvatarUrl = 'https://example.test/reader.png';
+  await sql`UPDATE mobile_users SET avatar_url = ${peerAvatarUrl} WHERE id = ${peer}`;
   await sql`INSERT INTO providers(id, mobile_user_id, name) VALUES (${business.id}, ${owner}, 'Knock QA Store')`;
   await sql`INSERT INTO provider_memberships(provider_id, mobile_user_id, role) VALUES (${business.id}, ${owner}, 'owner'), (${business.id}, ${outsider}, 'content_creator')`;
   await sql`INSERT INTO profile_follows(follower_profile_id, follower_profile_type, followed_profile_id, followed_profile_type, status, accepted_at)
@@ -139,8 +166,8 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
     Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=', 'base64'),
   ], 'album.png', { type: 'image/png' });
   const albumRequest = { uploadId: randomUUID(), viewerProfile: profile(owner), name: albumFile.name, mimeType: albumFile.type, size: albumFile.size, kind: 'image' };
-  const allocateUpload = () => data(app.request('/v1/messages/sharing/uploads', {
-    method: 'POST', headers: { ...auth(owner), 'Content-Type': 'application/json' }, body: JSON.stringify(albumRequest),
+  const allocateUpload = (input = albumRequest) => data(app.request('/v1/messages/sharing/uploads', {
+    method: 'POST', headers: { ...auth(owner), 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   }));
   const albumUpload = await allocateUpload();
   assert.deepEqual(await allocateUpload(), albumUpload, 'retry reserves the same staged file');
@@ -151,9 +178,26 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   await data(app.request(uploadPath, { method: 'PUT', headers: auth(outsider), body: uploadBody }), 403);
   const albumPart = (await data(app.request(uploadPath, { method: 'PUT', headers: auth(owner), body: uploadBody }))).attachment;
   assert.equal((await allocateUpload()).attachment.id, albumPart.id, 'finalized upload can be recovered without transferring bytes again');
+  const voiceFile = voiceFixture();
+  const voiceUpload = await allocateUpload({
+    ...albumRequest, uploadId: randomUUID(), name: voiceFile.name,
+    mimeType: voiceFile.type, size: voiceFile.size, kind: 'voice_note',
+  });
+  const voiceBody = new FormData();
+  voiceBody.set('file', voiceFile);
+  const voicePart = chatAttachmentSchema.parse((await data(app.request(
+    `/v1/messages/sharing/uploads/${voiceUpload.id}/content?profileId=${owner}&profileType=personal`,
+    { method: 'PUT', headers: auth(owner), body: voiceBody },
+  ))).attachment);
+  assert.equal(voicePart.kind, 'voice_note');
+  const waveform = voicePart.waveform;
+  assert.ok(waveform && waveform.length <= CHAT_VOICE_WAVEFORM_BARS, 'upload returns a bounded waveform');
+  const split = Math.floor(waveform.length / 2);
+  assert.ok(split > 0 && Math.max(...waveform.slice(0, split)) < Math.min(...waveform.slice(split)),
+    'the louder half of the real sample produces taller waveform bars');
   const creation = draft('Private workshop');
   Object.assign(creation.message, {
-    attachmentIds: [albumPart.id, attachment.id], attachmentCaptions: { [albumPart.id]: 'First group photo' },
+    attachmentIds: [albumPart.id, attachment.id, voicePart.id], attachmentCaptions: { [albumPart.id]: 'First group photo' },
   });
   const createPayload = { ...creation, photoId: photo.id };
   const [first, retry] = await Promise.all([data(post(owner, '', createPayload)), data(post(owner, '', createPayload))]);
@@ -163,13 +207,23 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   assert.equal(first.group.members.length, 2);
   assert.equal(first.group.pendingInvites.length, 1);
   assert.equal(first.group.photo.id, photo.id);
-  assert.deepEqual(first.message.attachments.map((file: { id: string }) => file.id), [albumPart.id, attachment.id]);
+  assert.deepEqual(first.message.attachments.map((file: { id: string }) => file.id), [albumPart.id, attachment.id, voicePart.id]);
   assert.equal(first.message.attachments[0].caption, 'First group photo');
   const id = '/' + first.group.id;
   const groupId = first.group.id as string;
+  const readerPath = (messageId: string) => id + '/messages/' + messageId + '/readers';
+  const peerReader = { ...profile(peer), displayName: 'Knock test 1', handle: null, avatarUrl: peerAvatarUrl };
+  const inviteeReader = { ...profile(invitee), displayName: 'Knock test 2', handle: null, avatarUrl: null };
+  assert.deepEqual(await data(get(owner, readerPath(first.message.id))), { readers: [] });
+  await data(get(peer, readerPath(first.message.id)), 404);
+  await data(get(invitee, readerPath(first.message.id)), 404);
+  await data(get(outsider, readerPath(first.message.id), profile(owner)), 403);
   const notifications = await sql`SELECT mobile_user_id, data FROM notifications WHERE data->>'conversationId' = ${groupId}`;
   assert.deepEqual(notifications.map(row => row.mobile_user_id), [peer], 'only the active non-sender is queued');
-  assert.equal((await data(get(peer, id + '/messages'))).messages[0].id, first.message.id);
+  const memberMessage = (await data(get(peer, id + '/messages'))).messages[0];
+  assert.equal(memberMessage.id, first.message.id);
+  assert.deepEqual(chatAttachmentSchema.parse(memberMessage.attachments[2]).waveform, waveform,
+    'the stored waveform is returned unchanged to another authorized member');
   assert.equal((await data(get(peer, id + '/shared'))).items[0].attachments[0].id, albumPart.id);
   await data(get(invitee, id + '/shared'), 404);
   const albumBytes = await get(peer, id + '/media/' + albumPart.id);
@@ -247,6 +301,7 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   assert.equal(joined.joinedSequence, 2);
   await data(react(invitee, id, first.message.id, 'like'), 404);
   await data(react(invitee, id, joined.messages[0].id, 'like'), 404);
+  await data(get(invitee, readerPath(joined.messages[0].id)), 404);
   assert.deepEqual((await data(get(invitee, id + '/reactions', profile(invitee), reactionQuery + '&messageId=' + joined.messages[0].id))).reactions, {});
   assert.equal((await get(invitee, id + '/media/' + photo.id)).status, 200);
   assert.equal((await get(invitee, id + '/media/' + attachment.id)).status, 404);
@@ -271,11 +326,31 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
 
   const second = await data(post(owner, '', draft('Other group, same people')));
   assert.notEqual(second.group.id, first.group.id);
+  await data(get(owner, readerPath(second.message.id)), 404);
   await data(react(peer, id, second.message.id, 'wow'), 404);
   assert.deepEqual((await data(get(peer, id + '/reactions', profile(peer), '&messageId=' + second.message.id))).reactions, {});
   const newer = await send(owner, 'Newer message');
   assert.equal((await data(post(peer, id + '/read', { sequence: first.message.sequence }))).unreadCount, 2);
+  const receipt = get(owner, readerPath(first.message.id));
+  assert.equal((await receipt).headers.get('Cache-Control'), 'private, no-store');
+  const firstReadAt = (await data(receipt)).readers[0].readAt;
+  assert.equal(new Date(firstReadAt).toISOString(), firstReadAt);
+  const firstReader = { ...peerReader, readAt: firstReadAt };
+  assert.deepEqual(await data(get(owner, readerPath(sent.message.id))), { readers: [] });
   assert.equal((await data(post(peer, id + '/read', { sequence: sent.message.sequence }))).unreadCount, 1);
+  const sentReaders = (await data(get(owner, readerPath(sent.message.id)))).readers;
+  const sentReadAt = sentReaders[0].readAt;
+  assert.equal(new Date(sentReadAt).toISOString(), sentReadAt);
+  assert.deepEqual(sentReaders, [{ ...peerReader, readAt: sentReadAt }]);
+  assert.ok(Date.parse(sentReadAt) >= Date.parse(firstReadAt));
+  assert.deepEqual(await data(get(owner, readerPath(newer.message.id))), { readers: [] });
+  await data(post(invitee, id + '/read', { sequence: newer.message.sequence }));
+  assert.deepEqual(await data(get(owner, readerPath(first.message.id))), { readers: [firstReader] },
+    'reading later messages does not expose a receipt outside the reader’s membership interval');
+  await sql`INSERT INTO profile_blocks(blocker_profile_id, blocker_profile_type, blocked_profile_id, blocked_profile_type)
+    VALUES (${peer}, 'personal', ${owner}, 'personal')`;
+  assert.deepEqual(await data(get(owner, readerPath(first.message.id))), { readers: [] });
+  await sql`DELETE FROM profile_blocks WHERE blocker_profile_id = ${peer} AND blocked_profile_id = ${owner}`;
   await data(post(peer, id + '/read', { sequence: newer.message.sequence + 1 }), 409);
   assert.equal((await data(get(peer, '/unread'))).unreadCount, 2, 'the concurrent later message and the other group remain unread');
 
@@ -290,6 +365,8 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   const racingSequence = raced.status === 200 ? (await raced.json()).message.sequence : null;
   if (racingSequence !== null) assert.ok(racingSequence <= latestInterval!.leave_sequence);
   assert.equal((await data(get(peer, '/unread'))).unreadCount, 1);
+  assert.deepEqual(await data(get(owner, readerPath(first.message.id))), { readers: [firstReader] },
+    'receipts from the original audience are retained after someone leaves');
   await data(get(peer, id + '/messages'), 404);
   await data(react(peer, id, sent.message.id, 'thanks'), 404);
   assert.equal((await get(peer, id + '/media/' + attachment.id)).status, 404);
@@ -300,6 +377,12 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   const rejoined = await data(get(peer, id + '/messages', profile(peer), '&after=0'));
   assert.ok(rejoined.joinedSequence > newer.message.sequence);
   assert.ok(rejoined.messages.every((message: { sequence: number }) => message.sequence >= rejoined.joinedSequence));
+  assert.deepEqual(await data(get(owner, readerPath(first.message.id))), { readers: [firstReader] },
+    'a reader who rejoins is only listed once for an earlier message');
+  const newerReaders = (await data(get(owner, readerPath(newer.message.id)))).readers;
+  assert.equal(new Date(newerReaders[0].readAt).toISOString(), newerReaders[0].readAt);
+  assert.deepEqual(newerReaders.map(({ readAt, ...profile }: typeof inviteeReader & { readAt?: string }) => profile), [inviteeReader],
+    'the initial read cursor of a new membership does not make an older message read');
   assert.equal((await get(peer, id + '/media/' + attachment.id)).status, 404);
   assert.deepEqual(await groupNotificationDataForViewer(peer, obsoleteNotification!.data), { kind: 'group_unavailable' });
   await data(management(peer, { action: 'report', reason: 'spam' }));
@@ -314,6 +397,7 @@ test('private group lifecycle, membership boundaries, concurrency, attachments, 
   await data(management(peer, { action: 'leave' }));
   await data(management(invitee, { action: 'leave' }));
   await data(get(owner, id), 404);
+  await data(get(owner, readerPath(first.message.id)), 404);
   assert.deepEqual((await data(get(winner))).requests, []);
   const [archived] = await sql`SELECT status FROM group_conversations WHERE id = ${groupId}`;
   assert.equal(archived!.status, 'archived');

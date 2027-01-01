@@ -1,3 +1,4 @@
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Button } from '@/shared/components/Button';

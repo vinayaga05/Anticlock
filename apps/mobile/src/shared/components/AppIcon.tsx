@@ -1,6 +1,7 @@
 import React from 'react';
 import { LucideProps } from 'lucide-react-native';
 import {
+  Hash,
   Hotel,
   BedDouble,
   Utensils,
@@ -56,6 +57,7 @@ import {
   Lightbulb,
   Lock,
   MapPin,
+  Map as MapGlyph,
   MessageCircle,
   Mic,
   Minus,
@@ -113,6 +115,9 @@ import {
   TriangleAlert,
   MicOff,
   ArrowLeftRight,
+  ArrowDownUp,
+  IndianRupee,
+  Tag,
   BriefcaseBusiness,
   CircleCheck,
   Eye,
@@ -124,6 +129,7 @@ import {
 } from 'lucide-react-native';
 
 export const iconMap = {
+  hash: Hash,
   home: Home,
   reels: Clapperboard,
   clapperboard: Clapperboard,
@@ -182,6 +188,7 @@ export const iconMap = {
   'calendar-x': CalendarX,
   location: MapPin,
   'map-pin': MapPin,
+  map: MapGlyph,
   video: Video,
   phone: Phone,
   'home-visit': Home,
@@ -287,6 +294,9 @@ export const iconMap = {
   alert: TriangleAlert,
   'mic-off': MicOff,
   switch: ArrowLeftRight,
+  'arrow-down-up': ArrowDownUp,
+  'indian-rupee': IndianRupee,
+  tag: Tag,
   briefcase: BriefcaseBusiness,
   'circle-check': CircleCheck,
   eye: Eye,

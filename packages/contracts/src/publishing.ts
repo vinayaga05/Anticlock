@@ -252,6 +252,8 @@ export type ClipMusicAttribution = z.infer<typeof ClipMusicAttributionSchema>;
  */
 export const MusicTrackSchema = z.object({
   id: z.string(),
+  /** Uses in public, published Clips in the last seven days. Absent on older servers. */
+  weeklyClipCount: z.number().int().nonnegative().optional(),
   title: z.string(),
   artist: z.string().nullable(),
   durationMs: z.number().int().positive(),

@@ -1,10 +1,11 @@
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { chatSharePreview, type ChatContentShareItem, type ChatMessageInput, type ChatSharePayload, type GroupProfileRef } from '@anticlock/contracts';
 import { requireShareablePost } from '../content/ContentPublishingService.js';
 import { db } from '../db/client.js';
-import { mobileUserBlocks } from '../db/schema.js';
+import { mobileUserBlocks, profileBlocks } from '../db/schema.js';
 import { ApiError } from '../lib/httpError.js';
-import { getProfilePrivacy, profilesAreBlocked } from '../social/ProfileFollowService.js';
+import { publisherKey } from '../publishing/publisher.js';
+import { getProfilePrivacy } from '../social/ProfileFollowService.js';
 
 type Reader = Pick<typeof db, 'select'>;
 export type ChatParticipant = { profile: GroupProfileRef; userId: string };
@@ -16,17 +17,46 @@ function contentItem(payload?: ChatSharePayload | null): ChatContentShareItem | 
 }
 
 export async function participantsAreBlocked(executor: Reader, left: ChatParticipant, right: ChatParticipant) {
-  if (await profilesAreBlocked(left.profile, right.profile, executor)) return true;
-  const blocksTarget = (blocker: ChatParticipant, target: ChatParticipant) => and(
-    eq(mobileUserBlocks.blockerMobileUserId, blocker.userId),
-    or(
-      eq(mobileUserBlocks.blockedMobileUserId, target.userId),
-      target.profile.type === 'business' ? eq(mobileUserBlocks.blockedProviderId, target.profile.id) : undefined,
-    ),
-  );
-  const [block] = await executor.select({ id: mobileUserBlocks.id }).from(mobileUserBlocks)
-    .where(or(blocksTarget(left, right), blocksTarget(right, left))).limit(1);
-  return Boolean(block);
+  return (await visibleChatParticipants(executor, left, [right])).length === 0;
+}
+
+/** Filter a chat audience with the same profile and account blocks in both directions. */
+export async function visibleChatParticipants<T extends ChatParticipant>(executor: Reader, viewer: ChatParticipant, candidates: readonly T[]): Promise<T[]> {
+  if (!candidates.length) return [];
+  const profiles = candidates.map(candidate => candidate.profile.id);
+  const accounts = candidates.map(candidate => candidate.userId);
+  const businesses = candidates.filter(candidate => candidate.profile.type === 'business').map(candidate => candidate.profile.id);
+  const [profileRows, accountRows] = await Promise.all([
+    executor.select().from(profileBlocks).where(or(
+      and(eq(profileBlocks.blockerProfileId, viewer.profile.id), eq(profileBlocks.blockerProfileType, viewer.profile.type),
+        inArray(profileBlocks.blockedProfileId, profiles)),
+      and(eq(profileBlocks.blockedProfileId, viewer.profile.id), eq(profileBlocks.blockedProfileType, viewer.profile.type),
+        inArray(profileBlocks.blockerProfileId, profiles)),
+    )),
+    executor.select().from(mobileUserBlocks).where(or(
+      and(eq(mobileUserBlocks.blockerMobileUserId, viewer.userId),
+        or(inArray(mobileUserBlocks.blockedMobileUserId, accounts), inArray(mobileUserBlocks.blockedProviderId, businesses))),
+      and(inArray(mobileUserBlocks.blockerMobileUserId, accounts),
+        or(eq(mobileUserBlocks.blockedMobileUserId, viewer.userId),
+          viewer.profile.type === 'business' ? eq(mobileUserBlocks.blockedProviderId, viewer.profile.id) : undefined)),
+    )),
+  ]);
+  const hiddenProfiles = new Set(profileRows.map(row =>
+    row.blockerProfileId === viewer.profile.id && row.blockerProfileType === viewer.profile.type
+      ? `${row.blockedProfileType}:${row.blockedProfileId}`
+      : `${row.blockerProfileType}:${row.blockerProfileId}`,
+  ));
+  const hiddenAccounts = new Set<string>();
+  for (const row of accountRows) {
+    if (row.blockerMobileUserId === viewer.userId) {
+      if (row.blockedMobileUserId) hiddenAccounts.add(row.blockedMobileUserId);
+      if (row.blockedProviderId) hiddenProfiles.add(publisherKey({ type: 'business', id: row.blockedProviderId }));
+    }
+    if (row.blockedMobileUserId === viewer.userId || (viewer.profile.type === 'business' && row.blockedProviderId === viewer.profile.id)) {
+      hiddenAccounts.add(row.blockerMobileUserId);
+    }
+  }
+  return candidates.filter(({ profile, userId }) => !hiddenProfiles.has(publisherKey(profile)) && !hiddenAccounts.has(userId));
 }
 
 export async function confirmChatContentAudience(

@@ -1,0 +1,8 @@
+.workspace { align-items: start; }
+.empty { display: grid; justify-items: center; gap: 8px; padding: 32px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted); background: var(--surface-muted); }
+.history { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.item { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.item[data-unread] { border-inline-start: 3px solid var(--accent); background: var(--accent-soft); }
+.itemHeading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.item p { margin: 4px 0; }
+.meta { color: var(--muted); font-size: .75rem; }

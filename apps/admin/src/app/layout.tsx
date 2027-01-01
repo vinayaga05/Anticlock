@@ -3,8 +3,12 @@ import { AppProviders } from '@/components/AppProviders';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Anticlock Admin',
-  description: 'Anticlock admin workspace',
+  title: 'Knock Admin',
+  description: 'Knock admin workspace',
+  icons: {
+    icon: { url: '/brand/logo.png', type: 'image/png' },
+    apple: '/brand/logo.png',
+  },
 };
 
 export default function RootLayout({
@@ -16,7 +20,7 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <link
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap"
           rel="stylesheet"
         />
       </head>

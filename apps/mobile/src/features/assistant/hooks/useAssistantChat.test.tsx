@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
-import { useAssistantChat } from './useAssistantChat';
+import { GENIE_CHOOSE_LOCATION, useAssistantChat } from './useAssistantChat';
 import { useAssistantStore } from '../store/assistantStore';
 import { useGenieSearch, type SearchReport } from '../search/searchState';
 
@@ -119,6 +119,24 @@ test('denied location carries the original category into the typed-area follow-u
     await task;
   });
   expect(last()?.content).toBe('No matches (White Town).');
+});
+
+test('picker selection keeps the service search and replaces precise location with the selected area', async () => {
+  mockLocation.mockRejectedValueOnce(new Error('denied'));
+  await act(async () => { await chat.sendMessage('Find plumbers near me'); });
+  expect(useAssistantStore.getState().quickActions).toContain(GENIE_CHOOSE_LOCATION);
+  let task!: Promise<void>;
+  act(() => {
+    task = chat.sendMessage('White Town, Puducherry', {
+      id: 'white-town', name: 'White Town', kind: 'locality', district: 'Puducherry', source: 'manual',
+    });
+  });
+  const filters = useGenieSearch.getState().command?.filters;
+  expect(filters).toMatchObject({ categoryId: 'home.plumber', areaLabel: 'White Town, Puducherry' });
+  expect(filters?.nearby).toBeUndefined();
+  expect(useGenieSearch.getState().position).toBeUndefined();
+  expect(mockLocation).toHaveBeenCalledTimes(1);
+  await act(async () => { report([]); await task; });
 });
 
 test('declining server location sharing does not store a position or run a nearby query', async () => {

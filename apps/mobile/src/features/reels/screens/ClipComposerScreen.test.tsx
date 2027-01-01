@@ -1,12 +1,15 @@
 import React from 'react';
 import { Alert, BackHandler, Switch, TextInput } from 'react-native';
 import Renderer from 'react-test-renderer';
+import { STORAGE_KEYS } from '@/shared/constants';
 import { Button } from '@/shared/components/Button';
 import { ClipUploadSwipeContext } from '@/shared/navigation/ClipUploadSwipeContext';
 import { ClipCameraScreen, ClipCameraSwipePreview } from '@/features/reels/camera/ClipCameraScreen';
 import { ReelEditor } from '@/features/reels/components/ReelEditor';
 import { ClipOptionRow, ClipPublishOptions } from '@/features/reels/components/ClipPublishOptions';
 import { PressableScale } from '@/shared/components/PressableScale';
+import { LocationPicker } from '@/shared/location/LocationPicker';
+import { findLocationDistrict, locationSelection } from '@/shared/location/locationData';
 import { ClipUploadTabScreen } from './ClipComposerScreen';
 
 let mockFocused = false;
@@ -36,11 +39,13 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...require('@/test/componentMocks').safeAreaModule,
+  SafeAreaProvider: require('react-native').View,
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
+jest.mock('@/shared/location/LocationPicker', () => require('@/test/componentMocks').locationPickerModule);
 jest.mock('@/shared/components/KeyboardAwareScrollView', () => ({ KeyboardAwareScrollView: require('react-native').ScrollView }));
 jest.mock('@/shared/components/Button', () => ({ Button: () => null }));
 jest.mock('@/shared/components/Card', () => ({ Card: ({ children }: React.PropsWithChildren) => children }));
@@ -51,7 +56,7 @@ jest.mock('@/features/reels/camera/ClipCameraScreen', () => ({
   ClipCameraSwipePreview: () => null,
 }));
 jest.mock('@/features/reels/components/ReelEditor', () => ({ ReelEditor: () => null }));
-jest.mock('@/shared/publishing/PostingAsCard', () => ({ PostingAsCard: () => null }));
+jest.mock('@/shared/publishing/ProfileSwitcherSheet', () => ({ ProfileSwitcherSheet: () => null, identityAvatarUrl: () => null }));
 jest.mock('@/shared/publishing/usePublisherSelection', () => ({
   usePublisherSelection: () => ({
     identity: { id: 'profile', name: 'Creator', type: 'user', avatarUrl: null },
@@ -62,6 +67,7 @@ jest.mock('@/shared/publishing/usePublisherSelection', () => ({
 jest.mock('@/shared/services/storage', () => ({
   storage: { getString: (...args: unknown[]) => mockReadDraft(...args), remove: jest.fn(), set: (...args: unknown[]) => mockSaveDraft(...args) },
 }));
+jest.mock('@/shared/api/profileFollows', () => ({ useProfileConnections: () => ({}) }));
 jest.mock('@/shared/api/profileSearch', () => ({
   useProfileSearch: (query: string) => ({
     data: { items: query ? [{ id: '666a4af0-0207-4ab8-bea9-50949f73f590', type: 'personal', displayName: 'Casey', avatarUrl: null }] : [] },
@@ -179,7 +185,7 @@ test('returns to the main Clips feed after publishing via the swipe uploader', a
 
   await Renderer.act(async () => tree.root.findByType(ClipCameraScreen).props.onGallery());
   Renderer.act(() => tree.root.findByType(ReelEditor).props.onExported({}));
-  const publish = tree.root.findAllByType(Button).find(button => button.props.title === 'Publish clip');
+  const publish = tree.root.findAllByType(Button).find(button => button.props.title === 'Post clip');
   expect(publish?.props.disabled).toBe(false);
   await Renderer.act(async () => publish?.props.onPress());
   expect(mockPublish).toHaveBeenCalledWith(expect.objectContaining({ draftId: 'draft', mediaIds: ['media'] }));
@@ -189,6 +195,39 @@ test('returns to the main Clips feed after publishing via the swipe uploader', a
     reelId: undefined,
     q: undefined,
   });
+});
+
+test('reopens the selected clip area and closes the picker without publishing or changing its metadata', async () => {
+  activate();
+  mockPickClipSource.mockResolvedValueOnce({ id: 'source', uri: 'file://source', durationMs: 3000, origin: 'gallery' });
+  await Renderer.act(async () => tree.root.findByType(ClipCameraScreen).props.onGallery());
+  Renderer.act(() => tree.root.findByType(ReelEditor).props.onExported({}));
+
+  const row = () => tree.root.findAllByType(PressableScale).find(item => item.props.accessibilityLabel?.startsWith('Add location'))!;
+  const picker = () => tree.root.findByType(LocationPicker);
+  const open = () => Renderer.act(() => row().props.onPress());
+  const browse = () => Renderer.act(() => tree.root.findAllByType(PressableScale)
+    .find(item => item.props.accessibilityLabel === 'Browse areas and GPS')!.props.onPress());
+  const chennai = locationSelection(findLocationDistrict('Chennai')!);
+  const point = { latitude: 13.08, longitude: 80.27 };
+
+  open();
+  browse();
+  expect(picker().props.title).toBe('Clip location');
+  expect(picker().props.current).toBeFalsy();
+  Renderer.act(() => picker().props.onSelect({ ...chennai, point }));
+  expect(tree.root.findAllByType(LocationPicker)).toHaveLength(0);
+  expect(row().props.accessibilityLabel).toBe('Add location, Chennai');
+
+  open();
+  browse();
+  expect(picker().props.current.id).toBe(chennai.id);
+  Renderer.act(() => picker().props.onClose());
+  expect(tree.root.findAllByType(LocationPicker)).toHaveLength(0);
+  expect(row().props.accessibilityLabel).toBe('Add location, Chennai');
+  expect(tree.root.findByType(ClipPublishOptions).props.location).toEqual({ name: 'Chennai', ...point });
+  expect(mockSaveDraft.mock.calls.some(([key]) => key === STORAGE_KEYS.CLIP_COMPOSER_DRAFT)).toBe(false);
+  expect(mockPublish).not.toHaveBeenCalled();
 });
 
 test('selects actual tags, location, audience and settings and saves them in the draft and publication', async () => {
@@ -212,42 +251,47 @@ test('selects actual tags, location, audience and settings and saves them in the
   };
   const open = (label: string) => Renderer.act(() => row(label).props.onPress());
 
-  open('Tag people');
+  press('Edit caption');
+  field('Clip caption', 'Evening walk');
+  press('Done');
+  press('Tag people');
   field('Search people', 'Casey');
   press('Casey');
-  Renderer.act(() => button('Done').props.onPress());
-  open('Add location');
-  field('Location name', 'Chennai');
-  await Renderer.act(async () => { button('Find places').props.onPress(); });
-  open('Chennai, India');
-  open('Audience');
+  press('Done');
+  press('Add location');
+  field('Search places', 'Chennai');
+  await Renderer.act(async () => { press('Search addresses'); });
+  press('Add Chennai, India');
+  press('Audience, Public');
   press('Followers');
+  press('Clip options');
   open('Add link');
   field('Add link', 'http://example.com');
-  Renderer.act(() => button('Done').props.onPress());
-  expect(tree.root.findByType(ClipPublishOptions).props.option).toBe('link');
+  press('Done');
+  expect(tree.root.findAllByType(TextInput).some(input => input.props.accessibilityLabel === 'Add link')).toBe(true);
   field('Add link', 'https://example.com');
-  Renderer.act(() => button('Done').props.onPress());
-  press('Poll');
-  field('Poll question', 'Which is better?');
-  field('Answer 1', 'Option A');
-  field('Answer 2', 'Option B');
-  Renderer.act(() => button('Done').props.onPress());
+  press('Done');
+  press('Clip options, Configured');
+  open('Poll');
+  press('Which would you pick?');
+  press('Done');
+  press('Clip options, Configured');
   open('More options');
   Renderer.act(() => tree.root.findAllByType(Switch).find(item => item.props.accessibilityLabel === 'Turn off commenting')!.props.onValueChange(true));
-  Renderer.act(() => button('Done').props.onPress());
+  press('Done');
 
   const clipSettings = {
     commentsDisabled: true,
     linkUrl: 'https://example.com',
-    poll: { question: 'Which is better?', options: ['Option A', 'Option B'] },
+    poll: { question: 'Which would you pick?', options: ['First one', 'Second one'] },
   };
   const location = { name: 'Chennai, India', latitude: 13.08, longitude: 80.27 };
-  Renderer.act(() => button('Save draft').props.onPress());
-  expect(JSON.parse(mockSaveDraft.mock.calls[0][1])).toMatchObject({ clipSettings, location, visibility: 'followers' });
-  await Renderer.act(async () => button('Publish clip').props.onPress());
+  Renderer.act(() => button('Draft').props.onPress());
+  const draft = mockSaveDraft.mock.calls.find(([key]) => key === STORAGE_KEYS.CLIP_COMPOSER_DRAFT);
+  expect(JSON.parse(draft![1])).toMatchObject({ clipSettings, location, visibility: 'followers', caption: 'Evening walk' });
+  await Renderer.act(async () => button('Post clip').props.onPress());
   expect(mockPublish).toHaveBeenCalledWith(expect.objectContaining({
-    clipSettings, location, visibility: 'followers',
+    clipSettings, location, visibility: 'followers', caption: 'Evening walk',
     taggedUserIds: ['666a4af0-0207-4ab8-bea9-50949f73f590'],
   }));
 });

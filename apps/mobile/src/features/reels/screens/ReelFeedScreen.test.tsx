@@ -121,7 +121,10 @@ jest.mock('@/shared/services/engagementRepository', () => ({
 jest.mock('@/shared/hooks/useTheme', () => require('@/test/componentMocks').themeModule);
 jest.mock('@/shared/components/AppIcon', () => require('@/test/componentMocks').appIconModule);
 jest.mock('@/shared/components/PressableScale', () => require('@/test/componentMocks').pressableScaleModule);
-jest.mock('react-native-safe-area-context', () => require('@/test/componentMocks').safeAreaModule);
+jest.mock('react-native-safe-area-context', () => ({
+  ...require('@/test/componentMocks').safeAreaModule,
+  SafeAreaProvider: require('react-native').View,
+}));
 jest.mock('react-native-svg', () => {
   const { View } = require('react-native');
   return { __esModule: true, default: View, Defs: View, LinearGradient: View, Rect: View, Stop: View };
@@ -1146,6 +1149,34 @@ it('pauses throughout the more menu, report sheet and caption details sheet', as
     postDetails: expect.objectContaining({ caption: 'one' }),
   }));
   expect(players()).toHaveLength(1);
+});
+
+it('shows published metadata directly on the clip and expands it without losing playback state', async () => {
+  const clip = {
+    ...mockReels[0],
+    sourceFormat: 'clip',
+    contentMetadata: {
+      hashtags: ['making', '#workshop'],
+      taggedUserIds: ['tagged-person'],
+      location: { name: 'Chennai' },
+      visibility: 'only_me',
+    },
+  };
+  mockProfile = { publisher: { handle: 'casey', displayName: 'Casey' } };
+  mockQuery.data = { pages: [{ items: [clip, ...mockReels.slice(1)] }] };
+  await render();
+  view(0);
+  const chip = tree.root.findAllByType(PressableScale).find(node =>
+    node.props.accessibilityLabel === 'Clip details. Hashtags #making, #workshop. Tagged @casey. Location Chennai',
+  )!;
+  Renderer.act(() => chip.props.onPress());
+  expect(playerFor('one').props.paused).toBe(true);
+  for (const label of ['#workshop', 'Casey', 'Chennai']) {
+    expect(tree.root.findAllByType(Text).map(node => [node.props.children].flat().join(''))).toContain(label);
+  }
+  const close = tree.root.findAllByType(PressableScale).find(node => node.props.accessibilityLabel === 'Back to clip')!;
+  Renderer.act(() => close.props.onPress());
+  expect(playerFor('one').props.paused).toBe(false);
 });
 
 it('opens the full caption with comments settings and resizes the same player until the sheet closes', async () => {

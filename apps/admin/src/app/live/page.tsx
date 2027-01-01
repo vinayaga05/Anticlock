@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { LiveEligibility, LiveSettings, settingsKey } from './LiveEligibility';
@@ -62,7 +63,7 @@ export default function LivePage() {
   const { hasPermission } = useAuth();
   return (
     <AdminShell>
-      <header className="page-header"><h1 className="page-title">Knock Live</h1></header>
+      <PageHeader icon="activity" tone="rose" title="Knock Live" />
       {hasPermission('moderation.act') ? <LiveOperations /> : (
         <p className="notice" role="alert">Your role doesn’t have access to Knock Live operations.</p>
       )}

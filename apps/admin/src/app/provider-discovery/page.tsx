@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon, type IconName } from '@/components/Icon';
 import { MediaMonitor } from './MediaMonitor';
 import { PlaceGallery, PlaceReviews, PhotoSettings } from './PlacePhotos';
@@ -254,15 +255,12 @@ function Workspace() {
       ) : (
         <>
           <header className={ui.pageHeading}>
-            <div>
-              <p className={ui.eyebrow}>
-                PROVIDER DISCOVERY <span> / </span> PUDUCHERRY
-              </p>
-              <h1>Doctors &amp; clinics</h1>
-              <p>Discover local care providers. Review their details, one profile at a time.</p>
+            <div className={ui.discoveryTitle}>
+              <PageTitle icon="heart" tone="teal" title="Doctors & clinics" />
+              <span className={ui.discoveryRegion}><Icon name="map-pin" size={14} /> Puducherry</span>
             </div>
             <nav className={ui.discoveryNavigation} aria-label="Provider discovery views">
-              <Link className={ui.secondaryButton} href="/doctors">Mobile doctor records</Link>
+              <Link className={ui.secondaryButton} href="/doctors"><Icon name="clipboard" size={16} /> Doctor records</Link>
               {views.map(({ value, label, icon }) => (
                 <button
                   key={value}

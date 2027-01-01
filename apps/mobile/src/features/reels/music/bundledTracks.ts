@@ -25,6 +25,7 @@ export type BundledMusicTrack = {
   durationMs: number;
   /** `require('./bundled/<file>.m4a')`. */
   asset: number;
+  artwork?: number;
   license: string;
   attribution: string | null;
 };

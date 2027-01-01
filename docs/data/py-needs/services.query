@@ -1,0 +1,1 @@
+[out:json][timeout:150];area["ISO3166-2"="IN-PY"]->.py;nwr(area.py)[~"^(amenity|beauty|craft|government|healthcare|healthcare:speciality|leisure|office|printing|shop|sport|tourism|training)$"~"."][~"^(name|name:en)$"~"."];out center meta;

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { useAuth } from '@/lib/auth';
 import { CampaignPanel } from './CampaignPanel';
 import { ClaimsPanel } from './ClaimsPanel';
@@ -16,7 +17,7 @@ export default function ReferralsPage() {
   return (
     <AdminShell>
       <div className="page-header">
-        <h1 className="page-title">Referrals & rewards</h1>
+        <PageTitle icon="gift" tone="violet" title="Referrals & rewards" />
       </div>
       {hasPermission('orders.manage') ? (
         <>

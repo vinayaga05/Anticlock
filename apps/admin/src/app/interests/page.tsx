@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InterestOption } from '@anticlock/contracts';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { apiFetch } from '@/lib/api';
 
 const blankInterest: InterestOption = {
@@ -73,7 +74,7 @@ export default function InterestsPage() {
 
   return (
     <AdminShell>
-      <div className="page-header"><h1 className="page-title">App interests</h1></div>
+      <PageHeader icon="heart" tone="rose" title="App interests" />
       <p className="page-sub">
         Members choose at least three interests at first sign-in and can update them in their profile.
       </p>

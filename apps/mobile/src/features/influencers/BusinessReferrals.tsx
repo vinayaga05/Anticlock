@@ -36,6 +36,7 @@ function BusinessReferralCard({ business, refresh }: { business: BusinessReferra
   const remove = useDeleteProviderApplicationMutation();
   const [notice, setNotice] = useState<string>();
   const [paying, setPaying] = useState(false);
+  const needsPlan = !!business.businessPlanId || !business.paymentAmountPaise;
   const awaitingPayment = business.ownerStatus === 'selected' && business.paymentStatus === 'required';
   const status = business.visibility === 'public' ? 'Live' :
     awaitingPayment ? 'Payment needed' : business.canConfirm ? 'Confirmation needed' : reviewStatus[business.reviewStatus];
@@ -70,7 +71,11 @@ function BusinessReferralCard({ business, refresh }: { business: BusinessReferra
         style={styles.iconAction} onPress={() => navigation.navigate('BusinessProfile', { providerId: business.providerId! })}>
         <AppIcon name="chevron-right" size={22} color={theme.colors.textSecondary} />
       </PressableScale> : null}
-      {awaitingPayment ? <Button title={`Pay ${money(business.paymentAmountPaise)}`} loading={paying} onPress={() => {
+      {awaitingPayment ? <Button title={needsPlan ? 'Business plans' : `Pay ${money(business.paymentAmountPaise)}`} loading={paying} onPress={() => {
+        if (needsPlan) {
+          navigation.navigate('BusinessPlans', { applicationId: business.id, businessName: business.name });
+          return;
+        }
         void (async () => {
           setPaying(true);
           setNotice(undefined);
@@ -183,8 +188,8 @@ export function BusinessOwnerPicker({ businessId }: { businessId: string }) {
   const selected = useRef<{ ownerId: string; business: BusinessReferral } | null>(null);
   const selection = useBusinessReferralAction();
   return <KnockBusinessOwnerPicker
-    actionLabel="Continue to payment"
-    instructions="Choose the account that will own and manage this business. Any publication fee is paid by you."
+    actionLabel="Continue to business plans"
+    instructions="Choose the account that will own and manage this business. You choose and pay for the business plan."
     onConfirm={async owner => {
       if (selected.current?.ownerId !== owner.id) {
         const result = await selection.mutateAsync({ action: 'select-owner', businessId, ownerId: owner.id });
@@ -192,6 +197,11 @@ export function BusinessOwnerPicker({ businessId }: { businessId: string }) {
       }
       if (selected.current.business.paymentStatus !== 'required') {
         navigation.popTo('InfluencerWorkspace', { initialTab: 'Businesses' });
+        return;
+      }
+      const { business } = selected.current;
+      if (business.businessPlanId || !business.paymentAmountPaise) {
+        navigation.navigate('BusinessPlans', { applicationId: businessId, businessName: business.name });
         return;
       }
       const checkout = await startPayment({ kind: 'business_publication', applicationId: businessId });

@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -136,7 +137,7 @@ export default function AppUsersPage() {
   return (
     <AdminShell>
       <div className={styles.heading}>
-        <h1 className="page-title">App users</h1>
+        <PageTitle icon="user" tone="teal" title="App users" />
         {result && <span className={styles.count} role="status">{userCount(result.meta.total)}</span>}
       </div>
       {!permitted ? (

@@ -28,13 +28,14 @@ export type ClipSource = {
 
 export type MusicTrackSource = 'bundled' | 'remote';
 
-/** A selectable music track (bundled with the app or from the API). */
+/** Imports are local to the edit. Only catalogue tracks have public attribution. */
 export type MusicTrackOption = {
   id: string;
   title: string;
   artist: string | null;
   durationMs: number;
-  source: MusicTrackSource;
+  source: MusicTrackSource | 'import';
+  weeklyClipCount?: number;
   /** What react-native-video plays for preview (asset module or URL). */
   playback: string | number;
   /** What the native exporter reads (file, http(s), or Android raw name). */
@@ -53,7 +54,11 @@ export type SelectedMusic = {
   volume: number;
 };
 
+export type ClipAnnotation = { text: string; position: number };
+export const CLIP_TEXT_LIMIT = 48;
+
 export type ClipEditState = {
+  annotation?: ClipAnnotation;
   sources: ClipSource[];
   /** Trim window over the concatenated sources timeline. */
   trimStartMs: number;
@@ -113,6 +118,22 @@ export function muteOriginalAudio(edit: ClipEditState): ClipEditState {
 /** Removes the music track while preserving the creator's original-audio mix. */
 export function removeMusic(edit: ClipEditState): ClipEditState {
   return { ...edit, music: null };
+}
+
+/** Audition and apply use the same mix. Keep the offset on re-selection. */
+export function withClipAudio(edit: ClipEditState, track: MusicTrackOption | null): ClipEditState {
+  if (!track) return { ...edit, music: null, originalVolume: edit.originalVolume || 1 };
+  const current = edit.music;
+  const same = current?.track.source === track.source && current.track.id === track.id;
+  return {
+    ...edit,
+    music: {
+      track,
+      startMs: same ? current.startMs : 0,
+      volume: current?.volume ?? 0.8,
+    },
+    originalVolume: current ? edit.originalVolume : Math.min(edit.originalVolume, 0.5),
+  };
 }
 
 /**
@@ -187,7 +208,9 @@ export function usedSegmentCount(edit: ClipEditState) {
 export function buildEditMetadata(edit: ClipEditState): ClipEditMetadata {
   const segmentCount = clamp(usedSegmentCount(edit) || 1, 1, MAX_CLIP_SEGMENTS);
   return {
-    music: edit.music
+    // Imported audio is baked into the video. Never publish its file name,
+    // path, or a made-up catalog ID as attribution.
+    music: edit.music && edit.music.track.source !== 'import'
       ? {
           trackId: edit.music.track.id,
           source: edit.music.track.source,
@@ -209,6 +232,7 @@ export function buildExportOptions(edit: ClipEditState) {
   const length = trimmedDurationMs(edit);
   return {
     sources: edit.sources.map(source => source.uri),
+    ...(edit.annotation?.text ? { annotation: edit.annotation } : {}),
     trimStartMs: round(edit.trimStartMs),
     trimEndMs: round(edit.trimEndMs),
     music: edit.music

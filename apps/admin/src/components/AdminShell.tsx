@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -18,6 +19,7 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
   const router = useRouter();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -49,6 +51,19 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
         setMobileOpen(false);
         requestAnimationFrame(() => toggleRef.current?.focus());
       }
+      if (event.key === 'Tab') {
+        const controls = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])
+          .filter(control => control.getClientRects().length);
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first && last) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last && first) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     }
     desktop.addEventListener('change', handleResize);
     window.addEventListener('keydown', onKeyDown);
@@ -59,7 +74,7 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
   }, [mobileOpen]);
 
   if (loading || !user) {
-    return <div className="placeholder" role="status">Loading workspace…</div>;
+    return <div className="workspace-loading" role="status"><Icon name="refresh" />Loading workspace…</div>;
   }
 
   const groups = NAV_GROUPS.map(group => ({
@@ -67,6 +82,8 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
     items: group.items.filter(item => canSeeNav(item, user.permissions)),
   })).filter(group => group.items.length > 0);
   const activeGroup = groups.find(group => group.items.some(item => isNavActive(item, pathname)));
+  const activeItem = activeGroup?.items.find(item => isNavActive(item, pathname));
+  const pageCrumbs: Breadcrumb[] = breadcrumbs ?? (activeItem ? [{ label: activeItem.label }] : []);
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 
   function updateCollapsed(value: boolean) {
@@ -89,11 +106,12 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
     <div className={`shell${collapsed ? ' sidebar-collapsed' : ''}${mobileOpen ? ' sidebar-mobile-open' : ''}`}>
       <a className="skip-link" href="#admin-main" tabIndex={mobileOpen ? -1 : undefined}>Skip to content</a>
       {mobileOpen && <button className="sidebar-scrim" type="button" tabIndex={-1} aria-label="Close navigation" onClick={closeMobile} />}
-      <aside className="sidebar" id="admin-sidebar">
+      <aside ref={sidebarRef} className="sidebar" id="admin-sidebar" role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen || undefined} aria-label={mobileOpen ? 'Admin navigation' : undefined}>
         <div className="brand">
-          <Link className="brand-link" href="/" aria-label="Anticlock Admin dashboard" onClick={() => setMobileOpen(false)}>
-            <img src="/brand/logo.png" alt="" className="brand-logo" width="36" height="36" />
-            <span className="brand-label">Anticlock<span>Admin workspace</span></span>
+          <Link className="brand-link" href="/" aria-label="Knock Admin dashboard" onClick={() => setMobileOpen(false)}>
+            <Image src="/brand/logo.png" alt="" className="brand-logo" width={36} height={36} />
+            <span className="brand-label">Knock<span>Admin</span></span>
           </Link>
           <button ref={closeRef} type="button" className="icon-button sidebar-mobile-close" aria-label="Close navigation" onClick={closeMobile}>
             <Icon name="close" />
@@ -102,7 +120,7 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
         <nav className="sidebar-nav" aria-label="Main navigation">
           <Link href="/" className={`nav-link nav-root${pathname === '/' ? ' active' : ''}`} aria-label="Dashboard" title="Dashboard"
             aria-current={pathname === '/' ? 'page' : undefined} onClick={() => setMobileOpen(false)}>
-            <Icon name="dashboard" /><span>Dashboard</span>
+            <span className="nav-icon" data-tone="blue"><Icon name="dashboard" size={16} /></span><span className="nav-label">Dashboard</span>
           </Link>
           {groups.map(group => {
             const active = activeGroup?.id === group.id;
@@ -122,8 +140,9 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
                     toggleGroup(group.id, !expanded);
                   }}
                 >
-                  <Icon name={group.icon} /><span>{group.label}</span>
-                  <span className="nav-chevron"><Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} /></span>
+                  <span className="nav-icon" data-tone={group.tone}><Icon name={group.icon} size={16} /></span>
+                  <span className="nav-label">{group.label}</span>
+                  <span className="nav-chevron"><Icon name="chevron-right" size={14} /></span>
                 </button>
                 <div className="nav-children" id={`nav-${group.id}`} hidden={!expanded}>
                   {group.items.map(item => {
@@ -142,7 +161,7 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
         </nav>
         <div className="sidebar-footer">
           <button type="button" className="nav-link nav-root nav-trigger" onClick={() => void logout()} title="Sign out" aria-label="Sign out">
-            <Icon name="log-out" /><span>Sign out</span>
+            <span className="nav-icon" data-tone="slate"><Icon name="log-out" size={16} /></span><span className="nav-label">Sign out</span>
           </button>
         </div>
       </aside>
@@ -157,13 +176,13 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
               aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="admin-sidebar">
               <Icon name="menu" />
             </button>
-            {breadcrumbs?.length ? (
+            {pageCrumbs.length ? (
               <nav className="topbar-breadcrumbs" aria-label="Breadcrumb">
                 <ol>
                   <li className="topbar-breadcrumb-section">{activeGroup?.label ?? 'Workspace'}</li>
-                  {breadcrumbs.map(item => (
-                    <li key={item.href ?? 'current'}>
-                      <span aria-hidden="true">/</span>
+                  {pageCrumbs.map(item => (
+                    <li key={item.href ?? item.label}>
+                      <span className="topbar-crumb-separator" aria-hidden="true"><Icon name="chevron-right" size={13} /></span>
                       {item.href
                         ? <Link href={item.href}>{item.label}</Link>
                         : <span aria-current="page" title={item.label}>{item.label}</span>}
@@ -171,7 +190,7 @@ export function AdminShell({ children, breadcrumbs }: { children: ReactNode; bre
                   ))}
                 </ol>
               </nav>
-            ) : <span className="topbar-section">{activeGroup?.label ?? 'Workspace'}</span>}
+            ) : <span className="topbar-section">{pathname === '/' ? 'Dashboard' : 'Workspace'}</span>}
           </div>
           <div className="topbar-profile" title={user.email}>
             <span className="profile-avatar" aria-hidden="true">{initials}</span>

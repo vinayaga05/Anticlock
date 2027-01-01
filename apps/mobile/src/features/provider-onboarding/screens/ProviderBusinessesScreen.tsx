@@ -1,4 +1,4 @@
-import type { ProviderApplicationSummary } from '@anticlock/contracts';
+import { BUSINESS_PLANS, type ProviderApplicationSummary } from '@anticlock/contracts';
 import { ScrollView } from '@/shared/components/ScrollToTop';
 import React, { useCallback, useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
@@ -57,6 +57,10 @@ export function ProviderBusinessesScreen() {
   const openApplication = (application: (typeof applications)[number]) => {
     if ((application.status === 'approved' || isLiveReferral(application)) && application.providerId) {
       navigation.navigate('BusinessProfile', { providerId: application.providerId });
+      return;
+    }
+    if (application.status === 'draft' && application.businessPlanId && application.businessType !== 'ECOMMERCE_SELLER') {
+      navigation.navigate('ProviderApplicationReview', { applicationId: application.id });
       return;
     }
     if (application.status === 'draft') {
@@ -144,7 +148,7 @@ export function ProviderBusinessesScreen() {
             {group.items.map(application => {
               const badge = statusStyle(application.status, theme);
               const editable = application.status === 'draft' || application.status === 'changes_requested';
-              const deletable = application.status !== 'approved' && !application.providerId;
+              const deletable = application.status !== 'approved' && !application.providerId && application.paymentStatus !== 'verified';
               const categoryText = (application.categories ?? []).map(c => c.name).join(', ');
               return (
                 <View
@@ -166,8 +170,13 @@ export function ProviderBusinessesScreen() {
                     <View style={styles.businessBody}>
                       <Text style={[styles.businessName, { color: theme.colors.textPrimary }]} numberOfLines={1}>{application.businessName}</Text>
                       <Text style={[styles.businessMeta, { color: theme.colors.textSecondary }]} numberOfLines={1}>
-                        {categoryText || (editable ? 'Choose your service to continue' : application.providerKind === 'business' ? 'Business' : 'Professional')}
+                        {application.businessType === 'ECOMMERCE_SELLER' ? 'Shop' : categoryText || (editable ? 'Choose your service to continue' : application.providerKind === 'business' ? 'Business' : 'Professional')}
                       </Text>
+                      {application.businessPlanId ? (
+                        <Text style={[styles.businessMeta, { color: theme.colors.textSecondary }]}>
+                          {BUSINESS_PLANS[application.businessPlanId].name} · {application.paymentStatus === 'verified' ? 'Paid' : 'Payment pending'}
+                        </Text>
+                      ) : null}
                       <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
                         <Text style={[styles.statusText, { color: badge.color }]}>{isLiveReferral(application) ? 'Live' : statusLabel(application.status)}</Text>
                       </View>

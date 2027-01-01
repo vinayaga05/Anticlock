@@ -6,6 +6,7 @@ import { Channel } from 'stream-chat-react-native';
 import { ThreadScreen } from './ThreadScreen';
 import { DirectConversationDetails } from '../components/DirectConversationDetails';
 import { DirectChatHistory } from '../components/DirectChatHistory';
+import { DirectMessageInfoSheet } from '../components/MessageInfoSheet';
 
 const mockNavigate = jest.fn();
 const mockReconnect = jest.fn();
@@ -36,6 +37,7 @@ jest.mock('stream-chat-react-native', () => ({
   MessageList: () => null,
   MessageComposer: () => null,
   WithComponents: ({ children }: any) => children,
+  messageActions: () => [],
   reactionData: [],
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
@@ -51,6 +53,7 @@ jest.mock('../components/MessageEmojiSheet', () => ({ MessageEmojiSheet: () => n
 jest.mock('@/features/calls/components/UserCallActions', () => ({ UserCallActions: () => null }));
 jest.mock('../components/DirectChatHistory', () => ({ DirectChatHistory: () => null }));
 jest.mock('../components/DirectChatGroups', () => ({ DirectChatGroups: () => null }));
+jest.mock('../components/MessageInfoSheet', () => ({ DirectMessageInfoSheet: () => null }));
 jest.mock('@/shared/publishing/ProfileAvatar', () => ({ ProfileAvatar: () => null }));
 jest.mock('@/shared/services/storage', () => ({
   storage: { getString: jest.fn(), set: jest.fn() },
@@ -93,5 +96,21 @@ test('Try again reconnects the SDK after a connection failure and can recover th
   mockReady = true;
   await ReactTestRenderer.act(async () => { renderer.update(<ThreadScreen />); });
   expect(renderer.root.findAll(n => n.props.accessibilityLabel === 'Open conversation details for Peer profile').length).toBeGreaterThan(0);
+  ReactTestRenderer.act(() => renderer.unmount());
+});
+
+test('offers message info for sent messages and uses the recipient profile in the reader sheet', async () => {
+  mockPeerType = 'business';
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => { renderer = ReactTestRenderer.create(<ThreadScreen />); });
+  const message = { id: 'message-1', type: 'regular' };
+  const actions = renderer.root.findByType(Channel).props.messageActions;
+  expect(actions({ message, isMyMessage: false }).some((action: { actionType: string }) => action.actionType === 'messageInfo')).toBe(false);
+  const info = actions({ message, isMyMessage: true }).find((action: { actionType: string }) => action.actionType === 'messageInfo');
+  ReactTestRenderer.act(() => info.action());
+  const sheet = renderer.root.findByType(DirectMessageInfoSheet);
+  expect(sheet.props).toMatchObject({ message, peer: { userId: 'peer-stream', profile: { id: peerId, type: 'business' } } });
+  ReactTestRenderer.act(() => sheet.props.onClose());
+  expect(renderer.root.findAllByType(DirectMessageInfoSheet)).toHaveLength(0);
   ReactTestRenderer.act(() => renderer.unmount());
 });

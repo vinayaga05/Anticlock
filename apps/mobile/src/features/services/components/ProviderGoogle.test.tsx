@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiRequest } from '@/shared/api/client';
 import { GoogleRating } from '@/shared/components/GoogleRating';
 import { ScrollVisibility } from '@/shared/components/ScrollVisibility';
-import { LiveDirectoryCard, MarketplaceRating } from './ProviderGoogle';
+import { LiveDirectoryCard, MarketplaceRating, useDirectoryGoogle } from './ProviderGoogle';
 
 jest.mock('@/shared/api/client', () => ({ apiRequest: jest.fn() }));
 jest.mock('@/shared/api/config', () => ({ isApiEnabled: true }));
@@ -37,8 +37,48 @@ afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
+function renderListing(googleLookupNeeded: boolean) {
+  const client = new QueryClient();
+  const googleDetails = {
+    ...google, rating: 4.7,
+    photo: { src: 'https://example.test/saved', revision: 'a'.repeat(24),
+      googleMapsUri: null, authorAttributions: [] },
+  };
+  function Profile() {
+    const details = useDirectoryGoogle(id, true, { googleDetails, googleLookupNeeded });
+    return <Text onPress={details?.onPhotoError}>{details?.rating} {details?.photo?.src}</Text>;
+  }
+  act(() => {
+    tree = Renderer.create(<QueryClientProvider client={client}><Profile /></QueryClientProvider>);
+  });
+}
+test('keeps saved data on an open profile beyond one day without another lookup', async () => {
+  renderListing(false);
+  await act(async () => { await jest.advanceTimersByTimeAsync(86_401_000); });
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree.toJSON())).toContain('https://example.test/saved');
+});
+test('shows partial details while filling a gap', async () => {
+  (apiRequest as jest.Mock).mockImplementation(() => new Promise(() => {}));
+  renderListing(true);
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(tree.toJSON())).toContain('4.7');
+});
+test('reports a failed temporary photo once by revision without sending its URL', async () => {
+  renderListing(false);
+  expect(apiRequest).not.toHaveBeenCalled();
+  act(() => tree.root.findByType(Text).props.onPress());
+  await act(async () => { await jest.advanceTimersByTimeAsync(50); });
+  expect(apiRequest).toHaveBeenCalledWith(
+    '/v1/service-directory/' + id + '/google?failedPhoto=' + 'a'.repeat(24),
+    expect.anything(),
+  );
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(tree.root.findByType(Text).props.onPress).toBeUndefined();
+});
 test('waits until visible, shares a live response by provider ID and opens the correct Maps link', async () => {
   let y = 5000;
+  const onGoogleRating = jest.fn();
   jest
     .spyOn(require('react-native'), 'useWindowDimensions')
     .mockReturnValue({ height: 800, width: 400, scale: 1, fontScale: 1 });
@@ -48,7 +88,7 @@ test('waits until visible, shares a live response by provider ID and opens the c
     tree = Renderer.create(
       <QueryClientProvider client={client}>
         <ScrollVisibility.Provider value={listeners}>
-          <LiveDirectoryCard id={id}>
+          <LiveDirectoryCard id={id} onGoogleRating={onGoogleRating}>
             {data => <GoogleRating google={data} />}
           </LiveDirectoryCard>
           <LiveDirectoryCard id={id}>
@@ -68,6 +108,7 @@ test('waits until visible, shares a live response by provider ID and opens the c
     await jest.advanceTimersByTimeAsync(500);
   });
   expect(apiRequest).not.toHaveBeenCalled();
+  expect(onGoogleRating).not.toHaveBeenCalled();
   y = 100;
   await act(async () => {
     listeners.forEach(check => check());
@@ -81,6 +122,8 @@ test('waits until visible, shares a live response by provider ID and opens the c
     expect.anything(),
   );
   expect(client.getQueryCache().getAll()[0].meta?.persist).toBe(false);
+  expect(onGoogleRating).toHaveBeenCalledTimes(1);
+  expect(onGoogleRating).toHaveBeenCalledWith(id, google.rating);
   expect(JSON.stringify(tree.toJSON())).toContain('4.1 ★ · 4,900 reviews');
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   const stopPropagation = jest.fn();

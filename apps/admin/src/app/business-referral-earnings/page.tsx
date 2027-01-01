@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/AdminShell';
+import { PageHeader } from '@/components/PageHeader';
 import { ApiClientError, apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatMoney, readableStatus, type Paginated } from '../business-review/businessReview';
@@ -192,7 +193,7 @@ function BusinessReferralEarnings() {
 
   return (
     <>
-      <header className="page-header"><h1 className="page-title">Business referral earnings</h1></header>
+      <PageHeader icon="bar-chart" tone="teal" title="Business referral earnings" />
       {canRead ? (
         <div className={styles.stack}>
           {query.isPending ? <p role="status">Loading earnings…</p> : null}

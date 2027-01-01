@@ -14,6 +14,8 @@ import { checkoutReferralTokens } from '@/features/influencers/referrals';
 import { cartPaymentSignature, usePaymentAvailability, useStartPayment } from '@/features/payments/paymentApi';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { trackShopItems } from '@/shared/analytics/shopEvents';
+import { LocationPickerButton } from '@/shared/location/LocationPickerButton';
+import type { LocationSelection } from '@/shared/location/locationData';
 
 const FLAT_SHIPPING_PAISE = 500;
 const FREE_SHIPPING_THRESHOLD_PAISE = 50_000;
@@ -42,6 +44,7 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [shippingArea, setShippingArea] = useState<LocationSelection | null>(null);
   const checkoutViewed = useRef(false);
   useEffect(() => {
     if (checkoutViewed.current || !isApiEnabled || paymentUnavailable || !orderItems.length ||
@@ -229,6 +232,19 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
           <Text style={[theme.typography.section, { color: theme.colors.textPrimary }]}>
             Shipping Address
           </Text>
+          <LocationPickerButton
+            label="Choose delivery area"
+            title="Delivery area"
+            current={shippingArea}
+            currentLabel={city}
+            disabled={preparingPayment}
+            onSelect={area => {
+              setShippingArea(area);
+              setCity(area.city || area.name);
+              if (area.state) setState(area.state);
+              setPostalCode(area.pincode ?? '');
+            }}
+          />
           <TextInput
             placeholder="Full Name *"
             value={fullName}
@@ -298,7 +314,7 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
             <TextInput
               placeholder="City *"
               value={city}
-              onChangeText={setCity}
+              onChangeText={value => { setCity(value); setShippingArea(null); }}
               style={[
                 theme.typography.body,
                 {
@@ -315,7 +331,7 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
             <TextInput
               placeholder="State *"
               value={state}
-              onChangeText={setState}
+              onChangeText={value => { setState(value); setShippingArea(null); }}
               style={[
                 theme.typography.body,
                 {
@@ -333,7 +349,7 @@ export function CheckoutScreen({ route }: { route?: { params?: RootStackParamLis
           <TextInput
             placeholder="Postal Code *"
             value={postalCode}
-            onChangeText={setPostalCode}
+            onChangeText={value => { setPostalCode(value); setShippingArea(null); }}
             keyboardType="number-pad"
             style={[
               theme.typography.body,

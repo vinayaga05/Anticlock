@@ -1,0 +1,131 @@
+Category ID,Category,Status,Karaikal,Mahe,Puducherry,Yanam,Total
+rooms.hotel,Hotels & Resorts,published,2,3,82,1,88
+rooms.lodge,Mansion & Lodge,published,0,0,0,0,0
+rooms.veg_restaurant,Veg Restaurants,published,1,0,3,0,4
+rooms.non_veg_restaurant,Non-Veg Restaurants,published,0,0,4,0,4
+rooms.fast_food,"Pizza, Burger & Fast Food",published,1,0,47,0,48
+rooms.cloud_kitchen,Cloud Kitchen,published,0,0,0,0,0
+rooms.food_truck,Food Truck,published,0,0,0,0,0
+rooms.cafe_juice_bar,Café & Juice Bar,published,2,1,75,0,78
+rooms.cake_sweet_stall,Cake & Sweet Stall,published,1,0,7,0,8
+health.doctors,Hospital & Doctors,published,13,7,105,7,132
+health.special_educator,Special Educator,published,0,0,0,0,0
+health.physiotherapist,Physiotherapy,published,0,0,2,0,2
+health.nursing,Nursing Service,published,0,0,0,0,0
+health.pharmacy,Pharmacy,published,7,3,79,0,89
+health.laboratory,Lab Tests & Diagnostics,published,0,0,4,0,4
+health.scan,Scan / CT / MRI,draft,0,0,0,0,0
+health.medical_transport,Medical Transport,published,0,0,0,0,0
+health.hospitals,Hospitals,draft,7,5,50,6,68
+health.doctors.general_physician,General Physician,draft,0,0,0,0,0
+health.doctors.dentist,Dental Care,published,2,0,13,1,16
+health.doctors.dermatologist,Dermatologist,draft,0,0,0,0,0
+health.doctors.pediatrician,Pediatrician,draft,0,0,3,0,3
+fitness.gym,Gym & Personal Training,published,0,0,5,0,5
+fitness.personal_trainer,Personal Trainer / Online,draft,0,0,0,0,0
+fitness.aerobics_zumba,Aerobics & Dance Fitness,published,0,0,0,0,0
+fitness.yoga,Yoga & Meditation,published,0,0,0,0,0
+fitness.womens,Women's Fitness,draft,0,0,0,0,0
+fitness.sports_fitness,Fitness Sports,published,0,0,0,0,0
+fitness.bodybuilding,Bodybuilding,draft,0,0,0,0,0
+fitness.crossfit,CrossFit / Functional Exercise,draft,0,0,0,0,0
+fitness.geriatric,Geriatric / Old Age Fitness,draft,0,0,0,0,0
+sports.athletics,Athletics,draft,0,0,0,0,0
+sports.outdoor,Outdoor Sports,published,0,0,1,0,1
+sports.traditional,Traditional Sports,published,0,0,0,0,0
+sports.water,Water Sports,draft,0,0,2,0,2
+sports.indoor,Indoor Sports,published,0,0,0,0,0
+sports.table,Table Sports,draft,0,0,0,0,0
+sports.mma,Karate & Martial Arts,published,0,0,1,0,1
+sports.archery,Archery / Shooting,draft,0,0,0,0,0
+sports.kids,Kids Sports,published,0,0,0,0,0
+wellness.alternate_medicine,"Siddha, Ayurveda & Traditional Medicine",published,0,0,0,0,0
+wellness.nutrition_clinical,Nutrition & Diet,published,0,0,0,0,0
+wellness.nutrition_sports,Sports Nutrition & Diet Planning,published,0,0,0,0,0
+wellness.psychologist,Psychological Counselling,published,0,0,0,0,0
+wellness.reiki,Holistic & Energy Healing,published,0,0,0,0,0
+wellness.spiritual,Spiritual Advice & Meditation,published,0,0,0,0,0
+wellness.life_coach,Life Coach,draft,0,0,0,0,0
+wellness.motivation,Motivation Coach,draft,0,0,0,0,0
+wellness.acupuncture,Acupuncture & Reflexology,published,0,0,0,0,0
+tours.trekking,Trekking,draft,0,0,0,0,0
+tours.cycling,Cycling,draft,0,0,0,0,0
+tours.marathon,Marathon,draft,0,0,0,0,0
+tours.devotional,Devotional Festivals & Celebrations,published,0,0,0,0,0
+tours.adventure,Adventure Trips,published,0,0,0,0,0
+tours.india,Tour Packages & Travel Planning,published,0,0,0,0,0
+tours.abroad,Tours Outside India,draft,0,0,0,0,0
+tours.party,Party & Festivals,published,0,0,0,0,0
+tours.transport,Group Travel & Vehicle Rentals,published,0,0,0,0,0
+beauty.parlour_female,Beauty & Skin Care,published,2,0,17,0,19
+beauty.salon_male,Hair Care & Styling,published,0,0,15,0,15
+beauty.cosmetology,Cosmetology,draft,0,0,0,0,0
+beauty.fashion_show,Fashion Show,draft,0,0,0,0,0
+beauty.makeup,Makeup & Bridal Services,published,0,0,0,0,0
+beauty.massage,Spa & Body Massage,published,0,0,0,0,0
+beauty.reflexology,Reflexology,draft,0,0,0,0,0
+beauty.tattoo,Tattoo & Grooming,published,0,0,1,0,1
+beauty.piercing,Piercing,draft,0,0,0,0,0
+course.health_fitness,Health & Fitness,draft,0,0,0,0,0
+course.school_tuition,School Tuition & Home Tuition,published,0,0,0,0,0
+course.music,Music & Dance Classes,published,0,0,3,0,3
+course.homemade,Home Made Products,draft,0,0,0,0,0
+course.ai,AI Courses,draft,0,0,0,0,0
+course.language,Spoken English & Language Training,published,0,0,2,0,2
+course.design,Professional Skill Development,published,0,0,0,0,0
+course.social,Social Media,draft,0,0,0,0,0
+course.app_dev,Computer & IT Training,published,0,0,0,0,0
+home.electrician,"Electrician, AC & Appliance Repair",published,0,0,2,0,2
+home.plumber,Plumbing & Carpenter,published,0,0,1,0,1
+home.carpenter,Carpenter,draft,0,0,0,0,0
+home.cleaning,Home Cleaning & Cooking,published,0,0,0,0,0
+home.ac,AC Mechanic,draft,0,0,0,0,0
+home.driver,Security & Call Driver,published,0,0,1,0,1
+home.interior,Painting & Renovation,published,0,0,1,0,1
+home.civil,Civil Work,draft,0,0,0,0,0
+home.agriculture,Agriculture Work,published,0,0,0,0,0
+ecom.sports,Sports,draft,0,0,0,0,0
+ecom.health,Health,draft,0,0,0,0,0
+ecom.fitness,Fitness,draft,0,0,0,0,0
+ecom.beauty,Beauty & Spa,draft,0,0,0,0,0
+ecom.garments,Garments,draft,0,0,0,0,0
+ecom.property,Rent & Properties,published,0,0,0,0,0
+ecom.kitchen,Kitchen Appliances,draft,0,0,0,0,0
+ecom.games,Games & Toys,draft,0,0,0,0,0
+ecom.electronics,Electronics and Gadgets,draft,0,0,0,0,0
+home.jobs,Job Opportunities,published,0,0,0,0,0
+home.automotive,Automobile Sales & Services,published,2,0,45,0,47
+fitness.body_wellness,Body Wellness & Slimming,published,0,0,0,0,0
+course.competitive_exams,Competitive Exam Coaching,published,0,0,0,0,0
+course.sports_coaching,Sports Coaching,published,0,0,0,0,0
+course.online_certifications,Online Courses & Certification,published,0,0,0,0,0
+course.career_guidance,Career Guidance & Job Training,published,0,0,0,0,0
+sports.facility_booking,Sports Ground & Facility Booking,published,0,0,0,0,0
+sports.professionals,Sports Professionals & Manpower,published,0,0,0,0,0
+tours.photography,Event Photography & Videography,published,0,0,0,0,0
+tours.venues,Exhibition & Event Venue Booking,published,0,0,0,0,0
+tours.event_management,Event Planning & Management,published,0,0,0,0,0
+tours.entertainment,"DJ, Music & Entertainment Services",published,0,0,0,0,0
+wellness.homeopathy_unani,Homeopathy & Unani Medicine,published,0,0,0,0,0
+wellness.naturopathy,Naturopathy & Massage Therapy,published,0,0,0,0,0
+wellness.varma_cupping,Varma & Cupping Therapy,published,0,0,0,0,0
+wellness.mental_wellness,Mental Wellness & Stress Management,published,0,0,0,0,0
+services.e_sevai,e-Sevai & Government Certificates,published,0,0,0,0,0
+services.documents,"Stamp Papers, Xerox & Print",published,0,0,3,0,3
+services.payments,Money Transfer & Payments,published,0,0,2,0,2
+services.finance,Small Finance & Jewel Loan,published,0,0,0,0,0
+services.insurance,Insurance & Mutual Funds,published,0,0,5,0,5
+services.banner_printing,Flex & Banner Printing,published,0,0,0,0,0
+services.signage,ID Cards & Board Printing,published,0,0,0,0,0
+services.devices,Mobile & Laptop,published,1,0,15,0,16
+services.solar_cctv,Solar Panels & CCTV,published,0,0,0,0,0
+health.clinic,Clinic,draft,3,2,32,0,37
+entertainment.food,Food,published,0,0,0,0,0
+entertainment.love,Love,published,0,0,0,0,0
+entertainment.devotional,Devotional,published,0,0,0,0,0
+entertainment.motivation,Motivation,published,0,0,0,0,0
+entertainment.story,Story,published,0,0,0,0,0
+entertainment.cinema_shows,Cinema & Shows,published,1,0,12,0,13
+entertainment.dance_singing,Dance & Singing,published,0,0,0,0,0
+entertainment.comedy,Comedy,published,0,0,0,0,0
+entertainment.ai_video,AI Video,published,0,0,0,0,0

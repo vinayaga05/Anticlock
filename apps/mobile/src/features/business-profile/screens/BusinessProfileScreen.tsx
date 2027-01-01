@@ -88,6 +88,7 @@ import {
   type BusinessBrand,
 } from '../businessProfileModel';
 import { locateBusinessViewer } from '../businessLocation';
+import { providerCategoryLabel } from '@/shared/data/services/providerCategoryLabel';
 import {
   useBusinessProfileQuery,
   useBusinessReviewsQuery,
@@ -569,6 +570,9 @@ export function BusinessProfileScreen() {
         })
       : undefined;
   const availableServices = business.services.filter(item => item.available);
+  const categoryLabel = route.params.discoverySurface === 'needs'
+    ? providerCategoryLabel(business.categories, route.params.categoryId)
+    : business.categories.map(category => category.name).slice(0, 2).join(' · ');
   const selectedService = business.services.find(
     item => item.categoryId === route.params.categoryId,
   );
@@ -697,10 +701,7 @@ export function BusinessProfileScreen() {
         <BusinessProfileHeader
           liveBadge={liveSession ? <OpenLiveBadge session={liveSession} viewer={viewer} /> : undefined}
           name={business.name}
-          category={business.categories
-            .map(category => category.name)
-            .slice(0, 2)
-            .join(' · ')}
+          category={categoryLabel}
           tagline={business.tagline}
           providerId={business.verified ? business.id : undefined}
           introVideoUrl={business.introVideoUrl}

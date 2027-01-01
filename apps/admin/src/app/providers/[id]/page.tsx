@@ -9,8 +9,10 @@ import type {
   ProviderApplicationReviewAction,
   ProviderApplicationReviewRequest,
 } from '@anticlock/contracts';
+import { BUSINESS_PLANS } from '@anticlock/contracts';
 import { isBusinessRegistrationField } from '@anticlock/contracts/provider-registration';
 import { AdminShell } from '@/components/AdminShell';
+import { PageTitle } from '@/components/PageTitle';
 import { Icon } from '@/components/Icon';
 import { ApiClientError, apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -24,7 +26,7 @@ const ACTIONS = {
     submit: 'Approve application',
     field: 'Review note (optional)',
     status: 'Approved',
-    effect: 'The business profile appears in the owner’s Businesses and becomes eligible for discovery in Needs.',
+    effect: 'The business appears in My businesses and becomes eligible for discovery.',
   },
   request_changes: {
     label: 'Request changes',
@@ -222,7 +224,8 @@ function ReviewDecision({
     );
   }
 
-  const allowed = canReview ? application.allowedActions : [];
+  const allowed = canReview ? application.allowedActions.filter(action =>
+    action !== 'approve' || application.paymentStatus !== 'required') : [];
   const canApprove = allowed.includes('approve');
   const incomplete = application.readiness?.complete === false;
   if (allowed.length === 0 && !confirmation && !review.isError) return null;
@@ -342,7 +345,7 @@ function ProviderApplicationDetail() {
       </Link>
       <header className="page-header">
         <div>
-          <h1 className="page-title">{app?.businessName ?? 'Provider application'}</h1>
+          <PageTitle icon="user" tone="teal" title={app?.businessName ?? 'Provider application'} />
           {app ? (
             <div className={styles.subtitle}>
               <span className={`badge ${styles[app.status]}`}>{providerStatusLabels[app.status]}</span>
@@ -374,6 +377,8 @@ function ProviderApplicationDetail() {
               </div>
               <FieldGrid data={{
                 Applicant: app.applicantName,
+                'Business plan': app.businessPlanId ? BUSINESS_PLANS[app.businessPlanId].name : 'Legacy registration',
+                Payment: app.paymentStatus === 'verified' ? 'Verified' : app.paymentStatus === 'required' ? 'Awaiting payment' : 'No payment due',
                 'Account phone': app.applicantPhone,
                 'Contact person': basic?.contactPerson,
                 'Business phone': basic?.mobile,
@@ -385,21 +390,27 @@ function ProviderApplicationDetail() {
             <ApplicationLocation location={payload?.location} />
 
             <section className="card" aria-labelledby="provider-services">
-              <div className={styles.sectionHeading}><h2 id="provider-services">Services & availability</h2></div>
+              <div className={styles.sectionHeading}><h2 id="provider-services">{app.shopDraft ? 'Shop & availability' : 'Services & availability'}</h2></div>
               <FieldGrid data={{
                 Description: profile?.description,
-                'Years in operation': profile?.yearsInOperation,
-                'At location': services?.atLocation,
-                'Home visit': services?.homeVisit,
-                Online: services?.online,
-                'Service area': services?.serviceArea,
-                'Pricing starts at': services?.pricingStartsAt,
+                ...(app.shopDraft ? {
+                  Fulfilment: app.shopDraft.location.fulfilment.map(fieldLabel),
+                  'Contact methods': app.shopDraft.identity.contactMethods.map(fieldLabel),
+                  'Return policy': app.shopDraft.location.returnPolicy,
+                } : {
+                  'Years in operation': profile?.yearsInOperation,
+                  'At location': services?.atLocation,
+                  'Home visit': services?.homeVisit,
+                  Online: services?.online,
+                  'Service area': services?.serviceArea,
+                  'Pricing starts at': services?.pricingStartsAt,
+                  'Appointments available': availability?.appointmentAvailable,
+                  'Delivery available': availability?.deliveryAvailable,
+                }),
                 'Working days': availability?.workingDays,
                 Hours: availability?.openingTime && availability?.closingTime
                   ? `${availability.openingTime}–${availability.closingTime}`
                   : undefined,
-                'Appointments available': availability?.appointmentAvailable,
-                'Delivery available': availability?.deliveryAvailable,
               }} />
               {Object.keys(dynamic).length ? (
                 <>
